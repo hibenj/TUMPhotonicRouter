@@ -3,7 +3,6 @@
 //! Moved from `router-core` in phase 8 slice B of the 2026-10 do-over;
 //! every other engine test runs there without Python.
 
-use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::*;

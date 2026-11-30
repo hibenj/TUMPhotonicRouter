@@ -123,8 +123,9 @@ def test_extractor_recovers_components_nets_and_placements(tmp_path: Path):
         (round(placement.x, 3), round(placement.y, 3), float(placement.rotation))
         for placement in schematic.placements.values()
     )
-    assert [(x, y) for x, y, _ in rebuilt] == pytest.approx(
-        [(x, y) for x, y, _ in originals], abs=1e-3
+    # flat lists: pytest 9 refuses a list of tuples in `approx`
+    assert [value for x, y, _ in rebuilt for value in (x, y)] == pytest.approx(
+        [value for x, y, _ in originals for value in (x, y)], abs=1e-3
     )
     # gdsfactory resolves a component alias to the underlying cell function
     # on validation (straight_heater_metal -> straight_heater_metal_undercut),
@@ -417,7 +418,9 @@ def test_split_coupler_parts_are_moved_apart_to_the_configured_pitch(tmp_path: P
         (component for component in circuit.components if component.kind == "gc"),
         key=lambda component: component.ports[0].position[1],
     )
-    assert [part.ports[0].position for part in parts] == pytest.approx([lower, upper], abs=1e-3)
+    assert [value for part in parts for value in part.ports[0].position] == pytest.approx(
+        [*lower, *upper], abs=1e-3
+    )
     # two generic TE couplers (26 um tall) at that pitch lie over each other
     overlaps = overlapping_instances(
         layout_from_schematic(generic_schematic(circuit, default_generic_mappings()))

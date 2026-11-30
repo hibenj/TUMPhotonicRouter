@@ -1,11 +1,8 @@
-use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use rustc_hash::FxHashMap;
 
 use router_core::primitives::{Primitive, PrimitiveLibrary};
 use router_core::search::state::{RouteResult, RouteSearchStats, State};
-
-use router_core::engine::*;
 
 use crate::*;
 

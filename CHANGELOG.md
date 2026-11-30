@@ -519,6 +519,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Fixed
 
+- The CI of the pull request into `main` (2026-11-30) failed on two
+  things the workstation's older tools accept. rustc 1.100 reports three
+  glob imports of `crates/router-py` as unused (`convert.rs`, `tests.rs`;
+  `use crate::*` already brings the names); they are removed. pytest 9
+  refuses a list of tuples in `pytest.approx`; the two assertions of
+  `tests/test_gds_circuit_extraction.py` compare flat lists. No routed
+  result is touched.
 - The column grid of contribution 2 was placed differently from process
   to process (found 2026-11-24 while comparing two runs). `column_grid_stage`
   went through the two lanes of a crossing as a set of names, and Python
