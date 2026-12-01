@@ -115,6 +115,7 @@ Where each kind of statement is checked:
 | --- | --- |
 | the output contract (section 2) | the photonic verifier on the realized polygons |
 | what a stage hands to the next | the logic harness (`scripts/logic_check.py`, pin `tests/baselines/logic_findings.json`) |
+| what a stage does when it cannot do its work | `ARCHITECTURE.md` section 2.17: the named fallbacks and what ends the run |
 | the numbers of the required cells | the paper gate and the PLM gate (`ARCHITECTURE.md` section 8.1) |
 | invariants of the code | `ARCHITECTURE.md` section 10, each with its check |
 | how the code is written | `scripts/check.sh`: lint and the quality ratchet |
