@@ -199,6 +199,154 @@ impl StaticCellSet {
     }
 }
 
+/// What both obstacle modes read.
+struct ObstacleModeInput<'a> {
+    polygons: &'a [Polygon],
+    grid: &'a StaticGridSpec,
+    config: &'a StaticObstacleBuildConfig,
+    clearance_radius: i32,
+    port_open_keys: &'a FxHashSet<CellKey>,
+    /// When the rasterization started, for its time in the statistics.
+    raster_start: Instant,
+}
+
+/// The cells and rectangles an obstacle mode leaves besides the map and
+/// the statistics.
+struct ObstacleModeCells {
+    raw_blocked_cells: Vec<GridCell>,
+    blocked_cells: Vec<GridCell>,
+    raw_static_rects: Vec<GridRect>,
+    blocked_static_rects: Vec<GridRect>,
+}
+
+/// Block the cells under every polygon, inflated by the clearance.
+fn rasterized_polygon_obstacles(
+    input: &ObstacleModeInput<'_>,
+    obstacle_map: &mut ObstacleMap,
+    stats: &mut StaticObstacleBuildStats,
+) -> ObstacleModeCells {
+    let (grid, config) = (input.grid, input.config);
+    let mut raw_blocked_keys = FxHashSet::default();
+    for polygon in input.polygons {
+        rasterize_polygon_into(polygon, grid, &mut raw_blocked_keys);
+    }
+    stats.rasterization_time_s = elapsed_s(input.raster_start);
+    stats.raw_blocked_cell_count = raw_blocked_keys.len();
+
+    let clearance_start = Instant::now();
+    let mut blocked_keys = inflate_keys(
+        raw_blocked_keys.iter().copied(),
+        grid.width,
+        grid.height,
+        input.clearance_radius,
+        config.clearance_metric,
+    );
+    stats.clearance_time_s = elapsed_s(clearance_start);
+
+    let port_start = Instant::now();
+    if config.clear_port_open_cells_from_static {
+        for key in input.port_open_keys {
+            blocked_keys.remove(key);
+        }
+    }
+    stats.port_opening_time_s = elapsed_s(port_start);
+    stats.port_open_cell_count = input.port_open_keys.len();
+    stats.blocked_cell_count = blocked_keys.len();
+
+    let blocked_cells = sorted_cells_from_keys(&blocked_keys);
+    let raw_blocked_cells = sorted_cells_from_keys(&raw_blocked_keys);
+
+    let map_start = Instant::now();
+    if config.populate_obstacle_map {
+        obstacle_map.add_static_cells(&blocked_cells);
+    }
+    stats.obstacle_map_time_s = elapsed_s(map_start);
+
+    stats.static_box_count = 0;
+    stats.blocked_cells_after_port_opening = blocked_cells.len();
+    stats.raw_box_area_cells = raw_blocked_cells.len();
+    ObstacleModeCells {
+        raw_blocked_cells,
+        blocked_cells,
+        raw_static_rects: Vec::new(),
+        blocked_static_rects: Vec::new(),
+    }
+}
+
+/// Block the bounding box of every polygon, expanded by the clearance.
+fn bounding_box_obstacles(
+    input: &ObstacleModeInput<'_>,
+    obstacle_map: &mut ObstacleMap,
+    stats: &mut StaticObstacleBuildStats,
+) -> ObstacleModeCells {
+    let (grid, config) = (input.grid, input.config);
+    let port_open_keys = input.port_open_keys;
+    let clear_port_open_cells = config.clear_port_open_cells_from_static;
+    let mut raw_static_rects: Vec<GridRect> = Vec::new();
+    for polygon in input.polygons {
+        if let Some(bounds) = polygon_to_grid_bbox(polygon, grid) {
+            stats.raw_box_area_cells = stats
+                .raw_box_area_cells
+                .saturating_add(grid_rect_area_cells(bounds));
+            raw_static_rects.push(bounds);
+        }
+    }
+    stats.rasterization_time_s = elapsed_s(input.raster_start);
+
+    let clearance_start = Instant::now();
+    let mut blocked_static_rects: Vec<GridRect> = Vec::new();
+    for rect in &raw_static_rects {
+        let expanded =
+            expanded_boxes_for_clearance(*rect, input.clearance_radius, config.clearance_metric);
+        blocked_static_rects.extend_from_slice(&expanded);
+    }
+    stats.clearance_time_s = elapsed_s(clearance_start);
+    let map_start = Instant::now();
+    if config.populate_obstacle_map {
+        obstacle_map.set_static_rects(&blocked_static_rects);
+    }
+    stats.obstacle_map_time_s = elapsed_s(map_start);
+    // The blocked area: a cell under several boxes counts once.
+    let blocked_cell_count = union_area_cells(&blocked_static_rects);
+    stats.port_opening_time_s = 0.0;
+    stats.port_open_cell_count = port_open_keys.len();
+    stats.blocked_cells_after_port_opening = if clear_port_open_cells {
+        materialize_rects(&blocked_static_rects)
+            .into_iter()
+            .filter(|cell| !port_open_keys.contains(&pack_xy(cell.0, cell.1)))
+            .count()
+    } else {
+        blocked_cell_count
+    };
+    stats.raw_blocked_cell_count = union_area_cells(&raw_static_rects);
+
+    let materialized = |rects: &[GridRect]| -> Vec<GridCell> {
+        if !config.materialize_bbox_cells {
+            return Vec::new();
+        }
+        let mut cells = materialize_rects(rects);
+        if clear_port_open_cells {
+            cells.retain(|(x, y)| !port_open_keys.contains(&pack_xy(*x, *y)));
+        }
+        cells
+    };
+    let blocked_cells = materialized(&blocked_static_rects);
+    let raw_blocked_cells = materialized(&raw_static_rects);
+
+    // Keep raw rectangle stats for debugging and non-routing compatibility.
+    stats.static_box_count = raw_static_rects.len();
+    // The materialized list still names a cell once per box over it,
+    // and the rectangles block the opened cells too: the count is
+    // the rectangles' area in both modes.
+    stats.blocked_cell_count = blocked_cell_count;
+    ObstacleModeCells {
+        raw_blocked_cells,
+        blocked_cells,
+        raw_static_rects,
+        blocked_static_rects,
+    }
+}
+
 /// Build the static obstacle map from extracted physical polygons and ports.
 pub fn build_static_obstacle_map_from_geometry(
     polygons: &[Polygon],
@@ -224,134 +372,31 @@ pub fn build_static_obstacle_map_from_geometry(
     stats.bbox_time_s = elapsed_s(bbox_start);
 
     let raster_start = Instant::now();
-    let raw_blocked_cells;
-    let blocked_cells;
-    let mut port_open_keys: FxHashSet<CellKey> = FxHashSet::default();
-    let mut raw_static_rects: Vec<GridRect> = Vec::new();
-    let mut blocked_static_rects: Vec<GridRect> = Vec::new();
     let mut obstacle_map = ObstacleMap::new(grid.width, grid.height);
-
     let clearance_radius = ceil_to_i32(config.clearance_um / config.grid_size_um)?;
     let port_radius = ceil_to_i32(config.port_open_radius_um / config.grid_size_um)?;
-    let clear_port_open_cells = config.clear_port_open_cells_from_static;
-
-    if let Some(base_port_cells) = port_open_cells_or_empty(ports, &grid, port_radius) {
-        port_open_keys = base_port_cells;
-    }
-
-    match config.obstacle_mode {
+    let port_open_keys = port_open_cells_or_empty(ports, &grid, port_radius).unwrap_or_default();
+    let input = ObstacleModeInput {
+        polygons,
+        grid: &grid,
+        config,
+        clearance_radius,
+        port_open_keys: &port_open_keys,
+        raster_start,
+    };
+    let ObstacleModeCells {
+        raw_blocked_cells,
+        blocked_cells,
+        raw_static_rects,
+        blocked_static_rects,
+    } = match config.obstacle_mode {
         StaticObstacleBuildMode::RasterizedPolygons => {
-            let mut raw_blocked_keys = FxHashSet::default();
-            for polygon in polygons {
-                rasterize_polygon_into(polygon, &grid, &mut raw_blocked_keys);
-            }
-            stats.rasterization_time_s = elapsed_s(raster_start);
-            stats.raw_blocked_cell_count = raw_blocked_keys.len();
-
-            let clearance_start = Instant::now();
-            let mut blocked_keys = inflate_keys(
-                raw_blocked_keys.iter().copied(),
-                grid.width,
-                grid.height,
-                clearance_radius,
-                config.clearance_metric,
-            );
-            stats.clearance_time_s = elapsed_s(clearance_start);
-
-            let port_start = Instant::now();
-            if clear_port_open_cells {
-                for key in &port_open_keys {
-                    blocked_keys.remove(key);
-                }
-            }
-            stats.port_opening_time_s = elapsed_s(port_start);
-            stats.port_open_cell_count = port_open_keys.len();
-            stats.blocked_cell_count = blocked_keys.len();
-
-            blocked_cells = sorted_cells_from_keys(&blocked_keys);
-            raw_blocked_cells = sorted_cells_from_keys(&raw_blocked_keys);
-
-            let map_start = Instant::now();
-            if config.populate_obstacle_map {
-                obstacle_map.add_static_cells(&blocked_cells);
-            }
-            stats.obstacle_map_time_s = elapsed_s(map_start);
-
-            stats.static_box_count = 0;
-            stats.raw_box_area_cells = 0;
-            stats.blocked_cells_after_port_opening = blocked_cells.len();
-            stats.raw_box_area_cells = raw_blocked_cells.len();
+            rasterized_polygon_obstacles(&input, &mut obstacle_map, &mut stats)
         }
         StaticObstacleBuildMode::BoundingBoxes => {
-            let mut raw_boxes = Vec::new();
-            for polygon in polygons {
-                if let Some(bounds) = polygon_to_grid_bbox(polygon, &grid) {
-                    stats.static_box_count += 1;
-                    stats.raw_box_area_cells = stats
-                        .raw_box_area_cells
-                        .saturating_add(grid_rect_area_cells(bounds));
-                    raw_boxes.push(bounds);
-                    raw_static_rects.push(bounds);
-                }
-            }
-            stats.rasterization_time_s = elapsed_s(raster_start);
-
-            let clearance_start = Instant::now();
-            for rect in raw_boxes {
-                let expanded =
-                    expanded_boxes_for_clearance(rect, clearance_radius, config.clearance_metric);
-                blocked_static_rects.extend_from_slice(&expanded);
-            }
-            stats.clearance_time_s = elapsed_s(clearance_start);
-            let map_start = Instant::now();
-            if config.populate_obstacle_map {
-                obstacle_map.set_static_rects(&blocked_static_rects);
-            }
-            stats.obstacle_map_time_s = elapsed_s(map_start);
-            // The blocked area: a cell under several boxes counts once.
-            let blocked_cell_count = union_area_cells(&blocked_static_rects);
-            stats.blocked_cells_after_port_opening = blocked_cell_count;
-            stats.port_opening_time_s = 0.0;
-            stats.port_open_cell_count = port_open_keys.len();
-            let blocked_cells_after_port_opening = if clear_port_open_cells {
-                let blocked_cells_with_openings: Vec<GridCell> =
-                    materialize_rects(&blocked_static_rects)
-                        .into_iter()
-                        .filter(|cell| !port_open_keys.contains(&pack_xy(cell.0, cell.1)))
-                        .collect();
-                blocked_cells_with_openings.len()
-            } else {
-                blocked_cell_count
-            };
-            stats.blocked_cells_after_port_opening = blocked_cells_after_port_opening;
-            stats.raw_blocked_cell_count = union_area_cells(&raw_static_rects);
-
-            if config.materialize_bbox_cells {
-                let mut blocked_cells_cells = materialize_rects(&blocked_static_rects);
-                if clear_port_open_cells {
-                    blocked_cells_cells.retain(|(x, y)| !port_open_keys.contains(&pack_xy(*x, *y)));
-                }
-                blocked_cells = blocked_cells_cells;
-
-                let mut raw_blocked_cells_rect = materialize_rects(&raw_static_rects);
-                if clear_port_open_cells {
-                    raw_blocked_cells_rect
-                        .retain(|(x, y)| !port_open_keys.contains(&pack_xy(*x, *y)));
-                }
-                raw_blocked_cells = raw_blocked_cells_rect;
-            } else {
-                blocked_cells = Vec::new();
-                raw_blocked_cells = Vec::new();
-            }
-
-            // Keep raw rectangle stats for debugging and non-routing compatibility.
-            stats.static_box_count = raw_static_rects.len();
-            // The materialized list still names a cell once per box over it,
-            // and the rectangles block the opened cells too: the count is
-            // the rectangles' area in both modes.
-            stats.blocked_cell_count = blocked_cell_count;
+            bounding_box_obstacles(&input, &mut obstacle_map, &mut stats)
         }
-    }
+    };
 
     let raw_blocked_cells = sorted_cells(raw_blocked_cells);
     let blocked_cells = sorted_cells(blocked_cells);

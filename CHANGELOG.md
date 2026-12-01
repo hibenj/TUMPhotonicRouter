@@ -632,6 +632,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     them, lays the primitives (`PrimitiveWalk`, one `step` instead of the
     same six lines for a straight and for a bend) and collects the cells
     (`rust_too_many_lines` 20 to 19).
+  - `static_obstacle_builder.rs`:
+    `build_static_obstacle_map_from_geometry` hands each obstacle mode to
+    a function (`rasterized_polygon_obstacles`, `bounding_box_obstacles`)
+    that returns its cells and rectangles (`ObstacleModeCells`); three
+    writes to the statistics that the next line overwrote are gone
+    (`rust_too_many_lines` 19 to 18).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
