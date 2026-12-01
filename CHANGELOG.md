@@ -623,6 +623,10 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     rip-up, the net's search and the victim's two searches to a function
     each, `try_braid_repair` the choice of the partner and the trace of
     the geometry (`rust_too_many_lines` 23 to 21).
+  - `engine/crossing_reservation.rs`: `realized_crossing_events_for_route`
+    reads a segment of the route once (`RealizedSegment`), and the
+    partner's centerline, the point of a legal crossing and the event at
+    that point are a function each (`rust_too_many_lines` 21 to 20).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
