@@ -656,6 +656,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     function each. From this slice on the meander plans of the 13 PLM
     cells are compared with `main` as well (`rust_too_many_lines` 16 to
     15).
+  - `meander/plan.rs`: the eighteen inputs every planning call of a
+    requirement shares are a record (`RegisteredPlanning`) with a method
+    per planner it calls; `plan_registered_geometry_requirement_requests`
+    hands the checks of its inputs, the walk over insets and candidates
+    and the merge of the split's result to a function each, and
+    `plan_registered_geometry_final_requests` collects the per-edge
+    fallback in a `PerEdgeAggregate` whose `take_selected` replaces two
+    copies of the same thirty lines. The public signatures are unchanged
+    (`rust_too_many_lines` 15 to 13).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is

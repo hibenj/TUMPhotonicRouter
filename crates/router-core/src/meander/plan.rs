@@ -434,6 +434,411 @@ fn empty_requirement_result(
     }
 }
 
+impl SplitFallbackRequest {
+    /// Whether the request allows at least two legal chunks.
+    fn is_splittable(&self) -> bool {
+        self.requested_extra_length_um.is_finite()
+            && self.requested_extra_length_um > 0.0
+            && self.min_insertable_extra_um.is_finite()
+            && self.min_insertable_extra_um > 0.0
+            && self.max_parts >= 2
+            && self
+                .max_parts
+                .min((self.requested_extra_length_um / self.min_insertable_extra_um) as usize)
+                >= 2
+    }
+}
+
+impl RegisteredRequirementCandidateResult {
+    /// A candidate that planned nothing and failed nothing.
+    fn empty() -> Self {
+        Self {
+            candidate_index: 0,
+            plans: Vec::new(),
+            candidate_runs: 0,
+            candidate_intervals: 0,
+            rejected_box_blocked: 0,
+            rejected_planning_failed: 0,
+            rejected_exact_length_mismatch: 0,
+            rejected_too_short: 0,
+            planner_profile_total: MeanderPlanningProfileTotals::default(),
+            wrapper_profile_total: MeanderWrapperProfileTotals::default(),
+            failed_reason: None,
+            failed_edge_index: None,
+        }
+    }
+}
+
+/// What every planning call of one requirement shares: the registered
+/// geometries with their open cells, the occupancy, the grid and the
+/// meander rules.
+struct RegisteredPlanning<'a> {
+    registered_geometries: &'a [RegisteredMeanderGeometry],
+    registered_open_cells: &'a [FxHashSet<CellKey>],
+    registered_open_indices: &'a [SparseCellIndex],
+    base_prefix: &'a DenseOccupancyPrefix,
+    reserved_index: Option<&'a SparseCellIndex>,
+    grid: &'a GeometryGridSpec,
+    grid_width: i32,
+    grid_height: i32,
+    box_depths_um: &'a [f64],
+    endpoint_insets_um: &'a [f64],
+    fixed_endpoint_inset: bool,
+    effective_radius_um: f64,
+    min_straight_um: f64,
+    max_meander_height_um: f64,
+    min_segment_length_um: f64,
+    clearance_radius_cells: i32,
+    side_policy: AutoMeanderSidePolicy,
+    mode: MeanderPlanningMode,
+}
+
+impl RegisteredPlanning<'_> {
+    fn empty_result(&self) -> RegisteredRequirementResult {
+        empty_requirement_result(
+            self.box_depths_um,
+            self.endpoint_insets_um,
+            self.fixed_endpoint_inset,
+        )
+    }
+
+    /// `plan_registered_geometry_sequence_at_endpoint` with the shared inputs.
+    fn sequence_at_endpoint(
+        &self,
+        candidate_index: usize,
+        geometry_indices: &[usize],
+        requested_extra_lengths_um: &[f64],
+        endpoint_inset_um: f64,
+        call_profile_totals: &mut MeanderPlanningProfileTotals,
+    ) -> Result<RegisteredRequirementCandidateResult, String> {
+        plan_registered_geometry_sequence_at_endpoint(
+            candidate_index,
+            geometry_indices,
+            requested_extra_lengths_um,
+            self.registered_geometries,
+            self.registered_open_cells,
+            self.registered_open_indices,
+            self.base_prefix,
+            self.reserved_index,
+            self.grid,
+            self.grid_width,
+            self.grid_height,
+            self.box_depths_um,
+            endpoint_inset_um,
+            self.effective_radius_um,
+            self.min_straight_um,
+            self.max_meander_height_um,
+            self.min_segment_length_um,
+            self.clearance_radius_cells,
+            self.side_policy,
+            self.mode,
+            call_profile_totals,
+        )
+    }
+
+    /// `plan_registered_geometry_request_sequence` with the shared inputs.
+    fn request_sequence(
+        &self,
+        geometry_indices: &[usize],
+        requested_extra_lengths_um: &[f64],
+    ) -> Result<RegisteredRequirementResult, String> {
+        plan_registered_geometry_request_sequence(
+            geometry_indices,
+            requested_extra_lengths_um,
+            self.registered_geometries,
+            self.registered_open_cells,
+            self.registered_open_indices,
+            self.base_prefix,
+            self.reserved_index,
+            self.grid,
+            self.grid_width,
+            self.grid_height,
+            self.box_depths_um,
+            self.endpoint_insets_um,
+            self.fixed_endpoint_inset,
+            self.effective_radius_um,
+            self.min_straight_um,
+            self.max_meander_height_um,
+            self.min_segment_length_um,
+            self.clearance_radius_cells,
+            self.side_policy,
+            self.mode,
+        )
+    }
+
+    /// `plan_registered_geometry_split_request` with the shared inputs.
+    fn split_request(
+        &self,
+        geometry_index: usize,
+        requested_extra_length_um: f64,
+        min_insertable_extra_um: f64,
+        max_parts: usize,
+    ) -> Result<RegisteredRequirementResult, String> {
+        plan_registered_geometry_split_request(
+            geometry_index,
+            requested_extra_length_um,
+            min_insertable_extra_um,
+            max_parts,
+            self.registered_geometries,
+            self.registered_open_cells,
+            self.registered_open_indices,
+            self.base_prefix,
+            self.reserved_index,
+            self.grid,
+            self.grid_width,
+            self.grid_height,
+            self.box_depths_um,
+            self.endpoint_insets_um,
+            self.fixed_endpoint_inset,
+            self.effective_radius_um,
+            self.min_straight_um,
+            self.max_meander_height_um,
+            self.min_segment_length_um,
+            self.clearance_radius_cells,
+            self.side_policy,
+            self.mode,
+        )
+    }
+
+    /// The checks of `plan_registered_geometry_requirement_requests`'s inputs.
+    fn validate_requests(
+        &self,
+        candidate_geometry_indices: &[Vec<usize>],
+        candidate_requested_extra_lengths_um: &[Vec<f64>],
+        has_split_fallback: bool,
+    ) -> Result<(), String> {
+        let candidate_count = candidate_geometry_indices.len();
+        if candidate_count != candidate_requested_extra_lengths_um.len() {
+            return Err(
+                "candidate geometry and requested length inputs must have matching lengths".into(),
+            );
+        }
+        if candidate_count == 0 && !has_split_fallback {
+            return Err("candidate list must not be empty".into());
+        }
+        if self.box_depths_um.is_empty() {
+            return Err("box_depths_um must not be empty".into());
+        }
+        if self
+            .box_depths_um
+            .iter()
+            .any(|v| !v.is_finite() || *v <= 0.0)
+        {
+            return Err("box_depths_um values must be finite and > 0".into());
+        }
+        if self.endpoint_insets_um.is_empty() {
+            return Err("endpoint_insets_um must not be empty".into());
+        }
+        if self
+            .endpoint_insets_um
+            .iter()
+            .any(|value| !value.is_finite() || *value < 0.0)
+        {
+            return Err("endpoint_insets_um values must be finite and >= 0".into());
+        }
+        if candidate_requested_extra_lengths_um
+            .iter()
+            .flatten()
+            .any(|value| *value <= 0.0)
+        {
+            return Err("candidate requested lengths must be > 0".into());
+        }
+        if self.min_straight_um < 0.0 {
+            return Err("min_straight_um must be >= 0".into());
+        }
+        if self.max_meander_height_um <= 0.0 {
+            return Err("max_meander_height_um must be > 0".into());
+        }
+        if self.min_segment_length_um <= 0.0 {
+            return Err("min_segment_length_um must be > 0".into());
+        }
+        if self.clearance_radius_cells < 0 {
+            return Err("clearance_radius_cells must be >= 0".into());
+        }
+        if candidate_geometry_indices
+            .iter()
+            .any(|candidate| candidate.is_empty())
+        {
+            return Err("candidate bundles must not be empty".into());
+        }
+        if candidate_geometry_indices
+            .iter()
+            .zip(candidate_requested_extra_lengths_um.iter())
+            .any(|(indices, lengths)| indices.len() != lengths.len())
+        {
+            return Err(
+                "candidate geometry and requested length inputs must have matching lengths".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Try the candidates in order at each endpoint inset. The result of
+    /// the first inset at which a candidate plans, else the result of the
+    /// last inset; `None` without candidates.
+    fn first_planning_candidate(
+        &self,
+        candidate_geometry_indices: &[Vec<usize>],
+        candidate_requested_extra_lengths_um: &[Vec<f64>],
+    ) -> Result<Option<RegisteredRequirementResult>, String> {
+        let candidate_count = candidate_geometry_indices.len();
+        let mut attempted_endpoint_insets_um: Vec<f64> =
+            Vec::with_capacity(self.endpoint_insets_um.len());
+        let mut last_result: Option<RegisteredRequirementResult> = None;
+        if candidate_count == 0 {
+            return Ok(None);
+        }
+        for endpoint_inset_um in self.endpoint_insets_um {
+            attempted_endpoint_insets_um.push(*endpoint_inset_um);
+            let reserved_snapshot_start = Instant::now();
+            let mut call_wrapper_profile = MeanderWrapperProfileTotals::default();
+            call_wrapper_profile.reserved_snapshot_s +=
+                reserved_snapshot_start.elapsed().as_secs_f64();
+            let mut call_profile_totals = MeanderPlanningProfileTotals::default();
+            let mut candidate_results = Vec::with_capacity(candidate_count);
+            let mut selected_candidate_index: Option<usize> = None;
+
+            for candidate_index in 0..candidate_count {
+                let candidate_result = self.sequence_at_endpoint(
+                    candidate_index,
+                    &candidate_geometry_indices[candidate_index],
+                    &candidate_requested_extra_lengths_um[candidate_index],
+                    *endpoint_inset_um,
+                    &mut call_profile_totals,
+                )?;
+
+                let planned = candidate_result.failed_reason.is_none();
+                call_wrapper_profile.add(&candidate_result.wrapper_profile_total);
+                candidate_results.push(candidate_result);
+                if planned {
+                    selected_candidate_index = Some(candidate_index);
+                    break;
+                }
+            }
+
+            let result = RegisteredRequirementResult {
+                selected_candidate_index,
+                candidate_results,
+                planner_profile_total: call_profile_totals,
+                wrapper_profile_total: call_wrapper_profile,
+                endpoint_inset_um: *endpoint_inset_um,
+                attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
+                box_depths_um: self.box_depths_um.to_vec(),
+                endpoint_insets_um: self.endpoint_insets_um.to_vec(),
+                fixed_endpoint_inset: self.fixed_endpoint_inset,
+            };
+            if result.selected_candidate_index.is_some() {
+                return Ok(Some(result));
+            }
+            last_result = Some(result);
+        }
+        Ok(last_result)
+    }
+}
+
+/// The candidates' result with the same-edge split's result added: the
+/// split's candidate indices are its part counts (2..); they follow the
+/// candidates, re-indexed from `candidate_count`.
+fn with_split_result(
+    mut result: RegisteredRequirementResult,
+    split_result: RegisteredRequirementResult,
+    candidate_count: usize,
+) -> RegisteredRequirementRequestsResult {
+    let split_part_count = split_result.selected_candidate_index;
+    result
+        .planner_profile_total
+        .add_totals(&split_result.planner_profile_total);
+    result
+        .wrapper_profile_total
+        .add(&split_result.wrapper_profile_total);
+    result
+        .attempted_endpoint_insets_um
+        .extend(split_result.attempted_endpoint_insets_um.iter().copied());
+    for mut candidate in split_result.candidate_results {
+        candidate.candidate_index = candidate_count + candidate.candidate_index - 2;
+        result.candidate_results.push(candidate);
+    }
+    match split_part_count {
+        Some(part_count) => {
+            result.selected_candidate_index = Some(candidate_count + part_count - 2);
+            result.endpoint_inset_um = split_result.endpoint_inset_um;
+            RegisteredRequirementRequestsResult {
+                result,
+                planning_mode: "rust_registered_split_route_runs",
+                split_part_count: Some(part_count),
+            }
+        }
+        None => RegisteredRequirementRequestsResult {
+            result,
+            planning_mode: "none",
+            split_part_count: None,
+        },
+    }
+}
+
+/// What the per-edge fallback of `plan_registered_geometry_final_requests`
+/// collects over the edges: one candidate with every edge's plans.
+struct PerEdgeAggregate {
+    candidate: RegisteredRequirementCandidateResult,
+    planner_profile: MeanderPlanningProfileTotals,
+    wrapper_profile: MeanderWrapperProfileTotals,
+    /// The index of the input each plan of the candidate belongs to.
+    plan_input_indices: Vec<usize>,
+    attempted_endpoint_insets_um: Vec<f64>,
+}
+
+impl PerEdgeAggregate {
+    fn new() -> Self {
+        Self {
+            candidate: RegisteredRequirementCandidateResult::empty(),
+            planner_profile: MeanderPlanningProfileTotals::default(),
+            wrapper_profile: MeanderWrapperProfileTotals::default(),
+            plan_input_indices: Vec::new(),
+            attempted_endpoint_insets_um: Vec::new(),
+        }
+    }
+
+    /// Add one edge's result: its profiles and attempted insets always,
+    /// and, when a candidate of it was selected, that candidate's counts
+    /// and plans. Returns whether one was selected.
+    fn take_selected(&mut self, result: &RegisteredRequirementResult, input_index: usize) -> bool {
+        self.planner_profile
+            .add_totals(&result.planner_profile_total);
+        self.wrapper_profile.add(&result.wrapper_profile_total);
+        self.attempted_endpoint_insets_um
+            .extend(result.attempted_endpoint_insets_um.iter().copied());
+        let Some(candidate) = result.selected_candidate_index.and_then(|selected| {
+            result
+                .candidate_results
+                .iter()
+                .find(|c| c.candidate_index == selected)
+        }) else {
+            return false;
+        };
+        let aggregate = &mut self.candidate;
+        aggregate.candidate_runs += candidate.candidate_runs;
+        aggregate.candidate_intervals += candidate.candidate_intervals;
+        aggregate.rejected_box_blocked += candidate.rejected_box_blocked;
+        aggregate.rejected_planning_failed += candidate.rejected_planning_failed;
+        aggregate.rejected_exact_length_mismatch += candidate.rejected_exact_length_mismatch;
+        aggregate.rejected_too_short += candidate.rejected_too_short;
+        aggregate
+            .planner_profile_total
+            .add_totals(&candidate.planner_profile_total);
+        aggregate
+            .wrapper_profile_total
+            .add(&candidate.wrapper_profile_total);
+        for plan in &candidate.plans {
+            aggregate.plans.push(RegisteredRequirementEdgePlan {
+                plan: plan.plan.clone(),
+                endpoint_inset_um: plan.endpoint_inset_um,
+            });
+            self.plan_input_indices.push(input_index);
+        }
+        true
+    }
+}
+
 /// Plan one requirement from its request vector: every candidate is a bundle
 /// of registered geometries with one requested extra length per edge (the
 /// edge's new total where it already carries a planned meander), tried in
@@ -470,169 +875,7 @@ pub fn plan_registered_geometry_requirement_requests(
     side_policy: AutoMeanderSidePolicy,
     mode: MeanderPlanningMode,
 ) -> Result<RegisteredRequirementRequestsResult, String> {
-    let candidate_count = candidate_geometry_indices.len();
-    if candidate_count != candidate_requested_extra_lengths_um.len() {
-        return Err(
-            "candidate geometry and requested length inputs must have matching lengths".into(),
-        );
-    }
-    if candidate_count == 0 && split_fallback.is_none() {
-        return Err("candidate list must not be empty".into());
-    }
-    if box_depths_um.is_empty() {
-        return Err("box_depths_um must not be empty".into());
-    }
-    if box_depths_um.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-        return Err("box_depths_um values must be finite and > 0".into());
-    }
-    if endpoint_insets_um.is_empty() {
-        return Err("endpoint_insets_um must not be empty".into());
-    }
-    if endpoint_insets_um
-        .iter()
-        .any(|value| !value.is_finite() || *value < 0.0)
-    {
-        return Err("endpoint_insets_um values must be finite and >= 0".into());
-    }
-    if candidate_requested_extra_lengths_um
-        .iter()
-        .flatten()
-        .any(|value| *value <= 0.0)
-    {
-        return Err("candidate requested lengths must be > 0".into());
-    }
-    if min_straight_um < 0.0 {
-        return Err("min_straight_um must be >= 0".into());
-    }
-    if max_meander_height_um <= 0.0 {
-        return Err("max_meander_height_um must be > 0".into());
-    }
-    if min_segment_length_um <= 0.0 {
-        return Err("min_segment_length_um must be > 0".into());
-    }
-    if clearance_radius_cells < 0 {
-        return Err("clearance_radius_cells must be >= 0".into());
-    }
-    if candidate_geometry_indices
-        .iter()
-        .any(|candidate| candidate.is_empty())
-    {
-        return Err("candidate bundles must not be empty".into());
-    }
-    if candidate_geometry_indices
-        .iter()
-        .zip(candidate_requested_extra_lengths_um.iter())
-        .any(|(indices, lengths)| indices.len() != lengths.len())
-    {
-        return Err(
-            "candidate geometry and requested length inputs must have matching lengths".into(),
-        );
-    }
-
-    let mut attempted_endpoint_insets_um: Vec<f64> = Vec::with_capacity(endpoint_insets_um.len());
-    let mut last_result: Option<RegisteredRequirementResult> = None;
-
-    if candidate_count > 0 {
-        for endpoint_inset_um in endpoint_insets_um {
-            attempted_endpoint_insets_um.push(*endpoint_inset_um);
-            let reserved_snapshot_start = Instant::now();
-            let mut call_wrapper_profile = MeanderWrapperProfileTotals::default();
-            call_wrapper_profile.reserved_snapshot_s +=
-                reserved_snapshot_start.elapsed().as_secs_f64();
-            let mut call_profile_totals = MeanderPlanningProfileTotals::default();
-            let mut candidate_results = Vec::with_capacity(candidate_count);
-            let mut selected_candidate_index: Option<usize> = None;
-
-            for candidate_index in 0..candidate_count {
-                let candidate_result = plan_registered_geometry_sequence_at_endpoint(
-                    candidate_index,
-                    &candidate_geometry_indices[candidate_index],
-                    &candidate_requested_extra_lengths_um[candidate_index],
-                    registered_geometries,
-                    registered_open_cells,
-                    registered_open_indices,
-                    base_prefix,
-                    reserved_index,
-                    grid,
-                    grid_width,
-                    grid_height,
-                    box_depths_um,
-                    *endpoint_inset_um,
-                    effective_radius_um,
-                    min_straight_um,
-                    max_meander_height_um,
-                    min_segment_length_um,
-                    clearance_radius_cells,
-                    side_policy,
-                    mode,
-                    &mut call_profile_totals,
-                )?;
-
-                let planned = candidate_result.failed_reason.is_none();
-                call_wrapper_profile.add(&candidate_result.wrapper_profile_total);
-                candidate_results.push(candidate_result);
-                if planned {
-                    selected_candidate_index = Some(candidate_index);
-                    break;
-                }
-            }
-
-            let result = RegisteredRequirementResult {
-                selected_candidate_index,
-                candidate_results,
-                planner_profile_total: call_profile_totals,
-                wrapper_profile_total: call_wrapper_profile,
-                endpoint_inset_um: *endpoint_inset_um,
-                attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-                box_depths_um: box_depths_um.to_vec(),
-                endpoint_insets_um: endpoint_insets_um.to_vec(),
-                fixed_endpoint_inset,
-            };
-            if result.selected_candidate_index.is_some() {
-                return Ok(RegisteredRequirementRequestsResult {
-                    result,
-                    planning_mode: "rust_registered_candidate",
-                    split_part_count: None,
-                });
-            }
-            last_result = Some(result);
-        }
-    }
-
-    let mut result = last_result.unwrap_or_else(|| {
-        empty_requirement_result(box_depths_um, endpoint_insets_um, fixed_endpoint_inset)
-    });
-
-    let Some(split) = split_fallback else {
-        return Ok(RegisteredRequirementRequestsResult {
-            result,
-            planning_mode: "none",
-            split_part_count: None,
-        });
-    };
-    // The split needs at least two legal chunks; otherwise there is nothing to try
-    // (the candidates' failure stands).
-    let splittable = split.requested_extra_length_um.is_finite()
-        && split.requested_extra_length_um > 0.0
-        && split.min_insertable_extra_um.is_finite()
-        && split.min_insertable_extra_um > 0.0
-        && split.max_parts >= 2
-        && split
-            .max_parts
-            .min((split.requested_extra_length_um / split.min_insertable_extra_um) as usize)
-            >= 2;
-    if !splittable {
-        return Ok(RegisteredRequirementRequestsResult {
-            result,
-            planning_mode: "none",
-            split_part_count: None,
-        });
-    }
-    let split_result = plan_registered_geometry_split_request(
-        split.geometry_index,
-        split.requested_extra_length_um,
-        split.min_insertable_extra_um,
-        split.max_parts,
+    let planning = RegisteredPlanning {
         registered_geometries,
         registered_open_cells,
         registered_open_indices,
@@ -651,39 +894,44 @@ pub fn plan_registered_geometry_requirement_requests(
         clearance_radius_cells,
         side_policy,
         mode,
+    };
+    let candidate_count = candidate_geometry_indices.len();
+    planning.validate_requests(
+        candidate_geometry_indices,
+        candidate_requested_extra_lengths_um,
+        split_fallback.is_some(),
     )?;
-    // The split's candidate indices are its part counts (2..); they follow the
-    // candidates, re-indexed from `candidate_count`.
-    let split_part_count = split_result.selected_candidate_index;
-    result
-        .planner_profile_total
-        .add_totals(&split_result.planner_profile_total);
-    result
-        .wrapper_profile_total
-        .add(&split_result.wrapper_profile_total);
-    result
-        .attempted_endpoint_insets_um
-        .extend(split_result.attempted_endpoint_insets_um.iter().copied());
-    for mut candidate in split_result.candidate_results {
-        candidate.candidate_index = candidate_count + candidate.candidate_index - 2;
-        result.candidate_results.push(candidate);
-    }
-    match split_part_count {
-        Some(part_count) => {
-            result.selected_candidate_index = Some(candidate_count + part_count - 2);
-            result.endpoint_inset_um = split_result.endpoint_inset_um;
-            Ok(RegisteredRequirementRequestsResult {
+    let unplanned = |result| RegisteredRequirementRequestsResult {
+        result,
+        planning_mode: "none",
+        split_part_count: None,
+    };
+    let result = match planning.first_planning_candidate(
+        candidate_geometry_indices,
+        candidate_requested_extra_lengths_um,
+    )? {
+        Some(result) if result.selected_candidate_index.is_some() => {
+            return Ok(RegisteredRequirementRequestsResult {
                 result,
-                planning_mode: "rust_registered_split_route_runs",
-                split_part_count: Some(part_count),
-            })
+                planning_mode: "rust_registered_candidate",
+                split_part_count: None,
+            });
         }
-        None => Ok(RegisteredRequirementRequestsResult {
-            result,
-            planning_mode: "none",
-            split_part_count: None,
-        }),
-    }
+        Some(result) => result,
+        None => planning.empty_result(),
+    };
+    // The split needs at least two legal chunks; otherwise there is nothing to try
+    // (the candidates' failure stands).
+    let Some(split) = split_fallback.filter(SplitFallbackRequest::is_splittable) else {
+        return Ok(unplanned(result));
+    };
+    let split_result = planning.split_request(
+        split.geometry_index,
+        split.requested_extra_length_um,
+        split.min_insertable_extra_um,
+        split.max_parts,
+    )?;
+    Ok(with_split_result(result, split_result, candidate_count))
 }
 
 /// The per-candidate form: one requested extra length for every edge of a
@@ -1043,43 +1291,7 @@ pub fn plan_registered_geometry_final_requests(
     side_policy: AutoMeanderSidePolicy,
     mode: MeanderPlanningMode,
 ) -> Result<RegisteredFinalPlanningResult, String> {
-    if geometry_indices.len() != requested_extra_lengths_um.len() {
-        return Err("geometry and requested length inputs must have matching lengths".into());
-    }
-    if geometry_indices.is_empty() {
-        return Ok(RegisteredFinalPlanningResult {
-            result: RegisteredRequirementResult {
-                selected_candidate_index: Some(0),
-                candidate_results: vec![RegisteredRequirementCandidateResult {
-                    candidate_index: 0,
-                    plans: Vec::new(),
-                    candidate_runs: 0,
-                    candidate_intervals: 0,
-                    rejected_box_blocked: 0,
-                    rejected_planning_failed: 0,
-                    rejected_exact_length_mismatch: 0,
-                    rejected_too_short: 0,
-                    planner_profile_total: MeanderPlanningProfileTotals::default(),
-                    wrapper_profile_total: MeanderWrapperProfileTotals::default(),
-                    failed_reason: None,
-                    failed_edge_index: None,
-                }],
-                planner_profile_total: MeanderPlanningProfileTotals::default(),
-                wrapper_profile_total: MeanderWrapperProfileTotals::default(),
-                endpoint_inset_um: endpoint_insets_um.first().copied().unwrap_or(0.0),
-                attempted_endpoint_insets_um: Vec::new(),
-                box_depths_um: box_depths_um.to_vec(),
-                endpoint_insets_um: endpoint_insets_um.to_vec(),
-                fixed_endpoint_inset,
-            },
-            planning_mode: "none",
-            plan_input_indices: Vec::new(),
-        });
-    }
-
-    let sequence_result = plan_registered_geometry_request_sequence(
-        geometry_indices,
-        requested_extra_lengths_um,
+    let planning = RegisteredPlanning {
         registered_geometries,
         registered_open_cells,
         registered_open_indices,
@@ -1098,7 +1310,24 @@ pub fn plan_registered_geometry_final_requests(
         clearance_radius_cells,
         side_policy,
         mode,
-    )?;
+    };
+    if geometry_indices.len() != requested_extra_lengths_um.len() {
+        return Err("geometry and requested length inputs must have matching lengths".into());
+    }
+    if geometry_indices.is_empty() {
+        return Ok(RegisteredFinalPlanningResult {
+            result: RegisteredRequirementResult {
+                selected_candidate_index: Some(0),
+                candidate_results: vec![RegisteredRequirementCandidateResult::empty()],
+                ..planning.empty_result()
+            },
+            planning_mode: "none",
+            plan_input_indices: Vec::new(),
+        });
+    }
+
+    let sequence_result =
+        planning.request_sequence(geometry_indices, requested_extra_lengths_um)?;
     if sequence_result.selected_candidate_index.is_some() {
         return Ok(RegisteredFinalPlanningResult {
             result: sequence_result,
@@ -1107,145 +1336,26 @@ pub fn plan_registered_geometry_final_requests(
         });
     }
 
-    let mut aggregate_candidate = RegisteredRequirementCandidateResult {
-        candidate_index: 0,
-        plans: Vec::new(),
-        candidate_runs: 0,
-        candidate_intervals: 0,
-        rejected_box_blocked: 0,
-        rejected_planning_failed: 0,
-        rejected_exact_length_mismatch: 0,
-        rejected_too_short: 0,
-        planner_profile_total: MeanderPlanningProfileTotals::default(),
-        wrapper_profile_total: MeanderWrapperProfileTotals::default(),
-        failed_reason: None,
-        failed_edge_index: None,
-    };
-    let mut aggregate_planner_profile = MeanderPlanningProfileTotals::default();
-    let mut aggregate_wrapper_profile = MeanderWrapperProfileTotals::default();
-    let mut plan_input_indices = Vec::new();
+    let mut aggregate = PerEdgeAggregate::new();
     let mut planning_mode = "rust_registered_per_edge_fallback";
-    let mut attempted_endpoint_insets_um = Vec::new();
-
     for (input_index, (geometry_index, requested_extra_length_um)) in geometry_indices
         .iter()
         .zip(requested_extra_lengths_um.iter())
         .enumerate()
     {
-        let direct_result = plan_registered_geometry_request_sequence(
-            &[*geometry_index],
-            &[*requested_extra_length_um],
-            registered_geometries,
-            registered_open_cells,
-            registered_open_indices,
-            base_prefix,
-            reserved_index,
-            grid,
-            grid_width,
-            grid_height,
-            box_depths_um,
-            endpoint_insets_um,
-            fixed_endpoint_inset,
-            effective_radius_um,
-            min_straight_um,
-            max_meander_height_um,
-            min_segment_length_um,
-            clearance_radius_cells,
-            side_policy,
-            mode,
-        )?;
-        aggregate_planner_profile.add_totals(&direct_result.planner_profile_total);
-        aggregate_wrapper_profile.add(&direct_result.wrapper_profile_total);
-        attempted_endpoint_insets_um
-            .extend(direct_result.attempted_endpoint_insets_um.iter().copied());
-        if let Some(candidate) = direct_result.selected_candidate_index.and_then(|selected| {
-            direct_result
-                .candidate_results
-                .iter()
-                .find(|c| c.candidate_index == selected)
-        }) {
-            aggregate_candidate.candidate_runs += candidate.candidate_runs;
-            aggregate_candidate.candidate_intervals += candidate.candidate_intervals;
-            aggregate_candidate.rejected_box_blocked += candidate.rejected_box_blocked;
-            aggregate_candidate.rejected_planning_failed += candidate.rejected_planning_failed;
-            aggregate_candidate.rejected_exact_length_mismatch +=
-                candidate.rejected_exact_length_mismatch;
-            aggregate_candidate.rejected_too_short += candidate.rejected_too_short;
-            aggregate_candidate
-                .planner_profile_total
-                .add_totals(&candidate.planner_profile_total);
-            aggregate_candidate
-                .wrapper_profile_total
-                .add(&candidate.wrapper_profile_total);
-            for plan in &candidate.plans {
-                aggregate_candidate
-                    .plans
-                    .push(RegisteredRequirementEdgePlan {
-                        plan: plan.plan.clone(),
-                        endpoint_inset_um: plan.endpoint_inset_um,
-                    });
-                plan_input_indices.push(input_index);
-            }
+        let direct_result =
+            planning.request_sequence(&[*geometry_index], &[*requested_extra_length_um])?;
+        if aggregate.take_selected(&direct_result, input_index) {
             continue;
         }
-
-        let split_result = plan_registered_geometry_split_request(
+        let split_result = planning.split_request(
             *geometry_index,
             *requested_extra_length_um,
             min_insertable_extra_um,
             max_split_parts,
-            registered_geometries,
-            registered_open_cells,
-            registered_open_indices,
-            base_prefix,
-            reserved_index,
-            grid,
-            grid_width,
-            grid_height,
-            box_depths_um,
-            endpoint_insets_um,
-            fixed_endpoint_inset,
-            effective_radius_um,
-            min_straight_um,
-            max_meander_height_um,
-            min_segment_length_um,
-            clearance_radius_cells,
-            side_policy,
-            mode,
         )?;
-        aggregate_planner_profile.add_totals(&split_result.planner_profile_total);
-        aggregate_wrapper_profile.add(&split_result.wrapper_profile_total);
-        attempted_endpoint_insets_um
-            .extend(split_result.attempted_endpoint_insets_um.iter().copied());
-        if let Some(candidate) = split_result.selected_candidate_index.and_then(|selected| {
-            split_result
-                .candidate_results
-                .iter()
-                .find(|c| c.candidate_index == selected)
-        }) {
+        if aggregate.take_selected(&split_result, input_index) {
             planning_mode = "rust_registered_split_route_runs";
-            aggregate_candidate.candidate_runs += candidate.candidate_runs;
-            aggregate_candidate.candidate_intervals += candidate.candidate_intervals;
-            aggregate_candidate.rejected_box_blocked += candidate.rejected_box_blocked;
-            aggregate_candidate.rejected_planning_failed += candidate.rejected_planning_failed;
-            aggregate_candidate.rejected_exact_length_mismatch +=
-                candidate.rejected_exact_length_mismatch;
-            aggregate_candidate.rejected_too_short += candidate.rejected_too_short;
-            aggregate_candidate
-                .planner_profile_total
-                .add_totals(&candidate.planner_profile_total);
-            aggregate_candidate
-                .wrapper_profile_total
-                .add(&candidate.wrapper_profile_total);
-            for plan in &candidate.plans {
-                aggregate_candidate
-                    .plans
-                    .push(RegisteredRequirementEdgePlan {
-                        plan: plan.plan.clone(),
-                        endpoint_inset_um: plan.endpoint_inset_um,
-                    });
-                plan_input_indices.push(input_index);
-            }
             continue;
         }
 
@@ -1260,26 +1370,23 @@ pub fn plan_registered_geometry_final_requests(
                     .and_then(|candidate| candidate.failed_reason.clone())
             })
             .unwrap_or_else(|| "no exact final aggregate meander candidate found".to_string());
-        aggregate_candidate.failed_reason = Some(failed_reason);
-        aggregate_candidate.failed_edge_index = Some(input_index);
+        aggregate.candidate.failed_reason = Some(failed_reason);
+        aggregate.candidate.failed_edge_index = Some(input_index);
         break;
     }
 
-    let selected_candidate_index = aggregate_candidate.failed_reason.is_none().then_some(0);
+    let selected_candidate_index = aggregate.candidate.failed_reason.is_none().then_some(0);
     Ok(RegisteredFinalPlanningResult {
         result: RegisteredRequirementResult {
             selected_candidate_index,
-            candidate_results: vec![aggregate_candidate],
-            planner_profile_total: aggregate_planner_profile,
-            wrapper_profile_total: aggregate_wrapper_profile,
-            endpoint_inset_um: endpoint_insets_um.first().copied().unwrap_or(0.0),
-            attempted_endpoint_insets_um,
-            box_depths_um: box_depths_um.to_vec(),
-            endpoint_insets_um: endpoint_insets_um.to_vec(),
-            fixed_endpoint_inset,
+            candidate_results: vec![aggregate.candidate],
+            planner_profile_total: aggregate.planner_profile,
+            wrapper_profile_total: aggregate.wrapper_profile,
+            attempted_endpoint_insets_um: aggregate.attempted_endpoint_insets_um,
+            ..planning.empty_result()
         },
         planning_mode,
-        plan_input_indices,
+        plan_input_indices: aggregate.plan_input_indices,
     })
 }
 
