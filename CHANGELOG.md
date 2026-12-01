@@ -873,6 +873,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   `format_path_length_acceptance_failure` (compared with its previous
   version on 30,000 random summaries, error cases included) and
   `report_and_open_debug_svgs`.
+- Two functions of the verification are under the complexity limit
+  (`ruff_C901` 14 to 12): `_verify_route_obstacle_overlaps` of the
+  photonic verification (the illegal residue of a layer and the overlap
+  per route are functions of their own; the 34 verifier tests pass) and
+  `_component_placement_issues` of the crossing report (the name and
+  bounding box of a matched component and its rotation are checked by two
+  functions; compared with the previous version on 40,000 random sets of
+  crossings and components).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

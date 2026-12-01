@@ -3,7 +3,7 @@
   "names_only_tests_use": 3,
   "private_imports": 0,
   "python_exceptions": 1,
-  "ruff_C901": 14,
+  "ruff_C901": 12,
   "rust_exceptions": 32,
   "rust_fields_without_use": 0,
   "rust_missing_docs": 0,

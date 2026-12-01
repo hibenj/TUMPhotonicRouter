@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple
 
@@ -750,6 +750,80 @@ class _LegalOverlaps(NamedTuple):
         return self.by_layer.get(layer, self.by_key)
 
 
+def _illegal_layer_residue(
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    layer: Layer,
+    obstacles: _ObstacleSources,
+    legal: _LegalOverlaps,
+) -> kdb.Region | None:
+    """What all routes together cover of an obstacle layer outside the legal overlaps.
+
+    None when the layer is the route layer of the routed layout itself, has
+    no obstacle or leaves no such area.
+    """
+    source_component = obstacles.obstacle_component
+    if source_component is None:
+        if layer == obstacles.route_layer:
+            return None
+        source_component = obstacles.routed_layout
+    obstacle_region = _component_layer_region(source_component, layer)
+    if obstacle_region.is_empty():
+        return None
+    # Performance pass 2026-09-03 (P5): one boolean per layer over the
+    # union of all routes decides whether ANY illegal overlap exists;
+    # the per-route booleans against the whole obstacle layer (223
+    # routes x 7 layers x ~10 ms on multiportmmi_16x16 = 17 s of a 66 s
+    # run) then only run for routes that touch that residue. Issues are
+    # identical: the per-route computation below is unchanged.
+    all_routes_region = kdb.Region()
+    for route_region in route_regions_by_key.values():
+        all_routes_region.insert(route_region)
+    residue = (all_routes_region & obstacle_region) - legal.everywhere
+    return None if residue.is_empty() else residue
+
+
+def _route_overlaps_with_residue(
+    residue: kdb.Region,
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    per_key_regions: Mapping[RouteKey, kdb.Region] | None,
+) -> Iterator[tuple[RouteKey, kdb.Region]]:
+    """Per route, what it covers of `residue` outside its own legal regions, when not empty."""
+    # Performance pass 2026-09-25 (Milestone 2): route & residue equals
+    # route & candidates when candidates holds every residue polygon
+    # whose bounding box overlaps or touches the route's bounding box,
+    # because a polygon whose bounding box is disjoint from the
+    # route's contributes nothing to the intersection; the issue below
+    # is built from the emptiness, area and bounding box of the
+    # result, all properties of the point set. The index's coverage is
+    # conservative -- a polygon sits in every cell its bounding box
+    # covers, and a query returns every cell the route's bounding box
+    # covers -- so a polygon whose bounding box meets the query box is
+    # always among the candidates.
+    residue_polygons = list(residue.each())
+    residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
+    for key, route_region in route_regions_by_key.items():
+        candidate_indices = residue_index.candidates(route_region.bbox())
+        if not candidate_indices:
+            continue
+        candidates_region = kdb.Region()
+        for candidate_index in candidate_indices:
+            candidates_region.insert(residue_polygons[candidate_index])
+        touching = route_region & candidates_region
+        if touching.is_empty():
+            continue
+        # (route & obstacle) - (legal_global | per_key) equals
+        # (route & residue) - per_key, because residue already excludes
+        # legal_global and the route is part of all_routes_region; the
+        # residue is tiny while the obstacle layer is the whole chip
+        # (2026-09-07: 916 grid-mode routes on multiportmmi_32x32 spent
+        # 16 s here).
+        overlap = touching
+        if per_key_regions is not None:
+            overlap = touching - per_key_regions.get(key, kdb.Region())
+        if not overlap.is_empty():
+            yield key, overlap
+
+
 def _verify_route_obstacle_overlaps(
     issues: list[PhotonicVerificationIssue],
     route_regions_by_key: dict[RouteKey, kdb.Region],
@@ -766,61 +840,12 @@ def _verify_route_obstacle_overlaps(
     """
     overlap_count = 0
     for layer in obstacles.obstacle_layers:
-        source_component = obstacles.obstacle_component
-        if source_component is None:
-            if layer == obstacles.route_layer:
-                continue
-            source_component = obstacles.routed_layout
-        obstacle_region = _component_layer_region(source_component, layer)
-        if obstacle_region.is_empty():
+        residue = _illegal_layer_residue(route_regions_by_key, layer, obstacles, legal)
+        if residue is None:
             continue
-        # Performance pass 2026-09-03 (P5): one boolean per layer over the
-        # union of all routes decides whether ANY illegal overlap exists;
-        # the per-route booleans against the whole obstacle layer (223
-        # routes x 7 layers x ~10 ms on multiportmmi_16x16 = 17 s of a 66 s
-        # run) then only run for routes that touch that residue. Issues are
-        # identical: the per-route computation below is unchanged.
-        all_routes_region = kdb.Region()
-        for route_region in route_regions_by_key.values():
-            all_routes_region.insert(route_region)
-        residue = (all_routes_region & obstacle_region) - legal.everywhere
-        if residue.is_empty():
-            continue
-        # Performance pass 2026-09-25 (Milestone 2): route & residue equals
-        # route & candidates when candidates holds every residue polygon
-        # whose bounding box overlaps or touches the route's bounding box,
-        # because a polygon whose bounding box is disjoint from the
-        # route's contributes nothing to the intersection; the issue below
-        # is built from the emptiness, area and bounding box of the
-        # result, all properties of the point set. The index's coverage is
-        # conservative -- a polygon sits in every cell its bounding box
-        # covers, and a query returns every cell the route's bounding box
-        # covers -- so a polygon whose bounding box meets the query box is
-        # always among the candidates.
-        residue_polygons = list(residue.each())
-        residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
-        for key, route_region in route_regions_by_key.items():
-            candidate_indices = residue_index.candidates(route_region.bbox())
-            if not candidate_indices:
-                continue
-            candidates_region = kdb.Region()
-            for candidate_index in candidate_indices:
-                candidates_region.insert(residue_polygons[candidate_index])
-            touching = route_region & candidates_region
-            if touching.is_empty():
-                continue
-            per_key_regions = legal.of_layer(layer)
-            # (route & obstacle) - (legal_global | per_key) equals
-            # (route & residue) - per_key, because residue already excludes
-            # legal_global and the route is part of all_routes_region; the
-            # residue is tiny while the obstacle layer is the whole chip
-            # (2026-09-07: 916 grid-mode routes on multiportmmi_32x32 spent
-            # 16 s here).
-            overlap = touching
-            if per_key_regions is not None:
-                overlap = touching - per_key_regions.get(key, kdb.Region())
-            if overlap.is_empty():
-                continue
+        for key, overlap in _route_overlaps_with_residue(
+            residue, route_regions_by_key, legal.of_layer(layer)
+        ):
             overlap_area_um2 = _region_area_um2(overlap, dbu)
             if overlap_area_um2 <= float(min_overlap_area_um2):
                 continue
