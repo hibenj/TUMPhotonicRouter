@@ -645,6 +645,10 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     mixed case hands its target side and its source side to a function
     each over `AxisAlignedRunKind::{of_segment, holds, angle_towards}`
     (`rust_too_many_lines` 18 to 17).
+  - `search/grid_dijkstra.rs`: `run_dijkstra` keeps its storage and open
+    set in a `Frontier` that tells a superseded heap entry and expands a
+    state; the diagnostics the oracle never reads are a record built once
+    per search instead of once per move (`rust_too_many_lines` 17 to 16).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
