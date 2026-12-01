@@ -692,6 +692,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     Each correction is a record of its inputs (`EndpointCorrection`,
     `SegmentCorrection`) and a function per stage (`rust_too_many_lines`
     10 to 8).
+  - `engine/search_calls.rs`: `search_and_commit` (479 lines) is its
+    stages by name (`search_setup`, `collision_crossing_attempt`,
+    `commit_simple_probe`, `commit_crossing_route`, `ordinary_search`,
+    `commit_ordinary_route`) over a `SearchSetup`; the bookkeeping after a
+    commit, written out three times, is `finish_committed_route`, and the
+    four time accumulators are `StageTimings`.
+    `try_route_with_collision_crossings` (253 lines) hands its partners,
+    its two trace blocks and its validation to a function each
+    (`rust_too_many_lines` 8 to 6).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
