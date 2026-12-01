@@ -1,3 +1,7 @@
+//! The geometry of crossings: distances and segment intersections on the
+//! grid and in um, and the crossing-legality predicate with its rule,
+//! candidate and verdict.
+
 use crate::primitives::DIRECTIONS;
 
 pub(crate) fn point_to_segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -395,6 +399,8 @@ pub enum MarginSide {
 }
 
 impl MarginSide {
+    /// The side as the verdict reasons spell it: `route_before`,
+    /// `route_after` or `partner`.
     pub fn name(self) -> &'static str {
         match self {
             MarginSide::RouteBefore => "route_before",
@@ -417,6 +423,8 @@ pub enum CrossingNeighbour {
 }
 
 impl CrossingNeighbour {
+    /// The neighbour as the verdict reasons spell it: `same_route` or
+    /// `registered`.
     pub fn name(self) -> &'static str {
         match self {
             CrossingNeighbour::SameRoute => "same_route",
@@ -431,11 +439,20 @@ impl CrossingNeighbour {
 /// `NotPerpendicular` whatever its margins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CrossingVerdict {
+    /// Every test passed.
     Legal,
+    /// The two directions do not meet at a right angle.
     NotPerpendicular,
+    /// A straight run is shorter than the rule requires.
     MarginShort {
+        /// Which run fell short.
         side: MarginSide,
+        /// Its length in cells; for the partner the shorter of its two
+        /// sides.
         have_cells: f64,
+        /// The length the rule requires there in cells:
+        /// `required_after_cells` after the crossing on the route,
+        /// `required_margin_cells` otherwise.
         need_cells: f64,
     },
     /// The candidate's reservation window shares a cell with another
@@ -443,15 +460,23 @@ pub enum CrossingVerdict {
     /// of the two centres in cells, `need_cells` the rule's
     /// `required_spacing_cells`.
     TooClose {
+        /// Whose crossing element the window overlaps.
         other: CrossingNeighbour,
+        /// Chebyshev distance of the two centres in cells.
         have_cells: f64,
+        /// The rule's `required_spacing_cells`.
         need_cells: f64,
     },
+    /// A net other than the two crossing nets has cells under the crossing
+    /// element's footprint.
     FootprintBlocked,
+    /// No `CrossingEvent` is registered for the crossing although the
+    /// caller requires one.
     MissingEvent,
 }
 
 impl CrossingVerdict {
+    /// True for `Legal` only.
     pub fn is_legal(&self) -> bool {
         matches!(self, CrossingVerdict::Legal)
     }
@@ -489,6 +514,7 @@ impl CrossingVerdict {
         }
     }
 
+    /// The side of a `MarginShort` verdict, `None` for every other verdict.
     pub fn margin_side(&self) -> Option<MarginSide> {
         match self {
             CrossingVerdict::MarginShort { side, .. } => Some(*side),
@@ -496,6 +522,8 @@ impl CrossingVerdict {
         }
     }
 
+    /// The neighbour of a `TooClose` verdict, `None` for every other
+    /// verdict.
     pub fn too_close_other(&self) -> Option<CrossingNeighbour> {
         match self {
             CrossingVerdict::TooClose { other, .. } => Some(*other),
@@ -529,15 +557,24 @@ impl CrossingVerdict {
 /// cells of committed crossings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrossingLegalityRule {
+    /// Half the side of the crossing element's footprint in cells; the
+    /// router takes it from the crossing configuration. Negative counts as
+    /// 0.
     pub half_size_cells: i32,
+    /// Straight run-out in cells that pays for a bend arm counted as
+    /// straight; the router uses the primitive bend radius. Negative counts
+    /// as 0.
     pub bend_runout_cells: i32,
 }
 
 impl CrossingLegalityRule {
+    /// Straight cells required on the route before the crossing and on both
+    /// sides of the partner: `half_size + bend_runout`.
     pub fn required_margin_cells(&self) -> i32 {
         self.half_size_cells.max(0) + self.bend_runout_cells.max(0)
     }
 
+    /// Pure straight cells the route owes after the crossing: `half_size`.
     pub fn required_after_cells(&self) -> i32 {
         self.half_size_cells.max(0)
     }
@@ -624,16 +661,33 @@ pub(crate) fn nearest_crossing_neighbour(
 /// commit, when no event can exist yet).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrossingCandidate {
+    /// Direction of the route at the crossing, any scale.
     pub route_direction: (f64, f64),
+    /// Direction of the partner at the crossing, any scale.
     pub partner_direction: (f64, f64),
+    /// Straight run of the route before the crossing, in cells.
     pub route_before_cells: f64,
+    /// Straight run of the route after the crossing, in cells.
     pub route_after_cells: f64,
+    /// Straight run of the partner before the crossing along its own
+    /// direction, in cells.
     pub partner_before_cells: f64,
+    /// Straight run of the partner after the crossing along its own
+    /// direction, in cells.
     pub partner_after_cells: f64,
+    /// Centre of the crossing in grid coordinates.
     pub point: (f64, f64),
+    /// Centre of the neighbouring crossing of the same route the candidate
+    /// is judged against, in grid coordinates; `None` when there is none.
     pub nearest_same_route: Option<(f64, f64)>,
+    /// Centre of the neighbouring registered crossing the candidate is
+    /// judged against, in grid coordinates; `None` when there is none.
     pub nearest_registered: Option<(f64, f64)>,
+    /// True when a net other than the two crossing nets has cells under the
+    /// crossing element's footprint.
     pub footprint_blocked: bool,
+    /// Whether a `CrossingEvent` is registered for the crossing; `None`
+    /// before commit, which skips the test.
     pub event_registered: Option<bool>,
 }
 

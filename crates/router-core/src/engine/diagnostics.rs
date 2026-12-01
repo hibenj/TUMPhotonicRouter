@@ -1,3 +1,7 @@
+//! Trace and timing helpers of the engine: bounding boxes and cell samples
+//! for messages, the repair trace, the batch timers and the crossing
+//! mismatch dump.
+
 use std::time::Instant;
 
 use crate::search::state::RouteResult;
@@ -108,14 +112,17 @@ pub(crate) fn trace_budget_str(budget: Option<u64>) -> String {
     }
 }
 
+/// Microseconds as seconds.
 pub fn native_batch_seconds(us: u128) -> f64 {
     us as f64 / 1_000_000.0
 }
 
+/// The start of a timed section: now when `enabled`, `None` otherwise.
 pub fn native_batch_timer(enabled: bool) -> Option<Instant> {
     enabled.then(Instant::now)
 }
 
+/// Microseconds since `start`; 0 for `None` (timing off).
 pub fn native_batch_elapsed_us(start: Option<Instant>) -> u128 {
     start.map_or(0, |start| start.elapsed().as_micros())
 }

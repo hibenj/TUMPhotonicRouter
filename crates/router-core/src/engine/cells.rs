@@ -1,3 +1,7 @@
+//! Cell-set helpers of the engine: packing cells into keys, port footprints
+//! and clearance-exempt cells, the inflated cells a route commits, and the
+//! cell sets a meander registration builds.
+
 use std::time::Instant;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -9,6 +13,7 @@ use crate::static_obstacle_builder::{physical_to_grid, StaticGridSpec};
 use crate::engine::*;
 use crate::search::state::State;
 
+/// The cells as a set of packed cell keys; duplicates collapse.
 pub fn pack_cells(cells: &[(i32, i32)]) -> FxHashSet<CellKey> {
     cells.iter().map(|(x, y)| pack_xy(*x, *y)).collect()
 }
@@ -220,6 +225,9 @@ where
     (route_cell_sets, route_cell_refcounts, unique_route_cells)
 }
 
+/// For each registered route the cells its own meanders may use: those no
+/// other route holds (a count of 1 in `route_cell_refcounts`) that are not
+/// base static cells. Returns the sets and their sizes.
 pub fn build_registered_open_sets(
     route_cell_sets: Vec<FxHashSet<CellKey>>,
     route_cell_refcounts: &FxHashMap<CellKey, u32>,
@@ -245,6 +253,8 @@ pub fn build_registered_open_sets(
     (registered_open_sets, open_counts)
 }
 
+/// One `SparseCellIndex` per open-cell set, built against the base
+/// occupancy prefix.
 pub fn build_registered_open_indices(
     base_prefix: &DenseOccupancyPrefix,
     registered_open_sets: &[FxHashSet<CellKey>],
@@ -255,6 +265,9 @@ pub fn build_registered_open_indices(
         .collect()
 }
 
+/// Every cell within `radius_cells` of one of `cells` on both axes, clipped
+/// to the `width` x `height` grid, each listed once. A radius <= 0 returns
+/// the in-grid cells as given.
 pub fn inflate_route_cells(
     cells: &[(i32, i32)],
     radius_cells: i32,

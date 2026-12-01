@@ -10,6 +10,9 @@ pub fn export_route_svg(obstacle_map: &ObstacleMap, route_result: &RouteResult) 
     export_route_svg_with_port_open_cells(obstacle_map, route_result, None)
 }
 
+/// Like [`export_route_svg`], and also marks the in-bounds
+/// `port_open_cells` in translucent red (SVG class `port-access`). `None`
+/// marks no cell.
 pub fn export_route_svg_with_port_open_cells(
     obstacle_map: &ObstacleMap,
     route_result: &RouteResult,

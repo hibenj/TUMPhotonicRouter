@@ -23,33 +23,88 @@ pub struct AStarConfig {
     /// inside this module). Cloned in from the router's `RouterConfig` when
     /// this `AStarConfig` is built.
     pub diagnostics: crate::config::KernelDiagnostics,
+    /// Most open-set pops one search attempt (one routing window or the
+    /// full grid) may make before it gives up.
     pub max_iterations: usize,
+    /// Factor on a primitive's `bend_cost` in the step cost; the length
+    /// term, in micrometers, has weight 1.
     pub bend_weight: f64,
+    /// How far from the target cell, in cells along each axis, the route
+    /// may end. 0 means on the target cell; a negative value makes every
+    /// search fail.
     pub target_tolerance_cells: i32,
+    /// When true the route must arrive with the target's heading; when
+    /// false any heading is accepted. Not read when
+    /// `allowed_target_angles_mask` is set.
     pub require_target_angle: bool,
+    /// Accepted arrival headings as a bit mask (bit `i` set = heading `i`).
+    /// `None` leaves the choice to `require_target_angle`; 0 makes every
+    /// search fail.
     pub allowed_target_angles_mask: Option<u8>,
+    /// Search inside a window around source and target instead of the whole
+    /// grid.
     pub use_routing_window: bool,
+    /// Smallest margin, in cells, the window keeps around the bounding box
+    /// of source and target on every side. Negative counts as 0.
     pub routing_window_min_margin_cells: i32,
+    /// Window margin as a fraction of the source-to-target span along each
+    /// axis. Negative counts as 0.
     pub routing_window_scale: f64,
+    /// Number of enlarged windows tried after the first one fails; 0 tries
+    /// only the first window.
     pub routing_window_max_expansions: u32,
+    /// After every window has failed, search the whole grid once more.
     pub routing_window_fallback_full_grid: bool,
+    /// Growth of the scaled margin per expansion: expansion `k` multiplies
+    /// it by `1 + k * routing_window_growth`. Negative counts as 0.
     pub routing_window_growth: f64,
+    /// Most states (window cells times 8 headings) one attempt may
+    /// allocate; an attempt on a larger window fails without searching.
     pub max_dense_states: usize,
+    /// Most cells a window may have for its dense obstacle grid; an attempt
+    /// on a larger window fails without searching.
     pub max_dense_obstacle_cells: usize,
+    /// Allow the simple-route shortcut (a straight, L- or Z-shaped route
+    /// tried without a search); when false it yields no candidate.
     pub enable_simple_routes: bool,
+    /// Largest offset, in cells to either side, that the simple-route
+    /// candidates try.
     pub simple_route_max_offset_cells: i32,
+    /// Shortest leg of a simple route, in cells. Raised to the bend radius,
+    /// plus one cell when `require_terminal_straights` is set.
     pub simple_route_min_leg_len_cells: i32,
+    /// Leave the committed routes of other nets out of the search grid, so
+    /// that only static obstacles block.
     pub ignore_dynamic_obstacles: bool,
+    /// Factor on the rip-up history cost summed over a move's footprint; 0
+    /// or less turns the term off.
     pub history_weight: f64,
+    /// Factor on the map's congestion cost summed over a move's footprint;
+    /// 0 or less turns the term off.
     pub long_straight_congestion_weight: f64,
+    /// Factor on the number of blocked cells beside a straight move, within
+    /// `proactive_congestion_radius_cells`; 0 turns the term off.
     pub proactive_congestion_weight: f64,
+    /// Width, in cells, of the band on each side of a straight move that is
+    /// scanned for blocked cells; 0 turns the term off.
     pub proactive_congestion_radius_cells: i32,
+    /// Measure the `*_time_us` fields of `RouteSearchStats`; when false
+    /// they stay 0, except `dense_grid_build_time_us`.
     pub collect_detailed_timing: bool,
+    /// Use an open set that keeps one entry per state and lowers its key,
+    /// instead of a binary heap that holds duplicate entries.
     pub use_indexed_heap: bool,
+    /// Order in which the primitives of a state are tried.
     pub primitive_ordering: PrimitiveOrdering,
+    /// The cost-to-target estimate the search uses.
     pub heuristic_mode: HeuristicMode,
+    /// Which of two open entries with equal f-score is expanded first.
     pub heap_tie_breaker: HeapTieBreaker,
+    /// When true the move leaving the source and the move arriving at the
+    /// target must both be straights.
     pub require_terminal_straights: bool,
+    /// Wall-clock limit of one search attempt in milliseconds, checked
+    /// every `SEARCH_TIMEOUT_CHECK_INTERVAL` iterations; 0 means no limit.
     pub max_search_time_ms: u64,
     // Caps the TOTAL expanded states of one windowed search call -- every
     // routing-window attempt (`routing_window_max_expansions`) plus the
@@ -64,6 +119,9 @@ pub struct AStarConfig {
     // `None`. See
     // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
     // Milestone 5.
+    /// Cap on the expanded states of one search call, summed over all
+    /// window attempts and the full-grid fallback. `None` means no such
+    /// cap.
     pub total_expansion_budget: Option<u64>,
 }
 
@@ -120,30 +178,72 @@ impl Default for AStarConfig {
 /// binding's default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AStarParams {
+    /// Most open-set pops one search attempt may make.
     pub max_iterations: usize,
+    /// Factor on a primitive's `bend_cost` in the step cost.
     pub bend_weight: f64,
+    /// How far from the target cell, in cells along each axis, a route may
+    /// end; 0 means on the target cell.
     pub target_tolerance_cells: i32,
+    /// Whether the route must arrive with the target's heading. Not read
+    /// when `allowed_target_angles` is given.
     pub require_target_angle: bool,
+    /// Accepted arrival headings as heading indices 0..=7. `None` leaves
+    /// the choice to `require_target_angle`; an empty list or an entry
+    /// above 7 is a configuration error.
     pub allowed_target_angles: Option<Vec<u8>>,
+    /// Search inside a window around source and target instead of the whole
+    /// grid.
     pub use_routing_window: bool,
+    /// Smallest window margin around source and target, in cells.
     pub routing_window_min_margin_cells: i32,
+    /// Window margin as a fraction of the source-to-target span along each
+    /// axis.
     pub routing_window_scale: f64,
+    /// Number of enlarged windows tried after the first one fails; 0 tries
+    /// only the first window.
     pub routing_window_max_expansions: u32,
+    /// After every window has failed, search the whole grid once more.
     pub routing_window_fallback_full_grid: bool,
+    /// Growth of the scaled margin per expansion: expansion `k` multiplies
+    /// it by `1 + k * routing_window_growth`.
     pub routing_window_growth: f64,
+    /// Most cells a window may have for its dense obstacle grid.
     pub max_dense_obstacle_cells: usize,
+    /// Allow the simple-route shortcut (straight, L- or Z-shaped route).
     pub enable_simple_routes: bool,
+    /// Largest offset, in cells to either side, that the simple-route
+    /// candidates try.
     pub simple_route_max_offset_cells: i32,
+    /// Shortest leg of a simple route, in cells.
     pub simple_route_min_leg_len_cells: i32,
+    /// Leave the committed routes of other nets out of the search grid.
     pub ignore_dynamic_obstacles: bool,
+    /// Factor on the rip-up history cost of a move's footprint; 0 turns the
+    /// term off.
     pub history_weight: f64,
+    /// Factor on the number of blocked cells beside a straight move; 0
+    /// turns the term off. Must be finite and not negative.
     pub proactive_congestion_weight: f64,
+    /// Width, in cells, of the band beside a straight move scanned for that
+    /// term; 0 turns it off. Must not be negative.
     pub proactive_congestion_radius_cells: i32,
+    /// Measure the `*_time_us` statistics.
     pub collect_detailed_timing: bool,
+    /// Use the open set with one entry per state instead of the binary heap
+    /// with duplicate entries.
     pub use_indexed_heap: bool,
+    /// Name of a `PrimitiveOrdering`: `"library"`, `"long_straight_first"`
+    /// or `"target_biased"` (case and surrounding spaces are ignored).
     pub primitive_ordering: String,
+    /// Name of a `HeuristicMode`: `"distance"`, `"heading_aware"` or
+    /// `"diagonal_aware"`.
     pub heuristic_mode: String,
+    /// Name of a `HeapTieBreaker`: `"smaller_g"` or `"larger_g"`.
     pub heap_tie_breaker: String,
+    /// Wall-clock limit of one search attempt in milliseconds; 0 means no
+    /// limit. `RouterConfig`'s `search.astar_timeout_ms` replaces it when
+    /// set.
     pub max_search_time_ms: u64,
 }
 
@@ -191,9 +291,14 @@ impl Default for AStarParams {
 /// `RouterConfig` weight).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AStarOverrides {
+    /// Replaces `AStarParams::ignore_dynamic_obstacles`.
     pub ignore_dynamic_obstacles: Option<bool>,
+    /// Replaces `AStarParams::enable_simple_routes`.
     pub enable_simple_routes: Option<bool>,
+    /// Replaces `AStarParams::history_weight`.
     pub history_weight: Option<f64>,
+    /// Replaces `RouterConfig`'s `search.long_straight_congestion_weight`;
+    /// with both absent the weight is 0.
     pub long_straight_weight_override: Option<f64>,
 }
 
@@ -340,26 +445,44 @@ impl AStarConfig {
     }
 }
 
+/// Order in which the primitives of a state are tried as moves.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PrimitiveOrdering {
+    /// The order of the primitive library.
     #[default]
     Library,
+    /// Long straights first, then short straights, 45-degree bends and
+    /// 90-degree bends.
     LongStraightFirst,
+    /// Ascending by step cost plus the straight-line distance from the
+    /// move's end to the target.
     TargetBiased,
 }
 
+/// The cost-to-target estimate of the search. The two bend-aware modes fall
+/// back to `Distance` when no bend has a positive weighted cost.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HeuristicMode {
+    /// Straight-line distance to the target, in micrometers.
     #[default]
     Distance,
+    /// Straight-line distance, plus the cheapest bend cost when the current
+    /// heading is not an accepted arrival heading or does not point along a
+    /// ray into the target.
     HeadingAware,
+    /// Like `HeadingAware` but on the distance of the shortest path made of
+    /// axis-parallel and diagonal steps, with an estimate of the final
+    /// approach to the target.
     DiagonalAware,
 }
 
+/// Which of two open entries with equal f-score is expanded first.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HeapTieBreaker {
+    /// The entry with the smaller cost so far (g).
     #[default]
     SmallerG,
+    /// The entry with the larger cost so far (g).
     LargerG,
 }
 

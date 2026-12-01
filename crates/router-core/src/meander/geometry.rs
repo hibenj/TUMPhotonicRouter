@@ -4,78 +4,147 @@
 
 const EPS: f64 = 1.0e-9;
 
+/// The side of a segment a meander bulges to, seen along the segment from
+/// its start to its end.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MeanderSide {
+    /// Counter-clockwise from the direction of travel: +y for a segment
+    /// running in +x.
     Left,
+    /// Clockwise from the direction of travel: -y for a segment running in
+    /// +x.
     Right,
 }
 
+/// A point in layout coordinates, in um.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysicalPoint {
+    /// X coordinate in um.
     pub x_um: f64,
+    /// Y coordinate in um.
     pub y_um: f64,
 }
 
+/// A directed straight piece of a centerline. The meander planner accepts
+/// only horizontal and vertical ones.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StraightSegment {
+    /// Where the segment begins; a meander's comb starts here.
     pub start: PhysicalPoint,
+    /// Where the segment ends.
     pub end: PhysicalPoint,
 }
 
+/// An axis-aligned rectangle in layout coordinates (um) that a meander's
+/// centerline has to stay inside.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MeanderBox {
+    /// Lower x bound in um.
     pub min_x_um: f64,
+    /// Upper x bound in um.
     pub max_x_um: f64,
+    /// Lower y bound in um.
     pub min_y_um: f64,
+    /// Upper y bound in um.
     pub max_y_um: f64,
 }
 
+/// What one analytic meander has to add to a segment and the rules it has
+/// to keep.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnalyticMeanderConfig {
+    /// Length in um the meander has to add to the segment; must be > 0. A
+    /// plan matches it to within 1e-6 um or fails.
     pub requested_extra_length_um: f64,
+    /// Radius in um every arc of the comb is drawn with; must be > 0.
     pub min_bend_radius_um: f64,
+    /// Shortest straight part in um a leg keeps between its two arcs: the
+    /// amplitude is at least `2 * radius` plus this. Negative counts as 0.
     pub min_straight_um: f64,
+    /// Upper bound on the number of U-turns (the planner uses the odd
+    /// counts 1, 3, ...). 0 fails with `MaxBumpsTooSmall`.
     pub max_bumps: usize,
+    /// Largest amplitude in um: how far the comb may reach from the
+    /// segment, on top of the limit the box sets.
     pub max_meander_height_um: f64,
+    /// The side of the segment the comb is drawn on.
     pub side: MeanderSide,
+    /// The shape of meander to plan.
     pub mode: MeanderPlanningMode,
 }
 
+/// The shape of meander the analytic planner draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeanderPlanningMode {
+    /// A comb of U-turns at the bend radius, its amplitude solved so that
+    /// the added length is exactly the requested one.
     FillBoxMultiBump,
 }
 
+/// A planned meander: the centerline that replaces the segment, and the
+/// comb's counts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnalyticMeanderPlan {
+    /// The polyline in um from the segment's start through the comb to the
+    /// segment's end; arcs are sampled as chords.
     pub centerline: Vec<PhysicalPoint>,
+    /// Length in um the meander adds over the straight segment, by the
+    /// length model of `MeanderTurnModel`.
     pub inserted_extra_length_um: f64,
+    /// The number of U-turns; the same value as `u_turns`.
     pub bumps: usize,
+    /// Number of excursions away from the segment and back, `(u_turns + 1)
+    /// / 2`.
     pub visual_bumps: usize,
+    /// Number of 180-degree turns in the comb; always odd.
     pub u_turns: usize,
+    /// Number of quarter arcs in the comb, the entry and exit connectors
+    /// included: `4 * visual_bumps`.
     pub quarter_turns: usize,
+    /// The side of the segment the comb lies on.
     pub side: MeanderSide,
 }
 
+/// The size of a meander before it is placed: how much of a segment it
+/// replaces and how far it reaches sideways.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnalyticMeanderFootprint {
+    /// Length in um of segment the comb replaces, `radius * (4 *
+    /// visual_bumps + 1)`.
     pub insertion_width_um: f64,
+    /// Distance in um from the segment to the far side of the comb's
+    /// centerline.
     pub amplitude_um: f64,
+    /// Length in um the comb adds over the piece of segment it replaces.
     pub inserted_extra_length_um: f64,
+    /// The number of U-turns; the same value as `u_turns`.
     pub bumps: usize,
+    /// Number of excursions away from the segment and back, `(u_turns + 1)
+    /// / 2`.
     pub visual_bumps: usize,
+    /// Number of 180-degree turns in the comb; always odd.
     pub u_turns: usize,
+    /// Number of quarter arcs in the comb, the entry and exit connectors
+    /// included: `4 * visual_bumps`.
     pub quarter_turns: usize,
 }
 
+/// The turn counts of a comb, consistent with each other; the comb's width
+/// and added length are computed from them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MeanderTurnModel {
+    /// Number of excursions away from the segment and back; at least 1.
     pub visual_bumps: usize,
+    /// Number of 180-degree turns, `2 * visual_bumps - 1`.
     pub u_turns: usize,
+    /// Number of quarter arcs, the entry and exit connectors included: `4 *
+    /// visual_bumps`.
     pub quarter_turns: usize,
 }
 
 impl MeanderTurnModel {
+    /// The comb with `visual_bumps` excursions; `None` for 0 or when a
+    /// count overflows.
     pub fn from_visual_bumps(visual_bumps: usize) -> Option<Self> {
         if visual_bumps == 0 {
             return None;
@@ -89,6 +158,8 @@ impl MeanderTurnModel {
         })
     }
 
+    /// The comb with `u_turns` U-turns; `None` for 0 and for an even count
+    /// (such a comb would end away from the segment).
     pub fn from_u_turns(u_turns: usize) -> Option<Self> {
         if u_turns == 0 || u_turns.is_multiple_of(2) {
             return None;
@@ -102,6 +173,7 @@ impl MeanderTurnModel {
         })
     }
 
+    /// Length in um of segment the comb replaces at the given bend radius.
     pub fn insertion_width_um(self, bend_radius_um: f64) -> f64 {
         bend_radius_um * (4.0 * self.visual_bumps as f64 + 1.0)
     }
@@ -132,23 +204,41 @@ impl MeanderTurnModel {
         self.legs() as f64 * (2.0 * quarter_arc_um - 4.0 * bend_radius_um)
     }
 
+    /// Length in um the comb adds at the given bend radius and amplitude:
+    /// `legs * amplitude_um` plus the fixed term.
     pub fn inserted_extra_length_um(self, bend_radius_um: f64, amplitude_um: f64) -> f64 {
         self.legs() as f64 * amplitude_um + self.fixed_extra_length_term_um(bend_radius_um)
     }
 }
 
+/// Why the analytic planner could not plan a meander.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MeanderPlanningError {
+    /// A coordinate, a length or the radius is NaN or infinite.
     NonFiniteInput,
+    /// The segment's start and end coincide.
     NonPositiveSegmentLength,
+    /// The bend radius is 0 or negative.
     NonPositiveBendRadius,
+    /// The requested extra length is 0 or negative.
     NonPositiveRequestedExtraLength,
+    /// The segment is neither horizontal nor vertical.
     UnsupportedSegmentOrientation,
+    /// There is no room for the comb: the usable depth is below
+    /// `2 * radius + min_straight`, the segment is shorter than the comb is
+    /// wide, or the centerline leaves the box.
     AvailableBoxTooSmall,
+    /// No allowed number of U-turns gives the requested length at an
+    /// amplitude within the limits.
     RequestedExtraLengthDoesNotFit,
+    /// `max_bumps` is 0, or not even one U-turn fits along the segment.
     MaxBumpsTooSmall,
 }
 
+/// The footprint of the comb that adds exactly `requested_extra_length_um`:
+/// the fewest U-turns (at most `max_bumps`) whose amplitude falls between
+/// `2 * radius + min_straight_um` and `max_meander_height_um`. No segment
+/// or box is involved; all lengths are in um.
 pub fn plan_fill_box_multi_bump_footprint(
     requested_extra_length_um: f64,
     min_bend_radius_um: f64,
@@ -207,6 +297,9 @@ pub fn plan_fill_box_multi_bump_footprint(
     Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit)
 }
 
+/// The smallest whole number of grid cells that covers
+/// `min_bend_radius_um`, at least 1. An error when an input is not finite
+/// or not positive.
 pub fn bend_radius_cells_from_min_radius(
     min_bend_radius_um: f64,
     grid_size_um: f64,
@@ -221,6 +314,9 @@ pub fn bend_radius_cells_from_min_radius(
     Ok(cells.max(1))
 }
 
+/// The radius in um of a bend of `bend_radius_cells` grid cells. An error
+/// when the cell count is not positive or the grid size is not finite and
+/// positive.
 pub fn actual_bend_radius_um_from_cells(
     bend_radius_cells: i32,
     grid_size_um: f64,
@@ -462,6 +558,10 @@ fn max_feasible_u_turns(max_bumps: usize, r: f64, segment_length_um: f64) -> usi
     max_feasible_u_turns
 }
 
+/// Plan the comb on a horizontal or vertical `segment`: on `config.side`,
+/// beginning at the segment's start, inside `available_box`, adding exactly
+/// the requested length. What is left of the segment after the comb stays
+/// straight.
 pub fn plan_fill_box_multi_bump_meander(
     segment: StraightSegment,
     available_box: MeanderBox,
@@ -528,6 +628,8 @@ pub fn plan_fill_box_multi_bump_meander(
     })
 }
 
+/// Plan a meander on `segment` in the configured mode. `FillBoxMultiBump`
+/// is the only mode, so this is `plan_fill_box_multi_bump_meander`.
 pub fn plan_analytic_meander(
     segment: StraightSegment,
     available_box: MeanderBox,

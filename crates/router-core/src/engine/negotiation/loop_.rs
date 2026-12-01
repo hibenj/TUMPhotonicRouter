@@ -63,9 +63,15 @@ impl NetTables {
 /// the loop already did the work they count.
 #[derive(Default)]
 pub struct NegotiationCounters {
+    /// Rounds that ended with a global rip-up, i.e. with at least one net
+    /// still unrouted.
     pub global_ripups: u32,
+    /// Net turns in which the local rip-up rule ripped at least one net.
     pub local_ripups: u32,
+    /// Post-rip-up searches that routed with the probe's legal crossing
+    /// partners as guidance.
     pub probe_guided: u32,
+    /// Routes committed under the crossing-free rule.
     pub crossing_free: u32,
     /// Rounds the loop actually ran.
     pub rounds: u32,
@@ -83,11 +89,24 @@ pub struct NegotiationCounters {
 /// `route_many_with_negotiated_repair_and_commit` takes from Python beside
 /// the jobs.
 pub struct NegotiationParams {
+    /// Dynamic-obstacle expansion radius in cells every search of the batch
+    /// honours; also the radius of the per-commit history cost.
     pub block_radius_cells: i32,
+    /// Radius in cells the committed footprint is inflated by; `None` falls
+    /// back to the block radius.
     pub commit_radius_cells: Option<i32>,
+    /// Radius in cells of the committed core; `None` falls back to the
+    /// block radius.
     pub core_radius_cells: Option<i32>,
+    /// Round limit. Nets still queued after it fail the batch softly: the
+    /// batch is returned with whatever routed.
     pub max_rounds: u32,
+    /// History-cost weight of the searches of a net that has already failed
+    /// (of every net with `history_on_first_attempt`); the others run with
+    /// 0.
     pub history_weight: f64,
+    /// History cost every successful commit of the batch adds to the cells
+    /// of its route; 0 adds none.
     pub history_increment: u32,
     /// `true` switches the local rip-up rule off: nothing is ripped for a
     /// blocked net and it just fails its round. With `max_rounds = 1` this

@@ -9,6 +9,8 @@
 
 pub mod config;
 pub mod crossings;
+/// The router: its routing state and the negotiated rip-up-and-reroute
+/// loop over the single-net searches.
 pub mod engine;
 pub mod error;
 pub mod geometry_realization;

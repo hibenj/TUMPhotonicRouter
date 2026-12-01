@@ -64,7 +64,9 @@ pub(crate) fn anchor_open_cells(
 /// switches on anything by itself -- every request against the same
 /// environment sees the same map and the same primitive set.
 pub struct SearchEnvironment<'a> {
+    /// The map whose static and dynamic occupancy the search reads.
     pub obstacle_map: &'a ObstacleMap,
+    /// The moves the search may take, with the grid size in micrometers.
     pub primitives: &'a PrimitiveLibrary,
 }
 
@@ -75,7 +77,11 @@ pub struct SearchEnvironment<'a> {
 /// clearance check regardless of radius. Absent (`SearchRequest::dynamic_expansion
 /// == None`) means the plain clearance rule applies.
 pub struct DynamicExpansion<'a> {
+    /// Radius, in cells, around every dynamically blocked cell that this
+    /// search also treats as blocked. 0 or less adds nothing.
     pub radius_cells: i32,
+    /// Cells that stay open in spite of dynamic blockage unless they hold
+    /// the core of a committed route. `None` exempts no cell.
     pub clearance_exempt_cells: Option<&'a FxHashSet<CellKey>>,
 }
 
@@ -88,7 +94,9 @@ pub struct DynamicExpansion<'a> {
 /// Absent (`SearchRequest::crossing == None`) means no crossing support at
 /// all: `NoCrossingHook` rather than `LiveCrossingHook`.
 pub struct CrossingSearch<'a> {
+    /// The crossing rules and the partner nets that may be crossed.
     pub config: &'a CrossingSearchConfig,
+    /// Occupied cells a crossing reservation may cover anyway.
     pub reservation_open_cells: &'a FxHashSet<CellKey>,
 }
 
@@ -98,11 +106,20 @@ pub struct CrossingSearch<'a> {
 /// `DynamicExpansion` and `CrossingSearch` for what their presence switches
 /// on.
 pub struct SearchRequest<'a> {
+    /// The state the route starts from.
     pub source: State,
+    /// The state the route should end in, subject to the target tolerance
+    /// and the accepted target headings of `config`.
     pub target: State,
+    /// Cells the search may treat as open. The source and target cells are
+    /// always added; `None` adds no others.
     pub port_open_cells: Option<&'a FxHashSet<CellKey>>,
+    /// Widened dynamic blockage for this search. `None` applies the plain
+    /// clearance rule.
     pub dynamic_expansion: Option<DynamicExpansion<'a>>,
+    /// Crossing support for this search. `None` searches without it.
     pub crossing: Option<CrossingSearch<'a>>,
+    /// The search settings for this call.
     pub config: &'a AStarConfig,
 }
 
@@ -111,7 +128,9 @@ pub struct SearchRequest<'a> {
 /// search's real counters on every path (a request rejected by an entry
 /// guard reports `RouteSearchStats::default()`, as it always has).
 pub struct SearchOutcome {
+    /// The route found; `None` on any failure.
     pub route: Option<RouteResult>,
+    /// The counters of the search, on success and on failure.
     pub stats: RouteSearchStats,
 }
 
@@ -119,5 +138,6 @@ pub struct SearchOutcome {
 /// `GridDijkstraSearch` (the oracle that proves the seam). See the module
 /// doc comment above for how to add another.
 pub trait NetSearch {
+    /// Run one single-net search for `request` against `env`.
     fn search(&self, env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome;
 }

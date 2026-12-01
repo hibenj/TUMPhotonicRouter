@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+/// An error of one of the core's fallible entry points. The variant
+/// decides which Python exception the binding raises.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RouterError {
     /// An invalid configuration or argument value; Python `ValueError`.

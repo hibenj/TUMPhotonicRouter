@@ -17,7 +17,9 @@
 //! any of them; the bindings and `geometry_realization` reach the
 //! crate-private helpers through the submodule paths.
 
+/// The analytic meander planner: a comb of U-turns in a box.
 pub mod geometry;
+/// The registered planner the path-length-matching stage drives.
 pub mod plan;
 pub mod search;
 
