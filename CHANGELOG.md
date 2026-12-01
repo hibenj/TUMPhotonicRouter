@@ -888,6 +888,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   both pass it on. The same probe as before never reached the spot. The
   routed records, the meander plans, both gates and the five private
   circuits are unchanged.
+- Three functions of the path-length matching are under the complexity
+  limit (`ruff_C901` 12 to 9): `build_requirement_delay_candidates` (the
+  entry at the source's output bundle and the step upstream are functions
+  of their own), `plan_requirement_requests_registered` (the planner's
+  verdict per candidate is a record, `_CandidateStatus`, built by
+  `_candidate_statuses`, where it was a dictionary;
+  `untyped_dict_annotations` 190 to 188) and
+  `_plan_and_commit_final_physical_meanders` (the report entries are
+  settled by `_settle_requirements_with_final_plans`). The meander plans
+  of the 13 PLM cells and of the private circuits are unchanged.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

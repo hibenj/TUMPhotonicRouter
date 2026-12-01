@@ -20,7 +20,7 @@ import importlib
 import itertools
 import math
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol, cast
 
@@ -238,6 +238,17 @@ class _CandidateWorkItem:
     already_satisfied: bool = False
 
 
+@dataclass(frozen=True)
+class _CandidateStatus:
+    """What the planner said about one candidate of a requirement (debug profile only)."""
+
+    #: the reason of the work item's candidate, or `split_route_runs` for the split
+    candidate_reason: str
+    status: str
+    reason: str
+    failed_edge_index: object
+
+
 @dataclass
 class _RequirementPlanOutcome:
     """What Rust decided for one requirement's request vector."""
@@ -252,7 +263,7 @@ class _RequirementPlanOutcome:
     #: the plans Rust evaluated: one per edge of every tried candidate up to
     #: the failing edge (the old ``planner_calls`` count)
     edge_calls: int
-    candidate_statuses: list[dict[str, object]] = field(default_factory=list)
+    candidate_statuses: list[_CandidateStatus] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -378,6 +389,35 @@ def _planner_kwargs(
         "side_policy": "both",
         "planning_mode": "fill_box_multi_bump",
     }
+
+
+def _candidate_statuses(
+    result: Mapping[str, object],
+    work_items: Sequence[_CandidateWorkItem],
+    candidate_work_indices: Sequence[int],
+) -> list[_CandidateStatus]:
+    """The planner's verdict per candidate; an index beyond the candidates is the split."""
+    raw_candidate_results = result.get("candidate_results", [])
+    if not isinstance(raw_candidate_results, list):
+        return []
+    statuses: list[_CandidateStatus] = []
+    for raw_candidate in raw_candidate_results:
+        if not isinstance(raw_candidate, Mapping):
+            continue
+        rust_index = as_int(raw_candidate.get("candidate_index"), -1)
+        statuses.append(
+            _CandidateStatus(
+                candidate_reason=(
+                    work_items[candidate_work_indices[rust_index]].candidate.reason
+                    if 0 <= rust_index < len(candidate_work_indices)
+                    else "split_route_runs"
+                ),
+                status=str(raw_candidate.get("status", "")),
+                reason=str(raw_candidate.get("reason", "")),
+                failed_edge_index=raw_candidate.get("failed_edge_index"),
+            )
+        )
+    return statuses
 
 
 def _first_failure_reason(result: Mapping[str, object], default: str) -> str:
@@ -560,26 +600,11 @@ class _MeanderPlannerContext:
         if self.profile is not None:
             self.profile.add_rust_profiles(result)
 
-        candidate_statuses: list[dict[str, object]] = []
-        if self.profile is not None:
-            raw_candidate_results = result.get("candidate_results", [])
-            if isinstance(raw_candidate_results, list):
-                for raw_candidate in raw_candidate_results:
-                    if not isinstance(raw_candidate, Mapping):
-                        continue
-                    rust_index = as_int(raw_candidate.get("candidate_index"), -1)
-                    candidate_statuses.append(
-                        {
-                            "candidate_reason": (
-                                work_items[candidate_work_indices[rust_index]].candidate.reason
-                                if 0 <= rust_index < len(candidate_work_indices)
-                                else "split_route_runs"
-                            ),
-                            "status": str(raw_candidate.get("status", "")),
-                            "reason": str(raw_candidate.get("reason", "")),
-                            "failed_edge_index": raw_candidate.get("failed_edge_index"),
-                        }
-                    )
+        candidate_statuses = (
+            _candidate_statuses(result, work_items, candidate_work_indices)
+            if self.profile is not None
+            else []
+        )
 
         edge_calls = _candidate_edge_calls(result)
         if result.get("status") != "planned":
@@ -1383,6 +1408,52 @@ class _MeanderSelection:
     physical_planned_extra_by_edge: Mapping[RoutedEdgeKey, float]
 
 
+def _settle_requirements_with_final_plans(
+    selected_requirements: list[_SelectedMeanderRequirement],
+    final_plan_by_edge: Mapping[RoutedEdgeKey, list[PlannedEdgeInsertion]],
+    final_failure_by_edge: Mapping[RoutedEdgeKey, str],
+) -> float:
+    """Write the final plans into the report entry of every requirement; the length inserted.
+
+    A requirement whose physical edges did not all plan becomes
+    ``no_candidate`` with its credit unmatched. The returned total counts a
+    planned requirement's credit once per affected edge.
+    """
+    total_inserted = 0.0
+    for selected in selected_requirements:
+        entry = selected.entry
+        missing_final_edges = [
+            edge_key for edge_key in selected.physical_edges if edge_key not in final_plan_by_edge
+        ]
+        if missing_final_edges:
+            entry.status = "no_candidate"
+            entry.reason = final_failure_by_edge.get(
+                missing_final_edges[0],
+                "final aggregate physical meander planning failed",
+            )
+            entry.inserted_extra_length_um = 0.0
+            entry.physical_inserted_extra_length_um = 0.0
+            entry.unmatched_length_um = selected.credit_extra_length
+            entry.planned_edges = ()
+            entry.plan = None
+        else:
+            final_plans = [
+                final_plan
+                for edge_key in selected.physical_edges
+                for final_plan in final_plan_by_edge[edge_key]
+            ]
+            entry.physical_inserted_extra_length_um = sum(
+                as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
+                for _, _, rr, _ in final_plans
+            )
+            entry.plan = final_plans[0][2]
+            entry.planned_edges = tuple(edge_key for edge_key, *_ in final_plans)
+            total_inserted += selected.credit_extra_length * len(selected.affected_edges)
+        for virtual_entry in selected.virtual_entries:
+            _mirror_entry(entry, virtual_entry)
+    return total_inserted
+
+
 def _plan_and_commit_final_physical_meanders(
     *,
     rust_backend: MeanderRustBackendLike,
@@ -1471,38 +1542,9 @@ def _plan_and_commit_final_physical_meanders(
             "Rust registered PLM planner could not prepare final aggregate input"
         )
 
-    total_inserted = 0.0
-    for selected in selected_requirements:
-        entry = selected.entry
-        missing_final_edges = [
-            edge_key for edge_key in selected.physical_edges if edge_key not in final_plan_by_edge
-        ]
-        if missing_final_edges:
-            entry.status = "no_candidate"
-            entry.reason = final_failure_by_edge.get(
-                missing_final_edges[0],
-                "final aggregate physical meander planning failed",
-            )
-            entry.inserted_extra_length_um = 0.0
-            entry.physical_inserted_extra_length_um = 0.0
-            entry.unmatched_length_um = selected.credit_extra_length
-            entry.planned_edges = ()
-            entry.plan = None
-        else:
-            final_plans = [
-                final_plan
-                for edge_key in selected.physical_edges
-                for final_plan in final_plan_by_edge[edge_key]
-            ]
-            entry.physical_inserted_extra_length_um = sum(
-                as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
-                for _, _, rr, _ in final_plans
-            )
-            entry.plan = final_plans[0][2]
-            entry.planned_edges = tuple(edge_key for edge_key, *_ in final_plans)
-            total_inserted += selected.credit_extra_length * len(selected.affected_edges)
-        for virtual_entry in selected.virtual_entries:
-            _mirror_entry(entry, virtual_entry)
+    total_inserted = _settle_requirements_with_final_plans(
+        selected_requirements, final_plan_by_edge, final_failure_by_edge
+    )
 
     total_physical_inserted = sum(
         as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
@@ -1925,9 +1967,7 @@ def _record_requirement_attempt(
     outcome: _RequirementPlanOutcome,
 ) -> None:
     """The debug record of one requirement: its request vector and what Rust decided."""
-    status_by_reason = {
-        str(status["candidate_reason"]): status for status in outcome.candidate_statuses
-    }
+    status_by_reason = {status.candidate_reason: status for status in outcome.candidate_statuses}
     candidates: list[dict[str, object]] = []
     for work_index, work_item in enumerate(work_items):
         if work_item.already_satisfied:
@@ -1936,7 +1976,7 @@ def _record_requirement_attempt(
             status = "planned"
         else:
             status = "no_candidate"
-        rust_status = status_by_reason.get(work_item.candidate.reason, {})
+        rust_status = status_by_reason.get(work_item.candidate.reason)
         candidates.append(
             {
                 "candidate_reason": work_item.candidate.reason,
@@ -1947,8 +1987,10 @@ def _record_requirement_attempt(
                 ],
                 "credit_extra_length_um": float(work_item.credit_extra_length),
                 "status": status,
-                "reason": str(rust_status.get("reason", "")) if status == "no_candidate" else "",
-                "failed_edge_index": rust_status.get("failed_edge_index"),
+                "reason": rust_status.reason
+                if rust_status is not None and status == "no_candidate"
+                else "",
+                "failed_edge_index": None if rust_status is None else rust_status.failed_edge_index,
             }
         )
         _record_candidate_profile(
@@ -1960,7 +2002,7 @@ def _record_requirement_attempt(
             elapsed_s=0.0,
         )
     split_tried = outcome.split_part_count is not None or any(
-        status["candidate_reason"] == "split_route_runs" for status in outcome.candidate_statuses
+        status.candidate_reason == "split_route_runs" for status in outcome.candidate_statuses
     )
     if split_tried:
         split_status = "planned" if outcome.split_part_count is not None else "no_candidate"
