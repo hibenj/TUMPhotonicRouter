@@ -717,6 +717,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     which returns why a chain breaks (`ChainBreak`) instead of nine copies
     of a trace line, and appends nodes through `push_corridor_node`
     (`rust_too_many_lines` 5 to 2).
+  - `search/astar/kernel.rs`: `run` (519 lines) keeps the order of one
+    search and hands the rest on: `Frontier` holds the two open tiers with
+    the per-state bookkeeping (`pop_best`, `popped_state`, `close`),
+    `SearchDiagnostics` the switches and counters of the diagnostics with
+    the failure report, `SearchEnd` the clocks, the two limits and the way
+    a search ends without a route (three copies before); `expand_state`,
+    `push_tier2_move` and `push_completed_corridor` are one expansion. The
+    search sequence number of the diagnostic lines is one counter per
+    process now; it was one per kind of legality hook
+    (`rust_too_many_lines` 2 to 1).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
