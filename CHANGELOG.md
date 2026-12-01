@@ -683,6 +683,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     overlap, cross) and hands the partners in reach, the assessment of one
     intersection and the verdicts over all of them to a function each
     (`rust_too_many_lines` 11 to 10).
+  - `engine/endpoint_correction.rs`: the two checked corrections (of a
+    route, 439 lines, and of a centerline segment, 312 lines) share the
+    test of a bump candidate (`free_bump_blockers` over
+    `CandidateChecks`), the reason of a rejected commit and the trace
+    switch, which each held as a copy; the records of a corrected route
+    after its commit, written out twice, are `record_corrected_route`.
+    Each correction is a record of its inputs (`EndpointCorrection`,
+    `SegmentCorrection`) and a function per stage (`rust_too_many_lines`
+    10 to 8).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
