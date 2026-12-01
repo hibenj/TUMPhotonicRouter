@@ -627,6 +627,11 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     reads a segment of the route once (`RealizedSegment`), and the
     partner's centerline, the point of a legal crossing and the event at
     that point are a function each (`rust_too_many_lines` 21 to 20).
+  - `search/astar/simple_route.rs`: `simple_candidate_to_route_result`
+    reads the candidate's legs (`CandidateLegs`), takes the bends off
+    them, lays the primitives (`PrimitiveWalk`, one `step` instead of the
+    same six lines for a straight and for a bend) and collects the cells
+    (`rust_too_many_lines` 20 to 19).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
