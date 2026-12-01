@@ -665,6 +665,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     fallback in a `PerEdgeAggregate` whose `take_selected` replaces two
     copies of the same thirty lines. The public signatures are unchanged
     (`rust_too_many_lines` 15 to 13).
+  - `engine/negotiation/probe.rs`: `probe_net_for_repair` hands the probe
+    search with its attempt record, the crossings of the probe route
+    (`ProbeCrossings`) and the naming of the blockers under repaired
+    crossings to a function each; the candidate blockers with their
+    priorities are a record (`CandidateBlockers`) instead of a closure
+    over a map (`rust_too_many_lines` 13 to 12).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
