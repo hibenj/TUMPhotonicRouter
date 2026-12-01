@@ -649,6 +649,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     set in a `Frontier` that tells a superseded heap entry and expands a
     state; the diagnostics the oracle never reads are a record built once
     per search instead of once per move (`rust_too_many_lines` 17 to 16).
+  - `meander/geometry.rs`: `plan_fill_box_multi_bump_meander` draws its
+    comb through a `LocalPath` (`line_to`, `quarter_arc`, `comb`) instead
+    of nine calls that each repeated the segment, the orientation and the
+    side; the checks of the inputs and the count of U-turns that fit are a
+    function each. From this slice on the meander plans of the 13 PLM
+    cells are compared with `main` as well (`rust_too_many_lines` 16 to
+    15).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
