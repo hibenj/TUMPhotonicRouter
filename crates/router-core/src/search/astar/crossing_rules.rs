@@ -654,11 +654,8 @@ pub(crate) struct LiveCrossingHook<'a> {
     pub(super) required_margin: i32,
     pub(super) capped_required_margin: i32,
     pub(super) reservation_margin: i32,
-    /// Falls back to `port_open_cells` when absent, exactly like today's
-    /// crossing kernel's own `reservation_open_cells.or(port_open_cells)`
-    /// call -- see `evaluate` below.
-    pub(super) reservation_open_cells: Option<&'a FxHashSet<CellKey>>,
-    pub(super) port_open_cells: Option<&'a FxHashSet<CellKey>>,
+    /// The cells a crossing reservation may cover although occupied.
+    pub(super) reservation_open_cells: &'a FxHashSet<CellKey>,
     pub(super) partner_index_by_id: &'a FxHashMap<NetId, usize>,
     pub(super) partner_budget_bits: &'a [u64],
     pub(super) partner_segments: &'a [Vec<PartnerPathSegment>],
@@ -739,7 +736,7 @@ impl CrossingLegalityHook for LiveCrossingHook<'_> {
                 self.required_margin,
                 self.capped_required_margin,
                 self.reservation_margin,
-                self.reservation_open_cells.or(self.port_open_cells),
+                Some(self.reservation_open_cells),
                 self.partner_index_by_id,
                 self.partner_budget_bits,
                 self.partner_segments,
@@ -857,8 +854,7 @@ impl CrossingHookContext {
         obstacle_map: &'a ObstacleMap,
         crossing: &'a CrossingSearchConfig,
         config: &AStarConfig,
-        reservation_open_cells: Option<&'a FxHashSet<CellKey>>,
-        port_open_cells: Option<&'a FxHashSet<CellKey>>,
+        reservation_open_cells: &'a FxHashSet<CellKey>,
     ) -> LiveCrossingHook<'a> {
         LiveCrossingHook {
             obstacle_map,
@@ -868,7 +864,6 @@ impl CrossingHookContext {
             capped_required_margin: self.capped_required_margin,
             reservation_margin: crossing.crossing_half_size_cells,
             reservation_open_cells,
-            port_open_cells,
             partner_index_by_id: &self.partner_index_by_id,
             partner_budget_bits: &self.partner_budget_bits,
             partner_segments: &self.partner_segments,

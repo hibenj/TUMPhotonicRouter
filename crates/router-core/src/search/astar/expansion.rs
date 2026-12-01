@@ -2487,7 +2487,8 @@ mod tests {
             };
             let hook_context =
                 CrossingHookContext::build(&map, &primitives, &config, &crossing, full_bounds);
-            let hook = hook_context.hook(&map, &crossing, &config, None, None);
+            let no_open_cells = FxHashSet::default();
+            let hook = hook_context.hook(&map, &crossing, &config, &no_open_cells);
             let source = State::new(20, 50, 6);
             let target = State::new(20, 4, 6);
             let accepted = target_angle_acceptance(target, &config);
@@ -2570,7 +2571,8 @@ mod tests {
         let bounds = full_map_bounds(&map);
         let hook_context =
             CrossingHookContext::build(&map, &primitives, &config, &crossing, bounds);
-        let hook = hook_context.hook(&map, &crossing, &config, None, None);
+        let no_open_cells = FxHashSet::default();
+        let hook = hook_context.hook(&map, &crossing, &config, &no_open_cells);
         let source = State::new(20, 50, 6);
         let target = State::new(20, 4, 6);
         let accepted = target_angle_acceptance(target, &config);

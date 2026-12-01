@@ -310,13 +310,14 @@ impl Router {
             // Without a remembered geometry for the owner the only available
             // judgement is the grid-level one, at the granularity it was always
             // made: a cell-center hit blocks, a sampled-only cell does not.
-            let collides =
-                owners.iter().any(
-                    |owner| match self.committed_realized_center_routes.get(owner) {
-                        Some(other) => polylines_closer_than(candidate, other, width_um, region),
-                        None => candidate_cells.is_center_cell(cell),
-                    },
-                );
+            let collides = owners
+                .iter()
+                .any(|owner| match self.committed_centerlines.get(owner) {
+                    Some(other) => {
+                        polylines_closer_than(candidate, &other.realized_um, width_um, region)
+                    }
+                    None => candidate_cells.is_center_cell(cell),
+                });
             if collides {
                 result.blockers.push(cell);
             } else {
@@ -335,7 +336,8 @@ impl Router {
         // whose bounding box comes near it.
         if let Some((min_x, min_y, max_x, max_y)) = polyline_bbox(candidate) {
             let reach = width_um;
-            for (owner, other) in &self.committed_realized_center_routes {
+            for (owner, other) in &self.committed_centerlines {
+                let other = &other.realized_um;
                 if *owner == net_id {
                     continue;
                 }
@@ -365,15 +367,23 @@ impl Router {
     /// candidates of other nets are judged against it rather than the raw
     /// primitive centerline `remember_committed_route_centerlines_with_ports`
     /// derives from the route alone.
+    ///
+    /// The net must be committed: a corrected centerline replaces the
+    /// realized one of a committed route and cannot stand alone.
     pub fn remember_corrected_realized_centerline(
         &mut self,
         net_id: u64,
         centerline: &[(f64, f64)],
-    ) {
+    ) -> Result<(), String> {
+        let Some(committed) = self.committed_centerlines.get_mut(&net_id) else {
+            return Err(format!(
+                "net {net_id} has no committed route to record a corrected centerline for"
+            ));
+        };
         if centerline.len() >= 2 {
-            self.committed_realized_center_routes
-                .insert(net_id, compress_physical_centerline(centerline.to_vec()));
+            committed.realized_um = compress_physical_centerline(centerline.to_vec());
         }
+        Ok(())
     }
 
     pub(crate) fn remember_committed_route_centerlines_with_ports(
@@ -387,9 +397,13 @@ impl Router {
             self.routing_centerline_for_route(route, source_port_um, target_port_um)?;
         let grid_path = self.route_obstacle_center_cells(route);
         let grid_waypoints = compress_grid_waypoints_rs(&grid_path);
-        self.committed_center_routes.insert(net_id, grid_waypoints);
-        self.committed_realized_center_routes
-            .insert(net_id, centerline);
+        self.committed_centerlines.insert(
+            net_id,
+            CommittedCenterline {
+                grid_waypoints,
+                realized_um: centerline,
+            },
+        );
         if let Some(guard) =
             self.terminal_bump_guard_for_target(route.reached_target, target_port_um)
         {
@@ -417,8 +431,7 @@ impl Router {
     pub(crate) fn rollback_committed_route(&mut self, net_id: u64) {
         self.remove_crossing_events_for_net(net_id);
         self.obstacle_map.ripup_route(net_id);
-        self.committed_center_routes.remove(&net_id);
-        self.committed_realized_center_routes.remove(&net_id);
+        self.committed_centerlines.remove(&net_id);
         self.committed_target_terminal_bump_guards.remove(&net_id);
         self.committed_opened_cell_keys.remove(&net_id);
         self.invalidate_meander_base_prefix();

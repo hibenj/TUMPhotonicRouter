@@ -26,7 +26,7 @@ pub(crate) mod simple_route;
 pub mod svg;
 pub(crate) mod window;
 
-use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
+use crate::obstacle_map::{CellKey, ObstacleMap};
 use crate::primitives::PrimitiveLibrary;
 use config::AStarConfig;
 use crossing_rules::{CrossingHookContext, NoCrossingHook};
@@ -131,15 +131,9 @@ fn rejected_outcome() -> SearchOutcome {
 ///   before every ordinary search and before the static-only probe, so the
 ///   shortcut this body used to repeat on the plain path never fired on a
 ///   different map;
-/// * the separate *reservation* anchor set exists only when the crossing
-///   part carries `reservation_open_cells: Some(_)` -- the old
-///   collision-crossing wrapper's case. With `None` the old crossing-config
-///   wrapper passed its single `port_open_cells`-derived anchor set for both
-///   hook slots, which is what `unwrap_or(&anchor_open_cells)` does here;
-///   Slice 1 proved that equals the collision wrapper's
-///   `reservation_open_cells.or(port_open_cells)` fallback, and
-///   `collision_crossing_with_no_reservation_matches_crossing_config` below
-///   still pins it;
+/// * a crossing part always carries its *reservation* anchor set
+///   (`reservation_open_cells`), built next to the port anchor set and
+///   handed to the hook's reservation slot;
 /// * the hook is `NoCrossingHook` without a crossing part and the
 ///   `CrossingHookContext::build(..).hook(..)` live hook with one.
 ///
@@ -177,19 +171,11 @@ fn run_search(env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome
         return rejected_outcome();
     }
 
-    let anchor_open_cells = anchor_open_cells(source, target, port_open_cells);
-
     let reservation_anchor_open_cells = request
         .crossing
         .as_ref()
-        .and_then(|crossing| crossing.reservation_open_cells)
-        .map(|reservation_open_cells| {
-            let mut cells: FxHashSet<CellKey> = FxHashSet::default();
-            cells.extend(reservation_open_cells.iter().copied());
-            cells.insert(pack_xy(source.x, source.y));
-            cells.insert(pack_xy(target.x, target.y));
-            cells
-        });
+        .map(|crossing| anchor_open_cells(source, target, Some(crossing.reservation_open_cells)));
+    let anchor_open_cells = anchor_open_cells(source, target, port_open_cells);
 
     let dynamic_expansion_radius_cells = request
         .dynamic_expansion
@@ -217,8 +203,8 @@ fn run_search(env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome
             let mut attempt_config = config.clone();
             attempt_config.max_iterations = effective_max_iterations;
             let config = &attempt_config;
-            match crossing {
-                Some(crossing) => {
+            match crossing.zip(reservation_anchor_open_cells.as_ref()) {
+                Some((crossing, reservation_anchor_open_cells)) => {
                     let resolved_bounds = bounds.unwrap_or(RoutingBounds {
                         min_x: 0,
                         max_x: obstacle_map.width() - 1,
@@ -236,12 +222,7 @@ fn run_search(env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome
                         obstacle_map,
                         crossing,
                         config,
-                        Some(
-                            reservation_anchor_open_cells
-                                .as_ref()
-                                .unwrap_or(&anchor_open_cells),
-                        ),
-                        Some(&anchor_open_cells),
+                        reservation_anchor_open_cells,
                     );
                     kernel::run(
                         obstacle_map,
@@ -282,6 +263,7 @@ fn run_search(env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome
 mod tests {
     use super::*;
     use crate::config::KernelDiagnostics;
+    use crate::obstacle_map::pack_xy;
     use crate::search;
     use crate::search::test_support::*;
 
@@ -348,9 +330,6 @@ mod tests {
     #[test]
     fn net_search_collision_crossing_request_takes_the_augmented_kernel_path() {
         let (map, library, source, target, config, crossing) = crossing_search_fixture();
-        // A present-but-empty reservation set (as opposed to `None`) is what
-        // selects the collision-crossing dispatch branch -- see
-        // `AStarSearch::search`'s doc comment.
         let reservation_open_cells: FxHashSet<CellKey> = FxHashSet::default();
         let env = search::SearchEnvironment {
             obstacle_map: &map,
@@ -363,7 +342,7 @@ mod tests {
             dynamic_expansion: None,
             crossing: Some(search::CrossingSearch {
                 config: &crossing,
-                reservation_open_cells: Some(&reservation_open_cells),
+                reservation_open_cells: &reservation_open_cells,
             }),
             config: &config,
         };
@@ -376,41 +355,6 @@ mod tests {
         assert!(
             outcome.stats.expanded_states > 0,
             "collision crossing request should enter the kernel loop"
-        );
-    }
-
-    /// A crossing request without a reservation anchor set: the same
-    /// augmented kernel path, with `port_open_cells` (here: none, so just
-    /// the source and target cells) filling both of the hook's anchor
-    /// slots. Unlike the old crossing-config wrapper, `run_search` reports
-    /// this path's real counters.
-    #[test]
-    fn net_search_crossing_config_request_takes_the_augmented_kernel_path() {
-        let (map, library, source, target, config, crossing) = crossing_search_fixture();
-        let env = search::SearchEnvironment {
-            obstacle_map: &map,
-            primitives: &library,
-        };
-        let request = search::SearchRequest {
-            source,
-            target,
-            port_open_cells: None,
-            dynamic_expansion: None,
-            crossing: Some(search::CrossingSearch {
-                config: &crossing,
-                reservation_open_cells: None,
-            }),
-            config: &config,
-        };
-        let outcome = search::AStarSearch.search(&env, &request);
-
-        assert!(
-            outcome.route.is_some(),
-            "crossing config request should route"
-        );
-        assert!(
-            outcome.stats.expanded_states > 0,
-            "crossing config request should enter the kernel loop"
         );
     }
 
@@ -499,7 +443,7 @@ mod tests {
                 dynamic_expansion: None,
                 crossing: Some(search::CrossingSearch {
                     config: &crossing,
-                    reservation_open_cells: Some(&reservation_open_cells),
+                    reservation_open_cells: &reservation_open_cells,
                 }),
                 config: &config,
             };
@@ -524,101 +468,6 @@ mod tests {
                 "collision waypoint count"
             );
         }
-        {
-            // Stats pinned here since Slice 3 Step 6: the old
-            // crossing-config wrapper's `-> Option<RouteResult>` signature
-            // dropped them, so this block asserted only cost and waypoints
-            // before. The counters are the ones the proven-equivalent
-            // collision path reported on HEAD (511d91a) for this very
-            // fixture with `reservation_open_cells: None`, measured before
-            // the wrappers were unified -- identical, as the equivalence
-            // predicts, to the collision block's above.
-            let (map, library, source, target, config, crossing) = crossing_search_fixture();
-            let env = search::SearchEnvironment {
-                obstacle_map: &map,
-                primitives: &library,
-            };
-            let request = search::SearchRequest {
-                source,
-                target,
-                port_open_cells: None,
-                dynamic_expansion: None,
-                crossing: Some(search::CrossingSearch {
-                    config: &crossing,
-                    reservation_open_cells: None,
-                }),
-                config: &config,
-            };
-            let outcome = search::AStarSearch.search(&env, &request);
-            let route = outcome.route.expect("crossing config fixture should route");
-            assert_eq!(
-                outcome.stats.expanded_states, 13,
-                "crossing-config expanded_states"
-            );
-            assert_eq!(
-                outcome.stats.generated_neighbors, 52,
-                "crossing-config generated_neighbors"
-            );
-            assert_eq!(outcome.stats.heap_pushes, 19, "crossing-config heap_pushes");
-            assert_eq!(outcome.stats.heap_pops, 14, "crossing-config heap_pops");
-            assert_eq!(route.total_cost, 15.0, "crossing-config total_cost");
-            assert_eq!(
-                route.compressed_waypoints.len(),
-                2,
-                "crossing-config waypoint count"
-            );
-        }
-    }
-
-    /// Same fixture as the two crossing tests above, and the reason
-    /// `run_search` needs no compatibility flag to tell the old
-    /// collision-crossing and crossing-config wrappers apart: an absent
-    /// `reservation_open_cells` (the old crossing-config wrapper, whose one
-    /// `port_open_cells`-derived anchor set filled both hook slots) gives
-    /// the same route *and* the same counters as a reservation anchor set
-    /// built from the same cells the port anchor set is built from (the old
-    /// collision wrapper's `reservation_open_cells.or(port_open_cells)`
-    /// fallback). `port_open_cells` is `None` in this fixture, so the
-    /// equal-content set is the empty one.
-    #[test]
-    fn crossing_reservation_none_matches_an_equal_reservation_anchor_set() {
-        let (map, library, source, target, config, crossing) = crossing_search_fixture();
-        let env = search::SearchEnvironment {
-            obstacle_map: &map,
-            primitives: &library,
-        };
-        let equal_reservation_open_cells: FxHashSet<CellKey> = FxHashSet::default();
-        let with_reservation = search::AStarSearch.search(
-            &env,
-            &search::SearchRequest {
-                source,
-                target,
-                port_open_cells: None,
-                dynamic_expansion: None,
-                crossing: Some(search::CrossingSearch {
-                    config: &crossing,
-                    reservation_open_cells: Some(&equal_reservation_open_cells),
-                }),
-                config: &config,
-            },
-        );
-        let without_reservation = search::AStarSearch.search(
-            &env,
-            &search::SearchRequest {
-                source,
-                target,
-                port_open_cells: None,
-                dynamic_expansion: None,
-                crossing: Some(search::CrossingSearch {
-                    config: &crossing,
-                    reservation_open_cells: None,
-                }),
-                config: &config,
-            },
-        );
-
-        assert_route_results_equivalent(&with_reservation.route, &without_reservation.route);
-        assert_route_search_stats_equivalent(&with_reservation.stats, &without_reservation.stats);
     }
 
     #[test]

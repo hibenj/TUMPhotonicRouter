@@ -2817,7 +2817,8 @@ mod kernel_hook_dispatch {
                     crossing,
                     full_bounds,
                 );
-                let hook = context.hook(obstacle_map, crossing, config, None, None);
+                let no_open_cells = FxHashSet::default();
+                let hook = context.hook(obstacle_map, crossing, config, &no_open_cells);
                 kernel::run(
                     obstacle_map,
                     primitives,
@@ -3002,7 +3003,8 @@ mod kernel_hook_dispatch {
             &far_crossing,
             full_bounds,
         );
-        let hook = context.hook(&empty_map, &far_crossing, &config, None, None);
+        let no_open_cells = FxHashSet::default();
+        let hook = context.hook(&empty_map, &far_crossing, &config, &no_open_cells);
         let counting = CountingHook {
             inner: &hook,
             calls: Cell::new(0),
@@ -3036,7 +3038,8 @@ mod kernel_hook_dispatch {
         let full_bounds = full_bounds_of(&map);
         let context =
             CrossingHookContext::build(&map, &primitives, &config, &crossing, full_bounds);
-        let hook = context.hook(&map, &crossing, &config, None, None);
+        let no_open_cells = FxHashSet::default();
+        let hook = context.hook(&map, &crossing, &config, &no_open_cells);
         let counting = CountingHook {
             inner: &hook,
             calls: Cell::new(0),

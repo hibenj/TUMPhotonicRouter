@@ -15,8 +15,7 @@ use crate::search::state::RouteResult;
 /// crossings, three overlapping net 850's real ones).
 struct CommittedSnapshot {
     obstacle_map: ObstacleMap,
-    center_routes: FxHashMap<u64, Vec<(i32, i32)>>,
-    realized_center_routes: FxHashMap<u64, Vec<(f64, f64)>>,
+    centerlines: FxHashMap<u64, CommittedCenterline>,
     target_terminal_bump_guards: FxHashMap<u64, TerminalBumpGuard>,
     opened_cell_keys: FxHashMap<u64, FxHashSet<CellKey>>,
     crossing_events: Vec<CrossingEvent>,
@@ -28,8 +27,7 @@ impl CommittedSnapshot {
     fn of(router: &Router, batch: &RepairBatchState) -> Self {
         Self {
             obstacle_map: router.obstacle_map.clone(),
-            center_routes: router.committed_center_routes.clone(),
-            realized_center_routes: router.committed_realized_center_routes.clone(),
+            centerlines: router.committed_centerlines.clone(),
             target_terminal_bump_guards: router.committed_target_terminal_bump_guards.clone(),
             opened_cell_keys: router.committed_opened_cell_keys.clone(),
             crossing_events: router.crossing_events.clone(),
@@ -41,8 +39,7 @@ impl CommittedSnapshot {
     /// Put the state back; the attempts of the batch are the caller's.
     fn restore(self, router: &mut Router, batch: &mut RepairBatchState) {
         router.obstacle_map = self.obstacle_map;
-        router.committed_center_routes = self.center_routes;
-        router.committed_realized_center_routes = self.realized_center_routes;
+        router.committed_centerlines = self.centerlines;
         router.committed_target_terminal_bump_guards = self.target_terminal_bump_guards;
         router.committed_opened_cell_keys = self.opened_cell_keys;
         router.crossing_events = self.crossing_events;
@@ -171,8 +168,7 @@ impl Router {
         let ripup_start = native_batch_timer(timed);
         self.remove_crossing_events_for_net(victim_id);
         self.obstacle_map.ripup_route(victim_id);
-        self.committed_center_routes.remove(&victim_id);
-        self.committed_realized_center_routes.remove(&victim_id);
+        self.committed_centerlines.remove(&victim_id);
         self.committed_target_terminal_bump_guards
             .remove(&victim_id);
         self.committed_opened_cell_keys.remove(&victim_id);

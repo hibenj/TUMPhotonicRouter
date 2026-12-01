@@ -281,7 +281,7 @@ impl Router {
         partner_ids: &FxHashSet<u64>,
         source_port_um: Option<(f64, f64)>,
         target_port_um: Option<(f64, f64)>,
-        opened_cell_keys: Option<&FxHashSet<CellKey>>,
+        opened_cell_keys: &FxHashSet<CellKey>,
         crossing_loss_override: Option<f64>,
         accept_clean_zero_event: bool,
     ) -> Result<Option<(RouteResult, Vec<CrossingEvent>)>, String> {
@@ -384,7 +384,7 @@ impl Router {
             &search_partner_ids,
             &crossing_events,
             (source_port_um, target_port_um),
-            opened_cell_keys,
+            Some(opened_cell_keys),
             trace_crossing,
         );
         if satisfies && realized_violations.is_empty() {
@@ -518,11 +518,11 @@ impl Router {
         partner_ids
             .iter()
             .filter_map(|partner_id| {
-                self.committed_center_routes
+                self.committed_centerlines
                     .get(partner_id)
-                    .map(|waypoints| CrossingSearchPartner {
+                    .map(|partner| CrossingSearchPartner {
                         net_id: *partner_id,
-                        waypoints: waypoints.clone(),
+                        waypoints: partner.grid_waypoints.clone(),
                         target_terminal_bump_guard: self
                             .committed_target_terminal_bump_guards
                             .get(partner_id)
@@ -547,10 +547,10 @@ impl Router {
     ) {
         let mut lookup_ids: Vec<u64> = partner_ids.iter().copied().collect();
         lookup_ids.sort_unstable();
-        let mut center_route_ids: Vec<u64> = self.committed_center_routes.keys().copied().collect();
+        let mut center_route_ids: Vec<u64> = self.committed_centerlines.keys().copied().collect();
         center_route_ids.sort_unstable();
         eprintln!(
-            "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_center_routes={:?} net_route_entries={}",
+            "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_centerlines={:?} net_route_entries={}",
             net_id,
             crossing_search
                 .partners
@@ -845,7 +845,7 @@ impl Router {
             partner_ids,
             job.source_port_um,
             job.target_port_um,
-            Some(&setup.validation_opened_cell_keys),
+            &setup.validation_opened_cell_keys,
             None,
             true,
         )

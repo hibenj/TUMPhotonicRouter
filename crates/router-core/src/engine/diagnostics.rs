@@ -159,15 +159,12 @@ impl Router {
         let radius_um = 12.0 * self.grid.grid_size_um;
         for violation in violations {
             let vp = violation.point;
-            let partner_grid_centerline = self
-                .committed_center_routes
-                .get(&violation.partner_net_id)
-                .map(|waypoints| self.grid_waypoints_to_centerline(waypoints))
+            let partner = self.committed_centerlines.get(&violation.partner_net_id);
+            let partner_grid_centerline = partner
+                .map(|partner| self.grid_waypoints_to_centerline(&partner.grid_waypoints))
                 .unwrap_or_default();
-            let partner_realized = self
-                .committed_realized_center_routes
-                .get(&violation.partner_net_id)
-                .cloned()
+            let partner_realized = partner
+                .map(|partner| partner.realized_um.clone())
                 .unwrap_or_default();
             let grid_hit = nearest_polyline_intersection_distance(
                 &route_grid_centerline,
@@ -213,8 +210,9 @@ impl Router {
         if requested_partner_id != partner_id {
             return;
         }
-        let grid_waypoints = self.committed_center_routes.get(&partner_id);
-        let realized_centerline = self.committed_realized_center_routes.get(&partner_id);
+        let partner = self.committed_centerlines.get(&partner_id);
+        let grid_waypoints = partner.map(|partner| &partner.grid_waypoints);
+        let realized_centerline = partner.map(|partner| &partner.realized_um);
         let grid_centerline_um = grid_waypoints
             .map(|waypoints| self.grid_waypoints_to_centerline(waypoints))
             .unwrap_or_default();

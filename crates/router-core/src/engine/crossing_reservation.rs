@@ -481,9 +481,10 @@ impl Router {
         let config = self.crossing_context.config();
         let mut events = Vec::new();
         for partner_id in partner_ids {
-            let Some(partner_waypoints) = self.committed_center_routes.get(partner_id) else {
+            let Some(partner) = self.committed_centerlines.get(partner_id) else {
                 continue;
             };
+            let partner_waypoints = &partner.grid_waypoints;
             events.extend(crossing_events_for_partner(
                 net_id,
                 *partner_id,
@@ -575,17 +576,11 @@ impl Router {
         })
     }
 
-    /// The realized centerline of a committed partner, or its grid
-    /// waypoints as a centerline when it has none.
-    fn partner_centerline_um(&self, partner_id: u64) -> Option<Vec<(f64, f64)>> {
-        self.committed_realized_center_routes
+    /// The realized centerline of a committed partner.
+    fn partner_centerline_um(&self, partner_id: u64) -> Option<&[(f64, f64)]> {
+        self.committed_centerlines
             .get(&partner_id)
-            .cloned()
-            .or_else(|| {
-                self.committed_center_routes
-                    .get(&partner_id)
-                    .map(|waypoints| self.grid_waypoints_to_centerline(waypoints))
-            })
+            .map(|partner| partner.realized_um.as_slice())
     }
 
     /// The point where the route segment crosses the partner's segment
@@ -897,9 +892,10 @@ impl Router {
                 continue;
             }
             for partner_id in partner_ids {
-                let Some(partner_waypoints) = self.committed_center_routes.get(partner_id) else {
+                let Some(partner) = self.committed_centerlines.get(partner_id) else {
                     continue;
                 };
+                let partner_waypoints = &partner.grid_waypoints;
                 for partner_segment in partner_waypoints.windows(2) {
                     let Some(partner_angle) =
                         direction_angle_between_cells(partner_segment[0], partner_segment[1])
@@ -1081,8 +1077,9 @@ impl Router {
                 tolerance_um,
             );
             let partner_is_endpoint = self
-                .committed_realized_center_routes
+                .committed_centerlines
                 .get(&violation.partner_net_id)
+                .map(|partner| &partner.realized_um)
                 .map(|centerline| {
                     physical_point_near_centerline_endpoint(
                         violation.point,
@@ -1335,7 +1332,7 @@ impl Router {
                     net_id,
                     partner_id: *partner_id,
                     route_grid_waypoints,
-                    partner_grid_waypoints: &self.committed_center_routes[partner_id],
+                    partner_grid_waypoints: &self.committed_centerlines[partner_id].grid_waypoints,
                     require_registered_events,
                 };
                 for partner_ends in partner_centerline.windows(2) {
@@ -1399,7 +1396,7 @@ impl Router {
         };
         let bbox_reach = self.route_width_um.max(1.0e-6);
         let mut partner_ids: Vec<u64> = self
-            .committed_center_routes
+            .committed_centerlines
             .keys()
             .copied()
             .filter(|partner_id| *partner_id != net_id)
@@ -1408,15 +1405,7 @@ impl Router {
         partner_ids
             .into_iter()
             .filter_map(|partner_id| {
-                let centerline = self
-                    .committed_realized_center_routes
-                    .get(&partner_id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        self.grid_waypoints_to_centerline(
-                            &self.committed_center_routes[&partner_id],
-                        )
-                    });
+                let centerline = self.committed_centerlines[&partner_id].realized_um.clone();
                 if centerline.len() < 2 {
                     return None;
                 }
@@ -1885,23 +1874,17 @@ impl Router {
         };
         let bbox_reach = self.route_width_um.max(1.0e-6);
         let mut partners: Vec<u64> = Vec::new();
-        let mut ids: Vec<&u64> = self.committed_center_routes.keys().collect();
+        let mut ids: Vec<&u64> = self.committed_centerlines.keys().collect();
         ids.sort_unstable();
         for partner_id in ids {
             if *partner_id == net_id {
                 continue;
             }
-            let centerline = self
-                .committed_realized_center_routes
-                .get(partner_id)
-                .cloned()
-                .unwrap_or_else(|| {
-                    self.grid_waypoints_to_centerline(&self.committed_center_routes[partner_id])
-                });
+            let centerline = &self.committed_centerlines[partner_id].realized_um;
             if centerline.len() < 2 {
                 continue;
             }
-            let Some((p_min_x, p_min_y, p_max_x, p_max_y)) = polyline_bbox(&centerline) else {
+            let Some((p_min_x, p_min_y, p_max_x, p_max_y)) = polyline_bbox(centerline) else {
                 continue;
             };
             if p_min_x > route_max_x + bbox_reach
@@ -2147,12 +2130,12 @@ mod tests {
         let mut router = missing_crossing_event_fixture_router();
         // Two one-cell 45-degree diagonals meeting exactly at their shared
         // midpoint corner (30.5, 30.5), not at any cell center.
-        router
-            .committed_center_routes
-            .insert(1, vec![(30, 31), (31, 30)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(30.0, 31.0), (31.0, 30.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(30, 31), (31, 30)],
+            vec![(30.0, 31.0), (31.0, 30.0)],
+        );
         let route = RouteResult {
             states: Vec::new(),
             primitives: Vec::new(),
@@ -2361,9 +2344,7 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 5), (10, 24)]);
+        commit_grid_centerline(&mut router, 1, vec![(10, 5), (10, 24)]);
         let mut partner_ids = FxHashSet::default();
         partner_ids.insert(1);
         let route = RouteResult {
@@ -2420,12 +2401,8 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(14, 5), (14, 34)]);
-        router
-            .committed_center_routes
-            .insert(3, vec![(18, 5), (18, 34)]);
+        commit_grid_centerline(&mut router, 1, vec![(14, 5), (14, 34)]);
+        commit_grid_centerline(&mut router, 3, vec![(18, 5), (18, 34)]);
         let partner_ids: FxHashSet<u64> = [1u64, 3u64].into_iter().collect();
         let route = RouteResult {
             states: Vec::new(),
@@ -2449,9 +2426,7 @@ mod tests {
         assert_eq!(points, vec![(14.0, 20.0), (18.0, 20.0)]);
 
         // Five cells apart: windows [12, 16] and [17, 21] are disjoint.
-        router
-            .committed_center_routes
-            .insert(3, vec![(19, 5), (19, 34)]);
+        commit_grid_centerline(&mut router, 3, vec![(19, 5), (19, 34)]);
         assert!(router
             .invalid_crossing_intersections_for_route(2, &route, &partner_ids)
             .is_empty());
@@ -2562,9 +2537,7 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 5), (10, 24)]);
+        commit_grid_centerline(&mut router, 1, vec![(10, 5), (10, 24)]);
         let mut partner_ids = FxHashSet::default();
         partner_ids.insert(1);
 
@@ -2610,9 +2583,7 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 5), (10, 24)]);
+        commit_grid_centerline(&mut router, 1, vec![(10, 5), (10, 24)]);
         let route = RouteResult {
             states: Vec::new(),
             primitives: Vec::new(),
@@ -2650,12 +2621,12 @@ mod tests {
             crossing_half_size_cells: 4,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 0), (10, 20)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(10.5, 0.5), (10.5, 20.5)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(10, 0), (10, 20)],
+            vec![(10.5, 0.5), (10.5, 20.5)],
+        );
         let route = RouteResult {
             states: Vec::new(),
             primitives: Vec::new(),
@@ -2705,12 +2676,12 @@ mod tests {
             enabled: true,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(0, 5), (12, 5)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(0.0, 5.0), (12.0, 5.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(0, 5), (12, 5)],
+            vec![(0.0, 5.0), (12.0, 5.0)],
+        );
 
         let violations = violations_for_centerline(&router, 2, &[(4.0, 5.0), (16.0, 5.0)], true);
 
@@ -2737,12 +2708,12 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(0, 10), (20, 10)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(0.0, 10.0), (20.0, 10.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(0, 10), (20, 10)],
+            vec![(0.0, 10.0), (20.0, 10.0)],
+        );
 
         let not_perpendicular =
             violations_for_centerline(&router, 2, &[(0.0, 0.0), (20.0, 20.0)], true);
@@ -2751,12 +2722,12 @@ mod tests {
         assert_eq!(not_perpendicular[0].partner_net_id, 1);
         assert_eq!(not_perpendicular[0].reason, "not_perpendicular");
 
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 0), (10, 20)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(10.0, 0.0), (10.0, 20.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(10, 0), (10, 20)],
+            vec![(10.0, 0.0), (10.0, 20.0)],
+        );
         let insufficient_margin =
             violations_for_centerline(&router, 2, &[(9.0, 10.0), (20.0, 10.0)], true);
 
@@ -2810,12 +2781,12 @@ mod tests {
             ..CrossingConfig::default()
         });
         // Partner: vertical through x=10, long enough for its own margin.
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 0), (10, 30)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(10.0, 0.0), (10.0, 30.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(10, 0), (10, 30)],
+            vec![(10.0, 0.0), (10.0, 30.0)],
+        );
 
         // Pre-commit-style call (`require_registered_events = false`): this
         // test exercises bend/margin legality only, not the post-commit
@@ -2864,9 +2835,7 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 0), (10, 30)]);
+        commit_grid_centerline(&mut router, 1, vec![(10, 0), (10, 30)]);
         let partner_ids: FxHashSet<u64> = [1u64].into_iter().collect();
         let route_with_corner_at = |corner_x: i32| RouteResult {
             states: Vec::new(),
@@ -2943,12 +2912,12 @@ mod tests {
             enabled: true,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(20, 20), (30, 20)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(20.0, 20.0), (30.0, 20.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(20, 20), (30, 20)],
+            vec![(20.0, 20.0), (30.0, 20.0)],
+        );
 
         let opened = FxHashSet::default();
         let mut partner_ids = FxHashSet::default();
@@ -2965,7 +2934,7 @@ mod tests {
                 &partner_ids,
                 None,
                 None,
-                None,
+                &opened,
                 None,
                 false,
             )
@@ -2989,7 +2958,7 @@ mod tests {
                 &partner_ids,
                 None,
                 None,
-                None,
+                &opened,
                 None,
                 true,
             )
@@ -3022,12 +2991,12 @@ mod tests {
             crossing_half_size_cells: 2,
             ..CrossingConfig::default()
         });
-        router
-            .committed_center_routes
-            .insert(1, vec![(10, 0), (10, 20)]);
-        router
-            .committed_realized_center_routes
-            .insert(1, vec![(10.0, 0.0), (10.0, 20.0)]);
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(10, 0), (10, 20)],
+            vec![(10.0, 0.0), (10.0, 20.0)],
+        );
         assert!(router.obstacle_map.commit_route(3, &[(10, 10)]));
 
         // Pre-commit-style call (`require_registered_events = false`): a

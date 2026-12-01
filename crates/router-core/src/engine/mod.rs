@@ -60,6 +60,17 @@ pub struct MeanderRegistrationProfile {
     pub registered_open_cell_count: usize,
 }
 
+/// The centerline of a committed net, on the grid and as realized. One
+/// entry holds both, so a committed net cannot have one without the other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommittedCenterline {
+    /// The compressed waypoints of the route's center cells.
+    pub grid_waypoints: Vec<(i32, i32)>,
+    /// The centerline in um the commit realized; after an endpoint
+    /// correction, the corrected one.
+    pub realized_um: Vec<(f64, f64)>,
+}
+
 /// The routing engine: the obstacle map, the committed routes and their
 /// crossing records, and the configuration every search reads. The Python
 /// `PyPhotonicRouter` class (`router-py`) wraps one.
@@ -79,8 +90,7 @@ pub struct Router {
     pub obstacle_map: ObstacleMap,
     pub primitives: PrimitiveLibrary,
     pub crossing_context: CrossingContext,
-    pub committed_center_routes: FxHashMap<u64, Vec<(i32, i32)>>,
-    pub committed_realized_center_routes: FxHashMap<u64, Vec<(f64, f64)>>,
+    pub committed_centerlines: FxHashMap<u64, CommittedCenterline>,
     pub committed_target_terminal_bump_guards: FxHashMap<u64, TerminalBumpGuard>,
     pub committed_opened_cell_keys: FxHashMap<u64, FxHashSet<CellKey>>,
     pub crossing_events: Vec<CrossingEvent>,
@@ -222,8 +232,7 @@ impl Router {
             router_config,
             primitives,
             crossing_context: CrossingContext::default(),
-            committed_center_routes: FxHashMap::default(),
-            committed_realized_center_routes: FxHashMap::default(),
+            committed_centerlines: FxHashMap::default(),
             committed_target_terminal_bump_guards: FxHashMap::default(),
             committed_opened_cell_keys: FxHashMap::default(),
             crossing_events: Vec::new(),
@@ -289,8 +298,7 @@ impl Router {
         self.static_reset_generation += 1;
         self.obstacle_map = ObstacleMap::new(self.grid.width as i32, self.grid.height as i32);
         self.static_cells.clear();
-        self.committed_center_routes.clear();
-        self.committed_realized_center_routes.clear();
+        self.committed_centerlines.clear();
         self.committed_target_terminal_bump_guards.clear();
         self.committed_opened_cell_keys.clear();
         self.crossing_events.clear();

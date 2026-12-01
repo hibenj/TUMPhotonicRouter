@@ -743,8 +743,7 @@ impl PyMeanderPlanner {
             router.inner.grid.width as i32,
             router.inner.grid.height as i32,
         );
-        router.inner.committed_center_routes.clear();
-        router.inner.committed_realized_center_routes.clear();
+        router.inner.committed_centerlines.clear();
         router.inner.committed_target_terminal_bump_guards.clear();
         router.inner.committed_opened_cell_keys.clear();
         router.inner.crossing_events.clear();
@@ -835,8 +834,7 @@ impl PyMeanderPlanner {
             router.inner.grid.width as i32,
             router.inner.grid.height as i32,
         );
-        router.inner.committed_center_routes.clear();
-        router.inner.committed_realized_center_routes.clear();
+        router.inner.committed_centerlines.clear();
         router.inner.committed_target_terminal_bump_guards.clear();
         router.inner.committed_opened_cell_keys.clear();
         router.inner.crossing_events.clear();

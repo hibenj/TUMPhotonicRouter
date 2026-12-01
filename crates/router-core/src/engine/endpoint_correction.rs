@@ -516,7 +516,7 @@ impl Router {
             self.rollback_committed_route(net_id);
             return Err(record_error.to_string());
         }
-        self.remember_corrected_realized_centerline(net_id, centerline);
+        self.remember_corrected_realized_centerline(net_id, centerline)?;
         self.remember_committed_route_opened_cells(net_id, Some(&correction.opened_keys));
         self.add_post_commit_guidance_for_route(net_id, route);
         if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
