@@ -815,6 +815,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   the routed records, the meander plans of the 13 PLM cells, both gates
   and the five private circuits are unchanged. One Rust test added (511 to
   512).
+- `tests/test_fallbacks_taken.py` forces three fallbacks that no benchmark
+  takes and sees each counted (decisions 0003 and 0005 of 2026-12-01):
+  `routing.full_grid_search` on a walled grid whose opening lies outside
+  the routing window, `electrical.pad_wire_full_grid` for a pad wire
+  withheld from the channel router's result, and
+  `routing.final_crossing_repair` for a made-up illegal crossing that the
+  real repair rips up, reroutes and verifies clean
+  (`fallbacks_never_taken` 4 to 1; Python tests 988 to 991).
+  `plm.meander_per_edge` is the one left.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

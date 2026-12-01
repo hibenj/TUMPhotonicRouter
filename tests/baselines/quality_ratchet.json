@@ -1,5 +1,5 @@
 {
-  "fallbacks_never_taken": 4,
+  "fallbacks_never_taken": 1,
   "names_only_tests_use": 3,
   "private_imports": 0,
   "python_exceptions": 1,
