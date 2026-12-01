@@ -794,6 +794,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   timing table loses the column "Unpack s" and the repair profile line its
   `reset=`. The routed records, the meander plans and both gates are
   unchanged.
+- The checked correction of a terminal segment catches the kernel's
+  rejection only: `terminal_segment`
+  (`verify/route_rust_endpoint_correction.py`) caught `RuntimeError`,
+  `TypeError` and `ValueError` and counted all three as the fallback
+  `endpoint.checked_segment_rejected`; the binding reports a rejection as
+  `RuntimeError`, and the other two are programming errors that now
+  propagate. A result that is not a mapping is no longer turned into a
+  silent rejection. The test of the rejected correction raises what the
+  kernel raises and asserts that the fallback is counted
+  (`fallbacks_never_taken` 5 to 4).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

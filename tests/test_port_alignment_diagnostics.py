@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import PortRef
 from photonic_router.records.route_rust_records import (
     apply_port_endpoint_corrections,
@@ -741,7 +742,7 @@ class _FakeEndpointRouter:
         self, *args: object, **kwargs: object
     ) -> dict[str, object]:
         """The kernel raises when it finds no checked correction."""
-        raise ValueError("no checked endpoint correction")
+        raise RuntimeError("no checked endpoint correction")
 
 
 class _FakeCheckedEndpointRouter(_FakeEndpointRouter):
@@ -818,6 +819,7 @@ def test_crossing_aware_endpoint_correction_fails_honestly_when_the_kernel_rejec
     # .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md
     # closes; see that plan's Decision Log for the n_67/n_68 evidence
     # that motivated removing the old fallback tier entirely).
+    fallbacks.reset()
     updated = apply_crossing_aware_endpoint_correction_to_record(
         _simple_record(),
         router=_FakeEndpointRouter(),
@@ -833,6 +835,7 @@ def test_crossing_aware_endpoint_correction_fails_honestly_when_the_kernel_rejec
     assert updated.endpoint_correction_error is not None
     assert "no realizable centerline" in updated.endpoint_correction_error
     assert updated.corrected_centerline_um == ()
+    assert fallbacks.taken().get("endpoint.checked_segment_rejected", 0) >= 1
 
 
 def test_crossing_free_endpoint_correction_uses_normal_corrected_centerline():
