@@ -778,6 +778,8 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   (`add_static_cells`, the crossing reservations, the meander registration
   of the binding) and read nowhere; the obstacle map holds the cells. The
   field is gone.
+- The error variant `GeometryError::MeanderPlanningFailed` is gone: no
+  code constructed it.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
