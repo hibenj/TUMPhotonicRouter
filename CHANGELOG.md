@@ -866,6 +866,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   components. Six of them were compared with their previous version on
   20,000 to 200,000 random inputs each; the new helpers are typed
   generically (`untyped_dict_annotations` 192 to 190).
+- Three more Python functions are under the complexity limit (`ruff_C901`
+  17 to 14), again split into named steps without a change of behaviour:
+  `benchmark_metadata` of the GDS rebuild (the coupler roles and the
+  internal delay of an instance are functions of their own),
+  `format_path_length_acceptance_failure` (compared with its previous
+  version on 30,000 random summaries, error cases included) and
+  `report_and_open_debug_svgs`.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
