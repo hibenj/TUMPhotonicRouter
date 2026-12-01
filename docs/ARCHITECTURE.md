@@ -424,8 +424,11 @@ Known gaps, as of 2026-12-01:
   nothing finds it. Known ones are in the kernel, around a route whose
   centerline cannot be replayed from its primitives
   (`realized_centerline_for_route` in `src/engine/crossing_reservation.rs`
-  falls back to the grid path, and three of its callers go on without a
-  centerline). No required cell and no private circuit reaches them.
+  falls back to the grid path, which six unit tests with hand-built routes
+  rely on; after a commit, the registration of the crossing events and the
+  list of crossed partners go on with the grid waypoints or with nothing,
+  where the commit before them already needed the same centerline). No
+  required cell and no private circuit reaches them.
 * Three fallbacks are taken by no benchmark and by a test each
   (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
   pad wire and phase 8's repair, which stays a step of the pipeline

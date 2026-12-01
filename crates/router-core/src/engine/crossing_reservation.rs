@@ -948,7 +948,8 @@ impl Router {
     /// `require_registered_events`: see
     /// [`Self::crossing_violations_for_realized_centerline`]. `true` for the
     /// post-commit validator, `false` for every pre-commit search/probe
-    /// caller.
+    /// caller. An error when the route's centerline cannot be built: a
+    /// route that cannot be checked is not a route without violations.
     pub(crate) fn crossing_violations_for_route_with_ports(
         &self,
         net_id: u64,
@@ -957,12 +958,9 @@ impl Router {
         target_port_um: Option<(f64, f64)>,
         opened_cell_keys: Option<&FxHashSet<CellKey>>,
         require_registered_events: bool,
-    ) -> Vec<InvalidCrossingIntersection> {
+    ) -> Result<Vec<InvalidCrossingIntersection>, String> {
         let route_centerline =
-            self.routing_centerline_for_route(route, source_port_um, target_port_um);
-        let Ok(route_centerline) = route_centerline else {
-            return Vec::new();
-        };
+            self.routing_centerline_for_route(route, source_port_um, target_port_um)?;
         let mut violations = Self::unified_violations(&self.unified_crossing_assessment(
             net_id,
             &route_centerline,
@@ -974,7 +972,7 @@ impl Router {
             opened_cell_keys,
             &mut violations,
         );
-        violations
+        Ok(violations)
     }
 
     /// Drops the violations the endpoint-access rule excuses: an
@@ -2515,14 +2513,16 @@ mod tests {
         // `validate_committed_crossings_for_route_with_ports` directly;
         // this one drops to the lower-level helper for a more specific
         // scenario), so `require_registered_events = true`.
-        let violations = router.crossing_violations_for_route_with_ports(
-            2,
-            &route,
-            None,
-            None,
-            Some(&opened_cell_keys),
-            true,
-        );
+        let violations = router
+            .crossing_violations_for_route_with_ports(
+                2,
+                &route,
+                None,
+                None,
+                Some(&opened_cell_keys),
+                true,
+            )
+            .expect("the route has a centerline");
 
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].partner_net_id, 1);

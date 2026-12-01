@@ -881,6 +881,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   bounding box of a matched component and its rotation are checked by two
   functions; compared with the previous version on 40,000 random sets of
   crossings and components).
+- A route that cannot be checked is not a route without violations:
+  `crossing_violations_for_route_with_ports` returned an empty list when
+  the route's centerline could not be built, and the collision-crossing
+  search and the probe read that as legal. It returns the error now and
+  both pass it on. The same probe as before never reached the spot. The
+  routed records, the meander plans, both gates and the five private
+  circuits are unchanged.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

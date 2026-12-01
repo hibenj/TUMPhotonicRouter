@@ -386,7 +386,7 @@ impl Router {
             (source_port_um, target_port_um),
             Some(opened_cell_keys),
             trace_crossing,
-        );
+        )?;
         if satisfies && realized_violations.is_empty() {
             return Ok(Some((result, crossing_events)));
         }
@@ -427,7 +427,7 @@ impl Router {
         (source_port_um, target_port_um): (Option<(f64, f64)>, Option<(f64, f64)>),
         opened_cell_keys: Option<&FxHashSet<CellKey>>,
         trace_crossing: bool,
-    ) -> CollisionCrossingValidation {
+    ) -> Result<CollisionCrossingValidation, String> {
         let crossed_partner_ids = Self::crossing_partner_ids_from_events(crossing_events);
         let skip_rust_level2_validation =
             self.router_config.crossing.disable_rust_crossing_validation;
@@ -469,7 +469,7 @@ impl Router {
                 target_port_um,
                 opened_cell_keys,
                 false,
-            )
+            )?
         };
         self.dump_crossing_mismatch(
             net_id,
@@ -489,11 +489,11 @@ impl Router {
                 &realized_violations,
             );
         }
-        CollisionCrossingValidation {
+        Ok(CollisionCrossingValidation {
             satisfies,
             route_has_no_unresolved_grid_crossings,
             realized_violations,
-        }
+        })
     }
 
     /// Whether the crossing searches of this net are traced: the net the
@@ -1951,6 +1951,7 @@ mod tests {
         assert!(
             router
                 .crossing_violations_for_route_with_ports(vertical.net_id, &probe_route, None, None, None, true)
+                .expect("the probe route has a centerline")
                 .is_empty(),
             "the legality helper stays silent with crossings disabled -- which is why the probe needs the geometric list"
         );

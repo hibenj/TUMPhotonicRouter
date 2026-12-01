@@ -313,7 +313,7 @@ impl Router {
                 job.target_port_um,
                 Some(&job.opened_cell_keys),
                 false,
-            )
+            )?
         } else {
             Vec::new()
         };
