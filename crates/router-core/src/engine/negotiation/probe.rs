@@ -145,12 +145,19 @@ impl Router {
         let dynamic_probe_owners =
             self.dynamic_owners_for_native_route(&probe_route, owner_lookup_radius_cells);
         let crossing_repair_enabled = self.crossing_context.is_enabled();
-        let crossings = self.probe_crossings(
+        let crossings = match self.probe_crossings(
             job,
             &probe_route,
             owner_lookup_radius_cells,
             &batch.final_routes,
-        );
+        ) {
+            Ok(crossings) => crossings,
+            Err(error) => {
+                batch.failed_net_id = Some(job.net_id);
+                batch.failed_error = Some(error);
+                return Err(());
+            }
+        };
         let mut blockers = CandidateBlockers {
             net_id: job.net_id,
             final_routes: &batch.final_routes,
@@ -267,7 +274,7 @@ impl Router {
         probe_route: &RouteResult,
         owner_lookup_radius_cells: i32,
         final_routes: &FxHashMap<u64, RouteResult>,
-    ) -> ProbeCrossings {
+    ) -> Result<ProbeCrossings, String> {
         let crossing_repair_enabled = self.crossing_context.is_enabled();
         let allowed_partners: FxHashSet<u64> = if crossing_repair_enabled {
             self.lidar_probe_partner_lookup_set(
@@ -279,11 +286,9 @@ impl Router {
         } else {
             FxHashSet::default()
         };
-        // Geometric reconstruction (not the grid-waypoint-based
-        // `crossing_events_for_route`): the probe route's crossings are
-        // checked against the physical centerline so a crossing that lands
-        // exactly on a cell corner between two 45-degree diagonals is still
-        // detected. `crossing_events_for_route` misses that case entirely.
+        // The probe route's crossings are found on the physical centerline,
+        // so a crossing that lands exactly on a cell corner between two
+        // 45-degree diagonals is detected.
         let events = if crossing_repair_enabled && !allowed_partners.is_empty() {
             self.realized_crossing_events_for_route(
                 job.net_id,
@@ -291,7 +296,7 @@ impl Router {
                 &allowed_partners,
                 job.source_port_um,
                 job.target_port_um,
-            )
+            )?
         } else {
             Vec::new()
         };
@@ -328,12 +333,12 @@ impl Router {
         } else {
             Vec::new()
         };
-        ProbeCrossings {
+        Ok(ProbeCrossings {
             allowed_partners,
             events,
             realized_violations,
             grid_violations,
-        }
+        })
     }
 
     /// Name the blockers of a probe when crossings are repaired: the

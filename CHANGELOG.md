@@ -760,6 +760,19 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   30 cells, the 13 PLM cells or the Python tests. The routed records, the
   meander plans and both gates are unchanged (`rust_missing_docs` 794 to
   793).
+- A crossing event's point is always in micrometres:
+  `realized_crossing_events_for_route` returns an error when the route's
+  centerline cannot be built. Before it returned events built from the grid
+  waypoints, with points in grid coordinates, to readers that take a point
+  as micrometres (`has_registered_crossing_event`,
+  `registered_crossing_centre`). The collision-crossing search passes the
+  error on and a probe records it as the net's failure; the commit already
+  failed on the same error. `crossing_events_for_route` and
+  `crossing_events_for_partner`, which built the grid events, are gone with
+  their two tests; the pinned Rust test count falls with them, 513 to 511.
+  A probe at that spot did not fire in the 30 cells, the 13 PLM cells, the
+  988 Python tests or the five private circuits. The routed records, the
+  meander plans and both gates are unchanged.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

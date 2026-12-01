@@ -358,7 +358,7 @@ impl Router {
             partner_ids,
             source_port_um,
             target_port_um,
-        );
+        )?;
         if trace_crossing {
             eprintln!(
                 "collision-crossing events net={} events={:?}",

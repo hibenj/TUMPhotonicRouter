@@ -29,9 +29,7 @@ pub struct CrossingEvent {
     pub net_id: u64,
     /// The committed net it crosses.
     pub partner_net_id: u64,
-    /// The crossing point: in um for an event found on the realized
-    /// centerlines (every event the router registers), in grid coordinates
-    /// for one built from grid waypoints (`crossing_events_for_partner`).
+    /// The crossing point in um, found on the realized centerlines.
     pub point: (f64, f64),
     /// The waypoint segment of the net's grid route at the crossing, start
     /// and end cell.
@@ -164,78 +162,6 @@ pub(crate) fn crossing_required_margin_cells(
 
 pub(crate) fn realized_crossing_margin_um(crossing_half_size_cells: i32, grid_size_um: f64) -> f64 {
     grid_size_um * f64::from(crossing_half_size_cells.max(0))
-}
-
-pub(crate) fn crossing_events_for_partner(
-    net_id: u64,
-    partner_net_id: u64,
-    route_waypoints: &[(i32, i32)],
-    partner_waypoints: &[(i32, i32)],
-    half_size_cells: i32,
-    bend_runout_cells: i32,
-    width: i32,
-    height: i32,
-) -> Vec<CrossingEvent> {
-    if route_waypoints.len() < 2 || partner_waypoints.len() < 2 {
-        return Vec::new();
-    }
-    let required_margin = f64::from(crossing_required_margin_cells(
-        half_size_cells,
-        bend_runout_cells,
-    ));
-    let mut events = Vec::new();
-    let mut seen_centers = FxHashSet::default();
-    for seg_a in route_waypoints.windows(2) {
-        let Some(angle_a) = direction_angle_between_cells(seg_a[0], seg_a[1]) else {
-            continue;
-        };
-        let len_a = segment_length_cells(seg_a[0], seg_a[1]);
-        if len_a <= 0.0 {
-            continue;
-        }
-        for seg_b in partner_waypoints.windows(2) {
-            let Some(angle_b) = direction_angle_between_cells(seg_b[0], seg_b[1]) else {
-                continue;
-            };
-            if !axes_are_perpendicular(angle_a, angle_b) {
-                continue;
-            }
-            let len_b = segment_length_cells(seg_b[0], seg_b[1]);
-            if len_b <= 0.0 {
-                continue;
-            }
-            let Some((x, y, t, u)) =
-                segment_intersection_with_params(seg_a[0], seg_a[1], seg_b[0], seg_b[1])
-            else {
-                continue;
-            };
-            let margin_a = (t * len_a).min((1.0 - t) * len_a);
-            let margin_b = (u * len_b).min((1.0 - u) * len_b);
-            if margin_a + 1e-9 < required_margin || margin_b + 1e-9 < required_margin {
-                continue;
-            }
-            let rounded_center = (
-                (x * 1_000_000.0).round() as i64,
-                (y * 1_000_000.0).round() as i64,
-            );
-            if !seen_centers.insert(rounded_center) {
-                continue;
-            }
-            let reservation_keys =
-                crossing_reservation_window_keys(x, y, half_size_cells, width, height);
-            events.push(CrossingEvent {
-                net_id,
-                partner_net_id,
-                point: (x, y),
-                route_segment: (seg_a[0], seg_a[1]),
-                partner_segment: (seg_b[0], seg_b[1]),
-                route_angle: angle_a,
-                partner_angle: angle_b,
-                reservation_keys,
-            });
-        }
-    }
-    events
 }
 
 pub(crate) fn crossing_event_svg_overlay(events: &[CrossingEvent], height: i32) -> String {
@@ -506,33 +432,6 @@ impl Router {
         }
     }
 
-    pub(crate) fn crossing_events_for_route(
-        &self,
-        net_id: u64,
-        route: &RouteResult,
-        partner_ids: &FxHashSet<u64>,
-    ) -> Vec<CrossingEvent> {
-        let config = self.crossing_context.config();
-        let mut events = Vec::new();
-        for partner_id in partner_ids {
-            let Some(partner) = self.committed_centerlines.get(partner_id) else {
-                continue;
-            };
-            let partner_waypoints = &partner.grid_waypoints;
-            events.extend(crossing_events_for_partner(
-                net_id,
-                *partner_id,
-                &route.compressed_waypoints,
-                partner_waypoints,
-                config.crossing_half_size_cells,
-                self.primitive_cfg.bend_radius_cells,
-                self.grid.width as i32,
-                self.grid.height as i32,
-            ));
-        }
-        events
-    }
-
     pub(crate) fn realized_crossing_events_for_route(
         &self,
         net_id: u64,
@@ -540,17 +439,14 @@ impl Router {
         partner_ids: &FxHashSet<u64>,
         source_port_um: Option<(f64, f64)>,
         target_port_um: Option<(f64, f64)>,
-    ) -> Vec<CrossingEvent> {
+    ) -> Result<Vec<CrossingEvent>, String> {
         if partner_ids.is_empty() || !self.crossing_context.is_enabled() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let route_centerline =
-            self.routing_centerline_for_route(route, source_port_um, target_port_um);
-        let Ok(route_centerline) = route_centerline else {
-            return self.crossing_events_for_route(net_id, route, partner_ids);
-        };
+            self.routing_centerline_for_route(route, source_port_um, target_port_um)?;
         if route_centerline.len() < 2 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut events = Vec::new();
         let mut seen = FxHashSet::default();
@@ -588,7 +484,7 @@ impl Router {
                 }
             }
         }
-        events
+        Ok(events)
     }
 
     /// A segment of a realized centerline with its length, its grid cells
@@ -2139,31 +2035,13 @@ mod tests {
         );
     }
 
-    /// 2026-09-15 00:30 owner decision (a): `probe_net_for_repair`'s
-    /// crossing reconstruction must be geometric
-    /// (`realized_crossing_events_for_route`), not grid-waypoint-based
-    /// (`crossing_events_for_route`), because the grid reconstruction can
-    /// miss a real intersection. This is not a quantization artifact of
-    /// the route's own geometry (both functions read the same `route`) --
-    /// it is the two functions' different required-crossing-margin
-    /// formulas: `crossing_events_for_partner`'s grid margin reserves a
-    /// full bend runout (`crossing_required_margin_cells` adds
-    /// `bend_radius_cells`), while `realized_crossing_events_for_route`'s
-    /// physical margin (`realized_crossing_margin_um`) does not. A crossing
-    /// that lands exactly on a cell corner between two one-cell-long
-    /// 45-degree diagonals -- both segments meeting exactly at their own
-    /// midpoint, (30.5, 30.5), the corner shared by cells (30,30)/(30,31)/
-    /// (31,30)/(31,31) -- has only half a cell of margin on each segment:
-    /// enough for the physical check (margin >= 0) but short of the grid
-    /// check's required 1 cell (`crossing_half_size_cells` 0 +
-    /// `bend_radius_cells` 1). Tested directly on this corner geometry, as
-    /// the brief permits, rather than through a full probe search: driving
-    /// a real probe to reproduce this exact margin shortfall would need a
-    /// route within one cell of a committed partner at the moment they
-    /// cross, which is a much larger fixture to construct than the
-    /// underlying margin-formula mismatch this test isolates.
+    /// Owner decision (a) of 2026-09-15: a probe's crossings are found on
+    /// the realized centerlines, not on the grid waypoints. A crossing that
+    /// lands exactly on a cell corner between two one-cell 45-degree
+    /// diagonals, (30.5, 30.5), has half a cell of margin on each segment;
+    /// the geometric reconstruction finds it.
     #[test]
-    fn realized_crossing_events_finds_a_corner_crossing_the_grid_reconstruction_misses() {
+    fn realized_crossing_events_finds_a_crossing_on_a_cell_corner() {
         let mut router = missing_crossing_event_fixture_router();
         // Two one-cell 45-degree diagonals meeting exactly at their shared
         // midpoint corner (30.5, 30.5), not at any cell center.
@@ -2186,20 +2064,13 @@ mod tests {
         };
         let partner_ids: FxHashSet<u64> = std::iter::once(1).collect();
 
-        let grid_events = router.crossing_events_for_route(2, &route, &partner_ids);
-        assert!(
-            grid_events.is_empty(),
-            "the grid-waypoint reconstruction's bend-runout margin should reject this \
-             half-cell-margin corner crossing: {grid_events:?}"
-        );
-
-        let realized_events =
-            router.realized_crossing_events_for_route(2, &route, &partner_ids, None, None);
+        let realized_events = router
+            .realized_crossing_events_for_route(2, &route, &partner_ids, None, None)
+            .expect("the centerline of the route can be built");
         assert_eq!(
             realized_events.len(),
             1,
-            "the geometric reconstruction should find the corner crossing the grid \
-             reconstruction missed: {realized_events:?}"
+            "the geometric reconstruction should find the corner crossing: {realized_events:?}"
         );
         assert_eq!(realized_events[0].partner_net_id, 1);
     }
@@ -2231,37 +2102,6 @@ mod tests {
             "the second vertical job (net 5, x=40) must also be blocked by the diagonal \
              net 3, the same as net 4 (x=30)"
         );
-    }
-
-    #[test]
-    fn crossing_events_require_straight_margin_around_intersection() {
-        let partner = vec![(10, 5), (10, 24)];
-        let clean = crossing_events_for_partner(2, 1, &[(3, 12), (24, 12)], &partner, 2, 0, 32, 32);
-        assert_eq!(clean.len(), 1);
-        assert_eq!(clean[0].point, (10.0, 12.0));
-
-        let bend_endpoint = crossing_events_for_partner(
-            2,
-            1,
-            &[(3, 12), (10, 12), (10, 20)],
-            &partner,
-            2,
-            0,
-            32,
-            32,
-        );
-        assert!(bend_endpoint.is_empty());
-    }
-
-    #[test]
-    fn crossing_events_allow_bend_after_crossing_runout() {
-        let partner = vec![(8, 5), (8, 24)];
-        let route = vec![(3, 12), (13, 12), (16, 15)];
-
-        let events = crossing_events_for_partner(2, 1, &route, &partner, 2, 3, 32, 32);
-
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].point, (8.0, 12.0));
     }
 
     /// Phase 4 slice B: the unified assessment on the diagonal fixture.
