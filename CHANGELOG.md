@@ -614,6 +614,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Changed
 
+- Rework phase 2 (the Rust functions over 120 lines; one entry per
+  slice, each with the same routed records on 30 cells as `main` before
+  it, the nine-cell gate and the PLM gate).
+  - `engine/negotiation/braid.rs`: the state a braid pass puts back is a
+    record (`CommittedSnapshot`, taken and restored in one place instead
+    of three); `try_ripup_single_victim_and_reroute_with` hands the
+    rip-up, the net's search and the victim's two searches to a function
+    each, `try_braid_repair` the choice of the partner and the trace of
+    the geometry (`rust_too_many_lines` 23 to 21).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is

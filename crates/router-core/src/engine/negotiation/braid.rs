@@ -1,6 +1,91 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::engine::*;
+use crate::search::state::RouteResult;
+
+/// The committed state a repair attempt puts back when it gives up: the
+/// obstacle map, the committed centerlines, guards and opened cells, the
+/// crossing events with their verdict records, and the batch's routes.
+///
+/// Slice B-2: the verdict records (`crossing_verdicts()`, filled under
+/// `unified_legality`) are state of the committed routes like the events
+/// and are restored with them. Left behind, the records of a discarded
+/// reroute surfaced in the Python verifier as crossings of routes that no
+/// longer exist (benes_32x32 contribution 1, net 851: 13 phantom
+/// crossings, three overlapping net 850's real ones).
+struct CommittedSnapshot {
+    obstacle_map: ObstacleMap,
+    center_routes: FxHashMap<u64, Vec<(i32, i32)>>,
+    realized_center_routes: FxHashMap<u64, Vec<(f64, f64)>>,
+    target_terminal_bump_guards: FxHashMap<u64, TerminalBumpGuard>,
+    opened_cell_keys: FxHashMap<u64, FxHashSet<CellKey>>,
+    crossing_events: Vec<CrossingEvent>,
+    crossing_verdicts: Vec<CrossingVerdictRecord>,
+    final_routes: FxHashMap<u64, RouteResult>,
+}
+
+impl CommittedSnapshot {
+    fn of(router: &Router, batch: &RepairBatchState) -> Self {
+        Self {
+            obstacle_map: router.obstacle_map.clone(),
+            center_routes: router.committed_center_routes.clone(),
+            realized_center_routes: router.committed_realized_center_routes.clone(),
+            target_terminal_bump_guards: router.committed_target_terminal_bump_guards.clone(),
+            opened_cell_keys: router.committed_opened_cell_keys.clone(),
+            crossing_events: router.crossing_events.clone(),
+            crossing_verdicts: router.crossing_verdicts.clone(),
+            final_routes: batch.final_routes.clone(),
+        }
+    }
+
+    /// Put the state back; the attempts of the batch are the caller's.
+    fn restore(self, router: &mut Router, batch: &mut RepairBatchState) {
+        router.obstacle_map = self.obstacle_map;
+        router.committed_center_routes = self.center_routes;
+        router.committed_realized_center_routes = self.realized_center_routes;
+        router.committed_target_terminal_bump_guards = self.target_terminal_bump_guards;
+        router.committed_opened_cell_keys = self.opened_cell_keys;
+        router.crossing_events = self.crossing_events;
+        router.crossing_verdicts = self.crossing_verdicts;
+        batch.final_routes = self.final_routes;
+        router.invalidate_meander_base_prefix();
+    }
+}
+
+/// What the searches of one rip-up of a single victim share.
+struct RipupSearches<'a> {
+    bucket_name: &'static str,
+    args: &'a SearchArgs,
+    budget: Option<u64>,
+    /// History weight of the victim's repair fallback.
+    repair_history_weight: f64,
+}
+
+impl RipupSearches<'_> {
+    /// The attempt record of one net of the rip-up of `victim_id`.
+    fn attempt(
+        &self,
+        net_id: u64,
+        outcome: Result<RouteResult, String>,
+        victim_id: u64,
+    ) -> NativeRouteAttempt {
+        let failed = outcome.is_err();
+        let (route, error) = match outcome {
+            Ok(route) => (Some(route), None),
+            Err(error) => (None, Some(error)),
+        };
+        NativeRouteAttempt {
+            bucket_name: self.bucket_name,
+            net_id,
+            route,
+            failed,
+            error,
+            repair_round: Some(0),
+            candidate_blockers: vec![victim_id],
+            ripup_ids: vec![victim_id],
+        }
+    }
+}
 
 impl Router {
     /// `keep_net_on_victim_failure`: when the net routes without the victim
@@ -27,24 +112,63 @@ impl Router {
         repair_history_weight: f64,
         keep_net_on_victim_failure: bool,
     ) -> VictimRerouteOutcome {
-        let collect_native_timing = args.collect_native_timing;
+        let searches = RipupSearches {
+            bucket_name,
+            args,
+            budget,
+            repair_history_weight,
+        };
         let victim_id = victim_job.net_id;
-        let base_map = self.obstacle_map.clone();
-        let base_center_routes = self.committed_center_routes.clone();
-        let base_realized_center_routes = self.committed_realized_center_routes.clone();
-        let base_target_terminal_bump_guards = self.committed_target_terminal_bump_guards.clone();
-        let base_opened_cell_keys = self.committed_opened_cell_keys.clone();
-        let base_crossing_events = self.crossing_events.clone();
-        // Slice B-2: the verdict records (`crossing_verdicts()`, filled under
-        // `unified_legality`) are state of the committed routes like the
-        // events and are restored with them. Left behind, the records of a
-        // discarded reroute surfaced in the Python verifier as crossings of
-        // routes that no longer exist (benes_32x32 contribution 1, net 851:
-        // 13 phantom crossings, three overlapping net 850's real ones).
-        let base_crossing_verdicts = self.crossing_verdicts.clone();
-        let base_routes = batch.final_routes.clone();
+        let snapshot = CommittedSnapshot::of(self, batch);
+        self.rip_up_victim(batch, victim_id, args.collect_native_timing);
 
-        let ripup_start = native_batch_timer(collect_native_timing);
+        let current_route = match self.route_net_without_victim(batch, job, &searches) {
+            Ok(route) => route,
+            Err(error) => {
+                batch
+                    .attempts
+                    .push(searches.attempt(job.net_id, Err(error), victim_id));
+                snapshot.restore(self, batch);
+                return VictimRerouteOutcome::Failed;
+            }
+        };
+        let victim_route =
+            match self.reroute_victim(batch, job, victim_job, &current_route, &searches) {
+                Ok(route) => route,
+                Err(error) => {
+                    batch
+                        .attempts
+                        .push(searches.attempt(victim_id, Err(error), victim_id));
+                    if keep_net_on_victim_failure {
+                        batch.attempts.push(searches.attempt(
+                            job.net_id,
+                            Ok(current_route.clone()),
+                            victim_id,
+                        ));
+                        batch.final_routes.insert(job.net_id, current_route);
+                        batch.repair_count = batch.repair_count.saturating_add(1);
+                        return VictimRerouteOutcome::NetOnly;
+                    }
+                    snapshot.restore(self, batch);
+                    return VictimRerouteOutcome::Failed;
+                }
+            };
+
+        batch
+            .attempts
+            .push(searches.attempt(job.net_id, Ok(current_route.clone()), victim_id));
+        batch
+            .attempts
+            .push(searches.attempt(victim_id, Ok(victim_route.clone()), victim_id));
+        batch.final_routes.insert(job.net_id, current_route);
+        batch.final_routes.insert(victim_id, victim_route);
+        batch.repair_count = batch.repair_count.saturating_add(1);
+        VictimRerouteOutcome::Both
+    }
+
+    /// Take the victim's committed route out of the router and the batch.
+    fn rip_up_victim(&mut self, batch: &mut RepairBatchState, victim_id: u64, timed: bool) {
+        let ripup_start = native_batch_timer(timed);
         self.remove_crossing_events_for_net(victim_id);
         self.obstacle_map.ripup_route(victim_id);
         self.committed_center_routes.remove(&victim_id);
@@ -54,163 +178,102 @@ impl Router {
         self.committed_opened_cell_keys.remove(&victim_id);
         batch.final_routes.remove(&victim_id);
         batch.timings.ripup_us += native_batch_elapsed_us(ripup_start);
+    }
 
-        let route_start = native_batch_timer(collect_native_timing);
+    /// Route and commit the net with a plain search while the victim is
+    /// ripped up.
+    fn route_net_without_victim(
+        &mut self,
+        batch: &mut RepairBatchState,
+        job: &NativeRouteJob,
+        searches: &RipupSearches<'_>,
+    ) -> Result<RouteResult, String> {
+        let args = searches.args;
+        let route_start = native_batch_timer(args.collect_native_timing);
         let route_result = self.route_and_commit(
             &SearchCall::plain(job, args.radii)
-                .budget(budget)
+                .budget(searches.budget)
                 .history_weight(args.history_weight)
                 .long_straight_weight_override(args.long_straight_weight_override),
         );
         let route_elapsed_us = native_batch_elapsed_us(route_start);
         batch.timings.repair_failed_net_wall_us += route_elapsed_us;
-        let current_route = match route_result {
+        match route_result {
             Ok(route) => {
                 batch
                     .timings
-                    .add_route_result_stats_if(collect_native_timing, &route);
+                    .add_route_result_stats_if(args.collect_native_timing, &route);
                 remove_success_static_cleanup(&mut self.obstacle_map, job);
-                route
+                Ok(route)
             }
             Err(error) => {
                 batch.timings.repair_failed_net_failed_wall_us += route_elapsed_us;
-                batch.attempts.push(NativeRouteAttempt {
-                    bucket_name,
-                    net_id: job.net_id,
-                    route: None,
-                    failed: true,
-                    error: Some(error),
-                    repair_round: Some(0),
-                    candidate_blockers: vec![victim_id],
-                    ripup_ids: vec![victim_id],
-                });
-                self.obstacle_map = base_map;
-                self.committed_center_routes = base_center_routes;
-                self.committed_realized_center_routes = base_realized_center_routes;
-                self.committed_target_terminal_bump_guards = base_target_terminal_bump_guards;
-                self.committed_opened_cell_keys = base_opened_cell_keys;
-                self.crossing_events = base_crossing_events;
-                self.crossing_verdicts = base_crossing_verdicts;
-                batch.final_routes = base_routes;
-                self.invalidate_meander_base_prefix();
-                return VictimRerouteOutcome::Failed;
+                Err(error)
             }
-        };
+        }
+    }
 
-        let reroute_start = native_batch_timer(collect_native_timing);
+    /// Route and commit the victim around the net's new route: a plain
+    /// search, then the repair search. The error names both failures.
+    fn reroute_victim(
+        &mut self,
+        batch: &mut RepairBatchState,
+        job: &NativeRouteJob,
+        victim_job: &NativeRouteJob,
+        current_route: &RouteResult,
+        searches: &RipupSearches<'_>,
+    ) -> Result<RouteResult, String> {
+        let args = searches.args;
+        let timed = args.collect_native_timing;
+        let reroute_start = native_batch_timer(timed);
         let reroute_result = self.route_and_commit(
             &SearchCall::plain(victim_job, args.radii)
-                .budget(budget)
+                .budget(searches.budget)
                 .history_weight(args.history_weight)
                 .long_straight_weight_override(args.long_straight_weight_override),
         );
         let reroute_elapsed_us = native_batch_elapsed_us(reroute_start);
         batch.timings.reroute_victims_wall_us += reroute_elapsed_us;
-        let victim_route = match reroute_result {
+        let normal_error = match reroute_result {
             Ok(route) => {
-                batch
-                    .timings
-                    .add_route_result_stats_if(collect_native_timing, &route);
+                batch.timings.add_route_result_stats_if(timed, &route);
                 remove_success_static_cleanup(&mut self.obstacle_map, victim_job);
-                route
+                return Ok(route);
             }
-            Err(normal_error) => {
-                batch.timings.reroute_victims_failed_wall_us += reroute_elapsed_us;
-                let repair_start = native_batch_timer(collect_native_timing);
-                let repair_result = self.route_and_commit(
-                    &SearchCall::repair(victim_job, args.radii, repair_history_weight)
-                        .budget(budget)
-                        .long_straight_weight_override(args.long_straight_weight_override),
-                );
-                let repair_elapsed_us = native_batch_elapsed_us(repair_start);
-                batch.timings.reroute_victims_wall_us += repair_elapsed_us;
-                match repair_result {
-                    Ok(route) => {
-                        batch
-                            .timings
-                            .add_route_result_stats_if(collect_native_timing, &route);
-                        remove_success_static_cleanup(&mut self.obstacle_map, victim_job);
-                        route
-                    }
-                    Err(error) => {
-                        batch.timings.reroute_victims_failed_wall_us += repair_elapsed_us;
-                        if self.router_config.diagnostics.native_repair_diag {
-                            eprintln!(
-                                "{}native_repair_victim_reroute_failed bucket={} net={} victim={} net_waypoints={:?} normal_error={} repair_error={}",
-                                trace_t(self.negotiated_batch_start),
-                                bucket_name,
-                                job.net_id,
-                                victim_id,
-                                current_route.compressed_waypoints,
-                                normal_error,
-                                error
-                            );
-                        }
-                        batch.attempts.push(NativeRouteAttempt {
-                            bucket_name,
-                            net_id: victim_job.net_id,
-                            route: None,
-                            failed: true,
-                            error: Some(format!("{normal_error}; repair fallback: {error}")),
-                            repair_round: Some(0),
-                            candidate_blockers: vec![victim_id],
-                            ripup_ids: vec![victim_id],
-                        });
-                        if keep_net_on_victim_failure {
-                            batch.attempts.push(NativeRouteAttempt {
-                                bucket_name,
-                                net_id: job.net_id,
-                                route: Some(current_route.clone()),
-                                failed: false,
-                                error: None,
-                                repair_round: Some(0),
-                                candidate_blockers: vec![victim_id],
-                                ripup_ids: vec![victim_id],
-                            });
-                            batch.final_routes.insert(job.net_id, current_route);
-                            batch.repair_count = batch.repair_count.saturating_add(1);
-                            return VictimRerouteOutcome::NetOnly;
-                        }
-                        self.obstacle_map = base_map;
-                        self.committed_center_routes = base_center_routes;
-                        self.committed_realized_center_routes = base_realized_center_routes;
-                        self.committed_target_terminal_bump_guards =
-                            base_target_terminal_bump_guards;
-                        self.committed_opened_cell_keys = base_opened_cell_keys;
-                        self.crossing_events = base_crossing_events;
-                        self.crossing_verdicts = base_crossing_verdicts;
-                        batch.final_routes = base_routes;
-                        self.invalidate_meander_base_prefix();
-                        return VictimRerouteOutcome::Failed;
-                    }
-                }
-            }
+            Err(normal_error) => normal_error,
         };
-
-        batch.attempts.push(NativeRouteAttempt {
-            bucket_name,
-            net_id: job.net_id,
-            route: Some(current_route.clone()),
-            failed: false,
-            error: None,
-            repair_round: Some(0),
-            candidate_blockers: vec![victim_id],
-            ripup_ids: vec![victim_id],
-        });
-        batch.attempts.push(NativeRouteAttempt {
-            bucket_name,
-            net_id: victim_job.net_id,
-            route: Some(victim_route.clone()),
-            failed: false,
-            error: None,
-            repair_round: Some(0),
-            candidate_blockers: vec![victim_id],
-            ripup_ids: vec![victim_id],
-        });
-        batch.final_routes.insert(job.net_id, current_route);
-        batch.final_routes.insert(victim_job.net_id, victim_route);
-        batch.repair_count = batch.repair_count.saturating_add(1);
-        VictimRerouteOutcome::Both
+        batch.timings.reroute_victims_failed_wall_us += reroute_elapsed_us;
+        let repair_start = native_batch_timer(timed);
+        let repair_result = self.route_and_commit(
+            &SearchCall::repair(victim_job, args.radii, searches.repair_history_weight)
+                .budget(searches.budget)
+                .long_straight_weight_override(args.long_straight_weight_override),
+        );
+        let repair_elapsed_us = native_batch_elapsed_us(repair_start);
+        batch.timings.reroute_victims_wall_us += repair_elapsed_us;
+        match repair_result {
+            Ok(route) => {
+                batch.timings.add_route_result_stats_if(timed, &route);
+                remove_success_static_cleanup(&mut self.obstacle_map, victim_job);
+                Ok(route)
+            }
+            Err(error) => {
+                batch.timings.reroute_victims_failed_wall_us += repair_elapsed_us;
+                if self.router_config.diagnostics.native_repair_diag {
+                    eprintln!(
+                        "{}native_repair_victim_reroute_failed bucket={} net={} victim={} net_waypoints={:?} normal_error={} repair_error={}",
+                        trace_t(self.negotiated_batch_start),
+                        searches.bucket_name,
+                        job.net_id,
+                        victim_job.net_id,
+                        current_route.compressed_waypoints,
+                        normal_error,
+                        error
+                    );
+                }
+                Err(format!("{normal_error}; repair fallback: {error}"))
+            }
+        }
     }
 
     /// Number of crossing events between two nets in the committed state.
@@ -222,6 +285,97 @@ impl Router {
                     || (event.net_id == b && event.partner_net_id == a)
             })
             .count()
+    }
+
+    /// The committed partner the net crosses most often, twice at least,
+    /// with the number of crossings.
+    ///
+    /// Pick the most-braided partner that is committed and not already
+    /// skipped for this round: filtering BEFORE the max lets the caller's
+    /// bounded loop (`run_braid_repair_passes`) reach the next braided
+    /// partner after one pair failed, instead of re-selecting the failed
+    /// top pair forever (found 2026-09-15 on multiportmmi_64x64_bands8to9:
+    /// net 526 braided three neighbours and only one was repaired).
+    fn most_braided_partner(
+        &self,
+        batch: &RepairBatchState,
+        net_id: u64,
+        skip_pairs: Option<&FxHashSet<(u64, u64)>>,
+    ) -> Option<(u64, usize)> {
+        let mut counts: FxHashMap<u64, usize> = FxHashMap::default();
+        for event in &self.crossing_events {
+            let partner = if event.net_id == net_id {
+                event.partner_net_id
+            } else if event.partner_net_id == net_id {
+                event.net_id
+            } else {
+                continue;
+            };
+            *counts.entry(partner).or_insert(0) += 1;
+        }
+        counts
+            .iter()
+            .filter(|(_, count)| **count >= 2)
+            .filter(|(partner, _)| batch.final_routes.contains_key(*partner))
+            .filter(|(partner, _)| {
+                let pair_key = (net_id.min(**partner), net_id.max(**partner));
+                !skip_pairs.is_some_and(|pairs| pairs.contains(&pair_key))
+            })
+            .max_by_key(|(partner, count)| (**count, std::cmp::Reverse(**partner)))
+            .map(|(&partner, &count)| (partner, count))
+    }
+
+    /// Trace lines of a braid before it is repaired.
+    ///
+    /// Braid geometry (2026-09-15 fan-out analysis): the crossing points
+    /// between the two nets, both routes' waypoints, and every other
+    /// committed route inside the pair's bounding box.
+    fn trace_braid_geometry(&self, batch: &RepairBatchState, net_id: u64, victim_id: u64) {
+        let points: Vec<(f64, f64)> = self
+            .crossing_events
+            .iter()
+            .filter(|event| {
+                (event.net_id == net_id && event.partner_net_id == victim_id)
+                    || (event.net_id == victim_id && event.partner_net_id == net_id)
+            })
+            .map(|event| event.point)
+            .collect();
+        let net_waypoints = batch
+            .final_routes
+            .get(&net_id)
+            .map(|route| route.compressed_waypoints.clone())
+            .unwrap_or_default();
+        let partner_waypoints = batch
+            .final_routes
+            .get(&victim_id)
+            .map(|route| route.compressed_waypoints.clone())
+            .unwrap_or_default();
+        eprintln!(
+            "native_repair_braid_geometry net={} partner={} points={:?} net_waypoints={:?} partner_waypoints={:?}",
+            net_id, victim_id, points, net_waypoints, partner_waypoints
+        );
+        let bbox = net_waypoints
+            .iter()
+            .chain(partner_waypoints.iter())
+            .fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |acc, &(x, y)| {
+                (acc.0.min(x), acc.1.min(y), acc.2.max(x), acc.3.max(y))
+            });
+        let mut neighbours: Vec<(u64, Vec<(i32, i32)>)> = batch
+            .final_routes
+            .iter()
+            .filter(|(id, _)| **id != net_id && **id != victim_id)
+            .filter(|(_, route)| {
+                route.compressed_waypoints.iter().any(|&(x, y)| {
+                    x >= bbox.0 - 8 && x <= bbox.2 + 8 && y >= bbox.1 - 8 && y <= bbox.3 + 8
+                })
+            })
+            .map(|(id, route)| (*id, route.compressed_waypoints.clone()))
+            .collect();
+        neighbours.sort_by_key(|(id, _)| *id);
+        eprintln!(
+            "native_repair_braid_neighbours net={} partner={} bbox={:?} neighbours={:?}",
+            net_id, victim_id, bbox, neighbours
+        );
     }
 
     /// Braid repair (2026-09-04, multiportmmi_32x32 first layer vs LiDAR):
@@ -265,32 +419,7 @@ impl Router {
         if self.router_config.negotiation.disable_braid_repair {
             return None;
         }
-        let mut counts: FxHashMap<u64, usize> = FxHashMap::default();
-        for event in &self.crossing_events {
-            let partner = if event.net_id == job.net_id {
-                event.partner_net_id
-            } else if event.partner_net_id == job.net_id {
-                event.net_id
-            } else {
-                continue;
-            };
-            *counts.entry(partner).or_insert(0) += 1;
-        }
-        // Pick the most-braided partner that is committed and not already
-        // skipped for this round: filtering BEFORE the max lets the caller's
-        // bounded loop (`run_braid_repair_passes`) reach the next braided
-        // partner after one pair failed, instead of re-selecting the failed
-        // top pair forever (found 2026-09-15 on multiportmmi_64x64_bands8to9:
-        // net 526 braided three neighbours and only one was repaired).
-        let (&victim_id, &before) = counts
-            .iter()
-            .filter(|(_, count)| **count >= 2)
-            .filter(|(partner, _)| batch.final_routes.contains_key(*partner))
-            .filter(|(partner, _)| {
-                let pair_key = (job.net_id.min(**partner), job.net_id.max(**partner));
-                !skip_pairs.is_some_and(|pairs| pairs.contains(&pair_key))
-            })
-            .max_by_key(|(partner, count)| (**count, std::cmp::Reverse(**partner)))?;
+        let (victim_id, before) = self.most_braided_partner(batch, job.net_id, skip_pairs)?;
         let victim_job = job_by_id.get(&victim_id)?;
         if trace_native_repair {
             eprintln!(
@@ -300,64 +429,10 @@ impl Router {
                 before,
                 trace_budget_str(budget)
             );
-            // Braid geometry (2026-09-15 fan-out analysis): the crossing
-            // points between the two nets and both routes' waypoints.
-            let points: Vec<(f64, f64)> = self
-                .crossing_events
-                .iter()
-                .filter(|event| {
-                    (event.net_id == job.net_id && event.partner_net_id == victim_id)
-                        || (event.net_id == victim_id && event.partner_net_id == job.net_id)
-                })
-                .map(|event| event.point)
-                .collect();
-            let net_waypoints = batch
-                .final_routes
-                .get(&job.net_id)
-                .map(|route| route.compressed_waypoints.clone())
-                .unwrap_or_default();
-            let partner_waypoints = batch
-                .final_routes
-                .get(&victim_id)
-                .map(|route| route.compressed_waypoints.clone())
-                .unwrap_or_default();
-            eprintln!(
-                "native_repair_braid_geometry net={} partner={} points={:?} net_waypoints={:?} partner_waypoints={:?}",
-                job.net_id, victim_id, points, net_waypoints, partner_waypoints
-            );
-            // Every other committed route inside the pair's bounding box.
-            let bbox = net_waypoints
-                .iter()
-                .chain(partner_waypoints.iter())
-                .fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |acc, &(x, y)| {
-                    (acc.0.min(x), acc.1.min(y), acc.2.max(x), acc.3.max(y))
-                });
-            let mut neighbours: Vec<(u64, Vec<(i32, i32)>)> = batch
-                .final_routes
-                .iter()
-                .filter(|(id, _)| **id != job.net_id && **id != victim_id)
-                .filter(|(_, route)| {
-                    route.compressed_waypoints.iter().any(|&(x, y)| {
-                        x >= bbox.0 - 8 && x <= bbox.2 + 8 && y >= bbox.1 - 8 && y <= bbox.3 + 8
-                    })
-                })
-                .map(|(id, route)| (*id, route.compressed_waypoints.clone()))
-                .collect();
-            neighbours.sort_by_key(|(id, _)| *id);
-            eprintln!(
-                "native_repair_braid_neighbours net={} partner={} bbox={:?} neighbours={:?}",
-                job.net_id, victim_id, bbox, neighbours
-            );
+            self.trace_braid_geometry(batch, job.net_id, victim_id);
         }
         // snapshot with both nets committed
-        let base_map = self.obstacle_map.clone();
-        let base_center_routes = self.committed_center_routes.clone();
-        let base_realized_center_routes = self.committed_realized_center_routes.clone();
-        let base_target_terminal_bump_guards = self.committed_target_terminal_bump_guards.clone();
-        let base_opened_cell_keys = self.committed_opened_cell_keys.clone();
-        let base_crossing_events = self.crossing_events.clone();
-        let base_crossing_verdicts = self.crossing_verdicts.clone();
-        let base_routes = batch.final_routes.clone();
+        let snapshot = CommittedSnapshot::of(self, batch);
         let base_attempts = batch.attempts.len();
 
         // rip up this net; the helper rips up the partner, routes this net
@@ -401,16 +476,8 @@ impl Router {
         if escalated {
             return Some(BraidRepairOutcome::VictimRipped(victim_id));
         }
-        self.obstacle_map = base_map;
-        self.committed_center_routes = base_center_routes;
-        self.committed_realized_center_routes = base_realized_center_routes;
-        self.committed_target_terminal_bump_guards = base_target_terminal_bump_guards;
-        self.committed_opened_cell_keys = base_opened_cell_keys;
-        self.crossing_events = base_crossing_events;
-        self.crossing_verdicts = base_crossing_verdicts;
-        batch.final_routes = base_routes;
+        snapshot.restore(self, batch);
         batch.attempts.truncate(base_attempts);
-        self.invalidate_meander_base_prefix();
         Some(BraidRepairOutcome::Failed(victim_id))
     }
 
