@@ -898,6 +898,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   `_plan_and_commit_final_physical_meanders` (the report entries are
   settled by `_settle_requirements_with_final_plans`). The meander plans
   of the 13 PLM cells and of the private circuits are unchanged.
+- Two functions of the routing session are under the complexity limit
+  (`ruff_C901` 9 to 7): `_instance_static_geometry_open_cells` of the
+  crossing plan stage (the cell window, the opening margin and the test of
+  a cell against a box are functions of their own; called next to its
+  previous version in real runs of `heater_s_mod`, `cascade_8_compact` and
+  `clements_8x8`, 84 calls with the same cells) and
+  `_apply_crossing_aware_endpoint_corrections_for_net_ids` (which ends a
+  crossing net corrects and the cells it may use come from
+  `_crossing_correction_scope_and_clearance`).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

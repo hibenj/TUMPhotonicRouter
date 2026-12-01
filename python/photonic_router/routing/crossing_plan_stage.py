@@ -140,6 +140,41 @@ def _static_columns_in_row(state: SessionState, cell_y: int, min_x: int, max_x: 
     return xs
 
 
+def _clamped_cell_window(
+    state: SessionState,
+    low_um: tuple[float, float],
+    high_um: tuple[float, float],
+    margin_cells: int,
+) -> tuple[int, int, int, int]:
+    """``(min_x, max_x, min_y, max_y)`` of the cells from `low_um` to `high_um`, widened
+    by `margin_cells` and clamped to the grid; empty when a minimum exceeds its maximum."""
+    min_cell = physical_to_grid(low_um[0], low_um[1], state.obstacles.grid)
+    max_cell = physical_to_grid(high_um[0], high_um[1], state.obstacles.grid)
+    return (
+        max(0, min_cell[0] - margin_cells),
+        min(state.kernel.frame.grid_width - 1, max_cell[0] + margin_cells),
+        max(0, min_cell[1] - margin_cells),
+        min(state.kernel.frame.grid_height - 1, max_cell[1] + margin_cells),
+    )
+
+
+def _opening_margin_cells(state: SessionState, grid_size: float) -> int:
+    """How far around the instance the opening reaches: the larger clearance, plus a cell."""
+    heater_clearance_um = getattr(
+        state.obstacles.resolved_obstacle_config, "heater_clearance_um", None
+    )
+    opening_margin_um = max(
+        float(state.kernel.radii.route_clearance_um),
+        0.0 if heater_clearance_um is None else float(heater_clearance_um),
+    )
+    return math.ceil(opening_margin_um / grid_size) + 1
+
+
+def _in_box(point_um: tuple[float, float], box: tuple[float, float, float, float]) -> bool:
+    """Whether the point lies in ``(left, right, bottom, top)``, edges included."""
+    return box[0] <= point_um[0] <= box[1] and box[2] <= point_um[1] <= box[3]
+
+
 def _instance_static_geometry_open_cells(
     state: SessionState,
     *,
@@ -179,43 +214,13 @@ def _instance_static_geometry_open_cells(
         return set()
 
     bbox_margin = 0.5 * grid_size
-    min_bbox_cell = physical_to_grid(
-        float(left) - bbox_margin,
-        float(bottom) - bbox_margin,
-        state.obstacles.grid,
-    )
-    max_bbox_cell = physical_to_grid(
-        float(right) + bbox_margin,
-        float(top) + bbox_margin,
-        state.obstacles.grid,
-    )
-    min_x = max(
-        0,
-        min_bbox_cell[0],
-    )
-    max_x = min(
-        state.kernel.frame.grid_width - 1,
-        max_bbox_cell[0],
-    )
-    min_y = max(
-        0,
-        min_bbox_cell[1],
-    )
-    max_y = min(
-        state.kernel.frame.grid_height - 1,
-        max_bbox_cell[1],
-    )
+    low_um = (float(left) - bbox_margin, float(bottom) - bbox_margin)
+    high_um = (float(right) + bbox_margin, float(top) + bbox_margin)
+    min_x, max_x, min_y, max_y = _clamped_cell_window(state, low_um, high_um, 0)
     if min_x > max_x or min_y > max_y:
         return set()
 
-    heater_clearance_um = getattr(
-        state.obstacles.resolved_obstacle_config, "heater_clearance_um", None
-    )
-    opening_margin_um = max(
-        float(state.kernel.radii.route_clearance_um),
-        0.0 if heater_clearance_um is None else float(heater_clearance_um),
-    )
-    opening_margin_cells = math.ceil(opening_margin_um / grid_size) + 1
+    opening_margin_cells = _opening_margin_cells(state, grid_size)
     search_min_x = max(0, min_x - opening_margin_cells)
     search_max_x = min(state.kernel.frame.grid_width - 1, max_x + opening_margin_cells)
     search_min_y = max(0, min_y - opening_margin_cells)
@@ -226,26 +231,20 @@ def _instance_static_geometry_open_cells(
     opening_bottom = float(bottom) - opening_margin_distance
     opening_top = float(top) + opening_margin_distance
 
+    opening = (opening_left, opening_right, opening_bottom, opening_top)
+    body = (left - bbox_margin, right + bbox_margin, bottom - bbox_margin, top + bbox_margin)
     candidate_cells: set[tuple[int, int]] = set()
     for cell_y in range(search_min_y, search_max_y + 1):
         for cell_x in _static_columns_in_row(state, cell_y, search_min_x, search_max_x):
             inside_instance_bbox = min_x <= int(cell_x) <= max_x and min_y <= int(cell_y) <= max_y
             cell_center = state_cell_center_um(state, int(cell_x), int(cell_y))
-            if (
-                opening_left <= cell_center[0] <= opening_right
-                and opening_bottom <= cell_center[1] <= opening_top
-            ):
-                candidate_cells.add((int(cell_x), int(cell_y)))
-                continue
-            if inside_instance_bbox:
-                if cell_center[0] < left - bbox_margin or cell_center[0] > right + bbox_margin:
-                    continue
-                if cell_center[1] < bottom - bbox_margin or cell_center[1] > top + bbox_margin:
-                    continue
             outward_distance = (cell_center[0] - float(center_um[0])) * dir_x + (
                 cell_center[1] - float(center_um[1])
             ) * dir_y
-            if outward_distance >= -bbox_margin:
+            if _in_box(cell_center, opening) or (
+                (not inside_instance_bbox or _in_box(cell_center, body))
+                and outward_distance >= -bbox_margin
+            ):
                 candidate_cells.add((int(cell_x), int(cell_y)))
 
     return candidate_cells
