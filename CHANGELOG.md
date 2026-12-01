@@ -840,6 +840,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   or because it finds no net or no keep-out, took no second way and was
   counted as one. A test holds the skipped round (Python tests 997 to
   998).
+- Three more things without a use are gone, found by the field count of
+  the next entry: `Router::long_straight_congestion_cells`, a map every
+  commit wrote and no code read (the cost itself is in the obstacle map);
+  `ObstacleMap::waveguide_path_to_blocked_cells` with its result type
+  `WaveguideFootprint`, called by one test only; and the name and
+  orientation of `PortInput`, which the obstacle build never read: Python
+  hands the kernel the port positions alone
+  (`build_static_obstacle_map_rs` takes `(x, y)` pairs).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

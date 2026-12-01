@@ -88,21 +88,6 @@ pub enum ClearanceMetric {
     Chebyshev,
 }
 
-/// Discretized footprint for a routed waveguide.
-///
-/// `blocked_cells` contains both core and clearance cells. `clearance_cells`
-/// excludes the core cells, which is useful for diagnostics or visualization.
-#[derive(Clone, Debug, Default)]
-pub struct WaveguideFootprint {
-    /// The in-bounds cells of the waveguide's core path.
-    pub core_cells: FxHashSet<CellKey>,
-    /// Cells within the clearance radius of the core path that are not core
-    /// cells.
-    pub clearance_cells: FxHashSet<CellKey>,
-    /// Everything the waveguide blocks: core and clearance cells together.
-    pub blocked_cells: FxHashSet<CellKey>,
-}
-
 /// Inclusive integer-grid rectangle for compact obstacle storage.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct GridRect {
@@ -1295,37 +1280,6 @@ impl ObstacleMap {
             clearance_radius,
             metric,
         )
-    }
-
-    /// Convert a discretized waveguide core path to core, clearance, and blocked cells.
-    ///
-    /// `core_path` is expected to already be rasterized onto grid cells by the
-    /// Python/gdsfactory frontend or by a later Rust geometry helper.
-    pub fn waveguide_path_to_blocked_cells(
-        &self,
-        core_path: &[(i32, i32)],
-        clearance_radius: i32,
-        metric: ClearanceMetric,
-    ) -> WaveguideFootprint {
-        let mut core_cells = FxHashSet::default();
-        for &(x, y) in core_path {
-            if self.in_bounds(x, y) {
-                core_cells.insert(pack_xy(x, y));
-            }
-        }
-
-        let blocked_cells = self.inflate_cells(core_path, clearance_radius, metric);
-        let clearance_cells = blocked_cells
-            .iter()
-            .copied()
-            .filter(|key| !core_cells.contains(key))
-            .collect();
-
-        WaveguideFootprint {
-            core_cells,
-            clearance_cells,
-            blocked_cells,
-        }
     }
 
     /// The one free-space rule: in bounds, no dynamic blockage, and either

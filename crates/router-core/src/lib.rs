@@ -43,9 +43,7 @@ pub use meander::search::{
     AutoMeanderConfig, AutoMeanderSidePolicy, AutoRouteAnalyticMeanderPlan, DenseOccupancyPrefix,
     MeanderGridRect, SparseCellIndex,
 };
-pub use obstacle_map::{
-    pack_xy, unpack_xy, CellKey, ClearanceMetric, NetId, ObstacleMap, WaveguideFootprint,
-};
+pub use obstacle_map::{pack_xy, unpack_xy, CellKey, ClearanceMetric, NetId, ObstacleMap};
 pub use primitives::{
     create_photonic_primitive_library, Primitive, PrimitiveGeometry, PrimitiveLibrary,
     PrimitiveLibraryConfig, DIRECTIONS,

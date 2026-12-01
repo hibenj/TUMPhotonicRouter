@@ -156,9 +156,6 @@ pub struct Router {
     /// routes and reserved cells while they lived here; a `MeanderPlanner`
     /// drops its registration when it sees the counter moved.
     pub static_reset_generation: u64,
-    /// Congestion cost added per cell around the long straights of
-    /// committed routes; cleared when a negotiated batch starts.
-    pub long_straight_congestion_cells: FxHashMap<CellKey, u32>,
     /// One record per long straight that was marked, in commit order.
     pub long_straight_congestion_records: Vec<LongStraightCongestionRecord>,
     // Set once at the top of the negotiated repair loop from that call's
@@ -311,7 +308,6 @@ impl Router {
             port_open_cells: FxHashSet::default(),
             obstacle_generation: 0,
             static_reset_generation: 0,
-            long_straight_congestion_cells: FxHashMap::default(),
             long_straight_congestion_records: Vec::new(),
             commit_history_increment: 0,
             commit_history_block_radius_cells: 0,
@@ -379,7 +375,6 @@ impl Router {
         self.committed_opened_cell_keys.clear();
         self.crossing_events.clear();
         self.crossing_verdicts.clear();
-        self.long_straight_congestion_cells.clear();
         self.long_straight_congestion_records.clear();
     }
 

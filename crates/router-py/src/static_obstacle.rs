@@ -107,7 +107,7 @@ pub fn static_blocked_area_rs(cells: Vec<GridCell>, rects: Vec<(i32, i32, i32, i
 pub(crate) fn build_static_obstacle_map_rs(
     py: Python<'_>,
     polygons: Vec<Vec<(f64, f64)>>,
-    ports: Vec<(String, f64, f64, Option<f64>)>,
+    ports: Vec<(f64, f64)>,
     grid_size_um: f64,
     security_margin_um: f64,
     clearance_um: f64,
@@ -124,7 +124,7 @@ pub(crate) fn build_static_obstacle_map_rs(
     let mode = parse_obstacle_mode(obstacle_mode).map_err(PyValueError::new_err)?;
     let port_inputs = ports
         .into_iter()
-        .map(|(name, x, y, orientation)| PortInput::new(name, x, y, orientation))
+        .map(|(x, y)| PortInput::new(x, y))
         .collect::<Vec<_>>();
     let config = StaticObstacleBuildConfig {
         grid_size_um,

@@ -124,11 +124,6 @@ impl Router {
             for (x, y) in cells {
                 self.obstacle_map
                     .add_congestion_cost(x, y, LONG_STRAIGHT_CONGESTION_AMOUNT);
-                let entry = self
-                    .long_straight_congestion_cells
-                    .entry(pack_xy(x, y))
-                    .or_insert(0);
-                *entry = entry.saturating_add(LONG_STRAIGHT_CONGESTION_AMOUNT);
             }
             self.long_straight_congestion_records
                 .push(LongStraightCongestionRecord {

@@ -424,7 +424,6 @@ impl Router {
     fn begin_negotiated_batch(&mut self, params: &NegotiationParams) -> SearchArgs {
         self.obstacle_map.clear_congestion();
         self.obstacle_map.clear_history();
-        self.long_straight_congestion_cells.clear();
         self.long_straight_congestion_records.clear();
         self.commit_history_increment = params.history_increment;
         self.commit_history_block_radius_cells = params.block_radius_cells;

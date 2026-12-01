@@ -482,10 +482,7 @@ def _build_static_obstacle_map_rust(
     config: StaticObstacleMapConfig,
     rust_backend: Any,
 ) -> StaticObstacleMapData:
-    ports = [
-        (port.name, port.position[0], port.position[1], port.orientation)
-        for port in benchmark.ports
-    ]
+    ports = [(port.position[0], port.position[1]) for port in benchmark.ports]
     effective_die_bbox = resolve_die_bbox(benchmark, config)
     result = rust_backend.build_static_obstacle_map_rs(
         benchmark.polygons,
