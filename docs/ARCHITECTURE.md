@@ -400,7 +400,7 @@ way; a case that is in neither column is a defect
 | reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic |
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
-| 2 router setup (2.5) | none yet | none | the kernel extension is missing or too old |
+| 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made |
 | 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on: `No route found`, with the diagnostics and the failed log written first |
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
@@ -418,16 +418,20 @@ photonic verification at the end.
 
 Known gaps, as of 2026-12-01:
 
-* Router setup and the detour pass have no statements.
+* The detour pass has no statements.
 * A branch that is a second way without a name is not in this table and
   nothing finds it. Known ones are in the kernel, around a route whose
   centerline cannot be replayed from its primitives
   (`realized_centerline_for_route` in `src/engine/crossing_reservation.rs`
   falls back to the grid path, and three of its callers go on without a
   centerline). No required cell and no private circuit reaches them.
-* Phase 8's repair is a step of the pipeline
-  ([decision 0003](adr/0003-final-crossing-repair.md)) and has no test that
-  forces it yet.
+* Three fallbacks are taken by no benchmark and by a test each
+  (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
+  pad wire and phase 8's repair, which stays a step of the pipeline
+  ([decision 0003](adr/0003-final-crossing-repair.md)). The fourth,
+  `plm.meander_per_edge`, is taken by nothing: since the edges planned one
+  by one keep clear of each other, no case is known in which they all plan
+  after the sequence failed.
 
 
 ## 3. The data model
@@ -894,6 +898,14 @@ docstring:
   is `blocked_cells` and the `blocked_static_rects` together); the keep-out
   band stays outside the routable box; the cell in front of every linked
   port is free or opened; `build_stats` counts what the map holds.
+* `router_setup.py`, phase 2's product: the grid frame the kernel was given
+  is the obstacle map's grid; the bend radius in cells is at least 1, not
+  shorter than the radius asked for and the one of the kernel's primitive
+  library; no radius is negative and neither the core nor the search's
+  block radius exceeds the committed keep-out; with a clearance above zero
+  the keep-out covers half the route width plus the clearance; the
+  kernel's cap on dense cells holds the whole grid; every raw static cell
+  lies on the grid.
 * `route_jobs.py`, the jobs and openings after phase 5: the jobs are
   exactly the links, with net ids 1..n and an order that holds each once;
   both grid states of every job are on the grid, on a cell that is free or

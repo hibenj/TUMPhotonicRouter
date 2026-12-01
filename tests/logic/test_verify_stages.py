@@ -25,7 +25,7 @@ def _findings_per_stage(monkeypatch, per_stage: dict[str, list[Finding]]) -> Non
 
 
 def test_a_stage_without_checks_has_no_findings() -> None:
-    assert stage_findings("router_setup", object(), object()) == []
+    assert stage_findings("done", None, object()) == []
     assert stage_findings("no_such_stage", None, object()) == []
 
 

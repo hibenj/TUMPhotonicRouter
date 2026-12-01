@@ -824,6 +824,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   real repair rips up, reroutes and verifies clean
   (`fallbacks_never_taken` 4 to 1; Python tests 988 to 991).
   `plm.meander_per_edge` is the one left.
+- Logic harness, stage `router_setup` (`logic_checks/router_setup.py`):
+  seven statements about phase 2's product, which had none. The grid frame
+  is the obstacle map's grid; the bend radius is at least one cell, not
+  below the radius asked for and the one of the kernel's primitive
+  library; the radii are ordered; with a clearance above zero the
+  committed keep-out covers half the route width plus the clearance; the
+  kernel's dense cell cap holds the grid; the raw static cells lie on the
+  grid. No benchmark has a finding (`logic_check.py --all`, pin
+  unchanged); `tests/logic/test_router_setup_checks.py` shows that each
+  statement finds what it names (Python tests 991 to 997).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

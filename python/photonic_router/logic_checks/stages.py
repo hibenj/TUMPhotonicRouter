@@ -9,7 +9,7 @@ error.
 
 Stages, in the order a run reports them: `loaded` (the schematic and the
 placed layout; the reading checks and the crossing demand), `obstacle_map`,
-`router_setup` (no checks yet), `handoff` (route jobs and crossing plan
+`router_setup`, `handoff` (route jobs and crossing plan
 info), `routed`, `records`, `verified`, `matched` (only a run with
 path-length matching reports it), `realized`.
 """
@@ -32,6 +32,7 @@ from photonic_router.logic_checks.reading import check_layout, check_schematic
 from photonic_router.logic_checks.realized import check_realized, check_verified
 from photonic_router.logic_checks.records import check_records
 from photonic_router.logic_checks.route_jobs import check_route_jobs
+from photonic_router.logic_checks.router_setup import check_router_setup
 from photonic_router.logic_checks.routing import check_routing
 from photonic_router.placement_analysis import analyze_placement
 from photonic_router.routing.stage_observer import observe_stages
@@ -92,6 +93,8 @@ def stage_findings(stage: str, settings: Any, product: Any) -> list[Finding]:
         return check_obstacle_map(
             settings.schematic, product.obstacle_map, product.resolved_obstacle_config
         )
+    if stage == "router_setup":
+        return check_router_setup(settings, product)
     if stage == "handoff":
         analysis = settings.placement_analysis or analyze_placement(
             settings.schematic, settings.unrouted_layout
