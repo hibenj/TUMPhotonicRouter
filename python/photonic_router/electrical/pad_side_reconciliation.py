@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from photonic_router.electrical.bus_search import (
@@ -95,6 +96,40 @@ def reconcile_pad_sides(
     )
 
 
+def _branch_carries_another(
+    heater_id: str,
+    routes_by_heater_id: Mapping[str, TerminalBusRoute],
+    stripe_cells: set[GridCell],
+) -> bool:
+    """Whether another heater's bus branch joins the tree on this heater's branch."""
+    # 2026-09-28 (eight-row-bundles plan, Rule C): skip a heater whose
+    # current bus branch carries another heater's branch. Every branch
+    # is built by ``shortest_path_to_tree``, a BFS that stops the
+    # instant it reaches any already-in-tree cell, so a route's own
+    # ``path[-1]`` is the one cell where it joins the tree -- either
+    # the stripe, or (this is the "greedy tree" growth the module
+    # docstring describes) some earlier branch, in which case that
+    # earlier branch carries it downstream. Only that join point is
+    # checked, not a whole-path overlap: two independent branches
+    # legitimately share nearby cells along a shared corridor without
+    # either depending on the other, and treating every such overlap
+    # as a carry would block almost every swap. Discarding a branch
+    # that is a real join point would strand the branch that joined it
+    # (common_bus_route_disconnected), so the swap is refused and the
+    # heater keeps its original bus/individual role.
+    candidate_route = routes_by_heater_id.get(heater_id)
+    if candidate_route is None or not candidate_route.path:
+        return False
+    candidate_cells = set(candidate_route.path)
+    return any(
+        other_heater_id != heater_id
+        and other_route.path
+        and other_route.path[-1] not in stripe_cells
+        and other_route.path[-1] in candidate_cells
+        for other_heater_id, other_route in routes_by_heater_id.items()
+    )
+
+
 def _apply_pad_side_consistency_swap(
     obstacle_map: ElectricalObstacleMap,
     common_bus: CommonBusRoutingResult,
@@ -162,37 +197,8 @@ def _apply_pad_side_consistency_swap(
         if exit_dx * (pad_column_um - individual_terminal.center[0]) >= 0:
             continue  # exit already points toward the pad's column.
 
-        # 2026-09-28 (eight-row-bundles plan, Rule C): skip a heater whose
-        # current bus branch carries another heater's branch. Every branch
-        # is built by ``shortest_path_to_tree``, a BFS that stops the
-        # instant it reaches any already-in-tree cell, so a route's own
-        # ``path[-1]`` is the one cell where it joins the tree -- either
-        # the stripe, or (this is the "greedy tree" growth the module
-        # docstring describes) some earlier branch, in which case that
-        # earlier branch carries it downstream. Only that join point is
-        # checked, not a whole-path overlap: two independent branches
-        # legitimately share nearby cells along a shared corridor without
-        # either depending on the other, and treating every such overlap
-        # as a carry would block almost every swap. Discarding a branch
-        # that is a real join point would strand the branch that joined it
-        # (common_bus_route_disconnected), so the swap is refused and the
-        # heater keeps its original bus/individual role.
-        candidate_route = routes_by_heater_id.get(heater_id)
-        if candidate_route is not None and candidate_route.path:
-            candidate_cells = set(candidate_route.path)
-            carried_by = next(
-                (
-                    other_heater_id
-                    for other_heater_id, other_route in routes_by_heater_id.items()
-                    if other_heater_id != heater_id
-                    and other_route.path
-                    and other_route.path[-1] not in stripe_cells
-                    and other_route.path[-1] in candidate_cells
-                ),
-                None,
-            )
-            if carried_by is not None:
-                continue  # carried_by's branch joins the tree on this one; see above.
+        if _branch_carries_another(heater_id, routes_by_heater_id, stripe_cells):
+            continue  # that branch joins the tree on this one; the swap would strand it.
 
         bus_terminal = common_bus.selected_terminals[heater_id]
         forbidden = forbidden_terminal_cells(

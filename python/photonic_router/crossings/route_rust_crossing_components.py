@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Iterable as IterableABC
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 import gdsfactory as gf
@@ -340,6 +340,25 @@ def _realized_crossing_records(crossing_plan_info: CrossingPlanInfo) -> list[Map
     return [raw_crossing for raw_crossing in raw_crossings if isinstance(raw_crossing, Mapping)]
 
 
+def _crossings_that_get_a_component(
+    raw_crossings: list[Mapping[str, object]], shared_clusters_by_index: Mapping[int, set[int]]
+) -> Iterator[tuple[int, Mapping[str, object], set[int] | None, tuple[float, float]]]:
+    """The legal crossings with a point, one per shared cluster (its lowest index).
+
+    Yields the crossing's index, its record, its cluster (None when it shares
+    no component) and its point in um.
+    """
+    for index, raw_crossing in enumerate(raw_crossings):
+        if not str(raw_crossing.get("classification", "") or "").startswith("legal_"):
+            continue
+        cluster_indices = shared_clusters_by_index.get(index)
+        if cluster_indices and index != min(cluster_indices):
+            continue
+        point_um = point_um_from_mapping(raw_crossing.get("point_um"))
+        if point_um is not None:
+            yield index, raw_crossing, cluster_indices, point_um
+
+
 def place_realized_crossing_components(
     routed_layout: Component,
     crossing_plan_info: CrossingPlanInfo,
@@ -367,18 +386,10 @@ def place_realized_crossing_components(
     raw_crossing_list = _realized_crossing_records(crossing_plan_info)
     shared_clusters_by_index = _shared_crossing_component_clusters(raw_crossing_list)
 
-    for index, raw_crossing in enumerate(raw_crossing_list):
+    for index, raw_crossing, cluster_indices, point_um in _crossings_that_get_a_component(
+        raw_crossing_list, shared_clusters_by_index
+    ):
         classification = str(raw_crossing.get("classification", "") or "")
-        if not classification.startswith("legal_"):
-            continue
-        cluster_indices = shared_clusters_by_index.get(index)
-        if cluster_indices:
-            representative_index = min(cluster_indices)
-            if index != representative_index:
-                continue
-        point_um = point_um_from_mapping(raw_crossing.get("point_um"))
-        if point_um is None:
-            continue
         rotation_deg = _crossing_component_rotation_deg(raw_crossing)
         instance_name = (
             f"crossing_{len(placements):04d}_"

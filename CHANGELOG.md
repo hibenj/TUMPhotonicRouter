@@ -907,6 +907,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   `_apply_crossing_aware_endpoint_corrections_for_net_ids` (which ends a
   crossing net corrects and the cells it may use come from
   `_crossing_correction_scope_and_clearance`).
+- Two more functions are under the complexity limit (`ruff_C901` 7 to 5):
+  `place_realized_crossing_components` (which crossings get a component is
+  the generator `_crossings_that_get_a_component`) and
+  `_apply_pad_side_consistency_swap` of the electrical router (whether a
+  bus branch carries another heater's branch is `_branch_carries_another`;
+  the electrical baseline is unchanged). Left over the limit: two debug
+  SVG writers, a diagnostic recorder and the two coupler functions of the
+  GDS extraction.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
