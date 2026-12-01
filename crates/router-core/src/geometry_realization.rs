@@ -1002,6 +1002,18 @@ pub fn full_straight_offset_bump_candidates_for_centerline(
         return mixed_axis_run_offset_bump_candidates(centerline, primitives, source, target);
     };
 
+    axis_offset_bump_candidates(source, target, start_angle, primitives)
+}
+
+/// The compact four-bend offset bumps between two points of a straight run
+/// that heads along `start_angle`: at the start and at the end of the run,
+/// to either side. Empty when the points are not offset across the run.
+fn axis_offset_bump_candidates(
+    source: (f64, f64),
+    target: (f64, f64),
+    start_angle: u8,
+    primitives: &PrimitiveLibrary,
+) -> Result<Vec<OffsetBumpCandidate>, GeometryError> {
     let offset_candidates = if matches!(start_angle, 0 | 4) && (source.1 - target.1).abs() > EPS {
         [(2u8, "top"), (6u8, "bottom")]
     } else if matches!(start_angle, 2 | 6) && (source.0 - target.0).abs() > EPS {
@@ -1040,6 +1052,37 @@ pub fn full_straight_offset_bump_candidates_for_centerline(
     Ok(candidates)
 }
 
+impl AxisAlignedRunKind {
+    /// The kind of a segment that runs along an axis.
+    fn of_segment(a: (f64, f64), b: (f64, f64)) -> Option<Self> {
+        if is_horizontal_segment(a, b) {
+            Some(Self::Horizontal)
+        } else if is_vertical_segment(a, b) {
+            Some(Self::Vertical)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the segment runs along this kind's axis.
+    fn holds(self, a: (f64, f64), b: (f64, f64)) -> bool {
+        match self {
+            Self::Horizontal => is_horizontal_segment(a, b),
+            Self::Vertical => is_vertical_segment(a, b),
+        }
+    }
+
+    /// The angle of a run of this kind that leads from `from` to `to`.
+    fn angle_towards(self, from: (f64, f64), to: (f64, f64)) -> u8 {
+        match self {
+            Self::Horizontal if to.0 >= from.0 => 0,
+            Self::Horizontal => 4,
+            Self::Vertical if to.1 >= from.1 => 2,
+            Self::Vertical => 6,
+        }
+    }
+}
+
 /// Fallback for `full_straight_offset_bump_candidates_for_centerline` when the
 /// centerline is neither fully horizontal nor fully vertical (for example a
 /// 45-degree run followed by a straight tail, as produced by crossing-aware
@@ -1057,188 +1100,104 @@ fn mixed_axis_run_offset_bump_candidates(
     target: (f64, f64),
 ) -> Result<Vec<OffsetBumpCandidate>, GeometryError> {
     let last = centerline.len() - 1;
-
-    let build_axis_candidates = |local_source: (f64, f64),
-                                 local_target: (f64, f64),
-                                 start_angle: u8|
-     -> Result<Vec<OffsetBumpCandidate>, GeometryError> {
-        let offset_candidates = if matches!(start_angle, 0 | 4)
-            && (local_source.1 - local_target.1).abs() > EPS
-        {
-            [(2u8, "top"), (6u8, "bottom")]
-        } else if matches!(start_angle, 2 | 6) && (local_source.0 - local_target.0).abs() > EPS {
-            [(0u8, "right"), (4u8, "left")]
-        } else {
-            return Ok(Vec::new());
-        };
-
-        let radius_um = infer_90_bend_radius_um(primitives)?;
-        let route_dir = angle_to_unit_vector(start_angle);
-        let mut candidates = Vec::new();
-        for placement in [OffsetBumpPlacement::Start, OffsetBumpPlacement::End] {
-            let placement_label = match placement {
-                OffsetBumpPlacement::Start => "start",
-                OffsetBumpPlacement::End => "end",
-            };
-            for (offset_angle, side_label) in offset_candidates {
-                if let Ok(bump_centerline) = build_compact_four_bend_offset_bump(
-                    local_source,
-                    local_target,
-                    start_angle,
-                    offset_angle,
-                    radius_um,
-                    placement,
-                ) {
-                    validate_bump_endpoint_tangents(&bump_centerline, route_dir)?;
-                    candidates.push(OffsetBumpCandidate {
-                        label: format!("{placement_label}/{side_label}"),
-                        centerline: bump_centerline,
-                        placement_is_start: matches!(placement, OffsetBumpPlacement::Start),
-                    });
-                }
-            }
-        }
-        Ok(candidates)
-    };
-
-    // Target side: source_port_um is the fixed cut anchor (centerline[0]);
-    // find the terminal maximal axis-aligned run and correct onto it.
+    // Target side: source_port_um is the fixed cut anchor (centerline[0]).
     if distance(source, centerline[0]) <= 1.0e-6 {
-        let terminal_kind = if is_horizontal_segment(centerline[last - 1], centerline[last]) {
-            Some(AxisAlignedRunKind::Horizontal)
-        } else if is_vertical_segment(centerline[last - 1], centerline[last]) {
-            Some(AxisAlignedRunKind::Vertical)
-        } else {
-            None
-        };
-        if let Some(kind) = terminal_kind {
-            let mut run_start_index = last - 1;
-            while run_start_index > 0 {
-                let extends = match kind {
-                    AxisAlignedRunKind::Horizontal => is_horizontal_segment(
-                        centerline[run_start_index - 1],
-                        centerline[run_start_index],
-                    ),
-                    AxisAlignedRunKind::Vertical => is_vertical_segment(
-                        centerline[run_start_index - 1],
-                        centerline[run_start_index],
-                    ),
-                };
-                if extends {
-                    run_start_index -= 1;
-                } else {
-                    break;
-                }
-            }
-            if run_start_index > 0 {
-                let run_start = centerline[run_start_index];
-                let start_angle = match kind {
-                    AxisAlignedRunKind::Horizontal => {
-                        if target.0 >= run_start.0 {
-                            0u8
-                        } else {
-                            4u8
-                        }
-                    }
-                    AxisAlignedRunKind::Vertical => {
-                        if target.1 >= run_start.1 {
-                            2u8
-                        } else {
-                            6u8
-                        }
-                    }
-                };
-                let candidates = build_axis_candidates(run_start, target, start_angle)?;
-                let mut out = Vec::with_capacity(candidates.len());
-                for candidate in candidates {
-                    // candidate.centerline always starts exactly at run_start
-                    // (build_compact_four_bend_offset_bump pushes the literal
-                    // `local_source` argument as its first point for both
-                    // placements), so the leading part can be spliced on
-                    // without introducing a duplicate or a gap.
-                    let mut merged = centerline[..run_start_index].to_vec();
-                    merged.extend(candidate.centerline);
-                    out.push(OffsetBumpCandidate {
-                        label: candidate.label,
-                        centerline: merged,
-                        placement_is_start: candidate.placement_is_start,
-                    });
-                }
-                return Ok(out);
-            }
+        if let Some(candidates) = bumps_on_the_terminal_run(centerline, primitives, target)? {
+            return Ok(candidates);
         }
     }
-
     // Source side (mirror): target_port_um is the fixed cut anchor
-    // (centerline[last]); find the initial maximal axis-aligned run and
-    // correct the true source port onto it.
+    // (centerline[last]).
     if distance(target, centerline[last]) <= 1.0e-6 {
-        let initial_kind = if is_horizontal_segment(centerline[0], centerline[1]) {
-            Some(AxisAlignedRunKind::Horizontal)
-        } else if is_vertical_segment(centerline[0], centerline[1]) {
-            Some(AxisAlignedRunKind::Vertical)
-        } else {
-            None
-        };
-        if let Some(kind) = initial_kind {
-            let mut run_end_index = 1;
-            while run_end_index < last {
-                let extends = match kind {
-                    AxisAlignedRunKind::Horizontal => is_horizontal_segment(
-                        centerline[run_end_index],
-                        centerline[run_end_index + 1],
-                    ),
-                    AxisAlignedRunKind::Vertical => is_vertical_segment(
-                        centerline[run_end_index],
-                        centerline[run_end_index + 1],
-                    ),
-                };
-                if extends {
-                    run_end_index += 1;
-                } else {
-                    break;
-                }
-            }
-            if run_end_index < last {
-                let run_end = centerline[run_end_index];
-                let start_angle = match kind {
-                    AxisAlignedRunKind::Horizontal => {
-                        if run_end.0 >= source.0 {
-                            0u8
-                        } else {
-                            4u8
-                        }
-                    }
-                    AxisAlignedRunKind::Vertical => {
-                        if run_end.1 >= source.1 {
-                            2u8
-                        } else {
-                            6u8
-                        }
-                    }
-                };
-                let candidates = build_axis_candidates(source, run_end, start_angle)?;
-                let mut out = Vec::with_capacity(candidates.len());
-                for mut candidate in candidates {
-                    // Unlike the target-side splice, the bump's end is only
-                    // guaranteed exact (not merely within 1e-6) here when
-                    // placement is Start; snap it to the literal run_end
-                    // value so the verbatim trailing part attaches without a
-                    // sub-EPS gap regardless of placement.
-                    if let Some(last_point) = candidate.centerline.last_mut() {
-                        *last_point = run_end;
-                    }
-                    candidate
-                        .centerline
-                        .extend(centerline[run_end_index + 1..].iter().copied());
-                    out.push(candidate);
-                }
-                return Ok(out);
-            }
+        if let Some(candidates) = bumps_on_the_initial_run(centerline, primitives, source)? {
+            return Ok(candidates);
         }
     }
-
     Ok(Vec::new())
+}
+
+/// Find the terminal maximal axis-aligned run and correct the true target
+/// port onto it; `None` when the centerline ends on no such run or is one
+/// run as a whole.
+fn bumps_on_the_terminal_run(
+    centerline: &[(f64, f64)],
+    primitives: &PrimitiveLibrary,
+    target: (f64, f64),
+) -> Result<Option<Vec<OffsetBumpCandidate>>, GeometryError> {
+    let last = centerline.len() - 1;
+    let Some(kind) = AxisAlignedRunKind::of_segment(centerline[last - 1], centerline[last]) else {
+        return Ok(None);
+    };
+    let mut run_start_index = last - 1;
+    while run_start_index > 0
+        && kind.holds(centerline[run_start_index - 1], centerline[run_start_index])
+    {
+        run_start_index -= 1;
+    }
+    if run_start_index == 0 {
+        return Ok(None);
+    }
+    let run_start = centerline[run_start_index];
+    let start_angle = kind.angle_towards(run_start, target);
+    let candidates = axis_offset_bump_candidates(run_start, target, start_angle, primitives)?;
+    let mut out = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        // candidate.centerline always starts exactly at run_start
+        // (build_compact_four_bend_offset_bump pushes the literal
+        // `local_source` argument as its first point for both
+        // placements), so the leading part can be spliced on
+        // without introducing a duplicate or a gap.
+        let mut merged = centerline[..run_start_index].to_vec();
+        merged.extend(candidate.centerline);
+        out.push(OffsetBumpCandidate {
+            label: candidate.label,
+            centerline: merged,
+            placement_is_start: candidate.placement_is_start,
+        });
+    }
+    Ok(Some(out))
+}
+
+/// Find the initial maximal axis-aligned run and correct the true source
+/// port onto it; `None` when the centerline starts on no such run or is
+/// one run as a whole.
+fn bumps_on_the_initial_run(
+    centerline: &[(f64, f64)],
+    primitives: &PrimitiveLibrary,
+    source: (f64, f64),
+) -> Result<Option<Vec<OffsetBumpCandidate>>, GeometryError> {
+    let last = centerline.len() - 1;
+    let Some(kind) = AxisAlignedRunKind::of_segment(centerline[0], centerline[1]) else {
+        return Ok(None);
+    };
+    let mut run_end_index = 1;
+    while run_end_index < last
+        && kind.holds(centerline[run_end_index], centerline[run_end_index + 1])
+    {
+        run_end_index += 1;
+    }
+    if run_end_index == last {
+        return Ok(None);
+    }
+    let run_end = centerline[run_end_index];
+    let start_angle = kind.angle_towards(source, run_end);
+    let candidates = axis_offset_bump_candidates(source, run_end, start_angle, primitives)?;
+    let mut out = Vec::with_capacity(candidates.len());
+    for mut candidate in candidates {
+        // Unlike the target-side splice, the bump's end is only
+        // guaranteed exact (not merely within 1e-6) here when
+        // placement is Start; snap it to the literal run_end
+        // value so the verbatim trailing part attaches without a
+        // sub-EPS gap regardless of placement.
+        if let Some(last_point) = candidate.centerline.last_mut() {
+            *last_point = run_end;
+        }
+        candidate
+            .centerline
+            .extend(centerline[run_end_index + 1..].iter().copied());
+        out.push(candidate);
+    }
+    Ok(Some(out))
 }
 
 /// Last-resort endpoint correction candidate for a segment where no offset

@@ -638,6 +638,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     that returns its cells and rectangles (`ObstacleModeCells`); three
     writes to the statistics that the next line overwrote are gone
     (`rust_too_many_lines` 19 to 18).
+  - `geometry_realization.rs`: the four offset bumps of a straight run are
+    built in one place (`axis_offset_bump_candidates`;
+    `full_straight_offset_bump_candidates_for_centerline` and a closure of
+    `mixed_axis_run_offset_bump_candidates` each held the loop), and the
+    mixed case hands its target side and its source side to a function
+    each over `AxisAlignedRunKind::{of_segment, holds, angle_towards}`
+    (`rust_too_many_lines` 18 to 17).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
