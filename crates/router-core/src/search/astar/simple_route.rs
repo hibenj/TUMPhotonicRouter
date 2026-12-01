@@ -1716,138 +1716,203 @@ pub(crate) fn simple_candidate_to_route_result(
         return None;
     }
 
-    let segment_count = candidate.points.len() - 1;
-    let mut headings = Vec::with_capacity(segment_count);
-    let mut segment_lengths = Vec::with_capacity(segment_count);
-    for i in 0..segment_count {
-        let a = candidate.points[i];
-        let b = candidate.points[i + 1];
-        headings.push(direction_between_octant(a, b)?);
-        segment_lengths.push((b.x - a.x).abs().max((b.y - a.y).abs()));
-    }
-
     let bend_radius_cells = infer_bend_radius_cells(primitives).unwrap_or(0);
-    let min_bend_adjacent_len = bend_radius_cells;
-    if bend_radius_cells > 0 {
-        for (idx, &length) in segment_lengths.iter().enumerate() {
-            let has_prev_bend = idx > 0 && headings[idx - 1] != headings[idx];
-            let has_next_bend = idx + 1 < segment_count && headings[idx] != headings[idx + 1];
-            let required_len = if has_prev_bend && has_next_bend {
-                2 * min_bend_adjacent_len
-            } else if has_prev_bend || has_next_bend {
-                min_bend_adjacent_len
-            } else {
-                0
-            };
-            if length < required_len {
-                return None;
-            }
-        }
-    }
-    let mut trimmed_lengths = Vec::with_capacity(segment_count);
-    for (idx, &length) in segment_lengths.iter().enumerate() {
-        let mut trimmed = length;
-        if idx > 0 {
-            trimmed -= bend_radius_cells;
-        }
-        if idx + 1 < segment_count {
-            trimmed -= bend_radius_cells;
-        }
-        if trimmed < 0 {
-            return None;
-        }
-        trimmed_lengths.push(trimmed);
-    }
-    if require_terminal_straights
-        && segment_count > 1
-        && (trimmed_lengths.first().copied().unwrap_or(0) == 0
-            || trimmed_lengths.last().copied().unwrap_or(0) == 0)
-    {
+    let legs = CandidateLegs::of(candidate)?;
+    let straight_cells = legs.straight_cells(bend_radius_cells, require_terminal_straights)?;
+    let mut walk = PrimitiveWalk::from(source);
+    walk.along(
+        &legs.headings,
+        &straight_cells,
+        bend_radius_cells,
+        primitives,
+    )?;
+    if walk.current != target {
         return None;
     }
-
-    if segment_count == 3 && bend_radius_cells > 0 {
-        // Two bends consume one bend radius from both ends of the middle leg.
-        if segment_lengths[1] < 2 * bend_radius_cells {
-            return None;
-        }
-    }
-
-    let mut states = vec![source];
-    let mut primitive_ids = Vec::new();
-    let mut total_length_um = 0.0;
-    let mut current = source;
-
-    for i in 0..segment_count {
-        let straight_cells = trimmed_lengths[i];
-        if straight_cells > 0 {
-            let straight_primitive_ids =
-                decompose_straight_cells(current.angle, straight_cells, primitives)?;
-            for primitive_id in straight_primitive_ids {
-                let primitive = find_primitive(primitives, current.angle, primitive_id)?;
-                primitive_ids.push(primitive.id);
-                total_length_um += primitive.length_um;
-                current = State::new(
-                    current.x.checked_add(primitive.dx)?,
-                    current.y.checked_add(primitive.dy)?,
-                    primitive.end_angle,
-                );
-                states.push(current);
-            }
-        }
-
-        if i + 1 < segment_count {
-            let delta = turn_delta(headings[i], headings[i + 1])?;
-            let bend_primitive_id =
-                find_bend_primitive_id(current.angle, delta, bend_radius_cells, primitives)?;
-            let primitive = find_primitive(primitives, current.angle, bend_primitive_id)?;
-            primitive_ids.push(primitive.id);
-            total_length_um += primitive.length_um;
-            current = State::new(
-                current.x.checked_add(primitive.dx)?,
-                current.y.checked_add(primitive.dy)?,
-                primitive.end_angle,
-            );
-            states.push(current);
-        }
-    }
-
-    if current != target {
-        return None;
-    }
-
-    let mut cells = Vec::new();
-    let mut seen_cells = FxHashSet::default();
-    let mut ordered_path = Vec::new();
-    push_if_different(&mut ordered_path, (source.x, source.y));
-    for (idx, primitive_id) in primitive_ids.iter().copied().enumerate() {
-        let origin = states[idx];
-        let primitive = find_primitive(primitives, origin.angle, primitive_id)?;
-        for (dx, dy) in primitive.footprint.iter().copied() {
-            let cell = (origin.x + dx, origin.y + dy);
-            push_if_different(&mut ordered_path, cell);
-            if seen_cells.insert(pack_xy(cell.0, cell.1)) {
-                cells.push(cell);
-            }
-        }
-    }
-    push_if_different(&mut ordered_path, (target.x, target.y));
-
+    let (cells, ordered_path) = walk.cells(target, primitives)?;
     let compressed_waypoints = compress_grid_waypoints(&ordered_path);
     if polyline_self_intersects(&compressed_waypoints) {
         return None;
     }
     Some(RouteResult {
-        states,
-        primitives: primitive_ids,
+        states: walk.states,
+        primitives: walk.primitive_ids,
         cells,
         compressed_waypoints,
-        total_length_um,
-        total_cost: total_length_um,
+        total_length_um: walk.total_length_um,
+        total_cost: walk.total_length_um,
         requested_target: target,
         reached_target: target,
         stats,
     })
+}
+
+/// The legs of a simple candidate: the heading and the length in cells
+/// of each segment between two of its points.
+struct CandidateLegs {
+    headings: Vec<u8>,
+    lengths: Vec<i32>,
+}
+
+impl CandidateLegs {
+    fn of(candidate: &SimpleRouteCandidate) -> Option<Self> {
+        let segment_count = candidate.points.len() - 1;
+        let mut headings = Vec::with_capacity(segment_count);
+        let mut lengths = Vec::with_capacity(segment_count);
+        for i in 0..segment_count {
+            let a = candidate.points[i];
+            let b = candidate.points[i + 1];
+            headings.push(direction_between_octant(a, b)?);
+            lengths.push((b.x - a.x).abs().max((b.y - a.y).abs()));
+        }
+        Some(Self { headings, lengths })
+    }
+
+    /// The straight run of each leg once a bend of `bend_radius_cells` is
+    /// taken off every inner end; `None` when a leg is too short for its
+    /// bends or, with `require_terminal_straights`, when the first or the
+    /// last leg of a bent route keeps no straight run.
+    fn straight_cells(
+        &self,
+        bend_radius_cells: i32,
+        require_terminal_straights: bool,
+    ) -> Option<Vec<i32>> {
+        let segment_count = self.lengths.len();
+        if bend_radius_cells > 0 {
+            for (idx, &length) in self.lengths.iter().enumerate() {
+                let has_prev_bend = idx > 0 && self.headings[idx - 1] != self.headings[idx];
+                let has_next_bend =
+                    idx + 1 < segment_count && self.headings[idx] != self.headings[idx + 1];
+                let required_len = if has_prev_bend && has_next_bend {
+                    2 * bend_radius_cells
+                } else if has_prev_bend || has_next_bend {
+                    bend_radius_cells
+                } else {
+                    0
+                };
+                if length < required_len {
+                    return None;
+                }
+            }
+        }
+        let mut trimmed_lengths = Vec::with_capacity(segment_count);
+        for (idx, &length) in self.lengths.iter().enumerate() {
+            let mut trimmed = length;
+            if idx > 0 {
+                trimmed -= bend_radius_cells;
+            }
+            if idx + 1 < segment_count {
+                trimmed -= bend_radius_cells;
+            }
+            if trimmed < 0 {
+                return None;
+            }
+            trimmed_lengths.push(trimmed);
+        }
+        if require_terminal_straights
+            && segment_count > 1
+            && (trimmed_lengths.first().copied().unwrap_or(0) == 0
+                || trimmed_lengths.last().copied().unwrap_or(0) == 0)
+        {
+            return None;
+        }
+        // Two bends consume one bend radius from both ends of the middle leg.
+        if segment_count == 3 && bend_radius_cells > 0 && self.lengths[1] < 2 * bend_radius_cells {
+            return None;
+        }
+        Some(trimmed_lengths)
+    }
+}
+
+/// The primitives of a route laid one after the other from its source.
+struct PrimitiveWalk {
+    states: Vec<State>,
+    primitive_ids: Vec<u16>,
+    total_length_um: f64,
+    current: State,
+}
+
+impl PrimitiveWalk {
+    fn from(source: State) -> Self {
+        Self {
+            states: vec![source],
+            primitive_ids: Vec::new(),
+            total_length_um: 0.0,
+            current: source,
+        }
+    }
+
+    /// Lay the primitive `primitive_id` of the current angle.
+    fn step(&mut self, primitive_id: u16, primitives: &PrimitiveLibrary) -> Option<()> {
+        let primitive = find_primitive(primitives, self.current.angle, primitive_id)?;
+        self.primitive_ids.push(primitive.id);
+        self.total_length_um += primitive.length_um;
+        self.current = State::new(
+            self.current.x.checked_add(primitive.dx)?,
+            self.current.y.checked_add(primitive.dy)?,
+            primitive.end_angle,
+        );
+        self.states.push(self.current);
+        Some(())
+    }
+
+    /// Lay every leg's straight run and the bend to the next leg.
+    fn along(
+        &mut self,
+        headings: &[u8],
+        straight_cells: &[i32],
+        bend_radius_cells: i32,
+        primitives: &PrimitiveLibrary,
+    ) -> Option<()> {
+        let segment_count = headings.len();
+        for i in 0..segment_count {
+            if straight_cells[i] > 0 {
+                let straight_primitive_ids =
+                    decompose_straight_cells(self.current.angle, straight_cells[i], primitives)?;
+                for primitive_id in straight_primitive_ids {
+                    self.step(primitive_id, primitives)?;
+                }
+            }
+            if i + 1 < segment_count {
+                let delta = turn_delta(headings[i], headings[i + 1])?;
+                let bend_primitive_id = find_bend_primitive_id(
+                    self.current.angle,
+                    delta,
+                    bend_radius_cells,
+                    primitives,
+                )?;
+                self.step(bend_primitive_id, primitives)?;
+            }
+        }
+        Some(())
+    }
+
+    /// The cells under the laid primitives, each once in the order met,
+    /// and the path through them from the source to `target`.
+    fn cells(
+        &self,
+        target: State,
+        primitives: &PrimitiveLibrary,
+    ) -> Option<(Vec<(i32, i32)>, Vec<(i32, i32)>)> {
+        let source = self.states[0];
+        let mut cells = Vec::new();
+        let mut seen_cells = FxHashSet::default();
+        let mut ordered_path = Vec::new();
+        push_if_different(&mut ordered_path, (source.x, source.y));
+        for (idx, primitive_id) in self.primitive_ids.iter().copied().enumerate() {
+            let origin = self.states[idx];
+            let primitive = find_primitive(primitives, origin.angle, primitive_id)?;
+            for (dx, dy) in primitive.footprint.iter().copied() {
+                let cell = (origin.x + dx, origin.y + dy);
+                push_if_different(&mut ordered_path, cell);
+                if seen_cells.insert(pack_xy(cell.0, cell.1)) {
+                    cells.push(cell);
+                }
+            }
+        }
+        push_if_different(&mut ordered_path, (target.x, target.y));
+        Some((cells, ordered_path))
+    }
 }
 
 pub(crate) fn infer_bend_radius_cells(primitives: &PrimitiveLibrary) -> Option<i32> {

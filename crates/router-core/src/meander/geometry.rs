@@ -338,62 +338,97 @@ fn side_capacity_um(
     }
 }
 
-fn append_line_local(
-    out: &mut Vec<PhysicalPoint>,
-    seg: StraightSegment,
+/// A centerline drawn in the local frame of a segment: `u` along the
+/// segment from its start, `v` towards the meander's side.
+struct LocalPath {
+    points: Vec<PhysicalPoint>,
+    segment: StraightSegment,
     orientation: AxisOrientation,
     side: MeanderSide,
-    u: f64,
-    v: f64,
-) {
-    let p = world_from_local(seg, orientation, side, u, v);
-    if out
-        .last()
-        .map(|last| (last.x_um - p.x_um).abs() <= EPS && (last.y_um - p.y_um).abs() <= EPS)
-        .unwrap_or(false)
-    {
-        return;
-    }
-    out.push(p);
 }
 
-fn append_quarter_arc_local(
-    out: &mut Vec<PhysicalPoint>,
-    seg: StraightSegment,
-    orientation: AxisOrientation,
-    side: MeanderSide,
-    cx: f64,
-    cy: f64,
-    r: f64,
-    a0: f64,
-    a1: f64,
-) {
-    // Start exactly on the arc, so the segment before it is the straight the
-    // length model books (not a chord cutting the corner from wherever the
-    // previous point was).
-    append_line_local(
-        out,
-        seg,
-        orientation,
-        side,
-        cx + r * a0.cos(),
-        cy + r * a0.sin(),
-    );
-    let samples = crate::geometry_realization::arc_samples_per_90_deg(r);
-    for i in 1..=samples {
-        let t = (i as f64) / (samples as f64);
-        let a = a0 + (a1 - a0) * t;
-        let u = cx + r * a.cos();
-        let v = cy + r * a.sin();
-        append_line_local(out, seg, orientation, side, u, v);
+impl LocalPath {
+    /// A straight to the local point, unless the path is there already.
+    fn line_to(&mut self, u: f64, v: f64) {
+        let p = world_from_local(self.segment, self.orientation, self.side, u, v);
+        if self
+            .points
+            .last()
+            .map(|last| (last.x_um - p.x_um).abs() <= EPS && (last.y_um - p.y_um).abs() <= EPS)
+            .unwrap_or(false)
+        {
+            return;
+        }
+        self.points.push(p);
+    }
+
+    /// A quarter arc around `(cx, cy)` from the angle `a0` to `a1`.
+    fn quarter_arc(&mut self, (cx, cy): (f64, f64), r: f64, a0: f64, a1: f64) {
+        // Start exactly on the arc, so the segment before it is the straight the
+        // length model books (not a chord cutting the corner from wherever the
+        // previous point was).
+        self.line_to(cx + r * a0.cos(), cy + r * a0.sin());
+        let samples = crate::geometry_realization::arc_samples_per_90_deg(r);
+        for i in 1..=samples {
+            let t = (i as f64) / (samples as f64);
+            let a = a0 + (a1 - a0) * t;
+            let u = cx + r * a.cos();
+            let v = cy + r * a.sin();
+            self.line_to(u, v);
+        }
+    }
+
+    /// The dense comb with explicit 180-degree turns: two 90-degree
+    /// connectors only at entry and exit, all internal reversals are
+    /// U-turns of radius `r` between the baseline and `amplitude`. Ends
+    /// at `u = end_u` on the baseline; an even number of U-turns ends
+    /// away from the baseline and does not fit.
+    fn comb(
+        &mut self,
+        r: f64,
+        amplitude: f64,
+        u_turns: usize,
+        end_u: f64,
+    ) -> Result<(), MeanderPlanningError> {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        self.line_to(0.0, 0.0);
+        // Entry connector (90 deg): +x baseline -> +y vertical
+        self.quarter_arc((r, r), r, -FRAC_PI_2, 0.0);
+        let mut x = 2.0 * r;
+        let mut going_up = true;
+        for _ in 0..u_turns {
+            if going_up {
+                self.line_to(x, amplitude - r);
+                // Top U-turn (180 deg): +y -> -y
+                self.quarter_arc((x + r, amplitude - r), r, PI, FRAC_PI_2);
+                self.quarter_arc((x + r, amplitude - r), r, FRAC_PI_2, 0.0);
+            } else {
+                self.line_to(x, r);
+                // Bottom U-turn (180 deg): -y -> +y
+                self.quarter_arc((x + r, r), r, PI, 3.0 * FRAC_PI_2);
+                self.quarter_arc((x + r, r), r, 3.0 * FRAC_PI_2, 2.0 * PI);
+            }
+            x += 2.0 * r;
+            going_up = !going_up;
+        }
+        if going_up {
+            return Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit);
+        }
+        self.line_to(x, r);
+        // Exit connector (90 deg): -y vertical -> +x baseline
+        self.quarter_arc((x + r, r), r, PI, 3.0 * FRAC_PI_2);
+        self.line_to(end_u, 0.0);
+        Ok(())
     }
 }
 
-pub fn plan_fill_box_multi_bump_meander(
+/// The inputs of a fill-box meander are finite and positive where they
+/// have to be.
+fn validate_fill_box_inputs(
     segment: StraightSegment,
     available_box: MeanderBox,
     config: &AnalyticMeanderConfig,
-) -> Result<AnalyticMeanderPlan, MeanderPlanningError> {
+) -> Result<(), MeanderPlanningError> {
     if !is_finite_point(segment.start)
         || !is_finite_point(segment.end)
         || !is_finite_box(available_box)
@@ -409,6 +444,30 @@ pub fn plan_fill_box_multi_bump_meander(
     if config.requested_extra_length_um <= 0.0 {
         return Err(MeanderPlanningError::NonPositiveRequestedExtraLength);
     }
+    Ok(())
+}
+
+/// The largest number of U-turns of radius `r` that `max_bumps` allows and
+/// that fit along a segment of `segment_length_um`; 0 when none does.
+fn max_feasible_u_turns(max_bumps: usize, r: f64, segment_length_um: f64) -> usize {
+    let mut max_feasible_u_turns = 0usize;
+    for visual_bumps in 1..=max_bumps.div_ceil(2) {
+        let Some(model) = MeanderTurnModel::from_visual_bumps(visual_bumps) else {
+            continue;
+        };
+        if model.insertion_width_um(r) <= segment_length_um + EPS {
+            max_feasible_u_turns = model.u_turns;
+        }
+    }
+    max_feasible_u_turns
+}
+
+pub fn plan_fill_box_multi_bump_meander(
+    segment: StraightSegment,
+    available_box: MeanderBox,
+    config: &AnalyticMeanderConfig,
+) -> Result<AnalyticMeanderPlan, MeanderPlanningError> {
+    validate_fill_box_inputs(segment, available_box, config)?;
     let (orientation, segment_length_um) = orientation_and_length(segment)?;
     let r = config.min_bend_radius_um;
     let min_straight = config.min_straight_um.max(0.0);
@@ -420,18 +479,7 @@ pub fn plan_fill_box_multi_bump_meander(
     if segment_length_um + EPS < 2.0 * r {
         return Err(MeanderPlanningError::AvailableBoxTooSmall);
     }
-    // Dense comb with explicit 180-degree turns:
-    // two 90-degree connectors only at entry/exit, all internal reversals are U-turns.
-    let mut max_feasible_u_turns = 0usize;
-    let max_visual_bumps = config.max_bumps.div_ceil(2);
-    for visual_bumps in 1..=max_visual_bumps {
-        let Some(model) = MeanderTurnModel::from_visual_bumps(visual_bumps) else {
-            continue;
-        };
-        if model.insertion_width_um(r) <= segment_length_um + EPS {
-            max_feasible_u_turns = model.u_turns;
-        }
-    }
+    let max_feasible_u_turns = max_feasible_u_turns(config.max_bumps, r, segment_length_um);
     if max_feasible_u_turns == 0 {
         return Err(MeanderPlanningError::MaxBumpsTooSmall);
     }
@@ -442,125 +490,24 @@ pub fn plan_fill_box_multi_bump_meander(
         max_feasible_u_turns,
         depth,
     )?;
-    let num_meanders = footprint.u_turns;
-    let amplitude = footprint.amplitude_um;
-    let insertion_width_um = footprint.insertion_width_um;
-    if insertion_width_um - EPS > segment_length_um {
+    if footprint.insertion_width_um - EPS > segment_length_um {
         return Err(MeanderPlanningError::AvailableBoxTooSmall);
     }
 
-    let mut centerline = Vec::new();
-    append_line_local(&mut centerline, segment, orientation, config.side, 0.0, 0.0);
-    // Entry connector (90 deg): +x baseline -> +y vertical
-    append_quarter_arc_local(
-        &mut centerline,
+    let mut path = LocalPath {
+        points: Vec::new(),
         segment,
         orientation,
-        config.side,
+        side: config.side,
+    };
+    path.comb(
         r,
-        r,
-        r,
-        -std::f64::consts::FRAC_PI_2,
-        0.0,
-    );
-    let mut x = 2.0 * r;
-    let mut going_up = true;
-    for _ in 0..num_meanders {
-        if going_up {
-            append_line_local(
-                &mut centerline,
-                segment,
-                orientation,
-                config.side,
-                x,
-                amplitude - r,
-            );
-            // Top U-turn (180 deg): +y -> -y
-            append_quarter_arc_local(
-                &mut centerline,
-                segment,
-                orientation,
-                config.side,
-                x + r,
-                amplitude - r,
-                r,
-                std::f64::consts::PI,
-                std::f64::consts::FRAC_PI_2,
-            );
-            append_quarter_arc_local(
-                &mut centerline,
-                segment,
-                orientation,
-                config.side,
-                x + r,
-                amplitude - r,
-                r,
-                std::f64::consts::FRAC_PI_2,
-                0.0,
-            );
-            x += 2.0 * r;
-            going_up = false;
-        } else {
-            append_line_local(&mut centerline, segment, orientation, config.side, x, r);
-            // Bottom U-turn (180 deg): -y -> +y
-            append_quarter_arc_local(
-                &mut centerline,
-                segment,
-                orientation,
-                config.side,
-                x + r,
-                r,
-                r,
-                std::f64::consts::PI,
-                3.0 * std::f64::consts::FRAC_PI_2,
-            );
-            append_quarter_arc_local(
-                &mut centerline,
-                segment,
-                orientation,
-                config.side,
-                x + r,
-                r,
-                r,
-                3.0 * std::f64::consts::FRAC_PI_2,
-                2.0 * std::f64::consts::PI,
-            );
-            x += 2.0 * r;
-            going_up = true;
-        }
-    }
-    if going_up {
-        return Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit);
-    }
-    append_line_local(&mut centerline, segment, orientation, config.side, x, r);
-    // Exit connector (90 deg): -y vertical -> +x baseline
-    append_quarter_arc_local(
-        &mut centerline,
-        segment,
-        orientation,
-        config.side,
-        x + r,
-        r,
-        r,
-        std::f64::consts::PI,
-        3.0 * std::f64::consts::FRAC_PI_2,
-    );
-    append_line_local(
-        &mut centerline,
-        segment,
-        orientation,
-        config.side,
-        insertion_width_um,
-        0.0,
-    );
-    append_line_local(
-        &mut centerline,
-        segment,
-        orientation,
-        config.side,
-        segment_length_um,
-        0.0,
-    );
+        footprint.amplitude_um,
+        footprint.u_turns,
+        footprint.insertion_width_um,
+    )?;
+    path.line_to(segment_length_um, 0.0);
+    let centerline = path.points;
     for p in centerline.iter().copied() {
         if !point_in_box(p, available_box) {
             return Err(MeanderPlanningError::AvailableBoxTooSmall);

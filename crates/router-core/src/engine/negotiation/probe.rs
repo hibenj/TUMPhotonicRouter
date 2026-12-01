@@ -81,6 +81,49 @@ pub(crate) fn split_probe_partners(probe: &ProbeState) -> (Vec<u64>, Vec<u64>) {
     (legal, illegal)
 }
 
+/// The committed nets that may have to give way to a probed net, each
+/// with the best (lowest) priority it was named with.
+struct CandidateBlockers<'a> {
+    net_id: u64,
+    final_routes: &'a FxHashMap<u64, RouteResult>,
+    priority: FxHashMap<u64, u8>,
+}
+
+impl CandidateBlockers<'_> {
+    /// Name a blocker; the net itself and nets without a committed route
+    /// are none.
+    fn add(&mut self, owner: u64, priority: u8) {
+        if owner == self.net_id || !self.final_routes.contains_key(&owner) {
+            return;
+        }
+        self.priority
+            .entry(owner)
+            .and_modify(|existing| *existing = (*existing).min(priority))
+            .or_insert(priority);
+    }
+
+    /// The blockers by priority, then by their place in the routing order.
+    fn in_order(self, order_by_id: &FxHashMap<u64, usize>) -> Vec<u64> {
+        let mut candidate_blockers: Vec<u64> = self.priority.keys().copied().collect();
+        candidate_blockers.sort_unstable_by_key(|owner| {
+            (
+                self.priority.get(owner).copied().unwrap_or(u8::MAX),
+                order_by_id.get(owner).copied().unwrap_or(usize::MAX),
+            )
+        });
+        candidate_blockers
+    }
+}
+
+/// What a probe route crosses; all empty when crossings are not repaired.
+struct ProbeCrossings {
+    /// The committed nets the probe may cross.
+    allowed_partners: FxHashSet<u64>,
+    events: Vec<CrossingEvent>,
+    realized_violations: Vec<InvalidCrossingIntersection>,
+    grid_violations: Vec<InvalidCrossingIntersection>,
+}
+
 impl Router {
     pub(crate) fn probe_net_for_repair(
         &mut self,
@@ -89,174 +132,35 @@ impl Router {
         order_by_id: &FxHashMap<u64, usize>,
         args: &SearchArgs,
     ) -> Result<ProbeState, ()> {
-        let SearchArgs {
-            radii:
-                SearchRadii {
-                    block_radius_cells,
-                    commit_radius_cells,
-                    ..
-                },
-            collect_native_timing,
-            trace: trace_native_repair,
-            long_straight_weight_override,
+        let SearchRadii {
+            block_radius_cells,
+            commit_radius_cells,
             ..
-        } = *args;
-        let probe_start = native_batch_timer(collect_native_timing);
-        let probe_result = self.route_single_net_ignore_dynamic_native(
-            job.source,
-            job.target,
-            &job.opened_cell_keys,
-            long_straight_weight_override,
-        );
-        let probe_elapsed_us = native_batch_elapsed_us(probe_start);
-        batch.timings.probe_route_wall_us += probe_elapsed_us;
-        let probe_route = match probe_result {
-            Ok(route) => {
-                batch
-                    .timings
-                    .add_route_result_stats_if(collect_native_timing, &route);
-                batch.attempts.push(NativeRouteAttempt {
-                    bucket_name: "probe_route",
-                    net_id: job.net_id,
-                    route: Some(route.clone()),
-                    failed: false,
-                    error: None,
-                    repair_round: None,
-                    candidate_blockers: Vec::new(),
-                    ripup_ids: Vec::new(),
-                });
-                route
-            }
-            Err(error) => {
-                batch.timings.probe_route_failed_wall_us += probe_elapsed_us;
-                batch.attempts.push(NativeRouteAttempt {
-                    bucket_name: "probe_route",
-                    net_id: job.net_id,
-                    route: None,
-                    failed: true,
-                    error: Some(error.clone()),
-                    repair_round: None,
-                    candidate_blockers: Vec::new(),
-                    ripup_ids: Vec::new(),
-                });
-                batch.failed_net_id = Some(job.net_id);
-                batch.failed_error = Some(error);
-                return Err(());
-            }
-        };
+        } = args.radii;
+        let probe_route = self.probe_route(batch, job, args)?;
 
-        let victim_selection_start = native_batch_timer(collect_native_timing);
+        let victim_selection_start = native_batch_timer(args.collect_native_timing);
         let owner_lookup_radius_cells =
             block_radius_cells.max(commit_radius_cells.unwrap_or(block_radius_cells));
         let dynamic_probe_owners =
             self.dynamic_owners_for_native_route(&probe_route, owner_lookup_radius_cells);
-        let mut candidate_blocker_priority: FxHashMap<u64, u8> = FxHashMap::default();
-        let mut add_candidate_blocker = |owner: u64, priority: u8| {
-            if owner == job.net_id || !batch.final_routes.contains_key(&owner) {
-                return;
-            }
-            candidate_blocker_priority
-                .entry(owner)
-                .and_modify(|existing| *existing = (*existing).min(priority))
-                .or_insert(priority);
-        };
         let crossing_repair_enabled = self.crossing_context.is_enabled();
-        let allowed_crossing_partners: FxHashSet<u64> = if crossing_repair_enabled {
-            self.lidar_probe_partner_lookup_set(
-                job.net_id,
-                &probe_route,
-                owner_lookup_radius_cells,
-                &batch.final_routes,
-            )
-        } else {
-            FxHashSet::default()
-        };
-        // Geometric reconstruction (not the grid-waypoint-based
-        // `crossing_events_for_route`): the probe route's crossings are
-        // checked against the physical centerline so a crossing that lands
-        // exactly on a cell corner between two 45-degree diagonals is still
-        // detected. `crossing_events_for_route` misses that case entirely.
-        let probe_crossing_events =
-            if crossing_repair_enabled && !allowed_crossing_partners.is_empty() {
-                self.realized_crossing_events_for_route(
-                    job.net_id,
-                    &probe_route,
-                    &allowed_crossing_partners,
-                    job.source_port_um,
-                    job.target_port_um,
-                )
-            } else {
-                Vec::new()
-            };
-        // Pre-commit probe: `probe_route` has not been committed (it comes
-        // from `route_single_net_ignore_dynamic_native`, ignoring dynamic
-        // obstacles entirely), so it cannot have registered crossing
-        // events yet -- `probe_crossing_events` above is this probe's own
-        // view of which crossings it would register on a real commit.
-        let probe_realized_crossing_violations = if crossing_repair_enabled {
-            self.crossing_violations_for_route_with_ports(
-                job.net_id,
-                &probe_route,
-                job.source_port_um,
-                job.target_port_um,
-                Some(&job.opened_cell_keys),
-                false,
-            )
-        } else {
-            Vec::new()
-        };
-        self.dump_crossing_mismatch(
-            job.net_id,
+        let crossings = self.probe_crossings(
+            job,
             &probe_route,
-            job.source_port_um,
-            job.target_port_um,
-            &probe_realized_crossing_violations,
+            owner_lookup_radius_cells,
+            &batch.final_routes,
         );
-        let probe_grid_crossing_violations =
-            if crossing_repair_enabled && !allowed_crossing_partners.is_empty() {
-                self.invalid_crossing_intersections_for_route(
-                    job.net_id,
-                    &probe_route,
-                    &allowed_crossing_partners,
-                )
-            } else {
-                Vec::new()
-            };
+        let mut blockers = CandidateBlockers {
+            net_id: job.net_id,
+            final_routes: &batch.final_routes,
+            priority: FxHashMap::default(),
+        };
         if crossing_repair_enabled {
-            let legal_crossed_partners =
-                Self::crossing_partner_ids_from_events(&probe_crossing_events);
-            for owner in dynamic_probe_owners {
-                if !legal_crossed_partners.contains(&owner) {
-                    add_candidate_blocker(owner, 0);
-                }
-            }
-            for invalid in &probe_grid_crossing_violations {
-                add_candidate_blocker(invalid.partner_net_id, 1);
-            }
-            for invalid in &probe_realized_crossing_violations {
-                add_candidate_blocker(invalid.partner_net_id, 0);
-            }
-            for partner_id in
-                Self::crossing_partners_with_overlapping_reservations(&probe_crossing_events)
-            {
-                add_candidate_blocker(partner_id, 1);
-            }
-            let reservation_blockers = self.crossing_reservation_blockers(
-                job.net_id,
-                &probe_crossing_events,
-                Some(&job.opened_cell_keys),
-            );
-            for owner in reservation_blockers.dynamic_blockers {
-                add_candidate_blocker(owner, 0);
-            }
-            if reservation_blockers.has_static_blocker {
-                for event in &probe_crossing_events {
-                    add_candidate_blocker(event.partner_net_id, 1);
-                }
-            }
+            self.add_crossing_blockers(job, &crossings, dynamic_probe_owners, &mut blockers);
         } else {
             for owner in dynamic_probe_owners {
-                add_candidate_blocker(owner, 1);
+                blockers.add(owner, 1);
             }
         }
         let probe_intersecting_partners: Vec<u64> = if crossing_repair_enabled {
@@ -269,54 +173,208 @@ impl Router {
                 job.target_port_um,
             );
             for partner_id in &partners {
-                add_candidate_blocker(*partner_id, 0);
+                blockers.add(*partner_id, 0);
             }
             partners
                 .into_iter()
                 .filter(|partner_id| batch.final_routes.contains_key(partner_id))
                 .collect()
         };
-        let mut candidate_blockers: Vec<u64> = candidate_blocker_priority.keys().copied().collect();
-        candidate_blockers.sort_unstable_by_key(|owner| {
-            (
-                candidate_blocker_priority
-                    .get(owner)
-                    .copied()
-                    .unwrap_or(u8::MAX),
-                order_by_id.get(owner).copied().unwrap_or(usize::MAX),
-            )
-        });
-        if trace_native_repair {
+        let candidate_blockers = blockers.in_order(order_by_id);
+        if args.trace {
             eprintln!(
                 "{}native_repair_probe net={} allowed_partners={} crossing_events={} grid_violations={} realized_violations={} realized_reasons={:?} candidate_blockers={:?}",
                 trace_t(self.negotiated_batch_start),
                 job.net_id,
-                allowed_crossing_partners.len(),
-                probe_crossing_events.len(),
-                probe_grid_crossing_violations.len(),
-                probe_realized_crossing_violations.len(),
-                probe_realized_crossing_violations
+                crossings.allowed_partners.len(),
+                crossings.events.len(),
+                crossings.grid_violations.len(),
+                crossings.realized_violations.len(),
+                crossings
+                    .realized_violations
                     .iter()
                     .map(|violation| (violation.partner_net_id, violation.reason))
                     .collect::<Vec<_>>(),
                 candidate_blockers,
             );
         }
-        // `allowed_crossing_partners` and `probe_grid_crossing_violations`
-        // are locals only: the first feeds the probe's crossing events and
-        // grid violations, the second the candidate blockers (priority 1),
-        // and nothing downstream read either (phase 3 slice A, 2026-10).
+        // The allowed partners and the grid violations stay here: the
+        // first feeds the probe's crossing events and grid violations, the
+        // second the candidate blockers (priority 1), and nothing
+        // downstream read either (phase 3 slice A, 2026-10).
         let probe = ProbeState {
             probe_route,
             crossing_repair_enabled,
-            probe_crossing_events,
-            probe_realized_crossing_violations,
+            probe_crossing_events: crossings.events,
+            probe_realized_crossing_violations: crossings.realized_violations,
             candidate_blockers,
             probe_intersecting_partners,
         };
         batch.timings.repair_probe_victim_selection_us +=
             native_batch_elapsed_us(victim_selection_start);
         Ok(probe)
+    }
+
+    /// Route the net as if no other net were there and record the attempt;
+    /// a net without such a route fails the batch.
+    fn probe_route(
+        &mut self,
+        batch: &mut RepairBatchState,
+        job: &NativeRouteJob,
+        args: &SearchArgs,
+    ) -> Result<RouteResult, ()> {
+        let probe_start = native_batch_timer(args.collect_native_timing);
+        let probe_result = self.route_single_net_ignore_dynamic_native(
+            job.source,
+            job.target,
+            &job.opened_cell_keys,
+            args.long_straight_weight_override,
+        );
+        let probe_elapsed_us = native_batch_elapsed_us(probe_start);
+        batch.timings.probe_route_wall_us += probe_elapsed_us;
+        let attempt = |route: Option<RouteResult>, error: Option<String>| NativeRouteAttempt {
+            bucket_name: "probe_route",
+            net_id: job.net_id,
+            failed: route.is_none(),
+            route,
+            error,
+            repair_round: None,
+            candidate_blockers: Vec::new(),
+            ripup_ids: Vec::new(),
+        };
+        match probe_result {
+            Ok(route) => {
+                batch
+                    .timings
+                    .add_route_result_stats_if(args.collect_native_timing, &route);
+                batch.attempts.push(attempt(Some(route.clone()), None));
+                Ok(route)
+            }
+            Err(error) => {
+                batch.timings.probe_route_failed_wall_us += probe_elapsed_us;
+                batch.attempts.push(attempt(None, Some(error.clone())));
+                batch.failed_net_id = Some(job.net_id);
+                batch.failed_error = Some(error);
+                Err(())
+            }
+        }
+    }
+
+    /// The crossings of a probe route with the committed nets around it.
+    fn probe_crossings(
+        &self,
+        job: &NativeRouteJob,
+        probe_route: &RouteResult,
+        owner_lookup_radius_cells: i32,
+        final_routes: &FxHashMap<u64, RouteResult>,
+    ) -> ProbeCrossings {
+        let crossing_repair_enabled = self.crossing_context.is_enabled();
+        let allowed_partners: FxHashSet<u64> = if crossing_repair_enabled {
+            self.lidar_probe_partner_lookup_set(
+                job.net_id,
+                probe_route,
+                owner_lookup_radius_cells,
+                final_routes,
+            )
+        } else {
+            FxHashSet::default()
+        };
+        // Geometric reconstruction (not the grid-waypoint-based
+        // `crossing_events_for_route`): the probe route's crossings are
+        // checked against the physical centerline so a crossing that lands
+        // exactly on a cell corner between two 45-degree diagonals is still
+        // detected. `crossing_events_for_route` misses that case entirely.
+        let events = if crossing_repair_enabled && !allowed_partners.is_empty() {
+            self.realized_crossing_events_for_route(
+                job.net_id,
+                probe_route,
+                &allowed_partners,
+                job.source_port_um,
+                job.target_port_um,
+            )
+        } else {
+            Vec::new()
+        };
+        // Pre-commit probe: `probe_route` has not been committed (it comes
+        // from `route_single_net_ignore_dynamic_native`, ignoring dynamic
+        // obstacles entirely), so it cannot have registered crossing
+        // events yet -- `events` above is this probe's own view of which
+        // crossings it would register on a real commit.
+        let realized_violations = if crossing_repair_enabled {
+            self.crossing_violations_for_route_with_ports(
+                job.net_id,
+                probe_route,
+                job.source_port_um,
+                job.target_port_um,
+                Some(&job.opened_cell_keys),
+                false,
+            )
+        } else {
+            Vec::new()
+        };
+        self.dump_crossing_mismatch(
+            job.net_id,
+            probe_route,
+            job.source_port_um,
+            job.target_port_um,
+            &realized_violations,
+        );
+        let grid_violations = if crossing_repair_enabled && !allowed_partners.is_empty() {
+            self.invalid_crossing_intersections_for_route(
+                job.net_id,
+                probe_route,
+                &allowed_partners,
+            )
+        } else {
+            Vec::new()
+        };
+        ProbeCrossings {
+            allowed_partners,
+            events,
+            realized_violations,
+            grid_violations,
+        }
+    }
+
+    /// Name the blockers of a probe when crossings are repaired: the
+    /// dynamic owners under the route that it does not cross legally and
+    /// the partners of an illegal crossing first (priority 0), the
+    /// partners whose crossings cannot be reserved after them.
+    fn add_crossing_blockers(
+        &self,
+        job: &NativeRouteJob,
+        crossings: &ProbeCrossings,
+        dynamic_probe_owners: Vec<u64>,
+        blockers: &mut CandidateBlockers<'_>,
+    ) {
+        let legal_crossed_partners = Self::crossing_partner_ids_from_events(&crossings.events);
+        for owner in dynamic_probe_owners {
+            if !legal_crossed_partners.contains(&owner) {
+                blockers.add(owner, 0);
+            }
+        }
+        for invalid in &crossings.grid_violations {
+            blockers.add(invalid.partner_net_id, 1);
+        }
+        for invalid in &crossings.realized_violations {
+            blockers.add(invalid.partner_net_id, 0);
+        }
+        for partner_id in Self::crossing_partners_with_overlapping_reservations(&crossings.events) {
+            blockers.add(partner_id, 1);
+        }
+        let reservation_blockers = self.crossing_reservation_blockers(
+            job.net_id,
+            &crossings.events,
+            Some(&job.opened_cell_keys),
+        );
+        for owner in reservation_blockers.dynamic_blockers {
+            blockers.add(owner, 0);
+        }
+        if reservation_blockers.has_static_blocker {
+            for event in &crossings.events {
+                blockers.add(event.partner_net_id, 1);
+            }
+        }
     }
 }
 

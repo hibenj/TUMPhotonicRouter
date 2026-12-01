@@ -12,9 +12,7 @@ use crate::search::astar::crossing_rules::{CrossingSearchConfig, CrossingSearchP
 use crate::search::astar::simple_route::{
     try_simple_route_with_config, try_simple_route_with_dynamic_expansion_config,
 };
-#[cfg(test)]
-use crate::search::state::RouteSearchStats;
-use crate::search::state::{RouteResult, State};
+use crate::search::state::{RouteResult, RouteSearchStats, State};
 use crate::search::{CrossingSearch, DynamicExpansion, SearchEnvironment, SearchRequest};
 
 #[cfg(test)]
@@ -48,6 +46,84 @@ pub(crate) enum CollisionCrossingTryOrder {
     /// net, making congestion (and therefore a needed crossing) more
     /// likely from the start.
     CrossingFirst,
+}
+
+/// What the two validation levels say about a collision-crossing route.
+struct CollisionCrossingValidation {
+    /// The route has events, no unresolved grid crossing, and its events
+    /// meet the partner constraints.
+    satisfies: bool,
+    route_has_no_unresolved_grid_crossings: bool,
+    realized_violations: Vec<InvalidCrossingIntersection>,
+}
+
+/// The times `search_and_commit` adds to the statistics of the route it
+/// returns; all zero unless detailed timing is collected.
+struct StageTimings {
+    collect: bool,
+    obstacle_map_prepare_us: u128,
+    simple_route_us: u128,
+    commit_prepare_us: u128,
+    commit_us: u128,
+}
+
+impl StageTimings {
+    fn new(collect: bool) -> Self {
+        Self {
+            collect,
+            obstacle_map_prepare_us: 0,
+            simple_route_us: 0,
+            commit_prepare_us: 0,
+            commit_us: 0,
+        }
+    }
+
+    fn start(&self) -> Option<Instant> {
+        native_batch_timer(self.collect)
+    }
+
+    fn add_all_to(&self, stats: &mut RouteSearchStats) {
+        if self.collect {
+            stats.obstacle_map_prepare_time_us += self.obstacle_map_prepare_us;
+            stats.simple_route_time_us += self.simple_route_us;
+            stats.commit_prepare_time_us += self.commit_prepare_us;
+            stats.commit_time_us += self.commit_us;
+        }
+    }
+}
+
+/// What the stages of one `search_and_commit` read.
+struct SearchSetup<'a> {
+    call: &'a SearchCall<'a>,
+    /// The call's search configuration, terminal straights required.
+    cfg: AStarConfig,
+    source_state: State,
+    target_state: State,
+    /// The opened cells without those another net's route lies on, when
+    /// that differs from the job's opened cells.
+    opened_search_owned: Option<FxHashSet<CellKey>>,
+    /// The job's opened cells, as the validations and the commit read them.
+    validation_opened_cell_keys: FxHashSet<CellKey>,
+    /// The job's clearance-exempt cells at a positive block radius.
+    dynamic_clearance_exempt_keys: Option<&'a FxHashSet<CellKey>>,
+}
+
+impl SearchSetup<'_> {
+    /// The opened cells the searches read.
+    fn opened_search(&self) -> &FxHashSet<CellKey> {
+        self.opened_search_owned
+            .as_ref()
+            .unwrap_or(&self.call.job.opened_cell_keys)
+    }
+}
+
+/// How the simple probe of a call ended.
+enum ProbeOutcome {
+    /// The probe's route is committed.
+    Committed(Box<RouteResult>),
+    /// No route, or one the map rejected. `halo_only_conflict`: the
+    /// rejected route lay on other nets' clearance halos only, on no core.
+    Open { halo_only_conflict: bool },
 }
 
 impl Router {
@@ -212,33 +288,14 @@ impl Router {
         if !self.crossing_context.is_enabled() || partner_ids.is_empty() {
             return Ok(None);
         }
-        let crossing_cfg = self.crossing_context.config();
-        let crossing_partners: Vec<CrossingSearchPartner> = partner_ids
-            .iter()
-            .filter_map(|partner_id| {
-                self.committed_center_routes
-                    .get(partner_id)
-                    .map(|waypoints| CrossingSearchPartner {
-                        net_id: *partner_id,
-                        waypoints: waypoints.clone(),
-                        target_terminal_bump_guard: self
-                            .committed_target_terminal_bump_guards
-                            .get(partner_id)
-                            .copied(),
-                        crossing_loss_override: None,
-                        single_discounted_crossing: false,
-                        registered_crossing_centres: self
-                            .registered_crossing_centres_on_partner(net_id, *partner_id),
-                    })
-            })
-            .collect();
+        let crossing_partners = self.collision_crossing_partners(net_id, partner_ids);
         if crossing_partners.is_empty() {
             return Ok(None);
         }
         let crossing_search = self.crossing_search_config(
             net_id,
             crossing_partners,
-            crossing_cfg,
+            self.crossing_context.config(),
             target,
             target_port_um,
             crossing_loss_override,
@@ -251,37 +308,14 @@ impl Router {
         let mut crossing_search_cfg = search_cfg.clone();
         crossing_search_cfg.enable_simple_routes = false;
         crossing_search_cfg.routing_window_fallback_full_grid = false;
-        let trace_crossing = self
-            .router_config
-            .diagnostics
-            .trace_crossing_net
-            .map_or_else(
-                || self.router_config.diagnostics.trace_crossing,
-                |trace_net_id| trace_net_id == net_id,
-            );
+        let trace_crossing = self.traces_crossing(net_id);
         if trace_crossing {
-            let mut lookup_ids: Vec<u64> = partner_ids.iter().copied().collect();
-            lookup_ids.sort_unstable();
-            let mut center_route_ids: Vec<u64> =
-                self.committed_center_routes.keys().copied().collect();
-            center_route_ids.sort_unstable();
-            eprintln!(
-                "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_center_routes={:?} net_route_entries={}",
+            self.trace_collision_crossing_start(
                 net_id,
-                crossing_search
-                    .partners
-                    .iter()
-                    .map(|partner| partner.net_id)
-                    .collect::<Vec<_>>(),
+                partner_ids,
+                &crossing_search,
                 block_radius_cells,
-                crossing_search.crossing_half_size_cells,
-                lookup_ids,
-                center_route_ids,
-                self.obstacle_map.net_route_entries().count(),
             );
-            for partner in &crossing_search.partners {
-                self.trace_committed_partner_centerline_compare(net_id, partner.net_id);
-            }
         }
         let env = SearchEnvironment {
             obstacle_map: &self.obstacle_map,
@@ -340,129 +374,19 @@ impl Router {
                     .collect::<Vec<_>>(),
             );
         }
-        let crossed_partner_ids = Self::crossing_partner_ids_from_events(&crossing_events);
-        let required_partner_ids = &crossed_partner_ids;
-        let skip_rust_level2_validation =
-            self.router_config.crossing.disable_rust_crossing_validation;
-        let route_has_no_unresolved_grid_crossings = skip_rust_level2_validation
-            || self
-                .invalid_crossing_intersections_for_route(net_id, &result, &search_partner_ids)
-                .is_empty();
-        // This function's whole purpose is to find a route that achieves a
-        // crossing with at least one of `partner_ids` -- a route with zero
-        // crossing events never engaged with any partner at all, so it must
-        // never be accepted here, regardless of what `required_partner_ids`
-        // evaluates to. Without this, `required_partner_ids` is derived from
-        // `crossing_events` itself (`crossed_partner_ids`), so zero events
-        // yields an empty
-        // required set, which `crossing_events_satisfy_partner_constraints`'s
-        // own `partner_ids.is_empty() => true` case (itself correct and
-        // needed by an unrelated repair-probe caller, `src/py_router.rs`
-        // around line 9316, where "no partners required" legitimately means
-        // "trivially compliant") then vacuously satisfies -- exactly the bug
-        // traced to commit 9e0a927 and pinned by the regression test
-        // `collision_crossing_route_without_event_is_not_accepted`.
-        let satisfies = !crossing_events.is_empty()
-            && route_has_no_unresolved_grid_crossings
-            && self.crossing_events_satisfy_partner_constraints(
-                net_id,
-                required_partner_ids,
-                &crossing_events,
-                opened_cell_keys,
-            );
-        let realized_violations = if skip_rust_level2_validation {
-            Vec::new()
-        } else {
-            // Pre-commit search primitive: `result` has not been
-            // committed, so it cannot have registered crossing events yet.
-            self.crossing_violations_for_route_with_ports(
-                net_id,
-                &result,
-                source_port_um,
-                target_port_um,
-                opened_cell_keys,
-                false,
-            )
-        };
-        self.dump_crossing_mismatch(
+        let CollisionCrossingValidation {
+            satisfies,
+            route_has_no_unresolved_grid_crossings,
+            realized_violations,
+        } = self.validate_collision_crossing_route(
             net_id,
             &result,
-            source_port_um,
-            target_port_um,
-            &realized_violations,
+            &search_partner_ids,
+            &crossing_events,
+            (source_port_um, target_port_um),
+            opened_cell_keys,
+            trace_crossing,
         );
-        if trace_crossing {
-            let unresolved = if skip_rust_level2_validation {
-                Vec::new()
-            } else {
-                self.invalid_crossing_intersections_for_route(net_id, &result, &search_partner_ids)
-            };
-            eprintln!(
-                "collision-crossing validation net={} crossed={:?} satisfies={} no_unresolved_grid_crossings={} partner_constraints={} unresolved={:?} realized_violations={:?}",
-                net_id,
-                crossed_partner_ids,
-                satisfies,
-                route_has_no_unresolved_grid_crossings,
-                self.crossing_events_satisfy_partner_constraints(
-                    net_id,
-                    required_partner_ids,
-                    &crossing_events,
-                    opened_cell_keys,
-                ),
-                unresolved
-                    .iter()
-                    .map(|v| (v.partner_net_id, v.point, v.reason))
-                    .collect::<Vec<_>>(),
-                realized_violations
-                    .iter()
-                    .map(|violation| (violation.partner_net_id, violation.point, violation.reason))
-                    .collect::<Vec<_>>(),
-            );
-            // Sub-conditions of `crossing_events_satisfy_partner_constraints`,
-            // so a post-search reject names its rule (harness step 5).
-            let blockers =
-                self.crossing_reservation_blockers(net_id, &crossing_events, opened_cell_keys);
-            let overlapping =
-                Self::crossing_partners_with_overlapping_reservations(&crossing_events);
-            let mut static_blocker_cells: Vec<(i32, i32)> = Vec::new();
-            let mut dynamic_blocker_cells: Vec<((i32, i32), u64)> = Vec::new();
-            for event in &crossing_events {
-                for key in &event.reservation_keys {
-                    let (x, y) = unpack_xy(*key);
-                    let is_opened = opened_cell_keys.is_some_and(|opened| opened.contains(key));
-                    if self.obstacle_map.in_bounds(x, y)
-                        && self.obstacle_map.is_static_blocked(x, y)
-                        && !is_opened
-                    {
-                        static_blocker_cells.push((x, y));
-                    }
-                    for owner in self.obstacle_map.dynamic_owners_for_cells(&[(x, y)]) {
-                        if owner != net_id && owner != event.partner_net_id {
-                            dynamic_blocker_cells.push(((x, y), owner));
-                        }
-                    }
-                }
-            }
-            static_blocker_cells.sort_unstable();
-            static_blocker_cells.dedup();
-            dynamic_blocker_cells.sort_unstable();
-            dynamic_blocker_cells.dedup();
-            eprintln!(
-                "collision-crossing partner-constraints net={} events={} disjoint_reservations={} overlapping_partners={:?} static_blocker={} static_cells={:?} dynamic_blockers={:?} dynamic_cells={:?} events_by_partner={:?}",
-                net_id,
-                crossing_events.len(),
-                Self::crossing_events_have_disjoint_reservations(&crossing_events),
-                overlapping,
-                blockers.has_static_blocker,
-                static_blocker_cells,
-                blockers.dynamic_blockers,
-                dynamic_blocker_cells,
-                crossing_events
-                    .iter()
-                    .map(|event| (event.partner_net_id, event.point))
-                    .collect::<Vec<_>>(),
-            );
-        }
         if satisfies && realized_violations.is_empty() {
             return Ok(Some((result, crossing_events)));
         }
@@ -491,6 +415,243 @@ impl Router {
         Ok(None)
     }
 
+    /// Validate a route of the collision-crossing search at both levels:
+    /// its events against the partner constraints and the grid, its
+    /// realized centerline against the crossing rule.
+    fn validate_collision_crossing_route(
+        &self,
+        net_id: u64,
+        result: &RouteResult,
+        search_partner_ids: &FxHashSet<u64>,
+        crossing_events: &[CrossingEvent],
+        (source_port_um, target_port_um): (Option<(f64, f64)>, Option<(f64, f64)>),
+        opened_cell_keys: Option<&FxHashSet<CellKey>>,
+        trace_crossing: bool,
+    ) -> CollisionCrossingValidation {
+        let crossed_partner_ids = Self::crossing_partner_ids_from_events(crossing_events);
+        let skip_rust_level2_validation =
+            self.router_config.crossing.disable_rust_crossing_validation;
+        let route_has_no_unresolved_grid_crossings = skip_rust_level2_validation
+            || self
+                .invalid_crossing_intersections_for_route(net_id, result, search_partner_ids)
+                .is_empty();
+        // This function's whole purpose is to find a route that achieves a
+        // crossing with at least one of `partner_ids` -- a route with zero
+        // crossing events never engaged with any partner at all, so it must
+        // never be accepted here, regardless of what the required partners
+        // evaluate to. Without this, the required partners are derived from
+        // `crossing_events` itself (`crossed_partner_ids`), so zero events
+        // yields an empty
+        // required set, which `crossing_events_satisfy_partner_constraints`'s
+        // own `partner_ids.is_empty() => true` case (itself correct and
+        // needed by an unrelated repair-probe caller, `src/py_router.rs`
+        // around line 9316, where "no partners required" legitimately means
+        // "trivially compliant") then vacuously satisfies -- exactly the bug
+        // traced to commit 9e0a927 and pinned by the regression test
+        // `collision_crossing_route_without_event_is_not_accepted`.
+        let satisfies = !crossing_events.is_empty()
+            && route_has_no_unresolved_grid_crossings
+            && self.crossing_events_satisfy_partner_constraints(
+                net_id,
+                &crossed_partner_ids,
+                crossing_events,
+                opened_cell_keys,
+            );
+        let realized_violations = if skip_rust_level2_validation {
+            Vec::new()
+        } else {
+            // Pre-commit search primitive: `result` has not been
+            // committed, so it cannot have registered crossing events yet.
+            self.crossing_violations_for_route_with_ports(
+                net_id,
+                result,
+                source_port_um,
+                target_port_um,
+                opened_cell_keys,
+                false,
+            )
+        };
+        self.dump_crossing_mismatch(
+            net_id,
+            result,
+            source_port_um,
+            target_port_um,
+            &realized_violations,
+        );
+        if trace_crossing {
+            self.trace_collision_crossing_validation(
+                net_id,
+                result,
+                search_partner_ids,
+                crossing_events,
+                opened_cell_keys,
+                (satisfies, route_has_no_unresolved_grid_crossings),
+                &realized_violations,
+            );
+        }
+        CollisionCrossingValidation {
+            satisfies,
+            route_has_no_unresolved_grid_crossings,
+            realized_violations,
+        }
+    }
+
+    /// Whether the crossing searches of this net are traced: the net the
+    /// diagnostics name, or every net when they name none.
+    fn traces_crossing(&self, net_id: u64) -> bool {
+        self.router_config
+            .diagnostics
+            .trace_crossing_net
+            .map_or_else(
+                || self.router_config.diagnostics.trace_crossing,
+                |trace_net_id| trace_net_id == net_id,
+            )
+    }
+
+    /// The committed centerlines of `partner_ids` as partners of a
+    /// collision-crossing search of `net_id`.
+    fn collision_crossing_partners(
+        &self,
+        net_id: u64,
+        partner_ids: &FxHashSet<u64>,
+    ) -> Vec<CrossingSearchPartner> {
+        partner_ids
+            .iter()
+            .filter_map(|partner_id| {
+                self.committed_center_routes
+                    .get(partner_id)
+                    .map(|waypoints| CrossingSearchPartner {
+                        net_id: *partner_id,
+                        waypoints: waypoints.clone(),
+                        target_terminal_bump_guard: self
+                            .committed_target_terminal_bump_guards
+                            .get(partner_id)
+                            .copied(),
+                        crossing_loss_override: None,
+                        single_discounted_crossing: false,
+                        registered_crossing_centres: self
+                            .registered_crossing_centres_on_partner(net_id, *partner_id),
+                    })
+            })
+            .collect()
+    }
+
+    /// Trace line of a collision-crossing search before it runs, and the
+    /// comparison of each partner's committed centerlines.
+    fn trace_collision_crossing_start(
+        &self,
+        net_id: u64,
+        partner_ids: &FxHashSet<u64>,
+        crossing_search: &CrossingSearchConfig,
+        block_radius_cells: i32,
+    ) {
+        let mut lookup_ids: Vec<u64> = partner_ids.iter().copied().collect();
+        lookup_ids.sort_unstable();
+        let mut center_route_ids: Vec<u64> = self.committed_center_routes.keys().copied().collect();
+        center_route_ids.sort_unstable();
+        eprintln!(
+            "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_center_routes={:?} net_route_entries={}",
+            net_id,
+            crossing_search
+                .partners
+                .iter()
+                .map(|partner| partner.net_id)
+                .collect::<Vec<_>>(),
+            block_radius_cells,
+            crossing_search.crossing_half_size_cells,
+            lookup_ids,
+            center_route_ids,
+            self.obstacle_map.net_route_entries().count(),
+        );
+        for partner in &crossing_search.partners {
+            self.trace_committed_partner_centerline_compare(net_id, partner.net_id);
+        }
+    }
+
+    /// Trace lines of the validation of a collision-crossing route: the
+    /// verdict with its parts, then the sub-conditions of
+    /// `crossing_events_satisfy_partner_constraints`, so a post-search
+    /// reject names its rule (harness step 5).
+    fn trace_collision_crossing_validation(
+        &self,
+        net_id: u64,
+        result: &RouteResult,
+        search_partner_ids: &FxHashSet<u64>,
+        crossing_events: &[CrossingEvent],
+        opened_cell_keys: Option<&FxHashSet<CellKey>>,
+        (satisfies, route_has_no_unresolved_grid_crossings): (bool, bool),
+        realized_violations: &[InvalidCrossingIntersection],
+    ) {
+        let crossed_partner_ids = Self::crossing_partner_ids_from_events(crossing_events);
+        let unresolved = if self.router_config.crossing.disable_rust_crossing_validation {
+            Vec::new()
+        } else {
+            self.invalid_crossing_intersections_for_route(net_id, result, search_partner_ids)
+        };
+        eprintln!(
+            "collision-crossing validation net={} crossed={:?} satisfies={} no_unresolved_grid_crossings={} partner_constraints={} unresolved={:?} realized_violations={:?}",
+            net_id,
+            crossed_partner_ids,
+            satisfies,
+            route_has_no_unresolved_grid_crossings,
+            self.crossing_events_satisfy_partner_constraints(
+                net_id,
+                &crossed_partner_ids,
+                crossing_events,
+                opened_cell_keys,
+            ),
+            unresolved
+                .iter()
+                .map(|v| (v.partner_net_id, v.point, v.reason))
+                .collect::<Vec<_>>(),
+            realized_violations
+                .iter()
+                .map(|violation| (violation.partner_net_id, violation.point, violation.reason))
+                .collect::<Vec<_>>(),
+        );
+        let blockers =
+            self.crossing_reservation_blockers(net_id, crossing_events, opened_cell_keys);
+        let overlapping = Self::crossing_partners_with_overlapping_reservations(crossing_events);
+        let mut static_blocker_cells: Vec<(i32, i32)> = Vec::new();
+        let mut dynamic_blocker_cells: Vec<((i32, i32), u64)> = Vec::new();
+        for event in crossing_events {
+            for key in &event.reservation_keys {
+                let (x, y) = unpack_xy(*key);
+                let is_opened = opened_cell_keys.is_some_and(|opened| opened.contains(key));
+                if self.obstacle_map.in_bounds(x, y)
+                    && self.obstacle_map.is_static_blocked(x, y)
+                    && !is_opened
+                {
+                    static_blocker_cells.push((x, y));
+                }
+                for owner in self.obstacle_map.dynamic_owners_for_cells(&[(x, y)]) {
+                    if owner != net_id && owner != event.partner_net_id {
+                        dynamic_blocker_cells.push(((x, y), owner));
+                    }
+                }
+            }
+        }
+        static_blocker_cells.sort_unstable();
+        static_blocker_cells.dedup();
+        dynamic_blocker_cells.sort_unstable();
+        dynamic_blocker_cells.dedup();
+        eprintln!(
+            "collision-crossing partner-constraints net={} events={} disjoint_reservations={} overlapping_partners={:?} static_blocker={} static_cells={:?} dynamic_blockers={:?} dynamic_cells={:?} events_by_partner={:?}",
+            net_id,
+            crossing_events.len(),
+            Self::crossing_events_have_disjoint_reservations(crossing_events),
+            overlapping,
+            blockers.has_static_blocker,
+            static_blocker_cells,
+            blockers.dynamic_blockers,
+            dynamic_blocker_cells,
+            crossing_events
+                .iter()
+                .map(|event| (event.partner_net_id, event.point))
+                .collect::<Vec<_>>(),
+        );
+    }
+
     /// Routes one net and commits the route, as `call` describes it: the
     /// one body behind every plain search of the negotiated loop, the braid
     /// passes, the Python `route_single_net_and_commit` method, and -- as a
@@ -515,16 +676,108 @@ impl Router {
     /// bookkeeping. Where a repair call takes a different turn, the branch
     /// says so (`SearchKind`'s doc comment lists them all).
     fn search_and_commit(&mut self, call: &SearchCall<'_>) -> Result<RouteResult, String> {
+        let mut timings = StageTimings::new(self.astar_cfg.collect_detailed_timing);
+        let setup = self.search_setup(call, &mut timings)?;
+        let net_id = call.job.net_id;
+        // `call.crossing_free`: contribution 1's crossing-free search for a
+        // net without any planned crossing -- the deferred lidar-pure
+        // crossing search below is skipped, so a failed simple probe falls
+        // through to the ordinary (crossing-free) search. A repair call
+        // always carries `false` here.
+        let lidar_pure_crossing = self.crossing_context.is_enabled() && !call.crossing_free;
+        // PlainFirst (fresh/native routing): try the plain, non-crossing
+        // attempt first (see the simple-route block below); a lidar-pure
+        // collision-crossing search only happens later, deferred, if that
+        // plain attempt fails (the second, separate
+        // `lidar_pure_full_map_partner_set` call further down), which is
+        // why this upfront call returns empty in lidar-pure mode.
+        // CrossingFirst (repair): consult collision-crossing partners
+        // immediately -- repair only runs after this net already failed to
+        // route normally, so trying the collision-crossing path first is a
+        // reasonable prior specifically in this context. See
+        // `CollisionCrossingTryOrder`'s own doc comment.
+        let collision_partner_ids =
+            self.upfront_collision_crossing_partner_ids(net_id, call.try_order);
+        // Deliberately no early error here: a failed local collision-crossing
+        // attempt means only that this specific crossing placement is
+        // unavailable, not that the net is unroutable -- normal A* can still
+        // route around the blocker, and only a true dynamic blockage should
+        // enter rip-up/repair.
+        let mut deferred_crossing_attempt = if !collision_partner_ids.is_empty() {
+            self.collision_crossing_attempt(&setup, &collision_partner_ids)?
+        } else {
+            None
+        };
+        // Set when the simple probe found a route whose commit was rejected
+        // only by other nets' clearance halos, never by another net's core
+        // (see the probe commit below). Such a conflict is a spacing problem,
+        // not a collision that a crossing could resolve, so lidar-pure must
+        // not stop at its collision-crossing search: the ordinary plain A*
+        // further down, which honors this net's clearance exemptions, gets
+        // its turn -- and the unwindowed lidar-pure collision-crossing search
+        // is skipped, since there is nothing to cross. With clearance 0 the
+        // halo *is* the core, so this can never be set there and the
+        // crossing benchmarks are unaffected.
+        let mut probe_halo_only_conflict = false;
+        if call.simple_probe {
+            match self.commit_simple_probe(&setup, &mut timings)? {
+                ProbeOutcome::Committed(result) => return Ok(*result),
+                ProbeOutcome::Open { halo_only_conflict } => {
+                    probe_halo_only_conflict = halo_only_conflict;
+                }
+            }
+        }
+        let mut lidar_pure_crossing_attempted = false;
+        // The deferred half of PlainFirst (see `upfront_collision_crossing_partner_ids`
+        // above and `CollisionCrossingTryOrder`'s own doc comment): the plain
+        // attempt above has now failed, so it is time to pay for the full,
+        // unwindowed lidar-pure collision-crossing search. A CrossingFirst
+        // (repair) call already ran that search upfront and has no deferred
+        // stage.
+        if call.try_order == CollisionCrossingTryOrder::PlainFirst
+            && lidar_pure_crossing
+            && deferred_crossing_attempt.is_none()
+            && !probe_halo_only_conflict
+        {
+            let owner_lookup_partner_ids = self.lidar_pure_full_map_partner_set(net_id);
+            if !owner_lookup_partner_ids.is_empty() {
+                lidar_pure_crossing_attempted = true;
+                deferred_crossing_attempt =
+                    self.collision_crossing_attempt(&setup, &owner_lookup_partner_ids)?;
+            }
+        }
+        // A crossing attempt exists only where crossings are open to this
+        // call: the deferred search above asks for `lidar_pure_crossing`,
+        // and the upfront one runs for a repair call, which never carries
+        // `crossing_free`. So a failed validation ends the call, and a
+        // rejected commit ends a plain call.
+        if let Some((crossing_result, crossing_events)) = deferred_crossing_attempt {
+            let committed =
+                self.commit_crossing_route(&setup, &mut timings, crossing_result, crossing_events)?;
+            if let Some(result) = committed {
+                return Ok(result);
+            }
+        }
+        if lidar_pure_crossing_attempted && !probe_halo_only_conflict {
+            return Err("No legal LiDAR crossing route found".to_string());
+        }
+        if !call.is_repair() && self.router_config.diagnostics.trace_plain_route_net == Some(net_id)
+        {
+            eprintln!(
+                "trace_plain_route net={net_id} stage=ordinary_search lidar_pure_attempted={lidar_pure_crossing_attempted} halo_only_conflict={probe_halo_only_conflict}"
+            );
+        }
+        let result = self.ordinary_search(&setup, &timings)?;
+        self.commit_ordinary_route(&setup, result)
+    }
+
+    /// What the stages of `search_and_commit` share for one call.
+    fn search_setup<'a>(
+        &self,
+        call: &'a SearchCall<'a>,
+        timings: &mut StageTimings,
+    ) -> Result<SearchSetup<'a>, String> {
         let job = call.job;
-        let net_id = job.net_id;
-        let SearchRadii {
-            block_radius_cells,
-            commit_radius_cells,
-            core_radius_cells,
-        } = call.radii;
-        let source_port_um = job.source_port_um;
-        let target_port_um = job.target_port_um;
-        let clearance_exempt_cells: &[(i32, i32)] = &job.clearance_exempt_cells;
         if self.astar_cfg.target_tolerance_cells < 0 {
             return Err("target_tolerance_cells must be >= 0".to_string());
         }
@@ -547,25 +800,14 @@ impl Router {
             call.long_straight_weight_override,
         )?;
         cfg.require_terminal_straights = true;
-        let collect_timing = self.astar_cfg.collect_detailed_timing;
-        let mut obstacle_map_prepare_time_us = 0u128;
-        let mut simple_route_time_us = 0u128;
-        let mut commit_prepare_time_us = 0u128;
-        let mut commit_time_us = 0u128;
-        let prepare_start = if collect_timing {
-            Some(Instant::now())
-        } else {
-            None
-        };
+        let prepare_start = timings.start();
         let dynamic_clearance_exempt_keys: Option<&FxHashSet<CellKey>> =
-            if block_radius_cells > 0 && !clearance_exempt_cells.is_empty() {
+            if call.radii.block_radius_cells > 0 && !job.clearance_exempt_cells.is_empty() {
                 Some(&job.clearance_exempt_cell_keys)
             } else {
                 None
             };
-        if let Some(prepare_start) = prepare_start.as_ref() {
-            obstacle_map_prepare_time_us += prepare_start.elapsed().as_micros();
-        }
+        timings.obstacle_map_prepare_us += native_batch_elapsed_us(prepare_start);
         let source_state = State::new(job.source.x, job.source.y, job.source.angle);
         let target_state = State::new(job.target.x, job.target.y, job.target.angle);
         let opened_search_owned = self.opened_cells_without_dynamic_overlap(
@@ -574,331 +816,220 @@ impl Router {
             target_state,
             dynamic_clearance_exempt_keys,
         );
-        let opened_search_ref = opened_search_owned.as_ref().unwrap_or(opened_ref);
-        // `call.crossing_free`: contribution 1's crossing-free search for a
-        // net without any planned crossing -- the deferred lidar-pure
-        // crossing search below is skipped, so a failed simple probe falls
-        // through to the ordinary (crossing-free) search. A repair call
-        // always carries `false` here.
-        let lidar_pure_crossing = self.crossing_context.is_enabled() && !call.crossing_free;
-        // PlainFirst (fresh/native routing): try the plain, non-crossing
-        // attempt first (see the simple-route block below); a lidar-pure
-        // collision-crossing search only happens later, deferred, if that
-        // plain attempt fails (the second, separate
-        // `lidar_pure_full_map_partner_set` call further down), which is
-        // why this upfront call returns empty in lidar-pure mode.
-        // CrossingFirst (repair): consult collision-crossing partners
-        // immediately -- repair only runs after this net already failed to
-        // route normally, so trying the collision-crossing path first is a
-        // reasonable prior specifically in this context. See
-        // `CollisionCrossingTryOrder`'s own doc comment.
-        let collision_partner_ids =
-            self.upfront_collision_crossing_partner_ids(net_id, call.try_order);
-        let crossing_attempt = if !collision_partner_ids.is_empty() {
-            self.try_route_with_collision_crossings(
-                net_id,
-                source_state,
-                target_state,
-                opened_search_ref,
-                &cfg,
-                block_radius_cells,
-                dynamic_clearance_exempt_keys,
-                &collision_partner_ids,
-                source_port_um,
-                target_port_um,
-                Some(&validation_opened_cell_keys),
-                None,
-                true,
-            )?
-        } else {
+        Ok(SearchSetup {
+            call,
+            cfg,
+            source_state,
+            target_state,
+            opened_search_owned,
+            validation_opened_cell_keys,
+            dynamic_clearance_exempt_keys,
+        })
+    }
+
+    /// The collision-crossing search of the call against `partner_ids`.
+    fn collision_crossing_attempt(
+        &self,
+        setup: &SearchSetup<'_>,
+        partner_ids: &FxHashSet<u64>,
+    ) -> Result<Option<(RouteResult, Vec<CrossingEvent>)>, String> {
+        let job = setup.call.job;
+        self.try_route_with_collision_crossings(
+            job.net_id,
+            setup.source_state,
+            setup.target_state,
+            setup.opened_search(),
+            &setup.cfg,
+            setup.call.radii.block_radius_cells,
+            setup.dynamic_clearance_exempt_keys,
+            partner_ids,
+            job.source_port_um,
+            job.target_port_um,
+            Some(&setup.validation_opened_cell_keys),
+            None,
+            true,
+        )
+    }
+
+    /// The cells a route commits and its core cells, at the call's radii.
+    fn commit_cells_of(
+        &self,
+        setup: &SearchSetup<'_>,
+        result: &RouteResult,
+    ) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
+        let job = setup.call.job;
+        let SearchRadii {
+            block_radius_cells,
+            commit_radius_cells,
+            core_radius_cells,
+        } = setup.call.radii;
+        self.route_commit_and_core_cells(
+            result,
+            block_radius_cells,
+            commit_radius_cells,
+            Some(&job.clearance_exempt_cells),
+            core_radius_cells,
+            job.source_port_um,
+            job.target_port_um,
+        )
+    }
+
+    /// The simple probe: a route of straights and at most two bends,
+    /// committed when the map takes it.
+    fn commit_simple_probe(
+        &mut self,
+        setup: &SearchSetup<'_>,
+        timings: &mut StageTimings,
+    ) -> Result<ProbeOutcome, String> {
+        let job = setup.call.job;
+        let net_id = job.net_id;
+        let block_radius_cells = setup.call.radii.block_radius_cells;
+        let clearance_exempt_cells: &[(i32, i32)] = &job.clearance_exempt_cells;
+        let simple_start = timings.start();
+        let simple_result = if self.router_config.negotiation.disable_simple_route_probe {
             None
-        };
-        // Deliberately no early error here: a failed local collision-crossing
-        // attempt means only that this specific crossing placement is
-        // unavailable, not that the net is unroutable -- normal A* can still
-        // route around the blocker, and only a true dynamic blockage should
-        // enter rip-up/repair.
-        let mut deferred_crossing_attempt = crossing_attempt;
-        // Set when the simple probe found a route whose commit was rejected
-        // only by other nets' clearance halos, never by another net's core
-        // (see the probe commit below). Such a conflict is a spacing problem,
-        // not a collision that a crossing could resolve, so lidar-pure must
-        // not stop at its collision-crossing search: the ordinary plain A*
-        // further down, which honors this net's clearance exemptions, gets
-        // its turn -- and the unwindowed lidar-pure collision-crossing search
-        // is skipped, since there is nothing to cross. With clearance 0 the
-        // halo *is* the core, so this can never be set there and the
-        // crossing benchmarks are unaffected.
-        let mut probe_halo_only_conflict = false;
-        if call.simple_probe {
-            let simple_start = collect_timing.then(Instant::now);
-            let simple_result = if self.router_config.negotiation.disable_simple_route_probe {
-                None
-            } else if block_radius_cells > 0 {
-                try_simple_route_with_dynamic_expansion_config(
-                    &self.obstacle_map,
-                    &self.primitives,
-                    source_state,
-                    target_state,
-                    Some(opened_search_ref),
-                    &cfg,
-                    block_radius_cells,
-                    dynamic_clearance_exempt_keys,
-                )
-            } else {
-                try_simple_route_with_config(
-                    &self.obstacle_map,
-                    &self.primitives,
-                    source_state,
-                    target_state,
-                    Some(opened_search_ref),
-                    &cfg,
-                )
-            };
-            let trace_plain = self.router_config.diagnostics.trace_plain_route_net == Some(net_id);
-            if trace_plain {
-                eprintln!(
-                    "trace_plain_route net={net_id} stage=simple_probe found={}",
-                    simple_result.is_some()
-                );
-            }
-            if let Some(mut result) = simple_result {
-                if let Some(simple_start) = simple_start.as_ref() {
-                    simple_route_time_us += simple_start.elapsed().as_micros();
-                }
-                let commit_prepare_start = if collect_timing {
-                    Some(Instant::now())
-                } else {
-                    None
-                };
-                let (route_cells, core_cells) = self.route_commit_and_core_cells(
-                    &result,
-                    block_radius_cells,
-                    commit_radius_cells,
-                    Some(clearance_exempt_cells),
-                    core_radius_cells,
-                    source_port_um,
-                    target_port_um,
-                );
-                if let Some(commit_prepare_start) = commit_prepare_start.as_ref() {
-                    commit_prepare_time_us += commit_prepare_start.elapsed().as_micros();
-                }
-                let commit_start = if collect_timing {
-                    Some(Instant::now())
-                } else {
-                    None
-                };
-                let allowed_partner_ids = FxHashSet::default();
-                let committed = self
-                    .obstacle_map
-                    .commit_route_with_clearance_and_allowed_core_overlaps(
-                        net_id,
-                        &core_cells,
-                        &route_cells,
-                        clearance_exempt_cells,
-                        &allowed_partner_ids,
-                    );
-                if let Some(commit_start) = commit_start.as_ref() {
-                    commit_time_us += commit_start.elapsed().as_micros();
-                }
-                if !committed {
-                    probe_halo_only_conflict = !core_cells
-                        .iter()
-                        .any(|&(x, y)| self.obstacle_map.is_dynamic_core_blocked(x, y));
-                }
-                if trace_plain {
-                    let offending = core_cells.iter().copied().find(|&(x, y)| {
-                        self.obstacle_map.is_dynamic_blocked(x, y)
-                            && !clearance_exempt_cells.contains(&(x, y))
-                    });
-                    eprintln!(
-                        "trace_plain_route net={net_id} stage=simple_commit committed={committed} \
-                         core_cells={} first_non_exempt_dynamic_core_cell={offending:?} \
-                         halo_only_conflict={probe_halo_only_conflict}",
-                        core_cells.len()
-                    );
-                }
-                if committed {
-                    self.remove_crossing_events_for_net(net_id);
-                    self.register_geometric_crossing_events_for_route(
-                        net_id,
-                        &result,
-                        source_port_um,
-                        target_port_um,
-                    );
-                    if collect_timing {
-                        result.stats.obstacle_map_prepare_time_us += obstacle_map_prepare_time_us;
-                        result.stats.simple_route_time_us += simple_route_time_us;
-                        result.stats.commit_prepare_time_us += commit_prepare_time_us;
-                        result.stats.commit_time_us += commit_time_us;
-                    }
-                    if let Err(error) = self.remember_committed_route_centerlines_with_ports(
-                        net_id,
-                        &result,
-                        source_port_um,
-                        target_port_um,
-                    ) {
-                        self.rollback_committed_route(net_id);
-                        return Err(error);
-                    }
-                    self.remember_committed_route_opened_cells(
-                        net_id,
-                        Some(&validation_opened_cell_keys),
-                    );
-                    self.add_post_commit_guidance_for_route(net_id, &result);
-                    self.invalidate_meander_base_prefix();
-                    if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
-                        net_id,
-                        &result,
-                        source_port_um,
-                        target_port_um,
-                        Some(&validation_opened_cell_keys),
-                    ) {
-                        self.rollback_committed_route(net_id);
-                        return Err(error);
-                    }
-                    return Ok(result);
-                }
-            } else if let Some(simple_start) = simple_start.as_ref() {
-                simple_route_time_us += simple_start.elapsed().as_micros();
-            }
-        }
-        let mut lidar_pure_crossing_attempted = false;
-        // The deferred half of PlainFirst (see `upfront_collision_crossing_partner_ids`
-        // above and `CollisionCrossingTryOrder`'s own doc comment): the plain
-        // attempt above has now failed, so it is time to pay for the full,
-        // unwindowed lidar-pure collision-crossing search. A CrossingFirst
-        // (repair) call already ran that search upfront and has no deferred
-        // stage.
-        if call.try_order == CollisionCrossingTryOrder::PlainFirst
-            && lidar_pure_crossing
-            && deferred_crossing_attempt.is_none()
-            && !probe_halo_only_conflict
-        {
-            let owner_lookup_partner_ids = self.lidar_pure_full_map_partner_set(net_id);
-            if !owner_lookup_partner_ids.is_empty() {
-                lidar_pure_crossing_attempted = true;
-                deferred_crossing_attempt = self.try_route_with_collision_crossings(
-                    net_id,
-                    source_state,
-                    target_state,
-                    opened_search_ref,
-                    &cfg,
-                    block_radius_cells,
-                    dynamic_clearance_exempt_keys,
-                    &owner_lookup_partner_ids,
-                    source_port_um,
-                    target_port_um,
-                    Some(&validation_opened_cell_keys),
-                    None,
-                    true,
-                )?;
-            }
-        }
-        // A crossing attempt exists only where crossings are open to this
-        // call: the deferred search above asks for `lidar_pure_crossing`,
-        // and the upfront one runs for a repair call, which never carries
-        // `crossing_free`. So a failed validation ends the call, and a
-        // rejected commit ends a plain call.
-        if let Some((mut crossing_result, crossing_events)) = deferred_crossing_attempt {
-            let crossed_partner_ids = Self::crossing_partner_ids_from_events(&crossing_events);
-            let allowed_crossing_core_keys =
-                Self::crossing_reservation_keys_for_events(&crossing_events);
-            let commit_prepare_start = if collect_timing {
-                Some(Instant::now())
-            } else {
-                None
-            };
-            let (route_cells, core_cells) = self.route_commit_and_core_cells(
-                &crossing_result,
+        } else if block_radius_cells > 0 {
+            try_simple_route_with_dynamic_expansion_config(
+                &self.obstacle_map,
+                &self.primitives,
+                setup.source_state,
+                setup.target_state,
+                Some(setup.opened_search()),
+                &setup.cfg,
                 block_radius_cells,
-                commit_radius_cells,
-                Some(clearance_exempt_cells),
-                core_radius_cells,
-                source_port_um,
-                target_port_um,
-            );
-            if let Some(commit_prepare_start) = commit_prepare_start.as_ref() {
-                commit_prepare_time_us += commit_prepare_start.elapsed().as_micros();
-            }
-            let commit_start = if collect_timing {
-                Some(Instant::now())
-            } else {
-                None
-            };
-            let committed = self
-                .obstacle_map
-                .commit_route_with_clearance_and_allowed_core_overlap_cells(
-                    net_id,
-                    &core_cells,
-                    &route_cells,
-                    clearance_exempt_cells,
-                    &crossed_partner_ids,
-                    Some(&allowed_crossing_core_keys),
-                );
-            if let Some(commit_start) = commit_start.as_ref() {
-                commit_time_us += commit_start.elapsed().as_micros();
-            }
-            if committed {
-                self.remove_crossing_events_for_net(net_id);
-                self.add_crossing_events(crossing_events);
-                if collect_timing {
-                    crossing_result.stats.obstacle_map_prepare_time_us +=
-                        obstacle_map_prepare_time_us;
-                    crossing_result.stats.simple_route_time_us += simple_route_time_us;
-                    crossing_result.stats.commit_prepare_time_us += commit_prepare_time_us;
-                    crossing_result.stats.commit_time_us += commit_time_us;
-                }
-                if let Err(error) = self.remember_committed_route_centerlines_with_ports(
-                    net_id,
-                    &crossing_result,
-                    source_port_um,
-                    target_port_um,
-                ) {
-                    self.rollback_committed_route(net_id);
-                    return Err(error);
-                }
-                self.remember_committed_route_opened_cells(
-                    net_id,
-                    Some(&validation_opened_cell_keys),
-                );
-                self.add_post_commit_guidance_for_route(net_id, &crossing_result);
-                self.invalidate_meander_base_prefix();
-                if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
-                    net_id,
-                    &crossing_result,
-                    source_port_um,
-                    target_port_um,
-                    Some(&validation_opened_cell_keys),
-                ) {
-                    self.rollback_committed_route(net_id);
-                    self.remove_crossing_events_for_net(net_id);
-                    return Err(error);
-                }
-                return Ok(crossing_result);
-            } else if !call.is_repair() {
-                // A repair call falls through to its ordinary search
-                // instead.
-                return Err(self.dynamic_commit_rejection_error(
-                    net_id,
-                    &core_cells,
-                    clearance_exempt_cells,
-                ));
-            }
-        }
-        if lidar_pure_crossing_attempted && !probe_halo_only_conflict {
-            return Err("No legal LiDAR crossing route found".to_string());
-        }
-        if !call.is_repair() && self.router_config.diagnostics.trace_plain_route_net == Some(net_id)
-        {
+                setup.dynamic_clearance_exempt_keys,
+            )
+        } else {
+            try_simple_route_with_config(
+                &self.obstacle_map,
+                &self.primitives,
+                setup.source_state,
+                setup.target_state,
+                Some(setup.opened_search()),
+                &setup.cfg,
+            )
+        };
+        let trace_plain = self.router_config.diagnostics.trace_plain_route_net == Some(net_id);
+        if trace_plain {
             eprintln!(
-                "trace_plain_route net={net_id} stage=ordinary_search lidar_pure_attempted={lidar_pure_crossing_attempted} halo_only_conflict={probe_halo_only_conflict}"
+                "trace_plain_route net={net_id} stage=simple_probe found={}",
+                simple_result.is_some()
             );
         }
+        timings.simple_route_us += native_batch_elapsed_us(simple_start);
+        let Some(mut result) = simple_result else {
+            return Ok(ProbeOutcome::Open {
+                halo_only_conflict: false,
+            });
+        };
+        let commit_prepare_start = timings.start();
+        let (route_cells, core_cells) = self.commit_cells_of(setup, &result);
+        timings.commit_prepare_us += native_batch_elapsed_us(commit_prepare_start);
+        let commit_start = timings.start();
+        let allowed_partner_ids = FxHashSet::default();
+        let committed = self
+            .obstacle_map
+            .commit_route_with_clearance_and_allowed_core_overlaps(
+                net_id,
+                &core_cells,
+                &route_cells,
+                clearance_exempt_cells,
+                &allowed_partner_ids,
+            );
+        timings.commit_us += native_batch_elapsed_us(commit_start);
+        let halo_only_conflict = !committed
+            && !core_cells
+                .iter()
+                .any(|&(x, y)| self.obstacle_map.is_dynamic_core_blocked(x, y));
+        if trace_plain {
+            let offending = core_cells.iter().copied().find(|&(x, y)| {
+                self.obstacle_map.is_dynamic_blocked(x, y)
+                    && !clearance_exempt_cells.contains(&(x, y))
+            });
+            eprintln!(
+                "trace_plain_route net={net_id} stage=simple_commit committed={committed} \
+                 core_cells={} first_non_exempt_dynamic_core_cell={offending:?} \
+                 halo_only_conflict={halo_only_conflict}",
+                core_cells.len()
+            );
+        }
+        if !committed {
+            return Ok(ProbeOutcome::Open { halo_only_conflict });
+        }
+        self.remove_crossing_events_for_net(net_id);
+        self.register_geometric_crossing_events_for_route(
+            net_id,
+            &result,
+            job.source_port_um,
+            job.target_port_um,
+        );
+        timings.add_all_to(&mut result.stats);
+        self.finish_committed_route(setup, &result)?;
+        Ok(ProbeOutcome::Committed(Box::new(result)))
+    }
+
+    /// Commit a route of the collision-crossing search with its events.
+    /// `None` when the map rejects the commit of a repair call, which
+    /// falls through to its ordinary search; a plain call ends there.
+    fn commit_crossing_route(
+        &mut self,
+        setup: &SearchSetup<'_>,
+        timings: &mut StageTimings,
+        mut crossing_result: RouteResult,
+        crossing_events: Vec<CrossingEvent>,
+    ) -> Result<Option<RouteResult>, String> {
+        let job = setup.call.job;
+        let net_id = job.net_id;
+        let clearance_exempt_cells: &[(i32, i32)] = &job.clearance_exempt_cells;
+        let crossed_partner_ids = Self::crossing_partner_ids_from_events(&crossing_events);
+        let allowed_crossing_core_keys =
+            Self::crossing_reservation_keys_for_events(&crossing_events);
+        let commit_prepare_start = timings.start();
+        let (route_cells, core_cells) = self.commit_cells_of(setup, &crossing_result);
+        timings.commit_prepare_us += native_batch_elapsed_us(commit_prepare_start);
+        let commit_start = timings.start();
+        let committed = self
+            .obstacle_map
+            .commit_route_with_clearance_and_allowed_core_overlap_cells(
+                net_id,
+                &core_cells,
+                &route_cells,
+                clearance_exempt_cells,
+                &crossed_partner_ids,
+                Some(&allowed_crossing_core_keys),
+            );
+        timings.commit_us += native_batch_elapsed_us(commit_start);
+        if !committed {
+            if setup.call.is_repair() {
+                return Ok(None);
+            }
+            return Err(self.dynamic_commit_rejection_error(
+                net_id,
+                &core_cells,
+                clearance_exempt_cells,
+            ));
+        }
+        self.remove_crossing_events_for_net(net_id);
+        self.add_crossing_events(crossing_events);
+        timings.add_all_to(&mut crossing_result.stats);
+        self.finish_committed_route(setup, &crossing_result)?;
+        Ok(Some(crossing_result))
+    }
+
+    /// The ordinary search of the call: no crossing, the call's block
+    /// radius. A route with an invalid grid crossing is an error.
+    fn ordinary_search(
+        &mut self,
+        setup: &SearchSetup<'_>,
+        timings: &StageTimings,
+    ) -> Result<RouteResult, String> {
+        let call = setup.call;
+        let block_radius_cells = call.radii.block_radius_cells;
         // A plain call's ordinary search at a positive block radius runs
         // the baseline config with simple routes off -- so at the baseline
         // history weight, not the call's. A repair call, and a plain call
         // at block radius 0, run `cfg` itself.
+        let plain_search_cfg;
         let search_cfg = if !call.is_repair() && block_radius_cells > 0 {
             let mut search_cfg = self.astar_config(
                 None,
@@ -908,44 +1039,29 @@ impl Router {
                 call.long_straight_weight_override,
             )?;
             search_cfg.require_terminal_straights = true;
-            search_cfg
+            plain_search_cfg = search_cfg;
+            &plain_search_cfg
         } else {
-            cfg
+            &setup.cfg
         };
         // `dynamic_clearance_exempt_keys` is set only at a positive block
         // radius, so at radius 0 the search reads the obstacle map as it is.
-        let outcome = if block_radius_cells > 0 {
-            let env = SearchEnvironment {
-                obstacle_map: &self.obstacle_map,
-                primitives: &self.primitives,
-            };
-            let request = SearchRequest {
-                source: source_state,
-                target: target_state,
-                port_open_cells: Some(opened_search_ref),
-                dynamic_expansion: Some(DynamicExpansion {
-                    radius_cells: block_radius_cells,
-                    clearance_exempt_cells: dynamic_clearance_exempt_keys,
-                }),
-                crossing: None,
-                config: &search_cfg,
-            };
-            self.search_engine.search(&env, &request)
-        } else {
-            let env = SearchEnvironment {
-                obstacle_map: &self.obstacle_map,
-                primitives: &self.primitives,
-            };
-            let request = SearchRequest {
-                source: source_state,
-                target: target_state,
-                port_open_cells: Some(opened_search_ref),
-                dynamic_expansion: None,
-                crossing: None,
-                config: &search_cfg,
-            };
-            self.search_engine.search(&env, &request)
+        let env = SearchEnvironment {
+            obstacle_map: &self.obstacle_map,
+            primitives: &self.primitives,
         };
+        let request = SearchRequest {
+            source: setup.source_state,
+            target: setup.target_state,
+            port_open_cells: Some(setup.opened_search()),
+            dynamic_expansion: (block_radius_cells > 0).then_some(DynamicExpansion {
+                radius_cells: block_radius_cells,
+                clearance_exempt_cells: setup.dynamic_clearance_exempt_keys,
+            }),
+            crossing: None,
+            config: search_cfg,
+        };
+        let outcome = self.search_engine.search(&env, &request);
         self.note_kernel_search(&outcome.stats);
         let fallback_search_stats = outcome.stats;
         let search_option = outcome.route;
@@ -968,36 +1084,33 @@ impl Router {
                 )
             })?
         };
-
-        if collect_timing {
-            result.stats.obstacle_map_prepare_time_us += obstacle_map_prepare_time_us;
-            result.stats.simple_route_time_us += simple_route_time_us;
+        if timings.collect {
+            result.stats.obstacle_map_prepare_time_us += timings.obstacle_map_prepare_us;
+            result.stats.simple_route_time_us += timings.simple_route_us;
         }
-        if let Some(error) = self.invalid_grid_crossing_error_for_route(net_id, &result) {
+        if let Some(error) = self.invalid_grid_crossing_error_for_route(call.job.net_id, &result) {
             return Err(error);
         }
-        let commit_prepare_start = if collect_timing {
-            Some(Instant::now())
-        } else {
-            None
-        };
-        let (route_cells, core_cells) = self.route_commit_and_core_cells(
-            &result,
-            block_radius_cells,
-            commit_radius_cells,
-            Some(clearance_exempt_cells),
-            core_radius_cells,
-            source_port_um,
-            target_port_um,
-        );
-        if let Some(commit_prepare_start) = commit_prepare_start.as_ref() {
-            result.stats.commit_prepare_time_us += commit_prepare_start.elapsed().as_micros();
-        }
-        let commit_start = if collect_timing {
-            Some(Instant::now())
-        } else {
-            None
-        };
+        Ok(result)
+    }
+
+    /// Commit the route of the ordinary search. A plain call whose commit
+    /// the map rejects is retried once as a repair call around the
+    /// rejected cells.
+    fn commit_ordinary_route(
+        &mut self,
+        setup: &SearchSetup<'_>,
+        mut result: RouteResult,
+    ) -> Result<RouteResult, String> {
+        let call = setup.call;
+        let job = call.job;
+        let net_id = job.net_id;
+        let clearance_exempt_cells: &[(i32, i32)] = &job.clearance_exempt_cells;
+        let collect_timing = self.astar_cfg.collect_detailed_timing;
+        let commit_prepare_start = native_batch_timer(collect_timing);
+        let (route_cells, core_cells) = self.commit_cells_of(setup, &result);
+        result.stats.commit_prepare_time_us += native_batch_elapsed_us(commit_prepare_start);
+        let commit_start = native_batch_timer(collect_timing);
         let allowed_partner_ids = FxHashSet::default();
         let committed = self
             .obstacle_map
@@ -1008,9 +1121,7 @@ impl Router {
                 clearance_exempt_cells,
                 &allowed_partner_ids,
             );
-        if let Some(commit_start) = commit_start.as_ref() {
-            result.stats.commit_time_us += commit_start.elapsed().as_micros();
-        }
+        result.stats.commit_time_us += native_batch_elapsed_us(commit_start);
         if !committed {
             let error =
                 self.dynamic_commit_rejection_error(net_id, &core_cells, clearance_exempt_cells);
@@ -1033,33 +1144,50 @@ impl Router {
         self.register_geometric_crossing_events_for_route(
             net_id,
             &result,
-            source_port_um,
-            target_port_um,
+            job.source_port_um,
+            job.target_port_um,
         );
+        self.finish_committed_route(setup, &result)?;
+        Ok(result)
+    }
+
+    /// The router's records of a route whose cells and crossing events are
+    /// committed: its centerlines, its opened cells and its guidance. A
+    /// route whose centerline cannot be recorded or whose crossings are
+    /// not valid is rolled back, events included.
+    fn finish_committed_route(
+        &mut self,
+        setup: &SearchSetup<'_>,
+        result: &RouteResult,
+    ) -> Result<(), String> {
+        let job = setup.call.job;
+        let net_id = job.net_id;
         if let Err(error) = self.remember_committed_route_centerlines_with_ports(
             net_id,
-            &result,
-            source_port_um,
-            target_port_um,
+            result,
+            job.source_port_um,
+            job.target_port_um,
         ) {
             self.rollback_committed_route(net_id);
             return Err(error);
         }
-        self.remember_committed_route_opened_cells(net_id, Some(&validation_opened_cell_keys));
-        self.add_post_commit_guidance_for_route(net_id, &result);
+        self.remember_committed_route_opened_cells(
+            net_id,
+            Some(&setup.validation_opened_cell_keys),
+        );
+        self.add_post_commit_guidance_for_route(net_id, result);
         self.invalidate_meander_base_prefix();
         if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
             net_id,
-            &result,
-            source_port_um,
-            target_port_um,
-            Some(&validation_opened_cell_keys),
+            result,
+            job.source_port_um,
+            job.target_port_um,
+            Some(&setup.validation_opened_cell_keys),
         ) {
             self.rollback_committed_route(net_id);
             return Err(error);
         }
-
-        Ok(result)
+        Ok(())
     }
 
     /// The diagnostic probe's search: static obstacles only, unbounded

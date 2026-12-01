@@ -614,6 +614,128 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Changed
 
+- Rework phase 2 (the Rust functions over 120 lines; one entry per
+  slice, each with the same routed records on 30 cells as `main` before
+  it, the nine-cell gate and the PLM gate).
+  - `engine/negotiation/braid.rs`: the state a braid pass puts back is a
+    record (`CommittedSnapshot`, taken and restored in one place instead
+    of three); `try_ripup_single_victim_and_reroute_with` hands the
+    rip-up, the net's search and the victim's two searches to a function
+    each, `try_braid_repair` the choice of the partner and the trace of
+    the geometry (`rust_too_many_lines` 23 to 21).
+  - `engine/crossing_reservation.rs`: `realized_crossing_events_for_route`
+    reads a segment of the route once (`RealizedSegment`), and the
+    partner's centerline, the point of a legal crossing and the event at
+    that point are a function each (`rust_too_many_lines` 21 to 20).
+  - `search/astar/simple_route.rs`: `simple_candidate_to_route_result`
+    reads the candidate's legs (`CandidateLegs`), takes the bends off
+    them, lays the primitives (`PrimitiveWalk`, one `step` instead of the
+    same six lines for a straight and for a bend) and collects the cells
+    (`rust_too_many_lines` 20 to 19).
+  - `static_obstacle_builder.rs`:
+    `build_static_obstacle_map_from_geometry` hands each obstacle mode to
+    a function (`rasterized_polygon_obstacles`, `bounding_box_obstacles`)
+    that returns its cells and rectangles (`ObstacleModeCells`); three
+    writes to the statistics that the next line overwrote are gone
+    (`rust_too_many_lines` 19 to 18).
+  - `geometry_realization.rs`: the four offset bumps of a straight run are
+    built in one place (`axis_offset_bump_candidates`;
+    `full_straight_offset_bump_candidates_for_centerline` and a closure of
+    `mixed_axis_run_offset_bump_candidates` each held the loop), and the
+    mixed case hands its target side and its source side to a function
+    each over `AxisAlignedRunKind::{of_segment, holds, angle_towards}`
+    (`rust_too_many_lines` 18 to 17).
+  - `search/grid_dijkstra.rs`: `run_dijkstra` keeps its storage and open
+    set in a `Frontier` that tells a superseded heap entry and expands a
+    state; the diagnostics the oracle never reads are a record built once
+    per search instead of once per move (`rust_too_many_lines` 17 to 16).
+  - `meander/geometry.rs`: `plan_fill_box_multi_bump_meander` draws its
+    comb through a `LocalPath` (`line_to`, `quarter_arc`, `comb`) instead
+    of nine calls that each repeated the segment, the orientation and the
+    side; the checks of the inputs and the count of U-turns that fit are a
+    function each. From this slice on the meander plans of the 13 PLM
+    cells are compared with `main` as well (`rust_too_many_lines` 16 to
+    15).
+  - `meander/plan.rs`: the eighteen inputs every planning call of a
+    requirement shares are a record (`RegisteredPlanning`) with a method
+    per planner it calls; `plan_registered_geometry_requirement_requests`
+    hands the checks of its inputs, the walk over insets and candidates
+    and the merge of the split's result to a function each, and
+    `plan_registered_geometry_final_requests` collects the per-edge
+    fallback in a `PerEdgeAggregate` whose `take_selected` replaces two
+    copies of the same thirty lines. The public signatures are unchanged
+    (`rust_too_many_lines` 15 to 13).
+  - `engine/negotiation/probe.rs`: `probe_net_for_repair` hands the probe
+    search with its attempt record, the crossings of the probe route
+    (`ProbeCrossings`) and the naming of the blockers under repaired
+    crossings to a function each; the candidate blockers with their
+    priorities are a record (`CandidateBlockers`) instead of a closure
+    over a map (`rust_too_many_lines` 13 to 12).
+  - `meander/search.rs`: the depth sweep of
+    `plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix` is
+    a `DepthSweep` with its counts; one depth, the free stretches beside a
+    run and the meander in one stretch are a method each, a rejected
+    candidate is noted in one place instead of four, and the labelled
+    `break` out of three loops is a `find_map` (`rust_too_many_lines` 12
+    to 11).
+  - `engine/crossing_reservation.rs`: `unified_crossing_assessment` reads
+    how two segments meet from one function (`SegmentMeeting`: apart,
+    overlap, cross) and hands the partners in reach, the assessment of one
+    intersection and the verdicts over all of them to a function each
+    (`rust_too_many_lines` 11 to 10).
+  - `engine/endpoint_correction.rs`: the two checked corrections (of a
+    route, 439 lines, and of a centerline segment, 312 lines) share the
+    test of a bump candidate (`free_bump_blockers` over
+    `CandidateChecks`), the reason of a rejected commit and the trace
+    switch, which each held as a copy; the records of a corrected route
+    after its commit, written out twice, are `record_corrected_route`.
+    Each correction is a record of its inputs (`EndpointCorrection`,
+    `SegmentCorrection`) and a function per stage (`rust_too_many_lines`
+    10 to 8).
+  - `engine/search_calls.rs`: `search_and_commit` (479 lines) is its
+    stages by name (`search_setup`, `collision_crossing_attempt`,
+    `commit_simple_probe`, `commit_crossing_route`, `ordinary_search`,
+    `commit_ordinary_route`) over a `SearchSetup`; the bookkeeping after a
+    commit, written out three times, is `finish_committed_route`, and the
+    four time accumulators are `StageTimings`.
+    `try_route_with_collision_crossings` (253 lines) hands its partners,
+    its two trace blocks and its validation to a function each
+    (`rust_too_many_lines` 8 to 6).
+  - `search/astar/dense.rs`: `from_obstacle_map_with_dynamic_expansion`
+    builds its window in a `WindowRaster` with a method per pass (static
+    cells, dynamic cells with their halo, a cost plane, the prefix sums);
+    the history and the congestion plane come from one function. The
+    prefix sums stay one pass over the window (`rust_too_many_lines` 6 to
+    5).
+  - `search/astar/expansion.rs`: `move_is_legal` keeps its rules and hands
+    the two diagnostics of a rejected move to cold functions
+    (`trace_hook_rejection`, `name_footprint_blocker`), the corridor rule,
+    the timed footprint test and the halo test to inlined ones;
+    `push_or_improve_extended` reads the cost of a move worth a node and
+    the reservation keys of the node from a function each;
+    `complete_crossing_corridor` walks its chain with `corridor_step`,
+    which returns why a chain breaks (`ChainBreak`) instead of nine copies
+    of a trace line, and appends nodes through `push_corridor_node`
+    (`rust_too_many_lines` 5 to 2).
+  - `search/astar/kernel.rs`: `run` (519 lines) keeps the order of one
+    search and hands the rest on: `Frontier` holds the two open tiers with
+    the per-state bookkeeping (`pop_best`, `popped_state`, `close`),
+    `SearchDiagnostics` the switches and counters of the diagnostics with
+    the failure report, `SearchEnd` the clocks, the two limits and the way
+    a search ends without a route (three copies before); `expand_state`,
+    `push_tier2_move` and `push_completed_corridor` are one expansion. The
+    search sequence number of the diagnostic lines is one counter per
+    process now; it was one per kind of legality hook
+    (`rust_too_many_lines` 2 to 1).
+  - `search/astar/crossing_rules.rs`:
+    `crossing_move_outcome_with_segments` (612 lines), the legality of one
+    move under crossings, is its stages over a `CrossingMove` (what every
+    stage reads): the carried straight-after debt, the partners under the
+    witnesses, the legal intersections (one segment pair, the candidate,
+    the terminal bumps and an unresolved contact each a function), the
+    reservation an intersection needs and its booking into a
+    `CrossingTally`. No Rust function is over 120 lines any more
+    (`rust_too_many_lines` 1 to 0).
 - The router is checked with the newest packages its bounds allow
   (2026-12-01): gdsfactory 9.51.0, kfactory 3.0.4 (from 2.5.3, a major
   version), klayout 0.30.14, numpy 2.5.5, scipy 1.18.1, shapely 2.2.0,

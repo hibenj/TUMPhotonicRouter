@@ -1206,57 +1206,198 @@ pub(crate) fn crossing_move_outcome_with_segments(
     let hotpath_total_start = collect_detailed_timing.then(Instant::now);
     stats.crossing_hotpath_contact_checks += 1;
     let primitive_steps = primitive.dx.abs().max(primitive.dy.abs());
-    let pending_before = f64::from(current_key.pending_after_crossing_cells);
-    let initial_run_distance =
-        initial_straight_run_distance(primitive, primitive_crossing, state.angle);
-    let mut partial_pending_carry: i32 = 0;
-    if pending_before > 0.0 {
-        if current_key.pending_after_crossing_angle != state.angle {
-            trace_crossing_pending(
-                crossing,
-                "reject_pending_direction",
-                state,
-                primitive,
-                current_key.pending_after_crossing_cells,
-                initial_run_distance,
-                Some(current_key.pending_after_crossing_angle),
-                None,
-            );
-            stats.crossing_reject_pending_straight += 1;
-            record_pending_after_crossing_reject(
-                stats,
-                crossing,
-                current_key.pending_after_crossing_partner_index,
-                search_start,
-            );
-            return None;
+    let crossing_move = CrossingMove {
+        obstacle_map,
+        crossing,
+        current_key,
+        state,
+        primitive,
+        is_straight,
+        required_margin,
+        reservation_margin,
+        port_open_cells,
+        primitive_crossing,
+        search_start,
+        pending_before: f64::from(current_key.pending_after_crossing_cells),
+        initial_run_distance: initial_straight_run_distance(
+            primitive,
+            primitive_crossing,
+            state.angle,
+        ),
+    };
+    let partial_pending_carry = crossing_move.pending_carry(stats)?;
+    let mut straight_run = if is_straight && primitive.end_angle == state.angle {
+        current_key
+            .straight_run_cells
+            .saturating_add(primitive_steps)
+            .min(capped_required_margin)
+    } else {
+        0
+    };
+    let mut tally = CrossingTally::carrying(partial_pending_carry, &current_key);
+    let owner_scan_start = collect_detailed_timing.then(Instant::now);
+    let contacted_partners = crossing_move.contacted_partners(
+        scan_extra_witnesses_only,
+        partner_index_by_id,
+        dynamic_core_owners,
+        stats,
+    )?;
+    if let Some(owner_scan_start) = owner_scan_start {
+        stats.crossing_hotpath_owner_scan_time_us += owner_scan_start.elapsed().as_micros();
+    }
+    let dynamic_owner_count = contacted_partners.len();
+    record_crossing_hotpath_owner_count(stats, dynamic_owner_count);
+    if require_dynamic_owner_contact && dynamic_owner_count == 0 {
+        if let Some(hotpath_total_start) = hotpath_total_start {
+            stats.crossing_hotpath_total_time_us += hotpath_total_start.elapsed().as_micros();
         }
-        // A pure straight in the pending direction that is shorter than the
-        // remaining debt pays PART of it and carries the rest (4 + 1 = 5):
-        // the rule is "straight for `required_margin` cells after the
-        // crossing", and consecutive straight moves satisfy it exactly as
-        // one long move would. Only a move that would BEND before the debt
-        // is paid (or leaves the pending direction) is rejected. Without
-        // this, a debt larger than the longest straight primitive is
-        // unpayable whenever the crossing lands in the last cell of its
-        // move -- the multiportmmi_32x32 fan wall (see
-        // .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md).
-        // The debt is the crossing element's own straight (+-half_size around
-        // the point) and is paid ONLY by pure straight primitives in the
-        // pending direction, partially if the primitive is shorter than the
-        // remaining debt (4 + 1 pays 5). A bend never pays: its first arm is
-        // `bend_radius` cells of ARC when realized (make_turn arms equal the
-        // radius), so counting it as straight would let the arc start on the
-        // crossing point. Once the debt is zero a bend may follow -- its arc
-        // lies inside its own footprint and never reaches back.
-        let pure_straight_in_pending_direction = is_straight
-            && primitive.end_angle == state.angle
-            && matches!(primitive.geometry, PrimitiveGeometry::Straight { .. });
-        if !pure_straight_in_pending_direction || initial_run_distance + 1.0e-9 < pending_before {
-            if !pure_straight_in_pending_direction {
+        return None;
+    }
+    let segment_search_start = collect_detailed_timing.then(Instant::now);
+    let route_intersections = if primitive_steps > 0 {
+        crossing_move.route_intersections(&contacted_partners, partner_segments, stats)?
+    } else {
+        Vec::new()
+    };
+    if let Some(segment_search_start) = segment_search_start {
+        stats.crossing_hotpath_segment_time_us += segment_search_start.elapsed().as_micros();
+    }
+
+    let reservation_start = collect_detailed_timing.then(Instant::now);
+    for intersection in &route_intersections {
+        let (missing_after, reservation_keys) =
+            crossing_move.reservation_for(intersection, &tally, stats)?;
+        crossing_move.book(
+            intersection,
+            missing_after,
+            &reservation_keys,
+            partner_budget_bits,
+            &mut tally,
+            stats,
+        );
+    }
+    if let Some(reservation_start) = reservation_start {
+        stats.crossing_hotpath_reservation_time_us += reservation_start.elapsed().as_micros();
+    }
+
+    if !is_straight {
+        straight_run = primitive_crossing
+            .terminal_straight_run_cells
+            .min(capped_required_margin);
+    }
+
+    let outcome = Some(CrossingMoveOutcome {
+        crossed_mask: tally.crossed_mask,
+        straight_run_cells: straight_run,
+        pending_after_crossing_cells: tally.pending_after.min(capped_required_margin),
+        pending_after_crossing_angle: if tally.pending_after > 0 {
+            tally.pending_after_angle
+        } else {
+            NO_PENDING_CROSSING_ANGLE
+        },
+        pending_after_crossing_partner_index: if tally.pending_after > 0 {
+            tally.pending_after_partner_index
+        } else {
+            NO_PENDING_CROSSING_PARTNER_INDEX
+        },
+        crossing_count: tally.crossing_count,
+        crossing_cost: tally.crossing_cost,
+        active_reservation_keys: tally.active_reservation_keys,
+        pending_reservation_keys: tally.pending_reservation_keys,
+        contact_only_pending_partner: dynamic_owner_count > 0
+            && contacted_partners.iter().all(|contact| {
+                crossing_move.pending_before > 0.0
+                    && contact.partner_idx
+                        == usize::from(current_key.pending_after_crossing_partner_index)
+            }),
+    });
+    if let Some(hotpath_total_start) = hotpath_total_start {
+        stats.crossing_hotpath_total_time_us += hotpath_total_start.elapsed().as_micros();
+    }
+    outcome
+}
+
+/// What every stage of one crossing-move evaluation reads.
+#[derive(Clone, Copy)]
+struct CrossingMove<'a> {
+    obstacle_map: &'a ObstacleMap,
+    crossing: &'a CrossingSearchConfig,
+    current_key: CrossingAStarKey,
+    state: State,
+    primitive: &'a Primitive,
+    is_straight: bool,
+    required_margin: i32,
+    reservation_margin: i32,
+    port_open_cells: Option<&'a FxHashSet<CellKey>>,
+    primitive_crossing: &'a PrimitiveCrossingMetadata,
+    search_start: Option<&'a Instant>,
+    /// The straight-after debt of the state the move starts from, in cells.
+    pending_before: f64,
+    /// The straight run the primitive starts with.
+    initial_run_distance: f64,
+}
+
+/// What the accepted crossings of one move add up to.
+struct CrossingTally {
+    pending_after: i32,
+    pending_after_angle: u8,
+    pending_after_partner_index: u8,
+    active_reservation_keys: Vec<CellKey>,
+    pending_reservation_keys: Vec<CellKey>,
+    crossed_mask: u64,
+    crossing_count: u32,
+    crossing_cost: f64,
+}
+
+impl CrossingTally {
+    /// The tally before the move's own crossings: the part of an older
+    /// debt the move does not pay is carried.
+    fn carrying(partial_pending_carry: i32, current_key: &CrossingAStarKey) -> Self {
+        let carried = partial_pending_carry > 0;
+        Self {
+            pending_after: if carried { partial_pending_carry } else { 0 },
+            pending_after_angle: if carried {
+                current_key.pending_after_crossing_angle
+            } else {
+                NO_PENDING_CROSSING_ANGLE
+            },
+            pending_after_partner_index: if carried {
+                current_key.pending_after_crossing_partner_index
+            } else {
+                NO_PENDING_CROSSING_PARTNER_INDEX
+            },
+            active_reservation_keys: Vec::new(),
+            pending_reservation_keys: Vec::new(),
+            crossed_mask: current_key.crossed_mask,
+            crossing_count: 0,
+            crossing_cost: 0.0,
+        }
+    }
+}
+
+impl CrossingMove<'_> {
+    /// The straight-after debt the move carries on: 0 when the state owes
+    /// none or the move pays it. `None` rejects a move that leaves the
+    /// pending direction or bends before the debt is paid.
+    #[inline(always)]
+    fn pending_carry(&self, stats: &mut RouteSearchStats) -> Option<i32> {
+        let CrossingMove {
+            crossing,
+            current_key,
+            state,
+            primitive,
+            is_straight,
+            search_start,
+            pending_before,
+            initial_run_distance,
+            ..
+        } = *self;
+        let mut partial_pending_carry: i32 = 0;
+        if pending_before > 0.0 {
+            if current_key.pending_after_crossing_angle != state.angle {
                 trace_crossing_pending(
                     crossing,
-                    "reject_pending_initial_run",
+                    "reject_pending_direction",
                     state,
                     primitive,
                     current_key.pending_after_crossing_cells,
@@ -1273,13 +1414,67 @@ pub(crate) fn crossing_move_outcome_with_segments(
                 );
                 return None;
             }
-            partial_pending_carry = current_key
-                .pending_after_crossing_cells
-                .saturating_sub(initial_run_distance.floor() as i32)
-                .max(1);
+            // A pure straight in the pending direction that is shorter than the
+            // remaining debt pays PART of it and carries the rest (4 + 1 = 5):
+            // the rule is "straight for `required_margin` cells after the
+            // crossing", and consecutive straight moves satisfy it exactly as
+            // one long move would. Only a move that would BEND before the debt
+            // is paid (or leaves the pending direction) is rejected. Without
+            // this, a debt larger than the longest straight primitive is
+            // unpayable whenever the crossing lands in the last cell of its
+            // move -- the multiportmmi_32x32 fan wall (see
+            // .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md).
+            // The debt is the crossing element's own straight (+-half_size around
+            // the point) and is paid ONLY by pure straight primitives in the
+            // pending direction, partially if the primitive is shorter than the
+            // remaining debt (4 + 1 pays 5). A bend never pays: its first arm is
+            // `bend_radius` cells of ARC when realized (make_turn arms equal the
+            // radius), so counting it as straight would let the arc start on the
+            // crossing point. Once the debt is zero a bend may follow -- its arc
+            // lies inside its own footprint and never reaches back.
+            let pure_straight_in_pending_direction = is_straight
+                && primitive.end_angle == state.angle
+                && matches!(primitive.geometry, PrimitiveGeometry::Straight { .. });
+            if !pure_straight_in_pending_direction || initial_run_distance + 1.0e-9 < pending_before
+            {
+                if !pure_straight_in_pending_direction {
+                    trace_crossing_pending(
+                        crossing,
+                        "reject_pending_initial_run",
+                        state,
+                        primitive,
+                        current_key.pending_after_crossing_cells,
+                        initial_run_distance,
+                        Some(current_key.pending_after_crossing_angle),
+                        None,
+                    );
+                    stats.crossing_reject_pending_straight += 1;
+                    record_pending_after_crossing_reject(
+                        stats,
+                        crossing,
+                        current_key.pending_after_crossing_partner_index,
+                        search_start,
+                    );
+                    return None;
+                }
+                partial_pending_carry = current_key
+                    .pending_after_crossing_cells
+                    .saturating_sub(initial_run_distance.floor() as i32)
+                    .max(1);
+                trace_crossing_pending(
+                    crossing,
+                    "consume_pending_partial",
+                    state,
+                    primitive,
+                    current_key.pending_after_crossing_cells,
+                    initial_run_distance,
+                    Some(current_key.pending_after_crossing_angle),
+                    None,
+                );
+            }
             trace_crossing_pending(
                 crossing,
-                "consume_pending_partial",
+                "consume_pending_initial_run",
                 state,
                 primitive,
                 current_key.pending_after_crossing_cells,
@@ -1288,84 +1483,73 @@ pub(crate) fn crossing_move_outcome_with_segments(
                 None,
             );
         }
-        trace_crossing_pending(
+        Some(partial_pending_carry)
+    }
+
+    /// The partners whose committed cells the move's witnesses lie on.
+    /// `None` rejects a move that leaves the map, lies on a static cell,
+    /// bends over another net or touches a net that is no partner.
+    #[inline(always)]
+    fn contacted_partners(
+        &self,
+        scan_extra_witnesses_only: bool,
+        partner_index_by_id: &FxHashMap<NetId, usize>,
+        dynamic_core_owners: &DenseDynamicCoreOwnerGrid,
+        stats: &mut RouteSearchStats,
+    ) -> Option<ContactedPartners> {
+        let CrossingMove {
+            obstacle_map,
             crossing,
-            "consume_pending_initial_run",
             state,
-            primitive,
-            current_key.pending_after_crossing_cells,
-            initial_run_distance,
-            Some(current_key.pending_after_crossing_angle),
-            None,
-        );
-    }
-    let mut straight_run = if is_straight && primitive.end_angle == state.angle {
-        current_key
-            .straight_run_cells
-            .saturating_add(primitive_steps)
-            .min(capped_required_margin)
-    } else {
-        0
-    };
-    let mut pending_after = 0;
-    let mut pending_after_angle = NO_PENDING_CROSSING_ANGLE;
-    let mut pending_after_partner_index = NO_PENDING_CROSSING_PARTNER_INDEX;
-    if partial_pending_carry > 0 {
-        pending_after = partial_pending_carry;
-        pending_after_angle = current_key.pending_after_crossing_angle;
-        pending_after_partner_index = current_key.pending_after_crossing_partner_index;
-    }
-    let mut active_reservation_keys = Vec::new();
-    let mut pending_reservation_keys = Vec::new();
-    let mut crossed_mask = current_key.crossed_mask;
-    let mut crossing_count = 0u32;
-    let mut crossing_cost = 0.0_f64;
-    let primitive_segments = &primitive_crossing.segments;
-    let mut contacted_partners = ContactedPartners::default();
-    // A free footprint only needs its halo witnesses (the between-cells X
-    // of each diagonal step). A BLOCKED footprint must still scan the halo
-    // too: a multi-cell diagonal can carry a footprint contact with one
-    // partner and, on another step, a between-cells X with a second partner
-    // -- scanning footprint witnesses only let that second crossing pass
-    // unregistered (benes_32x32 net 273, two parallel diagonals 2.5 steps
-    // apart, 2026-09-03). `require_dynamic_owner_contact` keeps its meaning:
-    // at least one owner must be found.
-    let witness_scan = if scan_extra_witnesses_only {
-        primitive_crossing.extra_witnesses.as_slice()
-    } else {
-        primitive_crossing.witnesses.as_slice()
-    };
-    let owner_scan_start = collect_detailed_timing.then(Instant::now);
-    for witness in witness_scan {
-        stats.crossing_hotpath_witness_cells_scanned += 1;
-        let cell = (state.x + witness.offset.0, state.y + witness.offset.1);
-        if !obstacle_map.in_bounds(cell.0, cell.1) {
-            stats.crossing_reject_unmatched_footprint += 1;
-            return None;
-        }
-        if obstacle_map.is_static_blocked(cell.0, cell.1)
-            && !port_open_cells.is_some_and(|open| open.contains(&pack_xy(cell.0, cell.1)))
-        {
-            stats.crossing_hotpath_static_rejects += 1;
-            stats.crossing_reject_unmatched_footprint += 1;
-            return None;
-        }
-        let Some(owner) = dynamic_core_owners.owner_at(cell.0, cell.1) else {
-            continue;
+            is_straight,
+            port_open_cells,
+            primitive_crossing,
+            ..
+        } = *self;
+        let mut contacted_partners = ContactedPartners::default();
+        // A free footprint only needs its halo witnesses (the between-cells X
+        // of each diagonal step). A BLOCKED footprint must still scan the halo
+        // too: a multi-cell diagonal can carry a footprint contact with one
+        // partner and, on another step, a between-cells X with a second partner
+        // -- scanning footprint witnesses only let that second crossing pass
+        // unregistered (benes_32x32 net 273, two parallel diagonals 2.5 steps
+        // apart, 2026-09-03). `require_dynamic_owner_contact` keeps its meaning:
+        // at least one owner must be found.
+        let witness_scan = if scan_extra_witnesses_only {
+            primitive_crossing.extra_witnesses.as_slice()
+        } else {
+            primitive_crossing.witnesses.as_slice()
         };
-        if owner == crossing.net_id {
-            continue;
-        }
-        if !is_straight {
-            record_crossing_hotpath_owner_count(stats, contacted_partners.len().max(1));
-            stats.crossing_reject_non_straight += 1;
-            return None;
-        }
-        let Some(partner_idx) = partner_index_by_id.get(&owner).copied() else {
-            record_crossing_hotpath_owner_count(stats, contacted_partners.len() + 1);
-            stats.crossing_reject_unexpected_owner += 1;
-            if crossing.diagnostics.move_diag {
-                eprintln!(
+        for witness in witness_scan {
+            stats.crossing_hotpath_witness_cells_scanned += 1;
+            let cell = (state.x + witness.offset.0, state.y + witness.offset.1);
+            if !obstacle_map.in_bounds(cell.0, cell.1) {
+                stats.crossing_reject_unmatched_footprint += 1;
+                return None;
+            }
+            if obstacle_map.is_static_blocked(cell.0, cell.1)
+                && !port_open_cells.is_some_and(|open| open.contains(&pack_xy(cell.0, cell.1)))
+            {
+                stats.crossing_hotpath_static_rejects += 1;
+                stats.crossing_reject_unmatched_footprint += 1;
+                return None;
+            }
+            let Some(owner) = dynamic_core_owners.owner_at(cell.0, cell.1) else {
+                continue;
+            };
+            if owner == crossing.net_id {
+                continue;
+            }
+            if !is_straight {
+                record_crossing_hotpath_owner_count(stats, contacted_partners.len().max(1));
+                stats.crossing_reject_non_straight += 1;
+                return None;
+            }
+            let Some(partner_idx) = partner_index_by_id.get(&owner).copied() else {
+                record_crossing_hotpath_owner_count(stats, contacted_partners.len() + 1);
+                stats.crossing_reject_unexpected_owner += 1;
+                if crossing.diagnostics.move_diag {
+                    eprintln!(
                     "unexpected-owner seq={} net={} cell=({},{}) owner={} state=({},{},{}) partners={}",
                     current_search_seq(),
                     crossing.net_id,
@@ -1377,31 +1561,39 @@ pub(crate) fn crossing_move_outcome_with_segments(
                     state.angle,
                     partner_index_by_id.len()
                 );
-            }
-            return None;
-        };
-        contacted_partners.push_witness(
-            partner_idx,
-            EffectiveCollisionWitness {
-                cell,
-                route_segment_idx: witness.route_segment_idx,
-            },
-        );
-    }
-    if let Some(owner_scan_start) = owner_scan_start {
-        stats.crossing_hotpath_owner_scan_time_us += owner_scan_start.elapsed().as_micros();
-    }
-    let dynamic_owner_count = contacted_partners.len();
-    record_crossing_hotpath_owner_count(stats, dynamic_owner_count);
-    if require_dynamic_owner_contact && dynamic_owner_count == 0 {
-        if let Some(hotpath_total_start) = hotpath_total_start {
-            stats.crossing_hotpath_total_time_us += hotpath_total_start.elapsed().as_micros();
+                }
+                return None;
+            };
+            contacted_partners.push_witness(
+                partner_idx,
+                EffectiveCollisionWitness {
+                    cell,
+                    route_segment_idx: witness.route_segment_idx,
+                },
+            );
         }
-        return None;
+        Some(contacted_partners)
     }
-    let mut route_intersections = Vec::new();
-    let segment_search_start = collect_detailed_timing.then(Instant::now);
-    if primitive_steps > 0 {
+
+    /// The legal intersections of the move with the partners it touches,
+    /// in the order the move meets them. `None` rejects the move.
+    #[inline(always)]
+    fn route_intersections(
+        &self,
+        contacted_partners: &ContactedPartners,
+        partner_segments: &[Vec<PartnerPathSegment>],
+        stats: &mut RouteSearchStats,
+    ) -> Option<Vec<CrossingRouteIntersection>> {
+        let CrossingMove {
+            crossing,
+            current_key,
+            state,
+            primitive_crossing,
+            pending_before,
+            ..
+        } = *self;
+        let primitive_segments = &primitive_crossing.segments;
+        let mut route_intersections = Vec::new();
         for contact in contacted_partners.iter() {
             let partner_idx = contact.partner_idx;
             let partner = &crossing.partners[partner_idx];
@@ -1415,204 +1607,13 @@ pub(crate) fn crossing_move_outcome_with_segments(
                     .map(Vec::as_slice)
                     .unwrap_or(&[])
                 {
-                    stats.crossing_hotpath_partner_segment_checks += 1;
-                    if !route_partner_segment_bboxes_overlap(&route_segment, partner_segment) {
-                        stats.crossing_hotpath_partner_segment_bbox_rejects += 1;
-                        continue;
-                    }
-                    let Some((x, y, t, u)) = grid_segment_intersection_with_params(
-                        route_segment.start,
-                        route_segment.end,
-                        partner_segment.start,
-                        partner_segment.end,
-                    ) else {
-                        continue;
-                    };
-                    stats.crossing_hotpath_intersection_hits += 1;
-                    stats.crossing_candidate_checks += 1;
-                    let distance_on_segment = t * route_segment.length;
-                    let distance_from_primitive_start =
-                        route_segment.distance_before_segment + distance_on_segment;
-                    // When a crossing sat at the END cell of the move that
-                    // recorded it, the move paying its straight-after debt
-                    // starts ON that cell and re-finds the same intersection
-                    // at t=0. That is the crossing just recorded, not a new
-                    // one inside the pending zone -- skip it. Without this
-                    // every end-of-move crossing was rejected one move later
-                    // (the multiportmmi_32x32 fan wall, where each crossing's
-                    // debt run lands exactly on the next partner).
-                    if pending_before > 0.0
-                        && partner_idx
-                            == usize::from(current_key.pending_after_crossing_partner_index)
-                        && distance_from_primitive_start <= 1.0e-9
-                    {
-                        continue;
-                    }
-                    // The one predicate decides. A
-                    // crossing in the move's LAST segment owes its
-                    // straight-after cells to the following pure
-                    // straights (`pending_after_crossing_cells`), so only
-                    // an inner segment can be short after the point here.
-                    let rule = CrossingLegalityRule {
-                        half_size_cells: crossing.crossing_half_size_cells,
-                        bend_runout_cells: crossing.bend_runout_cells,
-                    };
-                    let segment_is_terminal = route_segment_idx + 1 == primitive_segments.len();
-                    // Slice B-2: the same-route neighbours the hook
-                    // knows are this move's earlier intersections (the
-                    // kernel's chain check keeps the windows of earlier
-                    // moves disjoint; the search state carries no
-                    // crossing positions); the registered neighbours
-                    // are the partner's committed crossing elements.
-                    let candidate = CrossingCandidate {
-                        route_direction: grid_angle_direction(route_segment.angle),
-                        partner_direction: grid_angle_direction(partner_segment.angle),
-                        route_before_cells: if route_segment.starts_after_kink {
-                            distance_on_segment
-                        } else {
-                            f64::from(current_key.straight_run_cells) + distance_on_segment
-                        },
-                        route_after_cells: if segment_is_terminal {
-                            f64::INFINITY
-                        } else {
-                            route_segment.length - distance_on_segment
-                        },
-                        partner_before_cells: u * partner_segment.length,
-                        partner_after_cells: (1.0 - u) * partner_segment.length,
-                        point: (x, y),
-                        nearest_same_route: nearest_crossing_neighbour(
-                            (x, y),
-                            crossing.crossing_half_size_cells,
-                            route_intersections.iter().map(
-                                |existing: &CrossingRouteIntersection| (existing.x, existing.y),
-                            ),
-                        ),
-                        nearest_registered: nearest_crossing_neighbour(
-                            (x, y),
-                            crossing.crossing_half_size_cells,
-                            partner.registered_crossing_centres.iter().copied(),
-                        ),
-                        footprint_blocked: !crossing_reservation_window_is_clear(
-                            obstacle_map,
-                            crossing.net_id,
-                            partner.net_id,
-                            port_open_cells,
-                            x,
-                            y,
-                            reservation_margin,
-                        ),
-                        event_registered: None,
-                    };
-                    let verdict = crossing_legality(&candidate, &rule);
-                    if !verdict.is_legal() {
-                        record_unified_crossing_reject(
-                            stats,
-                            crossing,
-                            partner.net_id,
-                            verdict,
-                            search_start,
-                        );
-                        trace_crossing_candidate(
-                            crossing,
-                            partner.net_id,
-                            verdict.reason(),
-                            x,
-                            y,
-                            route_segment.angle,
-                            partner_segment.angle,
-                            required_margin,
-                            candidate
-                                .partner_before_cells
-                                .min(candidate.partner_after_cells),
-                            distance_from_primitive_start,
-                            route_segment.length - distance_on_segment,
-                        );
-                        return None;
-                    }
-                    let partner_margin =
-                        (u * partner_segment.length).min((1.0 - u) * partner_segment.length);
-                    if !terminal_bump_guard_satisfied(
-                        crossing.terminal_bump_guard,
-                        crossing.crossing_half_size_cells,
-                        x,
-                        y,
-                        route_segment.angle,
-                    ) {
-                        record_perpendicular_crossing_reject(
-                            stats,
-                            crossing,
-                            partner.net_id,
-                            search_start,
-                        );
-                        trace_crossing_candidate(
-                            crossing,
-                            partner.net_id,
-                            "terminal_bump_distance",
-                            x,
-                            y,
-                            route_segment.angle,
-                            partner_segment.angle,
-                            required_margin,
-                            partner_margin,
-                            distance_from_primitive_start,
-                            route_segment.length - distance_on_segment,
-                        );
-                        stats.crossing_reject_margin += 1;
-                        return None;
-                    }
-                    if !terminal_bump_guard_satisfied(
-                        partner.target_terminal_bump_guard,
-                        crossing.crossing_half_size_cells,
-                        x,
-                        y,
-                        partner_segment.angle,
-                    ) {
-                        record_perpendicular_crossing_reject(
-                            stats,
-                            crossing,
-                            partner.net_id,
-                            search_start,
-                        );
-                        trace_crossing_candidate(
-                            crossing,
-                            partner.net_id,
-                            "partner_terminal_bump_distance",
-                            x,
-                            y,
-                            route_segment.angle,
-                            partner_segment.angle,
-                            required_margin,
-                            partner_margin,
-                            distance_from_primitive_start,
-                            route_segment.length - distance_on_segment,
-                        );
-                        stats.crossing_reject_margin += 1;
-                        return None;
-                    }
-                    if !route_intersections
-                        .iter()
-                        .any(|existing: &CrossingRouteIntersection| {
-                            existing.partner_idx == partner_idx
-                                && (existing.x - x).abs() <= 1.0e-9
-                                && (existing.y - y).abs() <= 1.0e-9
-                        })
-                    {
-                        route_intersections.push(CrossingRouteIntersection {
-                            distance_from_primitive_start,
-                            distance_before_on_segment: if route_segment.starts_after_kink {
-                                distance_on_segment
-                            } else {
-                                current_key.straight_run_cells as f64 + distance_on_segment
-                            },
-                            distance_after_on_segment: route_segment.length - distance_on_segment,
-                            x,
-                            y,
-                            route_angle: route_segment.angle,
-                            partner_angle: partner_segment.angle,
-                            segment_is_terminal: route_segment_idx + 1 == primitive_segments.len(),
-                            partner_idx,
-                        });
-                    }
+                    self.intersection_of(
+                        partner_idx,
+                        (route_segment_idx, &route_segment),
+                        partner_segment,
+                        &mut route_intersections,
+                        stats,
+                    )?;
                 }
             }
             if route_intersections.len() == intersection_count_before {
@@ -1630,44 +1631,7 @@ pub(crate) fn crossing_move_outcome_with_segments(
                 {
                     continue;
                 }
-                let reject = classify_unresolved_crossing_contact(
-                    contact,
-                    primitive_segments,
-                    state,
-                    partner,
-                );
-                if crossing.diagnostics.trace_crossing_level1 {
-                    trace_crossing_level1_intersection(
-                        crossing,
-                        partner.net_id,
-                        match reject {
-                            CrossingContactReject::NotPerpendicular => {
-                                "reject_contact_not_perpendicular"
-                            }
-                            CrossingContactReject::Unmatched => "reject_contact_unmatched",
-                            CrossingContactReject::Footprint => "reject_contact_footprint",
-                        },
-                        f64::from(contact.first_witness.cell.0),
-                        f64::from(contact.first_witness.cell.1),
-                        255,
-                        255,
-                        required_margin,
-                        0.0,
-                        0.0,
-                        0,
-                    );
-                }
-                match reject {
-                    CrossingContactReject::NotPerpendicular => {
-                        stats.crossing_reject_not_perpendicular += 1
-                    }
-                    CrossingContactReject::Unmatched => {
-                        stats.crossing_reject_unmatched_centerline += 1
-                    }
-                    CrossingContactReject::Footprint => {
-                        stats.crossing_reject_unmatched_footprint += 1
-                    }
-                }
+                self.reject_unresolved_contact(contact, partner, stats);
                 return None;
             }
         }
@@ -1676,13 +1640,338 @@ pub(crate) fn crossing_move_outcome_with_segments(
                 .partial_cmp(&b.distance_from_primitive_start)
                 .unwrap_or(Ordering::Equal)
         });
-    }
-    if let Some(segment_search_start) = segment_search_start {
-        stats.crossing_hotpath_segment_time_us += segment_search_start.elapsed().as_micros();
+        Some(route_intersections)
     }
 
-    let reservation_start = collect_detailed_timing.then(Instant::now);
-    for intersection in &route_intersections {
+    /// Record the intersection of one segment of the move with one segment
+    /// of a partner, when they intersect and the crossing is legal there.
+    /// `None` rejects the move.
+    #[inline(always)]
+    fn intersection_of(
+        &self,
+        partner_idx: usize,
+        (route_segment_idx, route_segment): (usize, &PrimitivePathSegment),
+        partner_segment: &PartnerPathSegment,
+        route_intersections: &mut Vec<CrossingRouteIntersection>,
+        stats: &mut RouteSearchStats,
+    ) -> Option<()> {
+        let CrossingMove {
+            crossing,
+            current_key,
+            required_margin,
+            primitive_crossing,
+            search_start,
+            pending_before,
+            ..
+        } = *self;
+        let primitive_segments = &primitive_crossing.segments;
+        let partner = &crossing.partners[partner_idx];
+        stats.crossing_hotpath_partner_segment_checks += 1;
+        if !route_partner_segment_bboxes_overlap(route_segment, partner_segment) {
+            stats.crossing_hotpath_partner_segment_bbox_rejects += 1;
+            return Some(());
+        }
+        let Some((x, y, t, u)) = grid_segment_intersection_with_params(
+            route_segment.start,
+            route_segment.end,
+            partner_segment.start,
+            partner_segment.end,
+        ) else {
+            return Some(());
+        };
+        stats.crossing_hotpath_intersection_hits += 1;
+        stats.crossing_candidate_checks += 1;
+        let distance_on_segment = t * route_segment.length;
+        let distance_from_primitive_start =
+            route_segment.distance_before_segment + distance_on_segment;
+        // When a crossing sat at the END cell of the move that
+        // recorded it, the move paying its straight-after debt
+        // starts ON that cell and re-finds the same intersection
+        // at t=0. That is the crossing just recorded, not a new
+        // one inside the pending zone -- skip it. Without this
+        // every end-of-move crossing was rejected one move later
+        // (the multiportmmi_32x32 fan wall, where each crossing's
+        // debt run lands exactly on the next partner).
+        if pending_before > 0.0
+            && partner_idx == usize::from(current_key.pending_after_crossing_partner_index)
+            && distance_from_primitive_start <= 1.0e-9
+        {
+            return Some(());
+        }
+        // The one predicate decides. A
+        // crossing in the move's LAST segment owes its
+        // straight-after cells to the following pure
+        // straights (`pending_after_crossing_cells`), so only
+        // an inner segment can be short after the point here.
+        let rule = CrossingLegalityRule {
+            half_size_cells: crossing.crossing_half_size_cells,
+            bend_runout_cells: crossing.bend_runout_cells,
+        };
+        let segment_is_terminal = route_segment_idx + 1 == primitive_segments.len();
+        // Slice B-2: the same-route neighbours the hook
+        // knows are this move's earlier intersections (the
+        // kernel's chain check keeps the windows of earlier
+        // moves disjoint; the search state carries no
+        // crossing positions); the registered neighbours
+        // are the partner's committed crossing elements.
+        let candidate = self.candidate_at(
+            partner,
+            (route_segment, partner_segment),
+            (x, y, u),
+            distance_on_segment,
+            segment_is_terminal,
+            route_intersections,
+        );
+        let verdict = crossing_legality(&candidate, &rule);
+        if !verdict.is_legal() {
+            record_unified_crossing_reject(stats, crossing, partner.net_id, verdict, search_start);
+            trace_crossing_candidate(
+                crossing,
+                partner.net_id,
+                verdict.reason(),
+                x,
+                y,
+                route_segment.angle,
+                partner_segment.angle,
+                required_margin,
+                candidate
+                    .partner_before_cells
+                    .min(candidate.partner_after_cells),
+                distance_from_primitive_start,
+                route_segment.length - distance_on_segment,
+            );
+            return None;
+        }
+        let partner_margin = (u * partner_segment.length).min((1.0 - u) * partner_segment.length);
+        self.terminal_bumps_clear(
+            partner,
+            (route_segment, partner_segment),
+            (x, y),
+            partner_margin,
+            (distance_from_primitive_start, distance_on_segment),
+            stats,
+        )?;
+        if !route_intersections
+            .iter()
+            .any(|existing: &CrossingRouteIntersection| {
+                existing.partner_idx == partner_idx
+                    && (existing.x - x).abs() <= 1.0e-9
+                    && (existing.y - y).abs() <= 1.0e-9
+            })
+        {
+            route_intersections.push(CrossingRouteIntersection {
+                distance_from_primitive_start,
+                distance_before_on_segment: if route_segment.starts_after_kink {
+                    distance_on_segment
+                } else {
+                    current_key.straight_run_cells as f64 + distance_on_segment
+                },
+                distance_after_on_segment: route_segment.length - distance_on_segment,
+                x,
+                y,
+                route_angle: route_segment.angle,
+                partner_angle: partner_segment.angle,
+                segment_is_terminal: route_segment_idx + 1 == primitive_segments.len(),
+                partner_idx,
+            });
+        }
+        Some(())
+    }
+
+    /// The candidate the crossing predicate judges at a point.
+    #[inline(always)]
+    fn candidate_at(
+        &self,
+        partner: &CrossingSearchPartner,
+        (route_segment, partner_segment): (&PrimitivePathSegment, &PartnerPathSegment),
+        (x, y, u): (f64, f64, f64),
+        distance_on_segment: f64,
+        segment_is_terminal: bool,
+        route_intersections: &[CrossingRouteIntersection],
+    ) -> CrossingCandidate {
+        let CrossingMove {
+            obstacle_map,
+            crossing,
+            current_key,
+            reservation_margin,
+            port_open_cells,
+            ..
+        } = *self;
+        CrossingCandidate {
+            route_direction: grid_angle_direction(route_segment.angle),
+            partner_direction: grid_angle_direction(partner_segment.angle),
+            route_before_cells: if route_segment.starts_after_kink {
+                distance_on_segment
+            } else {
+                f64::from(current_key.straight_run_cells) + distance_on_segment
+            },
+            route_after_cells: if segment_is_terminal {
+                f64::INFINITY
+            } else {
+                route_segment.length - distance_on_segment
+            },
+            partner_before_cells: u * partner_segment.length,
+            partner_after_cells: (1.0 - u) * partner_segment.length,
+            point: (x, y),
+            nearest_same_route: nearest_crossing_neighbour(
+                (x, y),
+                crossing.crossing_half_size_cells,
+                route_intersections
+                    .iter()
+                    .map(|existing: &CrossingRouteIntersection| (existing.x, existing.y)),
+            ),
+            nearest_registered: nearest_crossing_neighbour(
+                (x, y),
+                crossing.crossing_half_size_cells,
+                partner.registered_crossing_centres.iter().copied(),
+            ),
+            footprint_blocked: !crossing_reservation_window_is_clear(
+                obstacle_map,
+                crossing.net_id,
+                partner.net_id,
+                port_open_cells,
+                x,
+                y,
+                reservation_margin,
+            ),
+            event_registered: None,
+        }
+    }
+
+    /// Neither net's terminal bump lies too close to the crossing point.
+    /// `None` rejects the move, counted and traced.
+    #[inline(always)]
+    fn terminal_bumps_clear(
+        &self,
+        partner: &CrossingSearchPartner,
+        (route_segment, partner_segment): (&PrimitivePathSegment, &PartnerPathSegment),
+        (x, y): (f64, f64),
+        partner_margin: f64,
+        (distance_from_primitive_start, distance_on_segment): (f64, f64),
+        stats: &mut RouteSearchStats,
+    ) -> Option<()> {
+        let CrossingMove {
+            crossing,
+            required_margin,
+            search_start,
+            ..
+        } = *self;
+        if !terminal_bump_guard_satisfied(
+            crossing.terminal_bump_guard,
+            crossing.crossing_half_size_cells,
+            x,
+            y,
+            route_segment.angle,
+        ) {
+            record_perpendicular_crossing_reject(stats, crossing, partner.net_id, search_start);
+            trace_crossing_candidate(
+                crossing,
+                partner.net_id,
+                "terminal_bump_distance",
+                x,
+                y,
+                route_segment.angle,
+                partner_segment.angle,
+                required_margin,
+                partner_margin,
+                distance_from_primitive_start,
+                route_segment.length - distance_on_segment,
+            );
+            stats.crossing_reject_margin += 1;
+            return None;
+        }
+        if !terminal_bump_guard_satisfied(
+            partner.target_terminal_bump_guard,
+            crossing.crossing_half_size_cells,
+            x,
+            y,
+            partner_segment.angle,
+        ) {
+            record_perpendicular_crossing_reject(stats, crossing, partner.net_id, search_start);
+            trace_crossing_candidate(
+                crossing,
+                partner.net_id,
+                "partner_terminal_bump_distance",
+                x,
+                y,
+                route_segment.angle,
+                partner_segment.angle,
+                required_margin,
+                partner_margin,
+                distance_from_primitive_start,
+                route_segment.length - distance_on_segment,
+            );
+            stats.crossing_reject_margin += 1;
+            return None;
+        }
+        Some(())
+    }
+
+    /// Count and trace a contact with a partner that no legal intersection
+    /// explains.
+    #[cold]
+    fn reject_unresolved_contact(
+        &self,
+        contact: &ContactedPartner,
+        partner: &CrossingSearchPartner,
+        stats: &mut RouteSearchStats,
+    ) {
+        let CrossingMove {
+            crossing,
+            state,
+            required_margin,
+            primitive_crossing,
+            ..
+        } = *self;
+        let primitive_segments = &primitive_crossing.segments;
+        let reject =
+            classify_unresolved_crossing_contact(contact, primitive_segments, state, partner);
+        if crossing.diagnostics.trace_crossing_level1 {
+            trace_crossing_level1_intersection(
+                crossing,
+                partner.net_id,
+                match reject {
+                    CrossingContactReject::NotPerpendicular => "reject_contact_not_perpendicular",
+                    CrossingContactReject::Unmatched => "reject_contact_unmatched",
+                    CrossingContactReject::Footprint => "reject_contact_footprint",
+                },
+                f64::from(contact.first_witness.cell.0),
+                f64::from(contact.first_witness.cell.1),
+                255,
+                255,
+                required_margin,
+                0.0,
+                0.0,
+                0,
+            );
+        }
+        match reject {
+            CrossingContactReject::NotPerpendicular => stats.crossing_reject_not_perpendicular += 1,
+            CrossingContactReject::Unmatched => stats.crossing_reject_unmatched_centerline += 1,
+            CrossingContactReject::Footprint => stats.crossing_reject_unmatched_footprint += 1,
+        }
+    }
+
+    /// The straight run an intersection still owes after its point and
+    /// the cells its crossing element reserves. `None` rejects the move:
+    /// the intersection lies in the zone of an unpaid debt, its window
+    /// overlaps one the move already holds, or a kink follows too soon.
+    #[inline(always)]
+    fn reservation_for(
+        &self,
+        intersection: &CrossingRouteIntersection,
+        tally: &CrossingTally,
+        stats: &mut RouteSearchStats,
+    ) -> Option<(i32, Vec<CellKey>)> {
+        let CrossingMove {
+            obstacle_map,
+            crossing,
+            current_key,
+            required_margin,
+            search_start,
+            pending_before,
+            ..
+        } = *self;
         if pending_before > 0.0
             && intersection.distance_from_primitive_start + 1.0e-9 < pending_before
         {
@@ -1723,7 +2012,8 @@ pub(crate) fn crossing_move_outcome_with_segments(
         // node chain). Same predicate as the post-search
         // `crossing_events_have_disjoint_reservations`.
         if reservation_keys.iter().any(|key| {
-            active_reservation_keys.contains(key) || pending_reservation_keys.contains(key)
+            tally.active_reservation_keys.contains(key)
+                || tally.pending_reservation_keys.contains(key)
         }) {
             let partner = &crossing.partners[intersection.partner_idx];
             record_perpendicular_crossing_reject(stats, crossing, partner.net_id, search_start);
@@ -1743,33 +2033,58 @@ pub(crate) fn crossing_move_outcome_with_segments(
             stats.crossing_reject_reservation_overlap += 1;
             return None;
         }
-        if missing_after > 0 {
-            if !intersection.segment_is_terminal {
-                let partner = &crossing.partners[intersection.partner_idx];
-                record_perpendicular_crossing_reject(stats, crossing, partner.net_id, search_start);
-                trace_crossing_candidate(
-                    crossing,
-                    partner.net_id,
-                    "route_after_kink_margin",
-                    intersection.x,
-                    intersection.y,
-                    intersection.route_angle,
-                    intersection.partner_angle,
-                    required_margin,
-                    0.0,
-                    intersection.distance_before_on_segment,
-                    intersection.distance_after_on_segment,
-                );
-                stats.crossing_reject_pending_straight += 1;
-                if crossing.diagnostics.analysis_crossing_partner_counters {
-                    *stats
-                        .crossing_after_margin_by_partner
-                        .entry(partner.net_id)
-                        .or_insert(0) += 1;
-                }
-                return None;
+        if missing_after > 0 && !intersection.segment_is_terminal {
+            let partner = &crossing.partners[intersection.partner_idx];
+            record_perpendicular_crossing_reject(stats, crossing, partner.net_id, search_start);
+            trace_crossing_candidate(
+                crossing,
+                partner.net_id,
+                "route_after_kink_margin",
+                intersection.x,
+                intersection.y,
+                intersection.route_angle,
+                intersection.partner_angle,
+                required_margin,
+                0.0,
+                intersection.distance_before_on_segment,
+                intersection.distance_after_on_segment,
+            );
+            stats.crossing_reject_pending_straight += 1;
+            if crossing.diagnostics.analysis_crossing_partner_counters {
+                *stats
+                    .crossing_after_margin_by_partner
+                    .entry(partner.net_id)
+                    .or_insert(0) += 1;
             }
-            extend_unique_keys(&mut pending_reservation_keys, &reservation_keys);
+            return None;
+        }
+        Some((missing_after, reservation_keys))
+    }
+
+    /// Book an accepted intersection: its reservation, the debt it leaves,
+    /// its price.
+    #[inline(always)]
+    fn book(
+        &self,
+        intersection: &CrossingRouteIntersection,
+        missing_after: i32,
+        reservation_keys: &[CellKey],
+        partner_budget_bits: &[u64],
+        tally: &mut CrossingTally,
+        stats: &mut RouteSearchStats,
+    ) {
+        let CrossingMove {
+            crossing,
+            state,
+            primitive,
+            required_margin,
+            primitive_crossing,
+            initial_run_distance,
+            ..
+        } = *self;
+        let primitive_segments = &primitive_crossing.segments;
+        if missing_after > 0 {
+            extend_unique_keys(&mut tally.pending_reservation_keys, reservation_keys);
             let partner = &crossing.partners[intersection.partner_idx];
             trace_crossing_pending(
                 crossing,
@@ -1802,7 +2117,7 @@ pub(crate) fn crossing_move_outcome_with_segments(
                 );
             }
         } else {
-            extend_unique_keys(&mut active_reservation_keys, &reservation_keys);
+            extend_unique_keys(&mut tally.active_reservation_keys, reservation_keys);
         }
         let partner = &crossing.partners[intersection.partner_idx];
         trace_crossing_level1_intersection(
@@ -1822,72 +2137,33 @@ pub(crate) fn crossing_move_outcome_with_segments(
             intersection.distance_after_on_segment,
             missing_after,
         );
-        if missing_after > pending_after {
-            pending_after = missing_after;
-            pending_after_angle = intersection.route_angle;
-            pending_after_partner_index =
+        if missing_after > tally.pending_after {
+            tally.pending_after = missing_after;
+            tally.pending_after_angle = intersection.route_angle;
+            tally.pending_after_partner_index =
                 u8::try_from(intersection.partner_idx).unwrap_or(NO_PENDING_CROSSING_PARTNER_INDEX);
         }
-        crossing_count += 1;
+        tally.crossing_count += 1;
         stats.crossing_accepted += 1;
         let budget_bit = partner_budget_bits
             .get(intersection.partner_idx)
             .copied()
             .unwrap_or(0);
         match partner.crossing_loss_override {
-            Some(_) if budget_bit != 0 && crossed_mask & budget_bit != 0 => {
+            Some(_) if budget_bit != 0 && tally.crossed_mask & budget_bit != 0 => {
                 // S2: the planned crossing with this partner was already
                 // spent on this path -- a braid pays the full price.
-                crossing_cost += crossing.crossing_loss;
+                tally.crossing_cost += crossing.crossing_loss;
                 stats.crossing_accepted_over_budget += 1;
             }
             Some(price) => {
-                crossing_cost += price;
-                crossed_mask |= budget_bit;
+                tally.crossing_cost += price;
+                tally.crossed_mask |= budget_bit;
                 stats.crossing_accepted_planned += 1;
             }
-            None => crossing_cost += crossing.crossing_loss,
+            None => tally.crossing_cost += crossing.crossing_loss,
         }
     }
-    if let Some(reservation_start) = reservation_start {
-        stats.crossing_hotpath_reservation_time_us += reservation_start.elapsed().as_micros();
-    }
-
-    if !is_straight {
-        straight_run = primitive_crossing
-            .terminal_straight_run_cells
-            .min(capped_required_margin);
-    }
-
-    let outcome = Some(CrossingMoveOutcome {
-        crossed_mask,
-        straight_run_cells: straight_run,
-        pending_after_crossing_cells: pending_after.min(capped_required_margin),
-        pending_after_crossing_angle: if pending_after > 0 {
-            pending_after_angle
-        } else {
-            NO_PENDING_CROSSING_ANGLE
-        },
-        pending_after_crossing_partner_index: if pending_after > 0 {
-            pending_after_partner_index
-        } else {
-            NO_PENDING_CROSSING_PARTNER_INDEX
-        },
-        crossing_count,
-        crossing_cost,
-        active_reservation_keys,
-        pending_reservation_keys,
-        contact_only_pending_partner: dynamic_owner_count > 0
-            && contacted_partners.iter().all(|contact| {
-                pending_before > 0.0
-                    && contact.partner_idx
-                        == usize::from(current_key.pending_after_crossing_partner_index)
-            }),
-    });
-    if let Some(hotpath_total_start) = hotpath_total_start {
-        stats.crossing_hotpath_total_time_us += hotpath_total_start.elapsed().as_micros();
-    }
-    outcome
 }
 
 pub(crate) fn effective_collision_witness_offsets(

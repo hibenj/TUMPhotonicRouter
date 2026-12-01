@@ -37,6 +37,7 @@ use crate::obstacle_map::ObstacleMap;
 use crate::primitives::PrimitiveLibrary;
 use crate::search::astar::config::AStarConfig;
 use crate::search::astar::crossing_rules::{CrossingExtension, NoCrossingHook};
+use crate::search::astar::dense::DenseSearchStorage;
 use crate::search::astar::expansion::{
     candidate_moves, goal_reached, move_is_legal, push_or_improve_dense, MoveContext,
     MoveDiagnostics, MoveVerdict, PrimitiveTables,
@@ -113,7 +114,7 @@ fn run_dijkstra(
         .as_ref()
         .and_then(|dynamic| dynamic.clearance_exempt_cells);
 
-    let (mut storage, dense_grid, _ignores_dynamic_obstacles) = build_search_grid(
+    let (storage, dense_grid, _ignores_dynamic_obstacles) = build_search_grid(
         obstacle_map,
         bounds,
         Some(&anchor_open_cells),
@@ -144,28 +145,23 @@ fn run_dijkstra(
         accepted_target_angles: &accepted_target_angles,
     };
 
-    // `NoCrossingHook::TRACKS_STRAIGHT_RUN` is `false`, so the shared
-    // insert-or-improve step never indexes this array -- same empty vector
-    // the A* kernel passes with crossings disabled.
-    let mut dense_straight_run: Vec<i32> = Vec::new();
-    // The diagnostics the shared legality/insert helpers write into. This
-    // engine runs none of the kernel's diagnostic reports, so the counters
-    // are allocated once and never read.
-    let probe_index: FxHashMap<(i32, i32), usize> = FxHashMap::default();
-    let mut target_ring = [[0u32; 7]; 25];
-    let mut probe_ring: Vec<[u32; 7]> = Vec::new();
-    let mut ring_blocker_lines: FxHashMap<usize, u32> = FxHashMap::default();
-
-    let mut counter = 0u32;
-    let mut open = OpenSet::new(config.use_indexed_heap, storage.state_count());
+    let mut ignored = IgnoredDiagnostics::default();
+    let mut diagnostics = ignored.for_search(obstacle_map, request);
+    let open = OpenSet::new(config.use_indexed_heap, storage.state_count());
+    let mut frontier = Frontier {
+        storage,
+        open,
+        dense_straight_run: Vec::new(),
+        counter: 0,
+    };
     let source_idx = seed_open_set(
-        &mut storage,
-        &mut open,
+        &mut frontier.storage,
+        &mut frontier.open,
         source,
         &heuristic,
         config,
         stats,
-        &mut counter,
+        &mut frontier.counter,
     )?;
 
     // One full-grid attempt, capped exactly like the A* engine's own
@@ -174,29 +170,21 @@ fn run_dijkstra(
     let max_iterations = effective_max_iterations(config, stats);
     let mut iterations = 0usize;
 
-    while let Some(entry) = open.pop() {
+    while let Some(entry) = frontier.open.pop() {
         stats.heap_pops += 1;
         iterations += 1;
         if iterations > max_iterations {
             return None;
         }
         let idx = entry.idx;
-        if storage.best_generation[idx] != entry.generation {
-            stats.skipped_duplicate_heap_entries += 1;
-            stats.stale_generation_heap_entries += 1;
+        if frontier.superseded(idx, entry.generation, stats) {
             continue;
         }
-        if storage.closed.get(idx) {
-            stats.skipped_duplicate_heap_entries += 1;
-            stats.closed_heap_entries += 1;
-            continue;
-        }
-        let state = storage.idx_to_state(idx);
-        let current_g = storage.g_costs[idx];
-        // Every state this engine reaches is crossing-free by construction.
-        let current_extension = CrossingExtension::default();
+        let state = frontier.storage.idx_to_state(idx);
+        let current_g = frontier.storage.g_costs[idx];
 
-        if goal_reached(&move_context, state, current_extension) {
+        // Every state this engine reaches is crossing-free by construction.
+        if goal_reached(&move_context, state, CrossingExtension::default()) {
             return reconstruct_route_unified(
                 source_idx,
                 UnifiedOpenRef::Dense(idx),
@@ -204,14 +192,101 @@ fn run_dijkstra(
                 target,
                 primitives,
                 stats.clone(),
-                &storage,
+                &frontier.storage,
                 &[],
             );
         }
 
-        storage.closed.set(idx)?;
+        frontier.storage.closed.set(idx)?;
         stats.expanded_states += 1;
+        frontier.expand(
+            &move_context,
+            &tables,
+            &heuristic,
+            (idx, current_g),
+            primitives.grid_size_um(),
+            &mut diagnostics,
+            stats,
+        )?;
+    }
 
+    None
+}
+
+/// The diagnostics the shared legality/insert helpers write into. This
+/// engine runs none of the kernel's diagnostic reports, so the counters
+/// are allocated once and never read.
+#[derive(Default)]
+struct IgnoredDiagnostics {
+    probe_index: FxHashMap<(i32, i32), usize>,
+    target_ring: [[u32; 7]; 25],
+    probe_ring: Vec<[u32; 7]>,
+    ring_blocker_lines: FxHashMap<usize, u32>,
+}
+
+impl IgnoredDiagnostics {
+    fn for_search<'a>(
+        &'a mut self,
+        obstacle_map: &'a ObstacleMap,
+        request: &'a SearchRequest,
+    ) -> MoveDiagnostics<'a> {
+        MoveDiagnostics {
+            failure_diag: false,
+            move_diag_cell: None,
+            search_seq: 0,
+            obstacle_map,
+            port_open_cells: request.port_open_cells,
+            target: request.target,
+            probe_index: &self.probe_index,
+            target_ring: &mut self.target_ring,
+            probe_ring: &mut self.probe_ring,
+            ring_blocker_lines: &mut self.ring_blocker_lines,
+        }
+    }
+}
+
+/// The dense storage with its open set.
+struct Frontier {
+    storage: DenseSearchStorage,
+    open: OpenSet,
+    /// `NoCrossingHook::TRACKS_STRAIGHT_RUN` is `false`, so the shared
+    /// insert-or-improve step never indexes this array -- same empty vector
+    /// the A* kernel passes with crossings disabled.
+    dense_straight_run: Vec<i32>,
+    counter: u32,
+}
+
+impl Frontier {
+    /// Whether a popped entry is no longer the best one of its state or its
+    /// state is closed already.
+    fn superseded(&self, idx: usize, generation: u32, stats: &mut RouteSearchStats) -> bool {
+        if self.storage.best_generation[idx] != generation {
+            stats.skipped_duplicate_heap_entries += 1;
+            stats.stale_generation_heap_entries += 1;
+            return true;
+        }
+        if self.storage.closed.get(idx) {
+            stats.skipped_duplicate_heap_entries += 1;
+            stats.closed_heap_entries += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Expand the state at `idx` with the kernel's own candidate moves,
+    /// legality rules and insert-or-improve step.
+    fn expand(
+        &mut self,
+        move_context: &MoveContext<'_, NoCrossingHook>,
+        tables: &PrimitiveTables<'_>,
+        heuristic: &SearchHeuristic,
+        (idx, current_g): (usize, f64),
+        grid_size_um: f64,
+        diagnostics: &mut MoveDiagnostics<'_>,
+        stats: &mut RouteSearchStats,
+    ) -> Option<()> {
+        let state = self.storage.idx_to_state(idx);
+        let current_extension = CrossingExtension::default();
         let angle = state.angle as usize;
         for candidate in candidate_moves(
             tables.buckets[angle],
@@ -220,31 +295,19 @@ fn run_dijkstra(
             &tables.crossings[angle],
             &tables.lateral[angle],
             state,
-            target,
-            primitives.grid_size_um(),
-            config.primitive_ordering,
+            move_context.target,
+            grid_size_um,
+            move_context.config.primitive_ordering,
         ) {
             stats.generated_neighbors += 1;
             stats.primitive_generated_by_class[candidate.class] += 1;
-            let mut diagnostics = MoveDiagnostics {
-                failure_diag: false,
-                move_diag_cell: None,
-                search_seq: 0,
-                obstacle_map,
-                port_open_cells: request.port_open_cells,
-                target,
-                probe_index: &probe_index,
-                target_ring: &mut target_ring,
-                probe_ring: &mut probe_ring,
-                ring_blocker_lines: &mut ring_blocker_lines,
-            };
             let mut legality_time_us = 0u128;
             let legal = match move_is_legal(
-                &move_context,
+                move_context,
                 state,
                 current_extension,
                 &candidate,
-                &mut diagnostics,
+                diagnostics,
                 stats,
                 &mut legality_time_us,
             )? {
@@ -257,26 +320,25 @@ fn run_dijkstra(
             };
             let mut heap_time_us = 0u128;
             push_or_improve_dense(
-                &move_context,
-                &heuristic,
-                &mut storage,
-                &mut open,
-                &mut dense_straight_run,
-                &mut counter,
+                move_context,
+                heuristic,
+                &mut self.storage,
+                &mut self.open,
+                &mut self.dense_straight_run,
+                &mut self.counter,
                 state,
                 current_extension,
                 current_g,
                 idx,
                 &candidate,
                 &legal,
-                &mut diagnostics,
+                diagnostics,
                 stats,
                 &mut heap_time_us,
             )?;
         }
+        Some(())
     }
-
-    None
 }
 
 #[cfg(test)]

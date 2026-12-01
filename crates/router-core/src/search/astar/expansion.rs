@@ -443,6 +443,20 @@ impl MoveDiagnostics<'_> {
         }
     }
 
+    /// The target-ring or probe-cell slot of a landing cell, counted as a
+    /// landing; `None` unless the search-failure diagnostics are on.
+    #[inline]
+    pub(crate) fn landing_slot(&mut self, x: i32, y: i32) -> Option<usize> {
+        if !self.failure_diag {
+            return None;
+        }
+        let slot = self.ring_index(x, y);
+        if let Some(i) = slot {
+            self.count_landing(i, 0);
+        }
+        slot
+    }
+
     pub(crate) fn count_landing(&mut self, ring_slot: usize, counter: usize) {
         if ring_slot >= 25 {
             self.probe_ring[ring_slot - 25][counter] += 1;
@@ -505,6 +519,250 @@ pub(crate) enum MoveVerdict {
     Tier2(LegalMove, CrossingMoveOutcome, f64),
 }
 
+/// The rule of an active post-crossing corridor, `None` when the move
+/// keeps it or the state is in none.
+///
+/// Mirrors today's crossing kernel: a state already inside an
+/// active post-crossing corridor may only continue with a
+/// primitive that keeps heading the required direction and
+/// either completes or correctly extends the required
+/// straight run. This is checked here, before the hook is
+/// even consulted, exactly like today's crossing kernel --
+/// not solely inside the reused legality functions, one of
+/// which (`crossing_no_contact_outcome`) does not perform
+/// this check on its own.
+#[inline(always)]
+fn pending_corridor_rejection(
+    state: State,
+    current_extension: CrossingExtension,
+    candidate: &CandidateMove<'_>,
+    pending_initial_run: f64,
+    pending_completed_by_primitive: bool,
+) -> Option<MoveRejection> {
+    if current_extension.pending_after_crossing_cells <= 0 {
+        return None;
+    }
+    if current_extension.pending_after_crossing_angle != state.angle {
+        return Some(MoveRejection::PendingCorridorAngle);
+    }
+    if !(pending_completed_by_primitive
+        || (candidate.class_is_straight
+            && candidate.primitive.end_angle % 8 == state.angle
+            && pending_initial_run > 0.0))
+    {
+        return Some(MoveRejection::PendingCorridorStraightRun);
+    }
+    None
+}
+
+/// Whether the primitive's footprint with its clearance profile is free,
+/// timed when the hot loop is timed.
+#[inline(always)]
+fn timed_footprint_free<H: CrossingLegalityHook>(
+    context: &MoveContext<'_, H>,
+    state: State,
+    candidate: &CandidateMove<'_>,
+    stats: &mut RouteSearchStats,
+    neighbor_loop_legality_time_us: &mut u128,
+) -> bool {
+    let config = context.config;
+    let dense_grid = context.dense_grid;
+    let primitive = candidate.primitive;
+    let profile = candidate.profile;
+    if config.collect_detailed_timing && config.diagnostics.hot_loop_timing {
+        let legality_start = Instant::now();
+        let footprint_free = dense_grid.primitive_footprint_free_with_profile(
+            state.x,
+            state.y,
+            &primitive.footprint,
+            profile,
+            stats,
+        );
+        let legality_elapsed_us = legality_start.elapsed().as_micros();
+        stats.legality_check_time_us += legality_elapsed_us;
+        *neighbor_loop_legality_time_us += legality_elapsed_us;
+        footprint_free
+    } else {
+        dense_grid.primitive_footprint_free_with_profile(
+            state.x,
+            state.y,
+            &primitive.footprint,
+            profile,
+            stats,
+        )
+    }
+}
+
+/// `PHOTONIC_ROUTER_MOVE_DIAG`: name the reject counters a move the hook
+/// did not accept tripped inside the hook.
+#[cold]
+#[inline(never)]
+fn trace_hook_rejection(
+    before: &RouteSearchStats,
+    stats: &RouteSearchStats,
+    search_seq: u64,
+    state: State,
+    current_extension: CrossingExtension,
+    candidate: &CandidateMove<'_>,
+    (next_x, next_y): (i32, i32),
+    footprint_free: bool,
+) {
+    let primitive = candidate.primitive;
+    let changed = [
+        (
+            "unexpected_owner",
+            before.crossing_reject_unexpected_owner,
+            stats.crossing_reject_unexpected_owner,
+        ),
+        (
+            "non_straight",
+            before.crossing_reject_non_straight,
+            stats.crossing_reject_non_straight,
+        ),
+        (
+            "unmatched_footprint",
+            before.crossing_reject_unmatched_footprint,
+            stats.crossing_reject_unmatched_footprint,
+        ),
+        (
+            "unmatched_centerline",
+            before.crossing_reject_unmatched_centerline,
+            stats.crossing_reject_unmatched_centerline,
+        ),
+        (
+            "not_perpendicular",
+            before.crossing_reject_not_perpendicular,
+            stats.crossing_reject_not_perpendicular,
+        ),
+        (
+            "margin",
+            before.crossing_reject_margin,
+            stats.crossing_reject_margin,
+        ),
+        (
+            "pending_straight",
+            before.crossing_reject_pending_straight,
+            stats.crossing_reject_pending_straight,
+        ),
+        (
+            "wrong_order",
+            before.crossing_reject_wrong_order,
+            stats.crossing_reject_wrong_order,
+        ),
+        (
+            "static",
+            before.crossing_hotpath_static_rejects,
+            stats.crossing_hotpath_static_rejects,
+        ),
+        (
+            "no_contact_path",
+            before.crossing_hotpath_no_contact,
+            stats.crossing_hotpath_no_contact,
+        ),
+        (
+            "accepted",
+            before.crossing_accepted,
+            stats.crossing_accepted,
+        ),
+    ];
+    let deltas: Vec<String> = changed
+        .iter()
+        .filter(|(_, b, a)| a != b)
+        .map(|(n, b, a)| format!("{}+{}", n, a - b))
+        .collect();
+    eprintln!("move-diag seq={} landing=({},{}) from=({},{},{}) prim={} straight={} footprint_free={} pending={} straight_run={} -> hook None; counters: {:?}",
+            search_seq, next_x, next_y, state.x, state.y, state.angle, primitive.id, candidate.class_is_straight, footprint_free,
+            current_extension.pending_after_crossing_cells, current_extension.straight_run_cells, deltas);
+}
+
+/// Search-failure diagnostics: name the actual blocking cells of a
+/// footprint (capped per landing cell), so the seal is a fact, not an
+/// interpretation.
+#[cold]
+#[inline(never)]
+fn name_footprint_blocker(
+    dense_grid: &DenseRoutingGrid,
+    state: State,
+    candidate: &CandidateMove<'_>,
+    (next_x, next_y): (i32, i32),
+    i: usize,
+    diagnostics: &mut MoveDiagnostics<'_>,
+) {
+    let primitive = candidate.primitive;
+    let profile = candidate.profile;
+    if *diagnostics.ring_blocker_lines.get(&i).unwrap_or(&0) < 3 {
+        let mut named = false;
+        for (dx, dy) in &primitive.footprint {
+            let cx = state.x + dx;
+            let cy = state.y + dy;
+            if dense_grid.is_blocked(cx, cy) {
+                *diagnostics.ring_blocker_lines.entry(i).or_insert(0) += 1;
+                named = true;
+                eprintln!(
+                        "search-failure-blocker landing=({},{}) from=({},{},{}) prim={} blocked_cell=({},{}) static={}",
+                        next_x, next_y, state.x, state.y, state.angle,
+                        primitive.id, cx, cy,
+                        diagnostics.obstacle_map.is_static_blocked(cx, cy),
+                    );
+                break;
+            }
+        }
+        // No core cell blocked: the clearance
+        // profile did. Name the first blocked
+        // profile cell with its obstacle-map view.
+        if !named {
+            'profile: for dy in profile.min_dy..=profile.max_dy {
+                for dx in profile.min_dx..=profile.max_dx {
+                    let cx = state.x + dx;
+                    let cy = state.y + dy;
+                    if dense_grid.is_blocked(cx, cy) {
+                        *diagnostics.ring_blocker_lines.entry(i).or_insert(0) += 1;
+                        let owners: Vec<NetId> = diagnostics
+                            .obstacle_map
+                            .dynamic_owners_at(cx, cy)
+                            .into_iter()
+                            .collect();
+                        eprintln!(
+                                "search-failure-blocker-profile landing=({},{}) from=({},{},{}) prim={} blocked_cell=({},{}) static={} opened={} owners={:?} core={}",
+                                next_x, next_y, state.x, state.y, state.angle,
+                                primitive.id, cx, cy,
+                                diagnostics.obstacle_map.is_static_blocked(cx, cy),
+                                diagnostics.port_open_cells.is_some_and(|open| open.contains(&pack_xy(cx, cy))),
+                                owners,
+                                diagnostics.obstacle_map.is_dynamic_core_blocked(cx, cy),
+                            );
+                        break 'profile;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Compact diagonal halo (see `.agent/WORKFLOW.md`): a one-cell-wide
+/// diagonal piece can have a completely free footprint while a
+/// committed route runs through the *adjacent* diagonal cells;
+/// the realized bends of the two waveguides then overlap even
+/// though no cell is shared. Such a move must not take the
+/// fast path -- it goes to the legality hook, which legalizes
+/// it as a crossing when crossings are enabled and rejects it
+/// when they are not. Straights carry no halo, so this costs
+/// nothing on the common path.
+#[inline(always)]
+fn diagonal_halo_free(
+    dense_grid: &DenseRoutingGrid,
+    state: State,
+    primitive_crossing: &PrimitiveCrossingMetadata,
+) -> bool {
+    !primitive_crossing.has_extra_witnesses
+        || dense_grid.relative_offsets_free_with_profile(
+            state.x,
+            state.y,
+            &primitive_crossing.extra_witness_offsets,
+            &primitive_crossing.extra_witness_profile,
+        )
+}
+
 /// Every reject rule of one primitive move, in the kernel's order, ending
 /// in the tier the move belongs to. `None` is the kernel's `checked_add`
 /// `?`: a coordinate overflow abandons the whole search.
@@ -531,35 +789,20 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
         ));
     }
 
-    // Mirrors today's crossing kernel: a state already inside an
-    // active post-crossing corridor may only continue with a
-    // primitive that keeps heading the required direction and
-    // either completes or correctly extends the required
-    // straight run. This is checked here, before the hook is
-    // even consulted, exactly like today's crossing kernel --
-    // not solely inside the reused legality functions, one of
-    // which (`crossing_no_contact_outcome`) does not perform
-    // this check on its own.
     let pending_initial_run =
         initial_straight_run_distance(primitive, primitive_crossing, state.angle);
     let pending_completed_by_primitive = current_extension.pending_after_crossing_cells > 0
         && pending_initial_run + 1.0e-9
             >= f64::from(current_extension.pending_after_crossing_cells);
-    if current_extension.pending_after_crossing_cells > 0 {
-        if current_extension.pending_after_crossing_angle != state.angle {
-            stats.crossing_reject_pending_straight += 1;
-            return Some(MoveVerdict::Illegal(MoveRejection::PendingCorridorAngle));
-        }
-        if !(pending_completed_by_primitive
-            || (candidate.class_is_straight
-                && primitive.end_angle % 8 == state.angle
-                && pending_initial_run > 0.0))
-        {
-            stats.crossing_reject_pending_straight += 1;
-            return Some(MoveVerdict::Illegal(
-                MoveRejection::PendingCorridorStraightRun,
-            ));
-        }
+    if let Some(rejection) = pending_corridor_rejection(
+        state,
+        current_extension,
+        candidate,
+        pending_initial_run,
+        pending_completed_by_primitive,
+    ) {
+        stats.crossing_reject_pending_straight += 1;
+        return Some(MoveVerdict::Illegal(rejection));
     }
 
     let next_x = state.x.checked_add(primitive.dx)?;
@@ -582,57 +825,19 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
     }
 
     let next_state = State::new(next_x, next_y, next_angle);
-    let ring_slot = if diagnostics.failure_diag {
-        let slot = diagnostics.ring_index(next_x, next_y);
-        if let Some(i) = slot {
-            diagnostics.count_landing(i, 0);
-        }
-        slot
-    } else {
-        None
-    };
+    let ring_slot = diagnostics.landing_slot(next_x, next_y);
     stats.primitive_footprint_checks += 1;
     stats.primitive_footprint_checks_by_class[primitive_class] += 1;
     stats.obstacle_clearance_checks += 1;
-    let footprint_free = if config.collect_detailed_timing && config.diagnostics.hot_loop_timing {
-        let legality_start = Instant::now();
-        let footprint_free = dense_grid.primitive_footprint_free_with_profile(
-            state.x,
-            state.y,
-            &primitive.footprint,
-            profile,
-            stats,
-        );
-        let legality_elapsed_us = legality_start.elapsed().as_micros();
-        stats.legality_check_time_us += legality_elapsed_us;
-        *neighbor_loop_legality_time_us += legality_elapsed_us;
-        footprint_free
-    } else {
-        dense_grid.primitive_footprint_free_with_profile(
-            state.x,
-            state.y,
-            &primitive.footprint,
-            profile,
-            stats,
-        )
-    };
+    let footprint_free = timed_footprint_free(
+        context,
+        state,
+        candidate,
+        stats,
+        neighbor_loop_legality_time_us,
+    );
 
-    // Compact diagonal halo (see `.agent/WORKFLOW.md`): a one-cell-wide
-    // diagonal piece can have a completely free footprint while a
-    // committed route runs through the *adjacent* diagonal cells;
-    // the realized bends of the two waveguides then overlap even
-    // though no cell is shared. Such a move must not take the
-    // fast path -- it goes to the legality hook, which legalizes
-    // it as a crossing when crossings are enabled and rejects it
-    // when they are not. Straights carry no halo, so this costs
-    // nothing on the common path.
-    let halo_free = !primitive_crossing.has_extra_witnesses
-        || dense_grid.relative_offsets_free_with_profile(
-            state.x,
-            state.y,
-            &primitive_crossing.extra_witness_offsets,
-            &primitive_crossing.extra_witness_profile,
-        );
+    let halo_free = diagonal_halo_free(dense_grid, state, primitive_crossing);
     if !halo_free {
         stats.diagonal_halo_contacts += 1;
     }
@@ -658,11 +863,7 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
     let move_diag_hit = diagnostics
         .move_diag_cell
         .is_some_and(|(dx, dy)| dx == next_x && dy == next_y);
-    let diag_before = if move_diag_hit {
-        Some(stats.clone())
-    } else {
-        None
-    };
+    let diag_before = move_diag_hit.then(|| stats.clone());
     let Some((outcome, extra_cost)) = context.hook.evaluate(
         state,
         current_extension,
@@ -672,73 +873,17 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
         footprint_free,
         stats,
     ) else {
-        let search_seq = diagnostics.search_seq;
         if let Some(before) = diag_before {
-            let changed = [
-                (
-                    "unexpected_owner",
-                    before.crossing_reject_unexpected_owner,
-                    stats.crossing_reject_unexpected_owner,
-                ),
-                (
-                    "non_straight",
-                    before.crossing_reject_non_straight,
-                    stats.crossing_reject_non_straight,
-                ),
-                (
-                    "unmatched_footprint",
-                    before.crossing_reject_unmatched_footprint,
-                    stats.crossing_reject_unmatched_footprint,
-                ),
-                (
-                    "unmatched_centerline",
-                    before.crossing_reject_unmatched_centerline,
-                    stats.crossing_reject_unmatched_centerline,
-                ),
-                (
-                    "not_perpendicular",
-                    before.crossing_reject_not_perpendicular,
-                    stats.crossing_reject_not_perpendicular,
-                ),
-                (
-                    "margin",
-                    before.crossing_reject_margin,
-                    stats.crossing_reject_margin,
-                ),
-                (
-                    "pending_straight",
-                    before.crossing_reject_pending_straight,
-                    stats.crossing_reject_pending_straight,
-                ),
-                (
-                    "wrong_order",
-                    before.crossing_reject_wrong_order,
-                    stats.crossing_reject_wrong_order,
-                ),
-                (
-                    "static",
-                    before.crossing_hotpath_static_rejects,
-                    stats.crossing_hotpath_static_rejects,
-                ),
-                (
-                    "no_contact_path",
-                    before.crossing_hotpath_no_contact,
-                    stats.crossing_hotpath_no_contact,
-                ),
-                (
-                    "accepted",
-                    before.crossing_accepted,
-                    stats.crossing_accepted,
-                ),
-            ];
-            let deltas: Vec<String> = changed
-                .iter()
-                .filter(|(_, b, a)| a != b)
-                .map(|(n, b, a)| format!("{}+{}", n, a - b))
-                .collect();
-            eprintln!("move-diag seq={} landing=({},{}) from=({},{},{}) prim={} straight={} footprint_free={} pending={} straight_run={} -> hook None; counters: {:?}",
-                    search_seq, next_x, next_y, state.x, state.y, state.angle, primitive.id, candidate.class_is_straight, footprint_free,
-                    current_extension.pending_after_crossing_cells, current_extension.straight_run_cells, deltas);
+            trace_hook_rejection(
+                &before,
+                stats,
+                diagnostics.search_seq,
+                state,
+                current_extension,
+                candidate,
+                (next_x, next_y),
+                footprint_free,
+            );
         }
         if !footprint_free {
             stats.footprint_rejects += 1;
@@ -748,56 +893,14 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
             }
             if let Some(i) = ring_slot {
                 diagnostics.count_landing(i, 2);
-                // Name the actual blocking cells of this
-                // footprint (capped), so the seal is a fact,
-                // not an interpretation.
-                if *diagnostics.ring_blocker_lines.get(&i).unwrap_or(&0) < 3 {
-                    let mut named = false;
-                    for (dx, dy) in &primitive.footprint {
-                        let cx = state.x + dx;
-                        let cy = state.y + dy;
-                        if dense_grid.is_blocked(cx, cy) {
-                            *diagnostics.ring_blocker_lines.entry(i).or_insert(0) += 1;
-                            named = true;
-                            eprintln!(
-                                    "search-failure-blocker landing=({},{}) from=({},{},{}) prim={} blocked_cell=({},{}) static={}",
-                                    next_x, next_y, state.x, state.y, state.angle,
-                                    primitive.id, cx, cy,
-                                    diagnostics.obstacle_map.is_static_blocked(cx, cy),
-                                );
-                            break;
-                        }
-                    }
-                    // No core cell blocked: the clearance
-                    // profile did. Name the first blocked
-                    // profile cell with its obstacle-map view.
-                    if !named {
-                        'profile: for dy in profile.min_dy..=profile.max_dy {
-                            for dx in profile.min_dx..=profile.max_dx {
-                                let cx = state.x + dx;
-                                let cy = state.y + dy;
-                                if dense_grid.is_blocked(cx, cy) {
-                                    *diagnostics.ring_blocker_lines.entry(i).or_insert(0) += 1;
-                                    let owners: Vec<NetId> = diagnostics
-                                        .obstacle_map
-                                        .dynamic_owners_at(cx, cy)
-                                        .into_iter()
-                                        .collect();
-                                    eprintln!(
-                                            "search-failure-blocker-profile landing=({},{}) from=({},{},{}) prim={} blocked_cell=({},{}) static={} opened={} owners={:?} core={}",
-                                            next_x, next_y, state.x, state.y, state.angle,
-                                            primitive.id, cx, cy,
-                                            diagnostics.obstacle_map.is_static_blocked(cx, cy),
-                                            diagnostics.port_open_cells.is_some_and(|open| open.contains(&pack_xy(cx, cy))),
-                                            owners,
-                                            diagnostics.obstacle_map.is_dynamic_core_blocked(cx, cy),
-                                        );
-                                    break 'profile;
-                                }
-                            }
-                        }
-                    }
-                }
+                name_footprint_blocker(
+                    dense_grid,
+                    state,
+                    candidate,
+                    (next_x, next_y),
+                    i,
+                    diagnostics,
+                );
             }
             return Some(MoveVerdict::Illegal(MoveRejection::Footprint));
         } else if let Some(i) = ring_slot {
@@ -953,6 +1056,123 @@ pub(crate) fn push_or_improve_dense<H: CrossingLegalityHook>(
     Some(queued)
 }
 
+/// The cost of the state an accepted Tier-2 move leads to, when the move
+/// is worth a new node: the state is not closed, the move is cheaper than
+/// what is booked for it, and neither its primitive nor its crossing
+/// windows lie on a reservation of the path it extends. `None` otherwise,
+/// with the reject counted.
+#[inline(always)]
+fn extended_move_cost<H: CrossingLegalityHook>(
+    context: &MoveContext<'_, H>,
+    existing_bookkeeping: Option<(f64, bool)>,
+    extended_nodes: &[UnifiedExtendedNode],
+    state: State,
+    current_g: f64,
+    current_ref: UnifiedOpenRef,
+    candidate: &CandidateMove<'_>,
+    legal: &LegalMove,
+    outcome: &CrossingMoveOutcome,
+    extra_cost: f64,
+    diagnostics: &mut MoveDiagnostics<'_>,
+    stats: &mut RouteSearchStats,
+) -> Option<f64> {
+    let config = context.config;
+    let primitive = candidate.primitive;
+    let primitive_class = candidate.class;
+    let ring_slot = legal.ring_slot;
+    if existing_bookkeeping.is_some_and(|(_, closed)| closed) {
+        stats.primitive_closed_rejects_by_class[primitive_class] += 1;
+        if let Some(i) = ring_slot {
+            diagnostics.count_landing(i, 4);
+        }
+        return None;
+    }
+    let step_cost = cost::step_cost(
+        context.dense_grid,
+        config,
+        0.0,
+        candidate.metadata.base_step_cost,
+        state.x,
+        state.y,
+        &primitive.footprint,
+        candidate.profile,
+        candidate.lateral,
+        candidate.class_is_straight,
+    ) + extra_cost;
+    let tentative_g = current_g + step_cost;
+    let best_next_g = existing_bookkeeping.map(|(g, _)| g);
+    if tentative_g >= best_next_g.unwrap_or(f64::INFINITY) {
+        stats.primitive_cost_pruned_by_class[primitive_class] += 1;
+        if let Some(i) = ring_slot {
+            diagnostics.count_landing(i, 5);
+        }
+        return None;
+    }
+    if unified_candidate_hits_active_local_crossing_reservation(
+        current_ref,
+        state,
+        candidate.crossing,
+        extended_nodes,
+    ) {
+        stats.footprint_rejects += 1;
+        stats.primitive_footprint_rejects_by_class[primitive_class] += 1;
+        if let Some(i) = ring_slot {
+            diagnostics.count_landing(i, 6);
+        }
+        return None;
+    }
+    if unified_outcome_windows_overlap_own_reservations(current_ref, outcome, extended_nodes) {
+        stats.crossing_reject_reservation_overlap += 1;
+        if let Some(i) = ring_slot {
+            diagnostics.count_landing(i, 6);
+        }
+        return None;
+    }
+    Some(tentative_g)
+}
+
+/// The reservation keys of a new extended node: the parent's pending keys
+/// become active when the move completes the run after its crossing and
+/// stay pending while a run is still owed, then the move's own keys.
+#[inline(always)]
+fn local_reservation_keys(
+    current_ref: UnifiedOpenRef,
+    current_extension: CrossingExtension,
+    legal: &LegalMove,
+    outcome: &CrossingMoveOutcome,
+    extended_nodes: &[UnifiedExtendedNode],
+) -> (Vec<CellKey>, Vec<CellKey>) {
+    let node_pending_local_reservation_keys: &[CellKey] = match current_ref {
+        UnifiedOpenRef::Dense(_) => &[],
+        UnifiedOpenRef::Extended(ext_idx) => {
+            &extended_nodes[ext_idx].pending_local_reservation_keys
+        }
+    };
+    let mut active_local_reservation_keys =
+        Vec::with_capacity(outcome.active_reservation_keys.len());
+    let mut pending_local_reservation_keys =
+        Vec::with_capacity(outcome.pending_reservation_keys.len());
+    if current_extension.pending_after_crossing_cells > 0 && legal.pending_completed_by_primitive {
+        active_local_reservation_keys.extend(node_pending_local_reservation_keys.iter().copied());
+    } else if current_extension.pending_after_crossing_cells > 0
+        && outcome.pending_after_crossing_cells > 0
+    {
+        pending_local_reservation_keys.extend(node_pending_local_reservation_keys.iter().copied());
+    }
+    extend_unique_keys(
+        &mut active_local_reservation_keys,
+        &outcome.active_reservation_keys,
+    );
+    extend_unique_keys(
+        &mut pending_local_reservation_keys,
+        &outcome.pending_reservation_keys,
+    );
+    (
+        active_local_reservation_keys,
+        pending_local_reservation_keys,
+    )
+}
+
 /// The Tier-2 insert-or-improve for a move the legality hook accepted
 /// whose resulting state carries no open post-crossing debt: the closed
 /// check and the cost prune against the `(state, extension)` bookkeeping
@@ -994,84 +1214,33 @@ pub(crate) fn push_or_improve_extended<H: CrossingLegalityHook>(
     let failure_diag = diagnostics.failure_diag;
 
     let key = (next_state, next_extension);
-    let existing_bookkeeping = extended_state.get(&key).copied();
-    if existing_bookkeeping.is_some_and(|(_, closed)| closed) {
-        stats.primitive_closed_rejects_by_class[primitive_class] += 1;
-        if let Some(i) = ring_slot {
-            diagnostics.count_landing(i, 4);
-        }
-        return Some(false);
-    }
-    let step_cost = cost::step_cost(
-        context.dense_grid,
-        config,
-        0.0,
-        candidate.metadata.base_step_cost,
-        state.x,
-        state.y,
-        &primitive.footprint,
-        candidate.profile,
-        candidate.lateral,
-        candidate.class_is_straight,
-    ) + extra_cost;
-    let tentative_g = current_g + step_cost;
-    let best_next_g = existing_bookkeeping.map(|(g, _)| g);
-    if tentative_g >= best_next_g.unwrap_or(f64::INFINITY) {
-        stats.primitive_cost_pruned_by_class[primitive_class] += 1;
-        if let Some(i) = ring_slot {
-            diagnostics.count_landing(i, 5);
-        }
-        return Some(false);
-    }
-    if unified_candidate_hits_active_local_crossing_reservation(
-        current_ref,
-        state,
-        candidate.crossing,
+    let Some(tentative_g) = extended_move_cost(
+        context,
+        extended_state.get(&key).copied(),
         extended_nodes,
-    ) {
-        stats.footprint_rejects += 1;
-        stats.primitive_footprint_rejects_by_class[primitive_class] += 1;
-        if let Some(i) = ring_slot {
-            diagnostics.count_landing(i, 6);
-        }
+        state,
+        current_g,
+        current_ref,
+        candidate,
+        legal,
+        outcome,
+        extra_cost,
+        diagnostics,
+        stats,
+    ) else {
         return Some(false);
-    }
-    if unified_outcome_windows_overlap_own_reservations(current_ref, outcome, extended_nodes) {
-        stats.crossing_reject_reservation_overlap += 1;
-        if let Some(i) = ring_slot {
-            diagnostics.count_landing(i, 6);
-        }
-        return Some(false);
-    }
+    };
 
     let parent = match current_ref {
         UnifiedOpenRef::Dense(idx) => UnifiedParentRef::Dense(idx),
         UnifiedOpenRef::Extended(ext_idx) => UnifiedParentRef::Extended(ext_idx),
     };
-    let node_pending_local_reservation_keys: &[CellKey] = match current_ref {
-        UnifiedOpenRef::Dense(_) => &[],
-        UnifiedOpenRef::Extended(ext_idx) => {
-            &extended_nodes[ext_idx].pending_local_reservation_keys
-        }
-    };
-    let mut active_local_reservation_keys =
-        Vec::with_capacity(outcome.active_reservation_keys.len());
-    let mut pending_local_reservation_keys =
-        Vec::with_capacity(outcome.pending_reservation_keys.len());
-    if current_extension.pending_after_crossing_cells > 0 && legal.pending_completed_by_primitive {
-        active_local_reservation_keys.extend(node_pending_local_reservation_keys.iter().copied());
-    } else if current_extension.pending_after_crossing_cells > 0
-        && outcome.pending_after_crossing_cells > 0
-    {
-        pending_local_reservation_keys.extend(node_pending_local_reservation_keys.iter().copied());
-    }
-    extend_unique_keys(
-        &mut active_local_reservation_keys,
-        &outcome.active_reservation_keys,
-    );
-    extend_unique_keys(
-        &mut pending_local_reservation_keys,
-        &outcome.pending_reservation_keys,
+    let (active_local_reservation_keys, pending_local_reservation_keys) = local_reservation_keys(
+        current_ref,
+        current_extension,
+        legal,
+        outcome,
+        extended_nodes,
     );
 
     let node_crossings = if failure_diag {
@@ -1273,15 +1442,8 @@ pub(crate) fn complete_crossing_corridor<H: CrossingLegalityHook>(
     diagnostics: &mut MoveDiagnostics<'_>,
     stats: &mut RouteSearchStats,
 ) -> Option<CompletedCorridor> {
-    let config = context.config;
-    let dense_grid = context.dense_grid;
-    let hook = context.hook;
-    let bounds = context.bounds;
     let primitive = candidate.primitive;
-    let profile = candidate.profile;
     let primitive_crossing = candidate.crossing;
-    let primitive_class = candidate.class;
-    let next_state = legal.next_state;
     let search_seq = diagnostics.search_seq;
     let failure_diag = diagnostics.failure_diag;
 
@@ -1312,28 +1474,31 @@ pub(crate) fn complete_crossing_corridor<H: CrossingLegalityHook>(
         extended_nodes,
     ) {
         stats.footprint_rejects += 1;
-        stats.primitive_footprint_rejects_by_class[primitive_class] += 1;
+        stats.primitive_footprint_rejects_by_class[candidate.class] += 1;
         return None;
     }
     if unified_outcome_windows_overlap_own_reservations(current_ref, outcome, extended_nodes) {
         stats.crossing_reject_reservation_overlap += 1;
         return None;
     }
-    let mut chain_g = cost::step_cost(
-        dense_grid,
-        config,
+    let chain_g = cost::step_cost(
+        context.dense_grid,
+        context.config,
         current_g,
         candidate.metadata.base_step_cost,
         state.x,
         state.y,
         &primitive.footprint,
-        profile,
+        candidate.profile,
         candidate.lateral,
         candidate.class_is_straight,
     ) + extra_cost;
-    let first_parent = match current_ref {
-        UnifiedOpenRef::Dense(idx) => UnifiedParentRef::Dense(idx),
-        UnifiedOpenRef::Extended(ext_idx) => UnifiedParentRef::Extended(ext_idx),
+    let (first_parent, parent_crossings) = match current_ref {
+        UnifiedOpenRef::Dense(idx) => (UnifiedParentRef::Dense(idx), 0u16),
+        UnifiedOpenRef::Extended(ext_idx) => (
+            UnifiedParentRef::Extended(ext_idx),
+            extended_nodes[ext_idx].crossings,
+        ),
     };
     // Keyed states never carry open debt any more, so the
     // first move needs no promotion from the current
@@ -1343,224 +1508,269 @@ pub(crate) fn complete_crossing_corridor<H: CrossingLegalityHook>(
     extend_unique_keys(&mut first_active_keys, &outcome.active_reservation_keys);
     extend_unique_keys(&mut first_pending_keys, &outcome.pending_reservation_keys);
     let first_crossings = if failure_diag {
-        let parent_crossings = match current_ref {
-            UnifiedOpenRef::Dense(_) => 0u16,
-            UnifiedOpenRef::Extended(ext_idx) => extended_nodes[ext_idx].crossings,
-        };
         parent_crossings.saturating_add(u16::try_from(outcome.crossing_count).unwrap_or(0))
     } else {
         0
     };
-    let mut last_idx = extended_nodes.len();
-    let first_reservation_ancestor = reservation_ancestor_from(
-        last_idx,
-        first_parent,
-        &first_active_keys,
-        &first_pending_keys,
-        extended_nodes,
-    );
-    let first_active_key_bounds = KeyBounds::of(&first_active_keys);
-    extended_nodes.push(UnifiedExtendedNode {
-        state: next_state,
+    let mut chain = CompletedCorridor {
+        last_idx: push_corridor_node(
+            extended_nodes,
+            first_parent,
+            (legal.next_state, next_extension),
+            (primitive.id, chain_g),
+            (first_active_keys, first_pending_keys),
+            first_crossings,
+        ),
+        state: legal.next_state,
         extension: next_extension,
-        parent: first_parent,
-        primitive_id: primitive.id,
         g_score: chain_g,
-        active_local_reservation_keys: first_active_keys,
-        pending_local_reservation_keys: first_pending_keys,
-        crossings: first_crossings,
-        reservation_ancestor: first_reservation_ancestor,
-        active_key_bounds: first_active_key_bounds,
-    });
-    let mut chain_state = next_state;
-    let mut chain_extension = next_extension;
-    let mut chain_completed = true;
+    };
     let mut chain_steps = 0usize;
-    while chain_extension.pending_after_crossing_cells > 0 {
+    while chain.extension.pending_after_crossing_cells > 0 {
         chain_steps += 1;
-        let mut step_footprint_free_diag = true;
-        if chain_steps > EAGER_CHAIN_MAX_STEPS {
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=max_steps state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        }
-        let pending_angle = chain_extension.pending_after_crossing_angle as usize;
-        if pending_angle >= 8 || chain_state.angle as usize != pending_angle {
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=angle_mismatch state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        }
-        let remaining_debt = chain_extension.pending_after_crossing_cells;
-        let Some(&(step_idx, _)) = tables.straights_per_angle[pending_angle]
-            .iter()
-            .find(|(_, cells)| *cells <= remaining_debt)
-        else {
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=no_fitting_straight state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        };
-        let step_primitive = &tables.buckets[pending_angle][step_idx];
-        let step_metadata = tables.metadata[pending_angle][step_idx];
-        let step_profile = &tables.profiles[pending_angle][step_idx];
-        let step_crossing = &tables.crossings[pending_angle][step_idx];
-        let (Some(step_x), Some(step_y)) = (
-            chain_state.x.checked_add(step_primitive.dx),
-            chain_state.y.checked_add(step_primitive.dy),
-        ) else {
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=checked_add_overflow state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        };
-        if !bounds.contains(step_x, step_y) {
-            stats.window_rejects += 1;
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=out_of_window state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        }
-        stats.primitive_footprint_checks += 1;
-        stats.obstacle_clearance_checks += 1;
-        let step_footprint_free = dense_grid.primitive_footprint_free_with_profile(
-            chain_state.x,
-            chain_state.y,
-            &step_primitive.footprint,
-            step_profile,
-            stats,
-        );
-        step_footprint_free_diag = step_footprint_free;
-        let step_pending_completed =
-            initial_straight_run_distance(step_primitive, step_crossing, chain_state.angle)
-                + 1.0e-9
-                >= f64::from(chain_extension.pending_after_crossing_cells);
-        let Some((step_outcome, step_extra_cost)) = hook.evaluate(
-            chain_state,
-            chain_extension,
-            step_primitive,
-            true,
-            step_crossing,
-            step_footprint_free,
-            stats,
-        ) else {
-            if let Some(i) = diagnostics.ring_index(step_x, step_y) {
-                diagnostics.count_landing(i, if step_footprint_free { 3 } else { 2 });
-            }
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=hook_none state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        };
-        if unified_candidate_hits_active_local_crossing_reservation(
-            UnifiedOpenRef::Extended(last_idx),
-            chain_state,
-            step_crossing,
-            extended_nodes,
-        ) {
-            if let Some(i) = diagnostics.ring_index(step_x, step_y) {
-                diagnostics.count_landing(i, 6);
-            }
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=reservation_hit state=({},{},{}) pending={} step={} footprint_free={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps, step_footprint_free_diag);
-            }
-            chain_completed = false;
-            break;
-        }
-        if unified_outcome_windows_overlap_own_reservations(
-            UnifiedOpenRef::Extended(last_idx),
-            &step_outcome,
-            extended_nodes,
-        ) {
-            stats.crossing_reject_reservation_overlap += 1;
-            if chain_diag {
-                eprintln!("chain-break seq={} reason=reservation_overlap state=({},{},{}) pending={} step={}", search_seq, chain_state.x, chain_state.y, chain_state.angle, chain_extension.pending_after_crossing_cells, chain_steps);
-            }
-            chain_completed = false;
-            break;
-        }
-        chain_g += cost::step_cost(
-            dense_grid,
-            config,
-            0.0,
-            step_metadata.base_step_cost,
-            chain_state.x,
-            chain_state.y,
-            &step_primitive.footprint,
-            step_profile,
-            &tables.lateral[pending_angle][step_idx],
-            true,
-        ) + step_extra_cost;
-        let step_extension = CrossingExtension::from_outcome(&step_outcome);
-        // Reservation-key promotion, mirroring the keyed
-        // path: keys booked while the debt was open
-        // become active once the debt completes, and
-        // stay pending while it is still open.
-        let prev_pending_keys = extended_nodes[last_idx]
-            .pending_local_reservation_keys
-            .clone();
-        let mut step_active_keys = Vec::with_capacity(step_outcome.active_reservation_keys.len());
-        let mut step_pending_keys = Vec::with_capacity(step_outcome.pending_reservation_keys.len());
-        if step_pending_completed {
-            step_active_keys.extend(prev_pending_keys);
+        let step = if chain_steps > EAGER_CHAIN_MAX_STEPS {
+            Err(ChainBreak::before_footprint("max_steps"))
         } else {
-            step_pending_keys.extend(prev_pending_keys);
-        }
-        extend_unique_keys(&mut step_active_keys, &step_outcome.active_reservation_keys);
-        extend_unique_keys(
-            &mut step_pending_keys,
-            &step_outcome.pending_reservation_keys,
-        );
-        let step_state = State::new(step_x, step_y, step_primitive.end_angle % 8);
-        let step_crossings = if failure_diag {
-            extended_nodes[last_idx]
-                .crossings
-                .saturating_add(u16::try_from(step_outcome.crossing_count).unwrap_or(0))
-        } else {
-            0
+            corridor_step(
+                context,
+                tables,
+                extended_nodes,
+                &mut chain,
+                diagnostics,
+                stats,
+            )
         };
-        let new_idx = extended_nodes.len();
-        let step_reservation_ancestor = reservation_ancestor_from(
-            new_idx,
-            UnifiedParentRef::Extended(last_idx),
-            &step_active_keys,
-            &step_pending_keys,
-            extended_nodes,
+        if let Err(chain_break) = step {
+            if chain_diag {
+                chain_break.trace(search_seq, &chain, chain_steps);
+            }
+            stats.crossing_reject_pending_straight += 1;
+            return None;
+        }
+    }
+    Some(chain)
+}
+
+/// Append a node of a completion chain to the arena; its index.
+#[inline(always)]
+fn push_corridor_node(
+    extended_nodes: &mut Vec<UnifiedExtendedNode>,
+    parent: UnifiedParentRef,
+    (state, extension): (State, CrossingExtension),
+    (primitive_id, g_score): (u16, f64),
+    (active_keys, pending_keys): (Vec<CellKey>, Vec<CellKey>),
+    crossings: u16,
+) -> usize {
+    let idx = extended_nodes.len();
+    let reservation_ancestor =
+        reservation_ancestor_from(idx, parent, &active_keys, &pending_keys, extended_nodes);
+    let active_key_bounds = KeyBounds::of(&active_keys);
+    extended_nodes.push(UnifiedExtendedNode {
+        state,
+        extension,
+        parent,
+        primitive_id,
+        g_score,
+        active_local_reservation_keys: active_keys,
+        pending_local_reservation_keys: pending_keys,
+        crossings,
+        reservation_ancestor,
+        active_key_bounds,
+    });
+    idx
+}
+
+/// Why a completion chain stopped before its debt was paid.
+struct ChainBreak {
+    reason: &'static str,
+    /// Whether the step's footprint was free (`true` before it is
+    /// checked); `None` for the break that does not report it.
+    footprint_free: Option<bool>,
+}
+
+impl ChainBreak {
+    fn before_footprint(reason: &'static str) -> Self {
+        Self {
+            reason,
+            footprint_free: Some(true),
+        }
+    }
+
+    /// The `chain-break` diagnostic line.
+    #[cold]
+    fn trace(&self, search_seq: u64, chain: &CompletedCorridor, chain_steps: usize) {
+        let footprint_free = self
+            .footprint_free
+            .map_or_else(String::new, |free| format!(" footprint_free={free}"));
+        eprintln!(
+            "chain-break seq={} reason={} state=({},{},{}) pending={} step={}{}",
+            search_seq,
+            self.reason,
+            chain.state.x,
+            chain.state.y,
+            chain.state.angle,
+            chain.extension.pending_after_crossing_cells,
+            chain_steps,
+            footprint_free
         );
-        let step_active_key_bounds = KeyBounds::of(&step_active_keys);
-        extended_nodes.push(UnifiedExtendedNode {
-            state: step_state,
-            extension: step_extension,
-            parent: UnifiedParentRef::Extended(last_idx),
-            primitive_id: step_primitive.id,
-            g_score: chain_g,
-            active_local_reservation_keys: step_active_keys,
-            pending_local_reservation_keys: step_pending_keys,
-            crossings: step_crossings,
-            reservation_ancestor: step_reservation_ancestor,
-            active_key_bounds: step_active_key_bounds,
+    }
+}
+
+/// Reservation-key promotion, mirroring the keyed
+/// path: keys booked while the debt was open
+/// become active once the debt completes, and
+/// stay pending while it is still open.
+#[inline(always)]
+fn promoted_step_keys(
+    prev_pending_keys: Vec<CellKey>,
+    step_pending_completed: bool,
+    step_outcome: &CrossingMoveOutcome,
+) -> (Vec<CellKey>, Vec<CellKey>) {
+    let mut step_active_keys = Vec::with_capacity(step_outcome.active_reservation_keys.len());
+    let mut step_pending_keys = Vec::with_capacity(step_outcome.pending_reservation_keys.len());
+    if step_pending_completed {
+        step_active_keys.extend(prev_pending_keys);
+    } else {
+        step_pending_keys.extend(prev_pending_keys);
+    }
+    extend_unique_keys(&mut step_active_keys, &step_outcome.active_reservation_keys);
+    extend_unique_keys(
+        &mut step_pending_keys,
+        &step_outcome.pending_reservation_keys,
+    );
+    (step_active_keys, step_pending_keys)
+}
+
+/// One forced straight step of a completion chain: the longest straight
+/// that fits the remaining debt, validated through the legality hook and
+/// against the path's own reservations, appended to the arena.
+#[inline(always)]
+fn corridor_step<H: CrossingLegalityHook>(
+    context: &MoveContext<'_, H>,
+    tables: &PrimitiveTables<'_>,
+    extended_nodes: &mut Vec<UnifiedExtendedNode>,
+    chain: &mut CompletedCorridor,
+    diagnostics: &mut MoveDiagnostics<'_>,
+    stats: &mut RouteSearchStats,
+) -> Result<(), ChainBreak> {
+    let dense_grid = context.dense_grid;
+    let (chain_state, chain_extension, last_idx) = (chain.state, chain.extension, chain.last_idx);
+    let pending_angle = chain_extension.pending_after_crossing_angle as usize;
+    if pending_angle >= 8 || chain_state.angle as usize != pending_angle {
+        return Err(ChainBreak::before_footprint("angle_mismatch"));
+    }
+    let remaining_debt = chain_extension.pending_after_crossing_cells;
+    let Some(&(step_idx, _)) = tables.straights_per_angle[pending_angle]
+        .iter()
+        .find(|(_, cells)| *cells <= remaining_debt)
+    else {
+        return Err(ChainBreak::before_footprint("no_fitting_straight"));
+    };
+    let step_primitive = &tables.buckets[pending_angle][step_idx];
+    let step_metadata = tables.metadata[pending_angle][step_idx];
+    let step_profile = &tables.profiles[pending_angle][step_idx];
+    let step_crossing = &tables.crossings[pending_angle][step_idx];
+    let (Some(step_x), Some(step_y)) = (
+        chain_state.x.checked_add(step_primitive.dx),
+        chain_state.y.checked_add(step_primitive.dy),
+    ) else {
+        return Err(ChainBreak::before_footprint("checked_add_overflow"));
+    };
+    if !context.bounds.contains(step_x, step_y) {
+        stats.window_rejects += 1;
+        return Err(ChainBreak::before_footprint("out_of_window"));
+    }
+    stats.primitive_footprint_checks += 1;
+    stats.obstacle_clearance_checks += 1;
+    let step_footprint_free = dense_grid.primitive_footprint_free_with_profile(
+        chain_state.x,
+        chain_state.y,
+        &step_primitive.footprint,
+        step_profile,
+        stats,
+    );
+    let after_footprint = |reason| ChainBreak {
+        reason,
+        footprint_free: Some(step_footprint_free),
+    };
+    let step_pending_completed =
+        initial_straight_run_distance(step_primitive, step_crossing, chain_state.angle) + 1.0e-9
+            >= f64::from(chain_extension.pending_after_crossing_cells);
+    let Some((step_outcome, step_extra_cost)) = context.hook.evaluate(
+        chain_state,
+        chain_extension,
+        step_primitive,
+        true,
+        step_crossing,
+        step_footprint_free,
+        stats,
+    ) else {
+        if let Some(i) = diagnostics.ring_index(step_x, step_y) {
+            diagnostics.count_landing(i, if step_footprint_free { 3 } else { 2 });
+        }
+        return Err(after_footprint("hook_none"));
+    };
+    if unified_candidate_hits_active_local_crossing_reservation(
+        UnifiedOpenRef::Extended(last_idx),
+        chain_state,
+        step_crossing,
+        extended_nodes,
+    ) {
+        if let Some(i) = diagnostics.ring_index(step_x, step_y) {
+            diagnostics.count_landing(i, 6);
+        }
+        return Err(after_footprint("reservation_hit"));
+    }
+    if unified_outcome_windows_overlap_own_reservations(
+        UnifiedOpenRef::Extended(last_idx),
+        &step_outcome,
+        extended_nodes,
+    ) {
+        stats.crossing_reject_reservation_overlap += 1;
+        return Err(ChainBreak {
+            reason: "reservation_overlap",
+            footprint_free: None,
         });
-        last_idx = new_idx;
-        chain_state = step_state;
-        chain_extension = step_extension;
     }
-    if !chain_completed {
-        stats.crossing_reject_pending_straight += 1;
-        return None;
-    }
-    Some(CompletedCorridor {
-        last_idx,
-        state: chain_state,
-        extension: chain_extension,
-        g_score: chain_g,
-    })
+    chain.g_score += cost::step_cost(
+        dense_grid,
+        context.config,
+        0.0,
+        step_metadata.base_step_cost,
+        chain_state.x,
+        chain_state.y,
+        &step_primitive.footprint,
+        step_profile,
+        &tables.lateral[pending_angle][step_idx],
+        true,
+    ) + step_extra_cost;
+    let step_extension = CrossingExtension::from_outcome(&step_outcome);
+    let (step_active_keys, step_pending_keys) = promoted_step_keys(
+        extended_nodes[last_idx]
+            .pending_local_reservation_keys
+            .clone(),
+        step_pending_completed,
+        &step_outcome,
+    );
+    let step_state = State::new(step_x, step_y, step_primitive.end_angle % 8);
+    let step_crossings = if diagnostics.failure_diag {
+        extended_nodes[last_idx]
+            .crossings
+            .saturating_add(u16::try_from(step_outcome.crossing_count).unwrap_or(0))
+    } else {
+        0
+    };
+    chain.last_idx = push_corridor_node(
+        extended_nodes,
+        UnifiedParentRef::Extended(last_idx),
+        (step_state, step_extension),
+        (step_primitive.id, chain.g_score),
+        (step_active_keys, step_pending_keys),
+        step_crossings,
+    );
+    chain.state = step_state;
+    chain.extension = step_extension;
+    Ok(())
 }
 
 #[cfg(test)]
