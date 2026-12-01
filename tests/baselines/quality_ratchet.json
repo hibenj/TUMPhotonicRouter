@@ -6,7 +6,7 @@
   "ruff_C901": 25,
   "rust_exceptions": 32,
   "rust_missing_docs": 794,
-  "rust_too_many_lines": 11,
+  "rust_too_many_lines": 10,
   "rust_workspace_debt_allows": 2,
   "session_state_fields": 13,
   "untyped_dict_annotations": 192,

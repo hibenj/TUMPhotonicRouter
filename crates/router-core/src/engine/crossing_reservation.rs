@@ -264,6 +264,63 @@ struct RealizedSegment {
     angle: u8,
 }
 
+/// A segment of a centerline with its length.
+struct SegmentUm {
+    a: (f64, f64),
+    b: (f64, f64),
+    length_um: f64,
+}
+
+impl SegmentUm {
+    /// The segment between two points; `None` when it has no length.
+    fn between(a: (f64, f64), b: (f64, f64)) -> Option<Self> {
+        let length_um = physical_segment_length(a, b);
+        if length_um <= 0.0 {
+            return None;
+        }
+        Some(Self { a, b, length_um })
+    }
+}
+
+/// How a segment of a route meets a segment of a partner.
+enum SegmentMeeting {
+    Apart,
+    /// The two lie over each other. `key_point` names the overlap once.
+    Overlap {
+        point: (f64, f64),
+        key_point: (i64, i64),
+        reason: &'static str,
+    },
+    /// The two intersect at `point`, at the parameters `t` along the
+    /// route's segment and `u` along the partner's.
+    Cross {
+        point: (f64, f64),
+        t: f64,
+        u: f64,
+    },
+}
+
+/// The route and the partner of a crossing assessment.
+struct AssessedPair<'a> {
+    net_id: u64,
+    partner_id: u64,
+    route_grid_waypoints: &'a [(i32, i32)],
+    partner_grid_waypoints: &'a [(i32, i32)],
+    require_registered_events: bool,
+}
+
+impl AssessedPair<'_> {
+    /// The key of a point between the two nets, whichever is the route.
+    fn key(&self, key_point: (i64, i64)) -> (u64, u64, i64, i64) {
+        (
+            self.net_id.min(self.partner_id),
+            self.net_id.max(self.partner_id),
+            key_point.0,
+            key_point.1,
+        )
+    }
+}
+
 impl Router {
     /// Every currently-committed net other than `net_id`, unfiltered by any
     /// spatial window. In lidar-pure mode this is not a whitelist of nets a
@@ -1264,12 +1321,81 @@ impl Router {
         if !self.crossing_context.is_enabled() || route_centerline.len() < 2 {
             return out;
         }
-        let rule = self.crossing_legality_rule();
-        let half_size_cells = self.crossing_context.config().crossing_half_size_cells;
+        let partners = self.assessment_partners(net_id, route_centerline);
+        if partners.is_empty() {
+            return out;
+        }
+        let mut seen = FxHashSet::default();
+        for route_ends in route_centerline.windows(2) {
+            let Some(route_segment) = SegmentUm::between(route_ends[0], route_ends[1]) else {
+                continue;
+            };
+            for (partner_id, partner_centerline) in &partners {
+                let pair = AssessedPair {
+                    net_id,
+                    partner_id: *partner_id,
+                    route_grid_waypoints,
+                    partner_grid_waypoints: &self.committed_center_routes[partner_id],
+                    require_registered_events,
+                };
+                for partner_ends in partner_centerline.windows(2) {
+                    let Some(partner_segment) =
+                        SegmentUm::between(partner_ends[0], partner_ends[1])
+                    else {
+                        continue;
+                    };
+                    match self.segment_meeting(&route_segment, &partner_segment) {
+                        SegmentMeeting::Apart => {}
+                        SegmentMeeting::Overlap {
+                            point,
+                            key_point,
+                            reason,
+                        } => {
+                            if seen.insert(pair.key(key_point)) {
+                                out.overlaps.push(InvalidCrossingIntersection {
+                                    net_id,
+                                    partner_net_id: *partner_id,
+                                    point,
+                                    reason,
+                                });
+                            }
+                        }
+                        SegmentMeeting::Cross { point, t, u } => {
+                            let key_point = (
+                                (point.0 * 1_000_000.0).round() as i64,
+                                (point.1 * 1_000_000.0).round() as i64,
+                            );
+                            if seen.insert(pair.key(key_point)) {
+                                out.crossings.push(self.assessed_crossing(
+                                    &pair,
+                                    &route_segment,
+                                    &partner_segment,
+                                    point,
+                                    (t, u),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.judge_assessed_crossings(net_id, &mut out);
+        out
+    }
+
+    /// The committed nets whose centerline comes within a waveguide width
+    /// of the route's bounding box, each with its realized centerline (its
+    /// grid waypoints as a centerline when it has none), in the order of
+    /// their ids.
+    fn assessment_partners(
+        &self,
+        net_id: u64,
+        route_centerline: &[(f64, f64)],
+    ) -> Vec<(u64, Vec<(f64, f64)>)> {
         let Some((route_min_x, route_min_y, route_max_x, route_max_y)) =
             polyline_bbox(route_centerline)
         else {
-            return out;
+            return Vec::new();
         };
         let bbox_reach = self.route_width_um.max(1.0e-6);
         let mut partner_ids: Vec<u64> = self
@@ -1279,7 +1405,7 @@ impl Router {
             .filter(|partner_id| *partner_id != net_id)
             .collect();
         partner_ids.sort_unstable();
-        let partners: Vec<(u64, Vec<(f64, f64)>)> = partner_ids
+        partner_ids
             .into_iter()
             .filter_map(|partner_id| {
                 let centerline = self
@@ -1304,248 +1430,206 @@ impl Router {
                 }
                 Some((partner_id, centerline))
             })
-            .collect();
-        if partners.is_empty() {
-            return out;
+            .collect()
+    }
+
+    /// How a segment of the route meets a segment of a partner: lying over
+    /// it, crossing it, or neither.
+    fn segment_meeting(&self, route: &SegmentUm, partner: &SegmentUm) -> SegmentMeeting {
+        if let Some((x, y)) =
+            physical_collinear_segment_overlap_midpoint(route.a, route.b, partner.a, partner.b)
+        {
+            return SegmentMeeting::Overlap {
+                point: (x, y),
+                key_point: (
+                    (x * 1_000_000.0).round() as i64,
+                    (y * 1_000_000.0).round() as i64,
+                ),
+                reason: "collinear_route_overlap",
+            };
         }
+        if let Some((x, y, t, u)) =
+            physical_segment_intersection_with_params(route.a, route.b, partner.a, partner.b)
+        {
+            return SegmentMeeting::Cross {
+                point: (x, y),
+                t,
+                u,
+            };
+        }
+        // Near-parallel segments closer than the waveguide width merge as
+        // polygons without intersecting (same rule as the legacy validator).
+        let seg_reach = self.route_width_um;
+        if route.a.0.min(route.b.0) > partner.a.0.max(partner.b.0) + seg_reach
+            || route.a.0.max(route.b.0) < partner.a.0.min(partner.b.0) - seg_reach
+            || route.a.1.min(route.b.1) > partner.a.1.max(partner.b.1) + seg_reach
+            || route.a.1.max(route.b.1) < partner.a.1.min(partner.b.1) - seg_reach
+        {
+            return SegmentMeeting::Apart;
+        }
+        let route_dir = (
+            (route.b.0 - route.a.0) / route.length_um,
+            (route.b.1 - route.a.1) / route.length_um,
+        );
+        let partner_dir = (
+            (partner.b.0 - partner.a.0) / partner.length_um,
+            (partner.b.1 - partner.a.1) / partner.length_um,
+        );
+        let cross_sin = (route_dir.0 * partner_dir.1 - route_dir.1 * partner_dir.0).abs();
+        if cross_sin < 0.5
+            && segment_to_segment_distance(route.a, route.b, partner.a, partner.b)
+                < self.route_width_um - 1.0e-6
+        {
+            let mid_x = (route.a.0 + route.b.0) / 2.0;
+            let mid_y = (route.a.1 + route.b.1) / 2.0;
+            return SegmentMeeting::Overlap {
+                point: (mid_x, mid_y),
+                key_point: (
+                    (mid_x.round() as i64) * 1_000_000,
+                    (mid_y.round() as i64) * 1_000_000,
+                ),
+                reason: "parallel_route_overlap",
+            };
+        }
+        SegmentMeeting::Apart
+    }
+
+    /// The assessment of one intersection of the route with a partner: the
+    /// candidate the predicate judges, the event the crossing would
+    /// register, and the record of both. The verdict is judged once every
+    /// intersection of the route is known (`judge_assessed_crossings`).
+    fn assessed_crossing(
+        &self,
+        pair: &AssessedPair<'_>,
+        route_segment: &SegmentUm,
+        partner_segment: &SegmentUm,
+        point: (f64, f64),
+        (t, u): (f64, f64),
+    ) -> CrossingAssessment {
+        let (net_id, partner_id) = (pair.net_id, pair.partner_id);
         let grid_size_um = self.grid.grid_size_um.max(1.0e-9);
         let event_tolerance_um = 1.5 * self.grid.grid_size_um;
-        let mut seen = FxHashSet::default();
-        for route_segment in route_centerline.windows(2) {
-            let route_len = physical_segment_length(route_segment[0], route_segment[1]);
-            if route_len <= 0.0 {
-                continue;
-            }
-            for (partner_id, partner_centerline) in &partners {
-                let partner_grid_waypoints = &self.committed_center_routes[partner_id];
-                for partner_segment in partner_centerline.windows(2) {
-                    let partner_len =
-                        physical_segment_length(partner_segment[0], partner_segment[1]);
-                    if partner_len <= 0.0 {
-                        continue;
-                    }
-                    if let Some((x, y)) = physical_collinear_segment_overlap_midpoint(
-                        route_segment[0],
-                        route_segment[1],
-                        partner_segment[0],
-                        partner_segment[1],
-                    ) {
-                        let pair_key = (
-                            net_id.min(*partner_id),
-                            net_id.max(*partner_id),
-                            (x * 1_000_000.0).round() as i64,
-                            (y * 1_000_000.0).round() as i64,
-                        );
-                        if seen.insert(pair_key) {
-                            out.overlaps.push(InvalidCrossingIntersection {
-                                net_id,
-                                partner_net_id: *partner_id,
-                                point: (x, y),
-                                reason: "collinear_route_overlap",
-                            });
-                        }
-                        continue;
-                    }
-                    let Some((x, y, t, u)) = physical_segment_intersection_with_params(
-                        route_segment[0],
-                        route_segment[1],
-                        partner_segment[0],
-                        partner_segment[1],
-                    ) else {
-                        // Near-parallel segments closer than the waveguide
-                        // width merge as polygons without intersecting (same
-                        // rule as the legacy validator).
-                        let seg_reach = self.route_width_um;
-                        if route_segment[0].0.min(route_segment[1].0)
-                            > partner_segment[0].0.max(partner_segment[1].0) + seg_reach
-                            || route_segment[0].0.max(route_segment[1].0)
-                                < partner_segment[0].0.min(partner_segment[1].0) - seg_reach
-                            || route_segment[0].1.min(route_segment[1].1)
-                                > partner_segment[0].1.max(partner_segment[1].1) + seg_reach
-                            || route_segment[0].1.max(route_segment[1].1)
-                                < partner_segment[0].1.min(partner_segment[1].1) - seg_reach
-                        {
-                            continue;
-                        }
-                        let route_dir = (
-                            (route_segment[1].0 - route_segment[0].0) / route_len,
-                            (route_segment[1].1 - route_segment[0].1) / route_len,
-                        );
-                        let partner_dir = (
-                            (partner_segment[1].0 - partner_segment[0].0) / partner_len,
-                            (partner_segment[1].1 - partner_segment[0].1) / partner_len,
-                        );
-                        let cross_sin =
-                            (route_dir.0 * partner_dir.1 - route_dir.1 * partner_dir.0).abs();
-                        if cross_sin < 0.5
-                            && segment_to_segment_distance(
-                                route_segment[0],
-                                route_segment[1],
-                                partner_segment[0],
-                                partner_segment[1],
-                            ) < self.route_width_um - 1.0e-6
-                        {
-                            let mid_x = (route_segment[0].0 + route_segment[1].0) / 2.0;
-                            let mid_y = (route_segment[0].1 + route_segment[1].1) / 2.0;
-                            let pair_key = (
-                                net_id.min(*partner_id),
-                                net_id.max(*partner_id),
-                                (mid_x.round() as i64) * 1_000_000,
-                                (mid_y.round() as i64) * 1_000_000,
-                            );
-                            if seen.insert(pair_key) {
-                                out.overlaps.push(InvalidCrossingIntersection {
-                                    net_id,
-                                    partner_net_id: *partner_id,
-                                    point: (mid_x, mid_y),
-                                    reason: "parallel_route_overlap",
-                                });
-                            }
-                        }
-                        continue;
-                    };
-                    let pair_key = (
-                        net_id.min(*partner_id),
-                        net_id.max(*partner_id),
-                        (x * 1_000_000.0).round() as i64,
-                        (y * 1_000_000.0).round() as i64,
-                    );
-                    if !seen.insert(pair_key) {
-                        continue;
-                    }
-                    let point = (x, y);
-                    let route_direction = (
-                        route_segment[1].0 - route_segment[0].0,
-                        route_segment[1].1 - route_segment[0].1,
-                    );
-                    let partner_direction = (
-                        partner_segment[1].0 - partner_segment[0].0,
-                        partner_segment[1].1 - partner_segment[0].1,
-                    );
-                    let near = self.grid_crossing_near(
-                        route_grid_waypoints,
-                        partner_grid_waypoints,
+        let (route_len, partner_len) = (route_segment.length_um, partner_segment.length_um);
+        let route_direction = (
+            route_segment.b.0 - route_segment.a.0,
+            route_segment.b.1 - route_segment.a.1,
+        );
+        let partner_direction = (
+            partner_segment.b.0 - partner_segment.a.0,
+            partner_segment.b.1 - partner_segment.a.1,
+        );
+        let near = self.grid_crossing_near(
+            pair.route_grid_waypoints,
+            pair.partner_grid_waypoints,
+            point,
+            route_direction,
+            partner_direction,
+        );
+        let (route_grid_segment, partner_grid_segment, margins, margins_from_grid) = match near {
+            Some(near) => (
+                Some(near.route_segment),
+                Some(near.partner_segment),
+                (
+                    near.route_before_cells,
+                    near.route_after_cells,
+                    near.partner_before_cells,
+                    near.partner_after_cells,
+                ),
+                true,
+            ),
+            None => (
+                self.physical_segment_to_grid_segment(route_segment.a, route_segment.b),
+                self.physical_segment_to_grid_segment(partner_segment.a, partner_segment.b),
+                (
+                    t * route_len / grid_size_um,
+                    (1.0 - t) * route_len / grid_size_um,
+                    u * partner_len / grid_size_um,
+                    (1.0 - u) * partner_len / grid_size_um,
+                ),
+                false,
+            ),
+        };
+        // The centre the element's reservation is built around:
+        // the snapped cell of the point (the event's window
+        // below and `registered_crossing_centre` agree on it);
+        // the exact grid position when the point is off the map.
+        let centre_cell = self.grid_cell_for_physical_point(point);
+        let grid_point = centre_cell
+            .map(|(cx, cy)| (f64::from(cx), f64::from(cy)))
+            .unwrap_or((
+                (point.0 - self.grid.origin_x_um) / grid_size_um - 0.5,
+                (point.1 - self.grid.origin_y_um) / grid_size_um - 0.5,
+            ));
+        let candidate = CrossingCandidate {
+            route_direction,
+            partner_direction,
+            route_before_cells: margins.0,
+            route_after_cells: margins.1,
+            partner_before_cells: margins.2,
+            partner_after_cells: margins.3,
+            point: grid_point,
+            nearest_same_route: None,
+            nearest_registered: None,
+            footprint_blocked: self
+                .crossing_footprint_unrelated_dynamic_owner(net_id, partner_id, point)
+                .is_some(),
+            event_registered: pair.require_registered_events.then(|| {
+                self.has_registered_crossing_event(net_id, partner_id, point, event_tolerance_um)
+            }),
+        };
+        let event = match (route_grid_segment, partner_grid_segment, centre_cell) {
+            (Some(route_grid), Some(partner_grid), Some((center_x, center_y))) => {
+                match (
+                    direction_angle_between_cells(route_grid.0, route_grid.1),
+                    direction_angle_between_cells(partner_grid.0, partner_grid.1),
+                ) {
+                    (Some(route_angle), Some(partner_angle)) => Some(CrossingEvent {
+                        net_id,
+                        partner_net_id: partner_id,
                         point,
-                        route_direction,
-                        partner_direction,
-                    );
-                    let (route_grid_segment, partner_grid_segment, margins, margins_from_grid) =
-                        match near {
-                            Some(near) => (
-                                Some(near.route_segment),
-                                Some(near.partner_segment),
-                                (
-                                    near.route_before_cells,
-                                    near.route_after_cells,
-                                    near.partner_before_cells,
-                                    near.partner_after_cells,
-                                ),
-                                true,
-                            ),
-                            None => (
-                                self.physical_segment_to_grid_segment(
-                                    route_segment[0],
-                                    route_segment[1],
-                                ),
-                                self.physical_segment_to_grid_segment(
-                                    partner_segment[0],
-                                    partner_segment[1],
-                                ),
-                                (
-                                    t * route_len / grid_size_um,
-                                    (1.0 - t) * route_len / grid_size_um,
-                                    u * partner_len / grid_size_um,
-                                    (1.0 - u) * partner_len / grid_size_um,
-                                ),
-                                false,
-                            ),
-                        };
-                    // The centre the element's reservation is built around:
-                    // the snapped cell of the point (the event's window
-                    // below and `registered_crossing_centre` agree on it);
-                    // the exact grid position when the point is off the map.
-                    let centre_cell = self.grid_cell_for_physical_point(point);
-                    let grid_point = centre_cell
-                        .map(|(cx, cy)| (f64::from(cx), f64::from(cy)))
-                        .unwrap_or((
-                            (point.0 - self.grid.origin_x_um) / grid_size_um - 0.5,
-                            (point.1 - self.grid.origin_y_um) / grid_size_um - 0.5,
-                        ));
-                    let candidate = CrossingCandidate {
-                        route_direction,
-                        partner_direction,
-                        route_before_cells: margins.0,
-                        route_after_cells: margins.1,
-                        partner_before_cells: margins.2,
-                        partner_after_cells: margins.3,
-                        point: grid_point,
-                        nearest_same_route: None,
-                        nearest_registered: None,
-                        footprint_blocked: self
-                            .crossing_footprint_unrelated_dynamic_owner(net_id, *partner_id, point)
-                            .is_some(),
-                        event_registered: require_registered_events.then(|| {
-                            self.has_registered_crossing_event(
-                                net_id,
-                                *partner_id,
-                                point,
-                                event_tolerance_um,
-                            )
-                        }),
-                    };
-                    let event = match (route_grid_segment, partner_grid_segment, centre_cell) {
-                        (Some(route_grid), Some(partner_grid), Some((center_x, center_y))) => {
-                            match (
-                                direction_angle_between_cells(route_grid.0, route_grid.1),
-                                direction_angle_between_cells(partner_grid.0, partner_grid.1),
-                            ) {
-                                (Some(route_angle), Some(partner_angle)) => Some(CrossingEvent {
-                                    net_id,
-                                    partner_net_id: *partner_id,
-                                    point,
-                                    route_segment: route_grid,
-                                    partner_segment: partner_grid,
-                                    route_angle,
-                                    partner_angle,
-                                    reservation_keys: crossing_reservation_window_keys(
-                                        f64::from(center_x),
-                                        f64::from(center_y),
-                                        half_size_cells,
-                                        self.grid.width as i32,
-                                        self.grid.height as i32,
-                                    ),
-                                }),
-                                _ => None,
-                            }
-                        }
-                        _ => None,
-                    };
-                    out.crossings.push(CrossingAssessment {
-                        event,
-                        record: CrossingVerdictRecord {
-                            net_id,
-                            partner_net_id: *partner_id,
-                            point,
-                            route_segment: route_grid_segment,
-                            partner_segment: partner_grid_segment,
-                            candidate,
-                            rule,
-                            // Judged below, once every intersection of the
-                            // route is known (slice B-2: the same-route
-                            // neighbours).
-                            verdict: CrossingVerdict::Legal,
-                            margins_from_grid,
-                        },
-                    });
+                        route_segment: route_grid,
+                        partner_segment: partner_grid,
+                        route_angle,
+                        partner_angle,
+                        reservation_keys: crossing_reservation_window_keys(
+                            f64::from(center_x),
+                            f64::from(center_y),
+                            self.crossing_context.config().crossing_half_size_cells,
+                            self.grid.width as i32,
+                            self.grid.height as i32,
+                        ),
+                    }),
+                    _ => None,
                 }
             }
+            _ => None,
+        };
+        CrossingAssessment {
+            event,
+            record: CrossingVerdictRecord {
+                net_id,
+                partner_net_id: partner_id,
+                point,
+                route_segment: route_grid_segment,
+                partner_segment: partner_grid_segment,
+                candidate,
+                rule: self.crossing_legality_rule(),
+                // Judged in `judge_assessed_crossings` (slice B-2: the
+                // same-route neighbours).
+                verdict: CrossingVerdict::Legal,
+                margins_from_grid,
+            },
         }
-        // Slice B-2: the spacing inputs and the verdicts. A crossing's
-        // same-route neighbours are the route's other intersections (their
-        // reservation centres); its registered neighbours the elements of
-        // other nets already on the map. The route's own events, when they
-        // are registered (post-commit), are its same-route neighbours, not
-        // registered ones.
+    }
+
+    /// Slice B-2: the spacing inputs and the verdicts. A crossing's
+    /// same-route neighbours are the route's other intersections (their
+    /// reservation centres); its registered neighbours the elements of
+    /// other nets already on the map. The route's own events, when they
+    /// are registered (post-commit), are its same-route neighbours, not
+    /// registered ones.
+    fn judge_assessed_crossings(&self, net_id: u64, out: &mut UnifiedCrossingAssessment) {
+        let rule = self.crossing_legality_rule();
         let registered = self.registered_crossing_centres_of_other_nets(net_id);
         let centres: Vec<(f64, f64)> = out
             .crossings
@@ -1566,7 +1650,6 @@ impl Router {
             );
             crossing.record.verdict = crossing_legality(candidate, &rule);
         }
-        out
     }
 
     /// The violations of an assessment: every crossing the predicate did not

@@ -678,6 +678,11 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     candidate is noted in one place instead of four, and the labelled
     `break` out of three loops is a `find_map` (`rust_too_many_lines` 12
     to 11).
+  - `engine/crossing_reservation.rs`: `unified_crossing_assessment` reads
+    how two segments meet from one function (`SegmentMeeting`: apart,
+    overlap, cross) and hands the partners in reach, the assessment of one
+    intersection and the verdicts over all of them to a function each
+    (`rust_too_many_lines` 11 to 10).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
