@@ -707,6 +707,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     the history and the congestion plane come from one function. The
     prefix sums stay one pass over the window (`rust_too_many_lines` 6 to
     5).
+  - `search/astar/expansion.rs`: `move_is_legal` keeps its rules and hands
+    the two diagnostics of a rejected move to cold functions
+    (`trace_hook_rejection`, `name_footprint_blocker`), the corridor rule,
+    the timed footprint test and the halo test to inlined ones;
+    `push_or_improve_extended` reads the cost of a move worth a node and
+    the reservation keys of the node from a function each;
+    `complete_crossing_corridor` walks its chain with `corridor_step`,
+    which returns why a chain breaks (`ChainBreak`) instead of nine copies
+    of a trace line, and appends nodes through `push_corridor_node`
+    (`rust_too_many_lines` 5 to 2).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
