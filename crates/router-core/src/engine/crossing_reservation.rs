@@ -1758,12 +1758,6 @@ impl Router {
             return;
         }
         self.obstacle_map.remove_static_keys(&removed_keys);
-        for key in removed_keys {
-            let (x, y) = unpack_xy(key);
-            if !self.obstacle_map.is_static_blocked(x, y) {
-                self.static_cells.remove(&key);
-            }
-        }
         self.invalidate_meander_base_prefix();
     }
 
@@ -1774,7 +1768,6 @@ impl Router {
         let reservation_keys = Self::crossing_reservation_keys_for_events(&events);
         if !reservation_keys.is_empty() {
             self.obstacle_map.add_static_keys(&reservation_keys);
-            self.static_cells.extend(reservation_keys);
             self.invalidate_meander_base_prefix();
         }
         self.crossing_events.extend(events);

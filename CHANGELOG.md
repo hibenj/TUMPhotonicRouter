@@ -773,6 +773,11 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   A probe at that spot did not fire in the 30 cells, the 13 PLM cells, the
   988 Python tests or the five private circuits. The routed records, the
   meander plans and both gates are unchanged.
+- The router keeps no second list of its static cells:
+  `Router::static_cells` was written in eight places of four files
+  (`add_static_cells`, the crossing reservations, the meander registration
+  of the binding) and read nowhere; the obstacle map holds the cells. The
+  field is gone.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

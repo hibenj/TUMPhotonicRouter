@@ -142,10 +142,6 @@ pub struct Router {
     /// (net, partner, point); empty unless `router_config.crossing.
     /// unified_legality` is on. Read by the `crossing_verdicts()` binding.
     pub crossing_verdicts: Vec<CrossingVerdictRecord>,
-    /// Keys of the static cells added cell by cell (`add_static_cells`),
-    /// the reservation windows of the registered crossings and the cells a
-    /// meander registration made static. Rectangle cells are not listed.
-    pub static_cells: FxHashSet<CellKey>,
     /// The port openings added with `add_port_open_cells`; the bindings'
     /// single-net calls use them when the caller passes no opened cells.
     pub port_open_cells: FxHashSet<CellKey>,
@@ -312,7 +308,6 @@ impl Router {
             committed_opened_cell_keys: FxHashMap::default(),
             crossing_events: Vec::new(),
             crossing_verdicts: Vec::new(),
-            static_cells: FxHashSet::default(),
             port_open_cells: FxHashSet::default(),
             obstacle_generation: 0,
             static_reset_generation: 0,
@@ -379,7 +374,6 @@ impl Router {
         self.invalidate_meander_base_prefix();
         self.static_reset_generation += 1;
         self.obstacle_map = ObstacleMap::new(self.grid.width as i32, self.grid.height as i32);
-        self.static_cells.clear();
         self.committed_centerlines.clear();
         self.committed_target_terminal_bump_guards.clear();
         self.committed_opened_cell_keys.clear();

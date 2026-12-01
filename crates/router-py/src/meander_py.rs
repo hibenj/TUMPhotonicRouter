@@ -752,7 +752,6 @@ impl PyMeanderPlanner {
         let base_static_pack_start = Instant::now();
         let base_static_keys = pack_cells(&base_static_cells);
         profile.base_static_pack_s += base_static_pack_start.elapsed().as_secs_f64();
-        router.inner.static_cells = base_static_keys.clone();
         self.context.clear_registered_routes();
         self.context.clear_reserved_cells_and_invalidate_index();
         if !base_static_cells.is_empty() {
@@ -788,7 +787,6 @@ impl PyMeanderPlanner {
         let unique_route_cell_count = route_cell_list.len();
         profile.unique_route_cell_count = unique_route_cell_count;
         profile.registered_open_cell_count = open_counts.iter().sum();
-        router.inner.static_cells.extend(unique_route_cells);
         if !route_cell_list.is_empty() {
             let route_static_add_start = Instant::now();
             router.inner.obstacle_map.add_static_cells(&route_cell_list);
@@ -839,7 +837,6 @@ impl PyMeanderPlanner {
         router.inner.committed_opened_cell_keys.clear();
         router.inner.crossing_events.clear();
         router.inner.crossing_verdicts.clear();
-        router.inner.static_cells = base_static_keys.clone();
         self.context.clear_registered_routes();
         self.context.clear_reserved_cells_and_invalidate_index();
         profile.reset_s += reset_start.elapsed().as_secs_f64();
@@ -869,7 +866,6 @@ impl PyMeanderPlanner {
         let base_prefix_build_start = Instant::now();
         let mut base_prefix_keys = base_static_keys.clone();
         base_prefix_keys.extend(unique_route_cells);
-        router.inner.static_cells = base_prefix_keys.clone();
         self.context.set_base_prefix_from_keys(
             router.inner.grid.width as i32,
             router.inner.grid.height as i32,
