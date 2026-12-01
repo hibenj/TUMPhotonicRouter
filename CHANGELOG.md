@@ -727,6 +727,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     search sequence number of the diagnostic lines is one counter per
     process now; it was one per kind of legality hook
     (`rust_too_many_lines` 2 to 1).
+  - `search/astar/crossing_rules.rs`:
+    `crossing_move_outcome_with_segments` (612 lines), the legality of one
+    move under crossings, is its stages over a `CrossingMove` (what every
+    stage reads): the carried straight-after debt, the partners under the
+    witnesses, the legal intersections (one segment pair, the candidate,
+    the terminal bumps and an unresolved contact each a function), the
+    reservation an intersection needs and its booking into a
+    `CrossingTally`. No Rust function is over 120 lines any more
+    (`rust_too_many_lines` 1 to 0).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
