@@ -671,6 +671,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     crossings to a function each; the candidate blockers with their
     priorities are a record (`CandidateBlockers`) instead of a closure
     over a map (`rust_too_many_lines` 13 to 12).
+  - `meander/search.rs`: the depth sweep of
+    `plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix` is
+    a `DepthSweep` with its counts; one depth, the free stretches beside a
+    run and the meander in one stretch are a method each, a rejected
+    candidate is noted in one place instead of four, and the labelled
+    `break` out of three loops is a `find_map` (`rust_too_many_lines` 12
+    to 11).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is

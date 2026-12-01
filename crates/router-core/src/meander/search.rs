@@ -16,8 +16,8 @@ use crate::geometry_realization::{
 };
 use crate::meander::geometry::{
     plan_analytic_meander, plan_fill_box_multi_bump_footprint, AnalyticMeanderConfig,
-    AnalyticMeanderPlan, MeanderBox, MeanderPlanningMode, MeanderSide, PhysicalPoint,
-    StraightSegment,
+    AnalyticMeanderFootprint, AnalyticMeanderPlan, MeanderBox, MeanderPlanningMode, MeanderSide,
+    PhysicalPoint, StraightSegment,
 };
 use crate::obstacle_map::{unpack_xy, CellKey, ObstacleMap};
 use crate::static_obstacle_builder::floor_snap_to_grid;
@@ -1047,7 +1047,108 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     box_depths_um: &[f64],
 ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
     let total_start = Instant::now();
-    let mut profile = AutoMeanderPlanningProfile::default();
+    validate_depth_sweep_inputs(centerline, config, box_depths_um)?;
+    let mut sweep = DepthSweep {
+        config,
+        grid,
+        occupancy: OverlayOccupancyQuery::new(
+            base_prefix,
+            opened_cells,
+            opened_index,
+            extra_blocked_cells,
+            extra_blocked_index,
+            extra_blocked_overlay_index,
+        ),
+        profile: AutoMeanderPlanningProfile::default(),
+        rejected_box_blocked: 0,
+        rejected_planning_failed: 0,
+        rejected_exact_length_mismatch: 0,
+        rejected_too_short: 0,
+        candidate_intervals: 0,
+        first_rejection: None,
+    };
+
+    let run_extraction_start = Instant::now();
+    let runs = extract_axis_aligned_straight_runs(centerline, config.min_segment_length_um);
+    sweep.profile.run_extraction_s += run_extraction_start.elapsed().as_secs_f64();
+    if runs.is_empty() {
+        return Err(GeometryError::NoMeanderCandidateSegment);
+    }
+    let mut run_order: Vec<CenterlineStraightRun> = runs.clone();
+    run_order.sort_by(|a, b| {
+        let len_cmp = b.length_um.total_cmp(&a.length_um);
+        if len_cmp.is_eq() {
+            a.start_index.cmp(&b.start_index)
+        } else {
+            len_cmp
+        }
+    });
+
+    let selected = box_depths_um
+        .iter()
+        .find_map(|&box_depth_um| sweep.at_depth(box_depth_um, &run_order));
+    let DepthSweep {
+        mut profile,
+        rejected_box_blocked,
+        rejected_planning_failed,
+        rejected_exact_length_mismatch,
+        rejected_too_short,
+        candidate_intervals,
+        first_rejection,
+        ..
+    } = sweep;
+    let Some(SelectedMeander {
+        run,
+        segment,
+        box_um: selected_box,
+        grid_rect: selected_grid_rect,
+        plan,
+        depth_um: selected_box_depth_um,
+    }) = selected
+    else {
+        return Err(GeometryError::NoAutoMeanderCandidate {
+            candidate_runs: runs.len(),
+            candidate_intervals,
+            rejected_box_blocked,
+            rejected_planning_failed,
+            rejected_exact_length_mismatch,
+            rejected_too_short,
+            first_rejection: first_rejection.map(Box::new),
+        });
+    };
+    let replacement_centerline = build_run_replacement_centerline(run, &plan.centerline);
+    profile.total_s = total_start.elapsed().as_secs_f64();
+    Ok(AutoRouteAnalyticMeanderPlan {
+        selected_segment_index: run.start_index,
+        selected_run_start_index: run.start_index,
+        selected_run_end_index: run.end_index,
+        selected_segment: segment,
+        replacement_centerline,
+        selected_run_length_um: run.length_um,
+        selected_box_depth_um,
+        selected_interval_length_um: distance(
+            (segment.start.x_um, segment.start.y_um),
+            (segment.end.x_um, segment.end.y_um),
+        ),
+        candidate_runs: runs.len(),
+        candidate_intervals,
+        rejected_box_blocked,
+        rejected_planning_failed,
+        rejected_exact_length_mismatch,
+        rejected_too_short,
+        selected_box,
+        selected_grid_rect,
+        plan,
+        profile,
+    })
+}
+
+/// The checks of the depth sweep's inputs.
+fn validate_depth_sweep_inputs(
+    centerline: &[(f64, f64)],
+    config: &AutoMeanderConfig,
+    box_depths_um: &[f64],
+) -> Result<(), GeometryError> {
     if !config.requested_extra_length_um.is_finite()
         || config.requested_extra_length_um <= 0.0
         || !config.min_bend_radius_um.is_finite()
@@ -1074,277 +1175,231 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
             return Err(GeometryError::InvalidMeanderBox);
         }
     }
+    Ok(())
+}
 
-    let occupancy = OverlayOccupancyQuery::new(
-        base_prefix,
-        opened_cells,
-        opened_index,
-        extra_blocked_cells,
-        extra_blocked_index,
-        extra_blocked_overlay_index,
-    );
-    let side_order: &[MeanderSide] = match config.side_policy {
-        AutoMeanderSidePolicy::Left => &[MeanderSide::Left],
-        AutoMeanderSidePolicy::Right => &[MeanderSide::Right],
-        AutoMeanderSidePolicy::Both => &[MeanderSide::Left, MeanderSide::Right],
-    };
+/// The meander the depth sweep takes: the first one that plans.
+struct SelectedMeander {
+    run: CenterlineStraightRun,
+    segment: StraightSegment,
+    box_um: MeanderBox,
+    grid_rect: MeanderGridRect,
+    plan: AnalyticMeanderPlan,
+    depth_um: f64,
+}
 
-    let run_extraction_start = Instant::now();
-    let runs = extract_axis_aligned_straight_runs(centerline, config.min_segment_length_um);
-    profile.run_extraction_s += run_extraction_start.elapsed().as_secs_f64();
-    if runs.is_empty() {
-        return Err(GeometryError::NoMeanderCandidateSegment);
-    }
-    let mut run_order: Vec<CenterlineStraightRun> = runs.clone();
-    run_order.sort_by(|a, b| {
-        let len_cmp = b.length_um.total_cmp(&a.length_um);
-        if len_cmp.is_eq() {
-            a.start_index.cmp(&b.start_index)
-        } else {
-            len_cmp
+/// Where the sweep tries a meander: beside a run, on one side, at the
+/// depth the footprint needs, over at least the given length of run.
+#[derive(Clone, Copy)]
+struct MeanderStrip {
+    run: CenterlineStraightRun,
+    side: MeanderSide,
+    depth_um: f64,
+    required_interval_length_um: f64,
+}
+
+/// One sweep over box depths, runs and sides: what it reads and what it
+/// counts on the way.
+struct DepthSweep<'a> {
+    config: &'a AutoMeanderConfig,
+    grid: &'a GeometryGridSpec,
+    occupancy: OverlayOccupancyQuery<'a>,
+    profile: AutoMeanderPlanningProfile,
+    rejected_box_blocked: usize,
+    rejected_planning_failed: usize,
+    rejected_exact_length_mismatch: usize,
+    rejected_too_short: usize,
+    candidate_intervals: usize,
+    first_rejection: Option<AutoMeanderRejectionDetail>,
+}
+
+impl DepthSweep<'_> {
+    /// Keep the detail of the first candidate the sweep rejects.
+    fn note_rejection(
+        &mut self,
+        strip: MeanderStrip,
+        reason: &'static str,
+        planning_error: Option<String>,
+    ) {
+        if self.first_rejection.is_some() {
+            return;
         }
-    });
+        self.first_rejection = Some(meander_projection_rejection_detail(
+            strip.run,
+            strip.side,
+            strip.depth_um,
+            self.config.endpoint_inset_um,
+            strip.required_interval_length_um,
+            self.grid,
+            &self.occupancy,
+            self.config.clearance_radius_cells,
+            reason,
+            planning_error,
+        ));
+    }
 
-    let mut rejected_box_blocked = 0usize;
-    let mut rejected_planning_failed = 0usize;
-    let mut rejected_exact_length_mismatch = 0usize;
-    let mut rejected_too_short = 0usize;
-    let mut candidate_intervals = 0usize;
-    let mut first_rejection: Option<AutoMeanderRejectionDetail> = None;
-    let mut selected: Option<(MeanderBox, MeanderGridRect, AnalyticMeanderPlan, f64)> = None;
-    let mut selected_run: Option<CenterlineStraightRun> = None;
-    let mut selected_segment: Option<StraightSegment> = None;
-    'outer: for &box_depth_um in box_depths_um {
-        profile.depth_count += 1;
+    /// The first meander that plans in a box of `box_depth_um`, trying
+    /// the runs in the given order and each side of a run.
+    fn at_depth(
+        &mut self,
+        box_depth_um: f64,
+        run_order: &[CenterlineStraightRun],
+    ) -> Option<SelectedMeander> {
+        let config = self.config;
+        self.profile.depth_count += 1;
         let footprint_start = Instant::now();
-        let footprint = match plan_fill_box_multi_bump_footprint(
+        let footprint = plan_fill_box_multi_bump_footprint(
             config.requested_extra_length_um,
             config.min_bend_radius_um,
             config.min_straight_um,
             config.max_bumps,
             box_depth_um.min(config.max_meander_height_um),
-        ) {
-            Ok(v) => v,
-            Err(_) => {
-                profile.footprint_s += footprint_start.elapsed().as_secs_f64();
-                rejected_planning_failed += 1;
-                continue;
-            }
+        );
+        self.profile.footprint_s += footprint_start.elapsed().as_secs_f64();
+        let Ok(footprint) = footprint else {
+            self.rejected_planning_failed += 1;
+            return None;
         };
-        profile.footprint_s += footprint_start.elapsed().as_secs_f64();
-        let actual_depth_um = footprint.amplitude_um;
-        let required_interval_length_um = footprint
-            .insertion_width_um
-            .max(config.min_segment_length_um);
+        let side_order: &[MeanderSide] = match config.side_policy {
+            AutoMeanderSidePolicy::Left => &[MeanderSide::Left],
+            AutoMeanderSidePolicy::Right => &[MeanderSide::Right],
+            AutoMeanderSidePolicy::Both => &[MeanderSide::Left, MeanderSide::Right],
+        };
         for run in run_order.iter().copied() {
             for &side in side_order {
-                profile.run_side_checks += 1;
-                let free_interval_start = Instant::now();
-                let free_segments = match projected_free_interval_segments(
+                let strip = MeanderStrip {
                     run,
                     side,
-                    actual_depth_um,
-                    config.endpoint_inset_um,
-                    required_interval_length_um,
-                    grid,
-                    &occupancy,
-                    config.clearance_radius_cells,
-                ) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        profile.free_interval_s += free_interval_start.elapsed().as_secs_f64();
-                        rejected_planning_failed += 1;
-                        continue;
-                    }
+                    depth_um: footprint.amplitude_um,
+                    required_interval_length_um: footprint
+                        .insertion_width_um
+                        .max(config.min_segment_length_um),
                 };
-                profile.free_interval_s += free_interval_start.elapsed().as_secs_f64();
-                if free_segments.is_empty() {
-                    first_rejection.get_or_insert_with(|| {
-                        meander_projection_rejection_detail(
-                            run,
-                            side,
-                            actual_depth_um,
-                            config.endpoint_inset_um,
-                            required_interval_length_um,
-                            grid,
-                            &occupancy,
-                            config.clearance_radius_cells,
-                            "projected_strip_blocked_or_too_short",
-                            None,
-                        )
-                    });
-                    rejected_box_blocked += 1;
-                    continue;
-                }
-                candidate_intervals += free_segments.len();
-                for free_segment in free_segments {
-                    let free_length = segment_length_um(free_segment);
-                    if free_length + EPS < footprint.insertion_width_um {
-                        rejected_too_short += 1;
-                        continue;
+                for free_segment in self.free_segments(strip) {
+                    let selected = self.in_free_segment(strip, free_segment, &footprint);
+                    if selected.is_some() {
+                        return selected;
                     }
-                    let segment =
-                        match centered_subsegment(free_segment, footprint.insertion_width_um) {
-                            Ok(v) => v,
-                            Err(_) => {
-                                rejected_too_short += 1;
-                                continue;
-                            }
-                        };
-                    let box_um = match build_meander_box_for_segment(segment, side, actual_depth_um)
-                    {
-                        Ok(v) => v,
-                        Err(_) => {
-                            rejected_planning_failed += 1;
-                            continue;
-                        }
-                    };
-                    profile.box_checks += 1;
-                    let box_check_start = Instant::now();
-                    let rect = match check_meander_box_free_with_occupancy(
-                        box_um,
-                        grid,
-                        &occupancy,
-                        config.clearance_radius_cells,
-                    ) {
-                        Ok(v) => v,
-                        Err(_) => {
-                            profile.box_check_s += box_check_start.elapsed().as_secs_f64();
-                            first_rejection.get_or_insert_with(|| {
-                                meander_projection_rejection_detail(
-                                    run,
-                                    side,
-                                    actual_depth_um,
-                                    config.endpoint_inset_um,
-                                    required_interval_length_um,
-                                    grid,
-                                    &occupancy,
-                                    config.clearance_radius_cells,
-                                    "candidate_box_blocked",
-                                    None,
-                                )
-                            });
-                            rejected_box_blocked += 1;
-                            continue;
-                        }
-                    };
-                    profile.box_check_s += box_check_start.elapsed().as_secs_f64();
-                    let plan_cfg = AnalyticMeanderConfig {
-                        requested_extra_length_um: config.requested_extra_length_um,
-                        min_bend_radius_um: config.min_bend_radius_um,
-                        min_straight_um: config.min_straight_um,
-                        max_bumps: config.max_bumps,
-                        max_meander_height_um: actual_depth_um,
-                        side,
-                        mode: config.mode,
-                    };
-                    profile.analytic_plan_calls += 1;
-                    let analytic_plan_start = Instant::now();
-                    let plan = match plan_analytic_meander(segment, box_um, &plan_cfg) {
-                        Ok(v) => v,
-                        Err(err) => {
-                            profile.analytic_plan_s += analytic_plan_start.elapsed().as_secs_f64();
-                            first_rejection.get_or_insert_with(|| {
-                                meander_projection_rejection_detail(
-                                    run,
-                                    side,
-                                    actual_depth_um,
-                                    config.endpoint_inset_um,
-                                    required_interval_length_um,
-                                    grid,
-                                    &occupancy,
-                                    config.clearance_radius_cells,
-                                    "analytic_planning_failed",
-                                    Some(format!("{err:?}")),
-                                )
-                            });
-                            rejected_planning_failed += 1;
-                            continue;
-                        }
-                    };
-                    profile.analytic_plan_s += analytic_plan_start.elapsed().as_secs_f64();
-                    if (plan.inserted_extra_length_um - config.requested_extra_length_um).abs()
-                        > 1.0e-6
-                    {
-                        rejected_exact_length_mismatch += 1;
-                        continue;
-                    }
-                    let replacement_check_start = Instant::now();
-                    let replacement_clearance_radius_cells =
-                        replacement_box_clearance_radius_cells(grid, config.clearance_radius_cells);
-                    let replacement_free = check_meander_box_free_with_occupancy(
-                        box_um,
-                        grid,
-                        &occupancy,
-                        replacement_clearance_radius_cells,
-                    )
-                    .is_ok();
-                    profile.replacement_check_s += replacement_check_start.elapsed().as_secs_f64();
-                    if !replacement_free {
-                        first_rejection.get_or_insert_with(|| {
-                            meander_projection_rejection_detail(
-                                run,
-                                side,
-                                actual_depth_um,
-                                config.endpoint_inset_um,
-                                required_interval_length_um,
-                                grid,
-                                &occupancy,
-                                config.clearance_radius_cells,
-                                "replacement_box_blocked",
-                                None,
-                            )
-                        });
-                        rejected_box_blocked += 1;
-                        continue;
-                    }
-                    selected_run = Some(run);
-                    selected_segment = Some(segment);
-                    selected = Some((box_um, rect, plan, actual_depth_um));
-                    break 'outer;
                 }
             }
         }
+        None
     }
 
-    let no_auto_err = || GeometryError::NoAutoMeanderCandidate {
-        candidate_runs: runs.len(),
-        candidate_intervals,
-        rejected_box_blocked,
-        rejected_planning_failed,
-        rejected_exact_length_mismatch,
-        rejected_too_short,
-        first_rejection: first_rejection.clone().map(Box::new),
-    };
-    let (selected_box, selected_grid_rect, plan, selected_box_depth_um) =
-        selected.ok_or_else(no_auto_err)?;
-    let run = selected_run.ok_or_else(no_auto_err)?;
-    let segment = selected_segment.ok_or_else(no_auto_err)?;
-    let replacement_centerline = build_run_replacement_centerline(run, &plan.centerline);
-    profile.total_s = total_start.elapsed().as_secs_f64();
-    Ok(AutoRouteAnalyticMeanderPlan {
-        selected_segment_index: run.start_index,
-        selected_run_start_index: run.start_index,
-        selected_run_end_index: run.end_index,
-        selected_segment: segment,
-        replacement_centerline,
-        selected_run_length_um: run.length_um,
-        selected_box_depth_um,
-        selected_interval_length_um: distance(
-            (segment.start.x_um, segment.start.y_um),
-            (segment.end.x_um, segment.end.y_um),
-        ),
-        candidate_runs: runs.len(),
-        candidate_intervals,
-        rejected_box_blocked,
-        rejected_planning_failed,
-        rejected_exact_length_mismatch,
-        rejected_too_short,
-        selected_box,
-        selected_grid_rect,
-        plan,
-        profile,
-    })
+    /// The free stretches of run beside which the strip's box may lie;
+    /// none when the projection fails or the strip is blocked.
+    fn free_segments(&mut self, strip: MeanderStrip) -> Vec<StraightSegment> {
+        self.profile.run_side_checks += 1;
+        let free_interval_start = Instant::now();
+        let free_segments = projected_free_interval_segments(
+            strip.run,
+            strip.side,
+            strip.depth_um,
+            self.config.endpoint_inset_um,
+            strip.required_interval_length_um,
+            self.grid,
+            &self.occupancy,
+            self.config.clearance_radius_cells,
+        );
+        self.profile.free_interval_s += free_interval_start.elapsed().as_secs_f64();
+        let Ok(free_segments) = free_segments else {
+            self.rejected_planning_failed += 1;
+            return Vec::new();
+        };
+        if free_segments.is_empty() {
+            self.note_rejection(strip, "projected_strip_blocked_or_too_short", None);
+            self.rejected_box_blocked += 1;
+        }
+        self.candidate_intervals += free_segments.len();
+        free_segments
+    }
+
+    /// The meander centred in a free stretch, when its box is free, the
+    /// analytic plan has the requested length and the replacement fits.
+    fn in_free_segment(
+        &mut self,
+        strip: MeanderStrip,
+        free_segment: StraightSegment,
+        footprint: &AnalyticMeanderFootprint,
+    ) -> Option<SelectedMeander> {
+        let config = self.config;
+        let free_length = segment_length_um(free_segment);
+        if free_length + EPS < footprint.insertion_width_um {
+            self.rejected_too_short += 1;
+            return None;
+        }
+        let Ok(segment) = centered_subsegment(free_segment, footprint.insertion_width_um) else {
+            self.rejected_too_short += 1;
+            return None;
+        };
+        let Ok(box_um) = build_meander_box_for_segment(segment, strip.side, strip.depth_um) else {
+            self.rejected_planning_failed += 1;
+            return None;
+        };
+        self.profile.box_checks += 1;
+        let box_check_start = Instant::now();
+        let rect = check_meander_box_free_with_occupancy(
+            box_um,
+            self.grid,
+            &self.occupancy,
+            config.clearance_radius_cells,
+        );
+        self.profile.box_check_s += box_check_start.elapsed().as_secs_f64();
+        let Ok(grid_rect) = rect else {
+            self.note_rejection(strip, "candidate_box_blocked", None);
+            self.rejected_box_blocked += 1;
+            return None;
+        };
+        let plan_cfg = AnalyticMeanderConfig {
+            requested_extra_length_um: config.requested_extra_length_um,
+            min_bend_radius_um: config.min_bend_radius_um,
+            min_straight_um: config.min_straight_um,
+            max_bumps: config.max_bumps,
+            max_meander_height_um: strip.depth_um,
+            side: strip.side,
+            mode: config.mode,
+        };
+        self.profile.analytic_plan_calls += 1;
+        let analytic_plan_start = Instant::now();
+        let plan = plan_analytic_meander(segment, box_um, &plan_cfg);
+        self.profile.analytic_plan_s += analytic_plan_start.elapsed().as_secs_f64();
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(err) => {
+                self.note_rejection(strip, "analytic_planning_failed", Some(format!("{err:?}")));
+                self.rejected_planning_failed += 1;
+                return None;
+            }
+        };
+        if (plan.inserted_extra_length_um - config.requested_extra_length_um).abs() > 1.0e-6 {
+            self.rejected_exact_length_mismatch += 1;
+            return None;
+        }
+        let replacement_check_start = Instant::now();
+        let replacement_clearance_radius_cells =
+            replacement_box_clearance_radius_cells(self.grid, config.clearance_radius_cells);
+        let replacement_free = check_meander_box_free_with_occupancy(
+            box_um,
+            self.grid,
+            &self.occupancy,
+            replacement_clearance_radius_cells,
+        )
+        .is_ok();
+        self.profile.replacement_check_s += replacement_check_start.elapsed().as_secs_f64();
+        if !replacement_free {
+            self.note_rejection(strip, "replacement_box_blocked", None);
+            self.rejected_box_blocked += 1;
+            return None;
+        }
+        Some(SelectedMeander {
+            run: strip.run,
+            segment,
+            box_um,
+            grid_rect,
+            plan,
+            depth_um: strip.depth_um,
+        })
+    }
 }
 
 pub(crate) fn extract_axis_aligned_straight_runs(
