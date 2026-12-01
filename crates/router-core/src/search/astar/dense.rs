@@ -268,6 +268,270 @@ pub(crate) fn intersect_bounds_rect(bounds: RoutingBounds, rect: GridRect) -> Op
     })
 }
 
+/// The cells of a window while its dense grid is built.
+struct WindowRaster {
+    bounds: RoutingBounds,
+    width: i32,
+    height: i32,
+    width_usize: usize,
+    blocked_cells: Vec<u8>,
+    blocked_bits: DenseBitset,
+    blocked_count: usize,
+}
+
+type PrefixSums = (Vec<u32>, Option<Vec<u64>>, Option<Vec<u64>>);
+
+impl WindowRaster {
+    /// An unblocked window; `None` for an empty window or one over the cap.
+    fn new(bounds: RoutingBounds, max_dense_obstacle_cells: usize) -> Option<Self> {
+        let width = bounds.max_x.checked_sub(bounds.min_x)?.checked_add(1)?;
+        let height = bounds.max_y.checked_sub(bounds.min_y)?.checked_add(1)?;
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let width_usize = usize::try_from(width).ok()?;
+        let height_usize = usize::try_from(height).ok()?;
+        let cell_count = width_usize.checked_mul(height_usize)?;
+        if cell_count > max_dense_obstacle_cells {
+            return None;
+        }
+        Some(Self {
+            bounds,
+            width,
+            height,
+            width_usize,
+            blocked_cells: vec![0u8; cell_count],
+            blocked_bits: DenseBitset::new(cell_count)?,
+            blocked_count: 0,
+        })
+    }
+
+    #[inline]
+    fn local_idx(&self, x: i32, y: i32) -> Option<usize> {
+        let local_x = x.checked_sub(self.bounds.min_x)?;
+        let local_y = y.checked_sub(self.bounds.min_y)?;
+        if local_x < 0 || local_x >= self.width || local_y < 0 || local_y >= self.height {
+            return None;
+        }
+        usize::try_from(local_y)
+            .ok()?
+            .checked_mul(self.width_usize)?
+            .checked_add(usize::try_from(local_x).ok()?)
+    }
+
+    #[inline]
+    fn mark_blocked(&mut self, idx: usize) -> Option<()> {
+        if self.blocked_cells[idx] == 0 {
+            self.blocked_cells[idx] = 1;
+            self.blocked_bits.set(idx)?;
+            self.blocked_count += 1;
+        }
+        Some(())
+    }
+
+    /// Static blockage: one pass over the window. The map's flags plane
+    /// carries explicit static cells and rasterised static rectangles
+    /// alike, so this marks exactly the cells the rectangle walk plus the
+    /// static-key walk used to mark.
+    fn mark_static(
+        &mut self,
+        obstacle_map: &ObstacleMap,
+        opened_cells: Option<&FxHashSet<CellKey>>,
+        window_in_map: Option<GridRect>,
+    ) -> Option<()> {
+        let opened_contains = |x: i32, y: i32| -> bool {
+            opened_cells
+                .map(|cells| cells.contains(&pack_xy(x, y)))
+                .unwrap_or(false)
+        };
+        if let Some(rect) = window_in_map {
+            for y in rect.y_min..=rect.y_max {
+                for x in rect.x_min..=rect.x_max {
+                    if !obstacle_map.is_static_blocked(x, y) || opened_contains(x, y) {
+                        continue;
+                    }
+                    let idx = self.local_idx(x, y)?;
+                    self.mark_blocked(idx)?;
+                }
+            }
+        }
+        // A window that leaves the map (tests only; production windows are
+        // clamped to it) still sees the static rectangles that reach past the
+        // map edge, which the plane cannot carry.
+        if window_in_map != Some(bounds_rect(self.bounds)) {
+            for rect in obstacle_map.static_rects() {
+                let Some(rect) = intersect_bounds_rect(self.bounds, *rect) else {
+                    continue;
+                };
+                for y in rect.y_min..=rect.y_max {
+                    for x in rect.x_min..=rect.x_max {
+                        if obstacle_map.in_bounds(x, y) || opened_contains(x, y) {
+                            continue;
+                        }
+                        let idx = self.local_idx(x, y)?;
+                        self.mark_blocked(idx)?;
+                    }
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Dynamic blockage: every cell within `radius_cells` of a dynamic cell,
+    /// except the exempt cells that hold no dynamic core.
+    fn mark_dynamic(
+        &mut self,
+        obstacle_map: &ObstacleMap,
+        window_in_map: Option<GridRect>,
+        radius_cells: i32,
+        clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
+    ) -> Option<()> {
+        let clearance_exempt_contains = |x: i32, y: i32| -> bool {
+            clearance_exempt_cells
+                .map(|cells| cells.contains(&pack_xy(x, y)))
+                .unwrap_or(false)
+                && !obstacle_map.is_dynamic_core_blocked(x, y)
+        };
+        // Only dynamic cells within the expansion radius of the window can
+        // mark a window cell, so scan that band of the map and nothing else.
+        let Some(scan) = window_in_map.map(|rect| GridRect {
+            x_min: rect.x_min.saturating_sub(radius_cells).max(0),
+            y_min: rect.y_min.saturating_sub(radius_cells).max(0),
+            x_max: rect
+                .x_max
+                .saturating_add(radius_cells)
+                .min(obstacle_map.width() - 1),
+            y_max: rect
+                .y_max
+                .saturating_add(radius_cells)
+                .min(obstacle_map.height() - 1),
+        }) else {
+            return Some(());
+        };
+        for y in scan.y_min..=scan.y_max {
+            for x in scan.x_min..=scan.x_max {
+                if !obstacle_map.is_dynamic_blocked(x, y) {
+                    continue;
+                }
+                for dx in -radius_cells..=radius_cells {
+                    for dy in -radius_cells..=radius_cells {
+                        let Some(nx) = x.checked_add(dx) else {
+                            continue;
+                        };
+                        let Some(ny) = y.checked_add(dy) else {
+                            continue;
+                        };
+                        if clearance_exempt_contains(nx, ny) {
+                            continue;
+                        }
+                        let Some(idx) = self.local_idx(nx, ny) else {
+                            continue;
+                        };
+                        self.mark_blocked(idx)?;
+                    }
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// A cost of the map per window cell; all zero when the map has none.
+    fn cost_plane(
+        &self,
+        window_in_map: Option<GridRect>,
+        map_has_costs: bool,
+        cost_at: impl Fn(i32, i32) -> u32,
+    ) -> Vec<u32> {
+        let mut plane = vec![0u32; self.blocked_cells.len()];
+        if !map_has_costs {
+            return plane;
+        }
+        if let Some(rect) = window_in_map {
+            for y in rect.y_min..=rect.y_max {
+                for x in rect.x_min..=rect.x_max {
+                    let cost = cost_at(x, y);
+                    if cost == 0 {
+                        continue;
+                    }
+                    let Some(idx) = self.local_idx(x, y) else {
+                        continue;
+                    };
+                    plane[idx] = cost;
+                }
+            }
+        }
+        plane
+    }
+
+    /// The two-dimensional prefix sums of the blocked cells and of the
+    /// cost planes that are given, in one pass.
+    fn prefix_sums(
+        &self,
+        history: Option<&[u32]>,
+        congestion: Option<&[u32]>,
+    ) -> Option<PrefixSums> {
+        let (width, height, width_usize) = (self.width, self.height, self.width_usize);
+        let stride = usize::try_from(width).ok()?.checked_add(1)?;
+        let mut blocked_prefix =
+            vec![0u32; stride.checked_mul(usize::try_from(height).ok()?.checked_add(1)?)?];
+        let mut history_prefix = if history.is_some() {
+            Some(vec![
+                0u64;
+                stride.checked_mul(
+                    usize::try_from(height).ok()?.checked_add(1)?
+                )?
+            ])
+        } else {
+            None
+        };
+        let mut congestion_prefix = if congestion.is_some() {
+            Some(vec![
+                0u64;
+                stride.checked_mul(
+                    usize::try_from(height).ok()?.checked_add(1)?
+                )?
+            ])
+        } else {
+            None
+        };
+        for local_y in 0..height {
+            let mut row_sum = 0u32;
+            let mut history_row_sum = 0u64;
+            let mut congestion_row_sum = 0u64;
+            let y_base = usize::try_from(local_y).ok()?;
+            let src_base = y_base.checked_mul(width_usize)?;
+            let prefix_row = (y_base + 1).checked_mul(stride)?;
+            let prefix_above = y_base.checked_mul(stride)?;
+            for local_x in 0..width {
+                let x_idx = usize::try_from(local_x).ok()?;
+                let blocked_idx = src_base.checked_add(x_idx)?;
+                row_sum = row_sum.saturating_add(u32::from(self.blocked_cells[blocked_idx]));
+                if let Some(history) = history {
+                    history_row_sum =
+                        history_row_sum.saturating_add(u64::from(history[blocked_idx]));
+                }
+                if let Some(congestion) = congestion {
+                    congestion_row_sum =
+                        congestion_row_sum.saturating_add(u64::from(congestion[blocked_idx]));
+                }
+                let prefix_idx = prefix_row.checked_add(x_idx + 1)?;
+                let above = blocked_prefix[prefix_above + x_idx + 1];
+                blocked_prefix[prefix_idx] = above.saturating_add(row_sum);
+                if let Some(history_prefix) = history_prefix.as_mut() {
+                    let history_above = history_prefix[prefix_above + x_idx + 1];
+                    history_prefix[prefix_idx] = history_above.saturating_add(history_row_sum);
+                }
+                if let Some(congestion_prefix) = congestion_prefix.as_mut() {
+                    let congestion_above = congestion_prefix[prefix_above + x_idx + 1];
+                    congestion_prefix[prefix_idx] =
+                        congestion_above.saturating_add(congestion_row_sum);
+                }
+            }
+        }
+        Some((blocked_prefix, history_prefix, congestion_prefix))
+    }
+}
+
 impl DenseRoutingGrid {
     /// Test-only convenience over `from_obstacle_map_with_dynamic_expansion`
     /// with no dynamic expansion; production always goes through the kernel.
@@ -306,74 +570,7 @@ impl DenseRoutingGrid {
         dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
     ) -> Option<Self> {
         let start = Instant::now();
-        let width = bounds.max_x.checked_sub(bounds.min_x)?.checked_add(1)?;
-        let height = bounds.max_y.checked_sub(bounds.min_y)?.checked_add(1)?;
-        if width <= 0 || height <= 0 {
-            return None;
-        }
-
-        let width_usize = usize::try_from(width).ok()?;
-        let height_usize = usize::try_from(height).ok()?;
-        let cell_count = width_usize.checked_mul(height_usize)?;
-        if cell_count > max_dense_obstacle_cells {
-            return None;
-        }
-
-        let mut blocked_cells = vec![0u8; cell_count];
-        let mut blocked_bits = DenseBitset::new(cell_count)?;
-        let mut history = if build_history {
-            Some(vec![0u32; cell_count])
-        } else {
-            None
-        };
-        let mut congestion = if build_congestion {
-            Some(vec![0u32; cell_count])
-        } else {
-            None
-        };
-        let mut blocked_count = 0usize;
-
-        let local_idx = |x: i32, y: i32| -> Option<usize> {
-            let local_x = x.checked_sub(bounds.min_x)?;
-            let local_y = y.checked_sub(bounds.min_y)?;
-            if local_x < 0 || local_x >= width || local_y < 0 || local_y >= height {
-                return None;
-            }
-            usize::try_from(local_y)
-                .ok()?
-                .checked_mul(width_usize)?
-                .checked_add(usize::try_from(local_x).ok()?)
-        };
-
-        let opened_contains = |x: i32, y: i32| -> bool {
-            opened_cells
-                .map(|cells| cells.contains(&pack_xy(x, y)))
-                .unwrap_or(false)
-        };
-        let dynamic_clearance_exempt_contains = |x: i32, y: i32| -> bool {
-            dynamic_clearance_exempt_cells
-                .map(|cells| cells.contains(&pack_xy(x, y)))
-                .unwrap_or(false)
-                && !obstacle_map.is_dynamic_core_blocked(x, y)
-        };
-
-        let mark_blocked = |idx: usize,
-                            blocked_cells: &mut [u8],
-                            blocked_bits: &mut DenseBitset,
-                            blocked_count: &mut usize|
-         -> Option<()> {
-            if blocked_cells[idx] == 0 {
-                blocked_cells[idx] = 1;
-                blocked_bits.set(idx)?;
-                *blocked_count += 1;
-            }
-            Some(())
-        };
-
-        // Static blockage: one pass over the window. The map's flags plane
-        // carries explicit static cells and rasterised static rectangles
-        // alike, so this marks exactly the cells the rectangle walk plus the
-        // static-key walk used to mark.
+        let mut raster = WindowRaster::new(bounds, max_dense_obstacle_cells)?;
         let map_rect = GridRect {
             x_min: 0,
             y_min: 0,
@@ -381,210 +578,41 @@ impl DenseRoutingGrid {
             y_max: obstacle_map.height() - 1,
         };
         let window_in_map = intersect_bounds_rect(bounds, map_rect);
-        if let Some(rect) = window_in_map {
-            for y in rect.y_min..=rect.y_max {
-                for x in rect.x_min..=rect.x_max {
-                    if !obstacle_map.is_static_blocked(x, y) || opened_contains(x, y) {
-                        continue;
-                    }
-                    let idx = local_idx(x, y)?;
-                    mark_blocked(
-                        idx,
-                        &mut blocked_cells,
-                        &mut blocked_bits,
-                        &mut blocked_count,
-                    )?;
-                }
-            }
-        }
-        // A window that leaves the map (tests only; production windows are
-        // clamped to it) still sees the static rectangles that reach past the
-        // map edge, which the plane cannot carry.
-        if window_in_map != Some(bounds_rect(bounds)) {
-            for rect in obstacle_map.static_rects() {
-                let Some(rect) = intersect_bounds_rect(bounds, *rect) else {
-                    continue;
-                };
-                for y in rect.y_min..=rect.y_max {
-                    for x in rect.x_min..=rect.x_max {
-                        if obstacle_map.in_bounds(x, y) || opened_contains(x, y) {
-                            continue;
-                        }
-                        let idx = local_idx(x, y)?;
-                        mark_blocked(
-                            idx,
-                            &mut blocked_cells,
-                            &mut blocked_bits,
-                            &mut blocked_count,
-                        )?;
-                    }
-                }
-            }
-        }
-
+        raster.mark_static(obstacle_map, opened_cells, window_in_map)?;
         if !ignore_dynamic_obstacles {
-            let dynamic_expansion_radius_cells = dynamic_expansion_radius_cells.max(0);
-            // Only dynamic cells within the expansion radius of the window can
-            // mark a window cell, so scan that band of the map and nothing else.
-            let scan = window_in_map.map(|rect| GridRect {
-                x_min: rect
-                    .x_min
-                    .saturating_sub(dynamic_expansion_radius_cells)
-                    .max(0),
-                y_min: rect
-                    .y_min
-                    .saturating_sub(dynamic_expansion_radius_cells)
-                    .max(0),
-                x_max: rect
-                    .x_max
-                    .saturating_add(dynamic_expansion_radius_cells)
-                    .min(obstacle_map.width() - 1),
-                y_max: rect
-                    .y_max
-                    .saturating_add(dynamic_expansion_radius_cells)
-                    .min(obstacle_map.height() - 1),
-            });
-            if let Some(scan) = scan {
-                for y in scan.y_min..=scan.y_max {
-                    for x in scan.x_min..=scan.x_max {
-                        if !obstacle_map.is_dynamic_blocked(x, y) {
-                            continue;
-                        }
-                        for dx in -dynamic_expansion_radius_cells..=dynamic_expansion_radius_cells {
-                            for dy in
-                                -dynamic_expansion_radius_cells..=dynamic_expansion_radius_cells
-                            {
-                                let Some(nx) = x.checked_add(dx) else {
-                                    continue;
-                                };
-                                let Some(ny) = y.checked_add(dy) else {
-                                    continue;
-                                };
-                                if dynamic_clearance_exempt_contains(nx, ny) {
-                                    continue;
-                                }
-                                let Some(idx) = local_idx(nx, ny) else {
-                                    continue;
-                                };
-                                mark_blocked(
-                                    idx,
-                                    &mut blocked_cells,
-                                    &mut blocked_bits,
-                                    &mut blocked_count,
-                                )?;
-                            }
-                        }
-                    }
-                }
-            }
+            raster.mark_dynamic(
+                obstacle_map,
+                window_in_map,
+                dynamic_expansion_radius_cells.max(0),
+                dynamic_clearance_exempt_cells,
+            )?;
         }
-
-        if let Some(history) = history.as_mut() {
-            if obstacle_map.has_history_costs() {
-                if let Some(rect) = window_in_map {
-                    for y in rect.y_min..=rect.y_max {
-                        for x in rect.x_min..=rect.x_max {
-                            let cost = obstacle_map.get_history_cost(x, y);
-                            if cost == 0 {
-                                continue;
-                            }
-                            let Some(idx) = local_idx(x, y) else {
-                                continue;
-                            };
-                            history[idx] = cost;
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(congestion) = congestion.as_mut() {
-            if obstacle_map.has_congestion_costs() {
-                if let Some(rect) = window_in_map {
-                    for y in rect.y_min..=rect.y_max {
-                        for x in rect.x_min..=rect.x_max {
-                            let cost = obstacle_map.get_congestion_cost(x, y);
-                            if cost == 0 {
-                                continue;
-                            }
-                            let Some(idx) = local_idx(x, y) else {
-                                continue;
-                            };
-                            congestion[idx] = cost;
-                        }
-                    }
-                }
-            }
-        }
-
-        let stride = usize::try_from(width).ok()?.checked_add(1)?;
-        let mut blocked_prefix =
-            vec![0u32; stride.checked_mul(usize::try_from(height).ok()?.checked_add(1)?)?];
-        let mut history_prefix = if build_history {
-            Some(vec![
-                0u64;
-                stride.checked_mul(
-                    usize::try_from(height).ok()?.checked_add(1)?
-                )?
-            ])
-        } else {
-            None
-        };
-        let mut congestion_prefix = if build_congestion {
-            Some(vec![
-                0u64;
-                stride.checked_mul(
-                    usize::try_from(height).ok()?.checked_add(1)?
-                )?
-            ])
-        } else {
-            None
-        };
-        for local_y in 0..height {
-            let mut row_sum = 0u32;
-            let mut history_row_sum = 0u64;
-            let mut congestion_row_sum = 0u64;
-            let y_base = usize::try_from(local_y).ok()?;
-            let src_base = y_base.checked_mul(width_usize)?;
-            let prefix_row = (y_base + 1).checked_mul(stride)?;
-            let prefix_above = y_base.checked_mul(stride)?;
-            for local_x in 0..width {
-                let x_idx = usize::try_from(local_x).ok()?;
-                let blocked_idx = src_base.checked_add(x_idx)?;
-                row_sum = row_sum.saturating_add(u32::from(blocked_cells[blocked_idx]));
-                if let Some(history) = history.as_ref() {
-                    history_row_sum =
-                        history_row_sum.saturating_add(u64::from(history[blocked_idx]));
-                }
-                if let Some(congestion) = congestion.as_ref() {
-                    congestion_row_sum =
-                        congestion_row_sum.saturating_add(u64::from(congestion[blocked_idx]));
-                }
-                let prefix_idx = prefix_row.checked_add(x_idx + 1)?;
-                let above = blocked_prefix[prefix_above + x_idx + 1];
-                blocked_prefix[prefix_idx] = above.saturating_add(row_sum);
-                if let Some(history_prefix) = history_prefix.as_mut() {
-                    let history_above = history_prefix[prefix_above + x_idx + 1];
-                    history_prefix[prefix_idx] = history_above.saturating_add(history_row_sum);
-                }
-                if let Some(congestion_prefix) = congestion_prefix.as_mut() {
-                    let congestion_above = congestion_prefix[prefix_above + x_idx + 1];
-                    congestion_prefix[prefix_idx] =
-                        congestion_above.saturating_add(congestion_row_sum);
-                }
-            }
-        }
+        let history = build_history.then(|| {
+            raster.cost_plane(window_in_map, obstacle_map.has_history_costs(), |x, y| {
+                obstacle_map.get_history_cost(x, y)
+            })
+        });
+        let congestion = build_congestion.then(|| {
+            raster.cost_plane(
+                window_in_map,
+                obstacle_map.has_congestion_costs(),
+                |x, y| obstacle_map.get_congestion_cost(x, y),
+            )
+        });
+        let (blocked_prefix, history_prefix, congestion_prefix) =
+            raster.prefix_sums(history.as_deref(), congestion.as_deref())?;
 
         Some(Self {
             bounds,
-            width,
-            height,
-            blocked_bits,
+            width: raster.width,
+            height: raster.height,
+            blocked_bits: raster.blocked_bits,
             blocked_prefix: Some(blocked_prefix),
             history,
             history_prefix,
             congestion,
             congestion_prefix,
-            blocked_count,
+            blocked_count: raster.blocked_count,
             build_time_us: start.elapsed().as_micros(),
         })
     }

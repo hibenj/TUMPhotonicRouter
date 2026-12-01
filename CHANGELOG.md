@@ -701,6 +701,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     `try_route_with_collision_crossings` (253 lines) hands its partners,
     its two trace blocks and its validation to a function each
     (`rust_too_many_lines` 8 to 6).
+  - `search/astar/dense.rs`: `from_obstacle_map_with_dynamic_expansion`
+    builds its window in a `WindowRaster` with a method per pass (static
+    cells, dynamic cells with their halo, a cost plane, the prefix sums);
+    the history and the congestion plane come from one function. The
+    prefix sums stay one pass over the window (`rust_too_many_lines` 6 to
+    5).
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
