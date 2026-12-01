@@ -747,6 +747,19 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   determinism pin that repeated the present case are removed with the
   three comparison helpers only they used; the pinned Rust test count
   falls with them, 515 to 513 (`tests/baselines/test_baseline.txt`).
+- A committed net has one centerline entry: `Router::committed_centerlines`
+  holds the grid waypoints and the realized centerline of a net together
+  (`CommittedCenterline`), in place of the two maps
+  `committed_center_routes` and `committed_realized_center_routes`. A
+  partner with grid waypoints and no realized centerline can no longer be
+  written down, so the three places that fell back to the grid waypoints
+  as a centerline are gone (inventory item
+  `crossing.partner_realized_or_grid`). `remember_corrected_realized_centerline`
+  returns an error for a net that is not committed; before it stored a
+  centerline without a route. A probe at that spot did not fire in the
+  30 cells, the 13 PLM cells or the Python tests. The routed records, the
+  meander plans and both gates are unchanged (`rust_missing_docs` 794 to
+  793).
 - The router is checked with the newest packages its bounds allow
   (2026-12-01): gdsfactory 9.51.0, kfactory 3.0.4 (from 2.5.3, a major
   version), klayout 0.30.14, numpy 2.5.5, scipy 1.18.1, shapely 2.2.0,

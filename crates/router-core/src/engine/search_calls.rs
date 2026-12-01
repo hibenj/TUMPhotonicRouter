@@ -518,11 +518,11 @@ impl Router {
         partner_ids
             .iter()
             .filter_map(|partner_id| {
-                self.committed_center_routes
+                self.committed_centerlines
                     .get(partner_id)
-                    .map(|waypoints| CrossingSearchPartner {
+                    .map(|partner| CrossingSearchPartner {
                         net_id: *partner_id,
-                        waypoints: waypoints.clone(),
+                        waypoints: partner.grid_waypoints.clone(),
                         target_terminal_bump_guard: self
                             .committed_target_terminal_bump_guards
                             .get(partner_id)
@@ -547,10 +547,10 @@ impl Router {
     ) {
         let mut lookup_ids: Vec<u64> = partner_ids.iter().copied().collect();
         lookup_ids.sort_unstable();
-        let mut center_route_ids: Vec<u64> = self.committed_center_routes.keys().copied().collect();
+        let mut center_route_ids: Vec<u64> = self.committed_centerlines.keys().copied().collect();
         center_route_ids.sort_unstable();
         eprintln!(
-            "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_center_routes={:?} net_route_entries={}",
+            "collision-crossing start net={} partners={:?} block_radius={} half_size={} lookup_partner_ids={:?} committed_centerlines={:?} net_route_entries={}",
             net_id,
             crossing_search
                 .partners

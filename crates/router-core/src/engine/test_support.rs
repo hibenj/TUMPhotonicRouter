@@ -279,19 +279,46 @@ pub(crate) fn missing_crossing_event_fixture_router() -> Router {
     router
 }
 
+/// Installs a committed centerline of `net_id` without a search or a
+/// commit: its grid waypoints and its realized centerline.
+pub(crate) fn commit_centerline(
+    router: &mut Router,
+    net_id: u64,
+    grid_waypoints: Vec<(i32, i32)>,
+    realized_um: Vec<(f64, f64)>,
+) {
+    router.committed_centerlines.insert(
+        net_id,
+        CommittedCenterline {
+            grid_waypoints,
+            realized_um,
+        },
+    );
+}
+
+/// Like `commit_centerline`, with the grid waypoints as the realized
+/// centerline.
+pub(crate) fn commit_grid_centerline(
+    router: &mut Router,
+    net_id: u64,
+    grid_waypoints: Vec<(i32, i32)>,
+) {
+    let realized_um = router.grid_waypoints_to_centerline(&grid_waypoints);
+    commit_centerline(router, net_id, grid_waypoints, realized_um);
+}
+
 /// A 45-degree committed partner (net 1) from (10, 10) to (50, 50) um,
-/// installed directly into `committed_center_routes` (grid waypoints)
-/// and `committed_realized_center_routes` (the um centerline) the way
-/// the brief specifies -- no search, no commit machinery. With
+/// installed directly as a committed centerline (grid waypoints and the
+/// um centerline) -- no search, no commit machinery. With
 /// `grid_size_um = 1.0` the grid cells are numerically identical to the
 /// um coordinates.
 pub(crate) fn install_diagonal_partner(router: &mut Router, net_id: u64) {
-    router
-        .committed_center_routes
-        .insert(net_id, vec![(10, 10), (50, 50)]);
-    router
-        .committed_realized_center_routes
-        .insert(net_id, vec![(10.0, 10.0), (50.0, 50.0)]);
+    commit_centerline(
+        router,
+        net_id,
+        vec![(10, 10), (50, 50)],
+        vec![(10.0, 10.0), (50.0, 50.0)],
+    );
 }
 
 /// The 135-degree centerline from (10, 50) to (50, 10) um that crosses

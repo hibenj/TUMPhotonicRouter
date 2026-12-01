@@ -128,8 +128,7 @@ impl Router {
         self.remove_crossing_events_for_net(net_id);
         let removed = self.obstacle_map.ripup_route(net_id);
         if removed {
-            self.committed_center_routes.remove(&net_id);
-            self.committed_realized_center_routes.remove(&net_id);
+            self.committed_centerlines.remove(&net_id);
             self.committed_target_terminal_bump_guards.remove(&net_id);
             self.committed_opened_cell_keys.remove(&net_id);
             self.invalidate_meander_base_prefix();

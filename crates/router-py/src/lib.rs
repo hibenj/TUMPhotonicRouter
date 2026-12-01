@@ -734,7 +734,8 @@ impl PyPhotonicRouter {
                     // physically overlapping (multiportmmi_8x8 n_13/n_14 at
                     // heuristic weight 1.0, 0.44 um apart after correction).
                     self.inner
-                        .remember_corrected_realized_centerline(net_id, &correction.centerline);
+                        .remember_corrected_realized_centerline(net_id, &correction.centerline)
+                        .map_err(PyValueError::new_err)?;
                     let total_length_um = centerline_length_um_rs(&correction.centerline)
                         .map_err(|err| PyValueError::new_err(err.to_string()))?;
                     entry.set_item("error", py.None())?;
