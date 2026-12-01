@@ -236,38 +236,14 @@ def _append_topology(
             )
 
 
-def electrical_debug_svg(
-    result: ElectricalRoutingResult,
-    *,
-    max_cell_px: int = 8,
-) -> str:
-    """The SVG text of a run: obstacles, terminal openings, bus and routes."""
-    obstacle_map = result.obstacle_map
-    terminal_groups = result.terminal_groups
+def _append_routing_layers(parts: list[str], result: ElectricalRoutingResult) -> None:
+    """The pad plan, the common bus with its escape, and the pad wires or their topology."""
+    grid = result.obstacle_map.grid
+    pad_plan = result.pad_plan
     common_bus = result.common_bus
     common_bus_escape = result.common_bus_escape
-    individual_topology = result.individual_topology
     detailed_bundle_routes = result.detailed_bundle_routes
-    pad_plan = result.pad_plan
-    grid = obstacle_map.grid
-    if grid.width <= 0 or grid.height <= 0:
-        return '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" />\n'
-
-    cell_px = max(1, min(max_cell_px, 1600 // max(grid.width, grid.height, 1)))
-    width_px = grid.width * cell_px
-    height_px = grid.height * cell_px
-
-    parts: list[str] = [
-        (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" '
-            f'viewBox="0 0 {grid.width} {grid.height}">'
-        ),
-        '<rect width="100%" height="100%" fill="#f7f7f2" />',
-    ]
-
-    _append_cells(parts, grid.height, obstacle_map.blocked_cells, fill="#222222", opacity=0.85)
-    _append_cells(parts, grid.height, obstacle_map.bus.cells, fill="#4f8fd9", opacity=0.9)
-
+    individual_topology = result.individual_topology
     if pad_plan is not None:
         _append_pad_plan(parts, grid, pad_plan)
 
@@ -285,6 +261,12 @@ def electrical_debug_svg(
     elif individual_topology is not None:
         _append_topology(parts, grid.height, individual_topology)
 
+
+def _append_terminal_openings(parts: list[str], result: ElectricalRoutingResult) -> None:
+    """The opened cells of every terminal: green on the bus, red for a pad wire."""
+    obstacle_map = result.obstacle_map
+    grid = obstacle_map.grid
+    common_bus = result.common_bus
     for terminal_id, cells in sorted(obstacle_map.terminal_open_cells.items()):
         fill = "#d93025"
         if common_bus is not None:
@@ -296,6 +278,11 @@ def electrical_debug_svg(
                 fill = "#ea4335"
         _append_cells(parts, grid.height, cells, fill=fill, opacity=0.55)
 
+
+def _append_port_accesses(parts: list[str], result: ElectricalRoutingResult) -> None:
+    """The anchor cell and the centerline of every port access."""
+    obstacle_map = result.obstacle_map
+    grid = obstacle_map.grid
     _append_cells(
         parts,
         grid.height,
@@ -324,6 +311,12 @@ def electrical_debug_svg(
             ),
         )
 
+
+def _append_terminal_labels(parts: list[str], result: ElectricalRoutingResult) -> None:
+    """A label at every terminal: its place in the escape order, else its side."""
+    grid = result.obstacle_map.grid
+    terminal_groups = result.terminal_groups
+    individual_topology = result.individual_topology
     terminal_order_index = (
         {terminal.id: index for index, terminal in enumerate(individual_topology.terminal_order)}
         if individual_topology is not None
@@ -344,6 +337,38 @@ def electrical_debug_svg(
                 f'text-anchor="middle" dominant-baseline="middle" fill="#000">'
                 f"{escape(label)}</text>"
             )
+
+
+def electrical_debug_svg(
+    result: ElectricalRoutingResult,
+    *,
+    max_cell_px: int = 8,
+) -> str:
+    """The SVG text of a run: obstacles, terminal openings, bus and routes."""
+    obstacle_map = result.obstacle_map
+    grid = obstacle_map.grid
+    if grid.width <= 0 or grid.height <= 0:
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" />\n'
+
+    cell_px = max(1, min(max_cell_px, 1600 // max(grid.width, grid.height, 1)))
+    width_px = grid.width * cell_px
+    height_px = grid.height * cell_px
+
+    parts: list[str] = [
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" '
+            f'viewBox="0 0 {grid.width} {grid.height}">'
+        ),
+        '<rect width="100%" height="100%" fill="#f7f7f2" />',
+    ]
+
+    _append_cells(parts, grid.height, obstacle_map.blocked_cells, fill="#222222", opacity=0.85)
+    _append_cells(parts, grid.height, obstacle_map.bus.cells, fill="#4f8fd9", opacity=0.9)
+
+    _append_routing_layers(parts, result)
+    _append_terminal_openings(parts, result)
+    _append_port_accesses(parts, result)
+    _append_terminal_labels(parts, result)
 
     parts.append("</svg>")
     return "\n".join(parts) + "\n"

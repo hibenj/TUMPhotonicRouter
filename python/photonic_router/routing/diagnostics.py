@@ -429,6 +429,76 @@ def route_attempt_diagnostics(
     }
 
 
+def _opened_cells_shown(
+    settings: SessionSettings,
+    state: SessionState,
+    job: RouteJob,
+    opened_cells: list[tuple[int, int]] | None,
+) -> list[tuple[int, int]]:
+    """The cells a route SVG shows as opened: the given ones, else the job's own; for the
+    route a debug run stops after, those of the next job when they can be computed."""
+    if opened_cells is None:
+        try:
+            _, _, _, _, opened_cells = state_openings_for_job(state, job)
+        except (KeyError, TypeError):
+            # a job the run stored no openings for
+            opened_cells = []
+    if settings.debug_stop_after_route_index is not None and int(job.route_index) == int(
+        settings.debug_stop_after_route_index
+    ):
+        next_job = state.run.full_route_jobs_by_route_index.get(
+            int(settings.debug_stop_after_route_index) + 1
+        )
+        if next_job is not None:
+            with contextlib.suppress(Exception):
+                _, _, _, _, opened_cells = states_and_openings(settings, state, next_job)
+    return opened_cells
+
+
+def _with_port_keepout_overlay(
+    svg_text: str, state: SessionState, opened_cells: list[tuple[int, int]]
+) -> str:
+    """The SVG with the port keep-out cells that are not opened marked in red."""
+    red_keepout_cells = state.static_cells.debug_port_keepout_cells - {
+        (int(cell[0]), int(cell[1])) for cell in opened_cells
+    }
+    if red_keepout_cells:
+        overlay = ['<g id="port-keepout-cells">']
+        for gx, gy in sorted(red_keepout_cells):
+            if 0 <= gx < state.kernel.frame.grid_width and 0 <= gy < state.kernel.frame.grid_height:
+                svg_y = state.kernel.frame.grid_height - gy - 1
+                overlay.append(
+                    f'<rect class="port-keepout" x="{gx}" y="{svg_y}" '
+                    'width="1" height="1" fill="#d93025" opacity="0.38" />'
+                )
+        overlay.append("</g>")
+        overlay_text = "".join(overlay)
+        if "</svg>" in svg_text and 'id="port-keepout-cells"' not in svg_text:
+            svg_text = svg_text.replace("</svg>", overlay_text + "</svg>", 1)
+    return svg_text
+
+
+def _with_route_length_label(
+    svg_text: str, state: SessionState, job: RouteJob, route_obj: Any
+) -> str:
+    """The SVG with the net's name and its routed length in um as a label."""
+    # The route's name and routed length (route-overview plan, 2026-10-05;
+    # before meanders: the path-length matching runs after dispatch, the
+    # realized lengths are in the routes overview SVG and the meander report).
+    routed_length_um = float(getattr(route_obj, "total_length_um", 0.0) or 0.0)
+    font_size = max(1.0, float(state.kernel.frame.grid_height) * 0.025)
+    label = (
+        f'<text id="route-length-label" x="{font_size * 0.5:.2f}" y="{font_size * 1.2:.2f}" '
+        f'font-size="{font_size:.2f}" font-family="sans-serif" fill="#111827" '
+        f'paint-order="stroke" stroke="white" stroke-width="{font_size * 0.2:.2f}">'
+        f"{_xml_escape(job.net_name)}: routed {routed_length_um:.1f} um (before meanders)"
+        "</text>"
+    )
+    if "</svg>" in svg_text and 'id="route-length-label"' not in svg_text:
+        svg_text = svg_text.replace("</svg>", label + "</svg>", 1)
+    return svg_text
+
+
 def export_route_svg(
     settings: SessionSettings,
     state: SessionState,
@@ -464,51 +534,9 @@ def export_route_svg(
         )
     else:
         svg_text = state.kernel.router.export_debug_svg(route_obj)
-    if opened_cells is None:
-        try:
-            _, _, _, _, opened_cells = state_openings_for_job(state, job)
-        except (KeyError, TypeError):
-            # a job the run stored no openings for
-            opened_cells = []
-    if settings.debug_stop_after_route_index is not None and int(job.route_index) == int(
-        settings.debug_stop_after_route_index
-    ):
-        next_job = state.run.full_route_jobs_by_route_index.get(
-            int(settings.debug_stop_after_route_index) + 1
-        )
-        if next_job is not None:
-            with contextlib.suppress(Exception):
-                _, _, _, _, opened_cells = states_and_openings(settings, state, next_job)
-    red_keepout_cells = state.static_cells.debug_port_keepout_cells - {
-        (int(cell[0]), int(cell[1])) for cell in opened_cells
-    }
-    if red_keepout_cells:
-        overlay = ['<g id="port-keepout-cells">']
-        for gx, gy in sorted(red_keepout_cells):
-            if 0 <= gx < state.kernel.frame.grid_width and 0 <= gy < state.kernel.frame.grid_height:
-                svg_y = state.kernel.frame.grid_height - gy - 1
-                overlay.append(
-                    f'<rect class="port-keepout" x="{gx}" y="{svg_y}" '
-                    'width="1" height="1" fill="#d93025" opacity="0.38" />'
-                )
-        overlay.append("</g>")
-        overlay_text = "".join(overlay)
-        if "</svg>" in svg_text and 'id="port-keepout-cells"' not in svg_text:
-            svg_text = svg_text.replace("</svg>", overlay_text + "</svg>", 1)
-    # The route's name and routed length (route-overview plan, 2026-10-05;
-    # before meanders: the path-length matching runs after dispatch, the
-    # realized lengths are in the routes overview SVG and the meander report).
-    routed_length_um = float(getattr(route_obj, "total_length_um", 0.0) or 0.0)
-    font_size = max(1.0, float(state.kernel.frame.grid_height) * 0.025)
-    label = (
-        f'<text id="route-length-label" x="{font_size * 0.5:.2f}" y="{font_size * 1.2:.2f}" '
-        f'font-size="{font_size:.2f}" font-family="sans-serif" fill="#111827" '
-        f'paint-order="stroke" stroke="white" stroke-width="{font_size * 0.2:.2f}">'
-        f"{_xml_escape(job.net_name)}: routed {routed_length_um:.1f} um (before meanders)"
-        "</text>"
-    )
-    if "</svg>" in svg_text and 'id="route-length-label"' not in svg_text:
-        svg_text = svg_text.replace("</svg>", label + "</svg>", 1)
+    opened_cells = _opened_cells_shown(settings, state, job, opened_cells)
+    svg_text = _with_port_keepout_overlay(svg_text, state, opened_cells)
+    svg_text = _with_route_length_label(svg_text, state, job, route_obj)
     route_svg.write_text(svg_text, encoding="utf-8")
     state.search.route_svgs.append(route_svg)
 

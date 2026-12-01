@@ -915,6 +915,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   the electrical baseline is unchanged). Left over the limit: two debug
   SVG writers, a diagnostic recorder and the two coupler functions of the
   GDS extraction.
+- The two debug SVG writers are under the complexity limit (`ruff_C901` 5
+  to 3): `export_route_svg` (the opened cells shown, the keep-out overlay
+  and the length label are functions of their own) and
+  `electrical_debug_svg` (one function per drawing layer). The 212 SVG
+  files that `heater_s_mod`, `benes_4x4_flat` and `cascade_8_compact`
+  write with `--debug-svgs all` are byte for byte those of the previous
+  version.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
