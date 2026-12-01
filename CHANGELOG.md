@@ -736,6 +736,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     reservation an intersection needs and its booking into a
     `CrossingTally`. No Rust function is over 120 lines any more
     (`rust_too_many_lines` 1 to 0).
+- The router is checked with the newest packages its bounds allow
+  (2026-12-01): gdsfactory 9.51.0, kfactory 3.0.4 (from 2.5.3, a major
+  version), klayout 0.30.14, numpy 2.5.5, scipy 1.18.1, shapely 2.2.0,
+  pydantic 2.13.5, pytest 9.2.0. Nothing in the repository had to
+  change: `scripts/check.sh --full` with the private circuits, the
+  electrical gate, the logic harness with its pin and the 13 PLM cells
+  pass on the workstation, and all 27 paper cells match on cda-server-4
+  (`docs/PAPER_REPRODUCTION.md`). The bounds of `pyproject.toml` stay as
+  they are.
 - The top cell of a routed layout is named `routed_<benchmark>`, like
   the GDS file it is written to (owner, 2026-11-25); it was
   `routed_layout_rust` for every design. With heaters wired the cell is
