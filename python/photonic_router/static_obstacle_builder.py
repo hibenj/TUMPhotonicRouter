@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import math
 import sys
-from importlib import machinery, util
-from importlib import import_module
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from importlib import import_module, machinery, util
 from pathlib import Path
-from typing import Any, Iterable, List, Optional, Protocol, Sequence, Set, Tuple, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from photonic_router.benchmark_extractor import (
     BBox,
@@ -19,17 +19,25 @@ from photonic_router.benchmark_extractor import (
 )
 from photonic_router.routing_layers import HEATER_METAL_OBSTACLE_LAYERS
 
-GridCell = Tuple[int, int]
-GridRect = Tuple[int, int, int, int]
+GridCell = tuple[int, int]
+GridRect = tuple[int, int, int, int]
 
 
 @runtime_checkable
 class ObstacleMapBuilder(Protocol):
+    """The interface of a static obstacle-map builder: layout geometry in, grid cells out."""
+
     def build(
         self,
         component: object,
         config: StaticObstacleMapConfig,
-    ) -> StaticObstacleMapData: ...
+    ) -> StaticObstacleMapData:
+        """Rasterize the fixed geometry of `component` into a static obstacle map.
+
+        `config` gives the grid size, the margins and clearances (um) and the
+        layers that count as obstacles.
+        """
+        ...
 
 
 @dataclass(frozen=True)
@@ -39,7 +47,7 @@ class StaticObstacleMapConfig:
     grid_size_um: float = 0.5
     security_margin_um: float = 20.0
     clearance_um: float = 0.5
-    heater_clearance_um: Optional[float] = None
+    heater_clearance_um: float | None = None
     clearance_metric: str = "chebyshev"
     port_open_radius_um: float = 0.5
     obstacle_mode: str = "bounding_boxes"
@@ -47,11 +55,11 @@ class StaticObstacleMapConfig:
     materialize_bbox_cells: bool = True
     materialize_cell_sets: bool = True
     populate_obstacle_map: bool = True
-    die_bbox: Optional[BBox] = None
+    die_bbox: BBox | None = None
     chip_add_x_um: float = 0.0
     chip_add_y_um: float = 0.0
-    obstacle_layers: Optional[Tuple[Tuple[int, int], ...]] = None
-    heater_obstacle_layers: Optional[Tuple[Tuple[int, int], ...]] = HEATER_METAL_OBSTACLE_LAYERS
+    obstacle_layers: tuple[tuple[int, int], ...] | None = None
+    heater_obstacle_layers: tuple[tuple[int, int], ...] | None = HEATER_METAL_OBSTACLE_LAYERS
 
 
 @dataclass(frozen=True)
@@ -70,9 +78,9 @@ class StaticObstacleMapData:
     """Static obstacle-map payload ready to pass to Rust later."""
 
     grid: GridSpec
-    raw_blocked_cells: Set[GridCell]
-    blocked_cells: Set[GridCell]
-    port_open_cells: Set[GridCell]
+    raw_blocked_cells: set[GridCell]
+    blocked_cells: set[GridCell]
+    port_open_cells: set[GridCell]
     benchmark: ExtractedBenchmark
     raw_static_rects: tuple[GridRect, ...] = ()
     blocked_static_rects: tuple[GridRect, ...] = ()
@@ -85,16 +93,6 @@ class StaticObstacleMapData:
     # attaches it.
     routable_bbox: BBox | None = None
     chip_boundary_rects: tuple[GridRect, ...] = ()
-
-    def rust_static_cells(self) -> List[GridCell]:
-        """Return deterministic `(x, y)` cells suitable for `ObstacleMap.add_static_cells`."""
-
-        return sorted(self.blocked_cells)
-
-    def rust_open_cells(self) -> List[GridCell]:
-        """Return deterministic port-opening cells for temporary free-space queries."""
-
-        return sorted(self.port_open_cells)
 
     def export_debug_svg(
         self,
@@ -123,9 +121,8 @@ def build_static_obstacle_map(
 ) -> StaticObstacleMapData:
     """Extract and rasterize fixed geometry from a gdsfactory component.
 
-    The default path uses the Rust backend when the PyO3 extension is installed.
-    If the extension is not importable, this falls back to the pure-Python
-    implementation so tests and development flows still work.
+    Rasterisation runs in the Rust extension (`photonic_router._rust`); there
+    is no Python fallback, the routing flow needs the extension anyway.
     """
 
     config = config or StaticObstacleMapConfig()
@@ -151,11 +148,7 @@ def _build_static_obstacle_map_data(
         as_bounding_boxes=config.obstacle_mode == "bounding_boxes",
     )
 
-    rust_backend = _load_rust_backend()
-    if rust_backend is not None:
-        return _build_static_obstacle_map_rust(benchmark, config, rust_backend)
-
-    return build_static_obstacle_map_python_from_extracted(benchmark, config)
+    return _build_static_obstacle_map_rust(benchmark, config, _require_rust_backend())
 
 
 def _attach_chip_boundary_keepout(
@@ -206,7 +199,7 @@ def _build_static_obstacle_map_split_by_heater_clearance(
     )
     shared_die_bbox = resolve_die_bbox(all_benchmark, config)
 
-    rust_backend = _load_rust_backend()
+    rust_backend = _require_rust_backend()
     waveguide_data = _build_layer_group_static_obstacles(
         component,
         all_benchmark,
@@ -239,7 +232,7 @@ def _build_static_obstacle_map_split_by_heater_clearance(
         all_benchmark,
         waveguide_data,
         heater_data,
-        backend="rust-split" if rust_backend is not None else "python-split",
+        backend="rust-split",
         rust_backend=rust_backend,
     )
 
@@ -248,7 +241,7 @@ def _build_layer_group_static_obstacles(
     component: object,
     all_benchmark: ExtractedBenchmark,
     config: StaticObstacleMapConfig,
-    rust_backend: Any | None,
+    rust_backend: Any,
 ) -> StaticObstacleMapData:
     if config.obstacle_layers:
         benchmark = extract_benchmark(
@@ -264,11 +257,8 @@ def _build_layer_group_static_obstacles(
         )
 
     if not benchmark.polygons:
-        return build_static_obstacle_map_python_from_extracted(benchmark, config)
-
-    if rust_backend is not None:
-        return _build_static_obstacle_map_rust(benchmark, config, rust_backend)
-    return build_static_obstacle_map_python_from_extracted(benchmark, config)
+        return _empty_layer_group_static_obstacles(benchmark, config)
+    return _build_static_obstacle_map_rust(benchmark, config, rust_backend)
 
 
 def _apply_perpendicular_heater_clearance(
@@ -349,15 +339,30 @@ def _merge_static_obstacle_data(
     raw_blocked_cells = set().union(*(data.raw_blocked_cells for data in data_items))
     blocked_cells = set().union(*(data.blocked_cells for data in data_items))
     port_open_cells = set().union(*(data.port_open_cells for data in data_items))
+    raw_static_rects = tuple(rect for data in data_items for rect in data.raw_static_rects)
+    blocked_static_rects = tuple(rect for data in data_items for rect in data.blocked_static_rects)
+    if build_stats is not None:
+        # Every layer group sees all the ports, so the sums count them once
+        # per group; the merged map has each port and each opened cell once.
+        build_stats["port_count"] = len(benchmark.ports)
+        build_stats["port_open_cell_count"] = len(port_open_cells)
+        # The groups' obstacles overlap, so neither is the blocked area a sum.
+        # A handle-only map has neither cells nor rectangles here and keeps the sum.
+        if raw_blocked_cells or raw_static_rects:
+            build_stats["raw_blocked_cell_count"] = _blocked_area_cells(
+                raw_blocked_cells, raw_static_rects, rust_backend
+            )
+        if blocked_cells or blocked_static_rects:
+            build_stats["blocked_cell_count"] = _blocked_area_cells(
+                blocked_cells, blocked_static_rects, rust_backend
+            )
     return StaticObstacleMapData(
         grid=grid,
         raw_blocked_cells=raw_blocked_cells,
         blocked_cells=blocked_cells,
         port_open_cells=port_open_cells,
-        raw_static_rects=tuple(rect for data in data_items for rect in data.raw_static_rects),
-        blocked_static_rects=tuple(
-            rect for data in data_items for rect in data.blocked_static_rects
-        ),
+        raw_static_rects=raw_static_rects,
+        blocked_static_rects=blocked_static_rects,
         benchmark=benchmark,
         backend=backend,
         build_stats=build_stats,
@@ -369,10 +374,27 @@ def _merge_static_obstacle_data(
     )
 
 
+def _blocked_area_cells(
+    cells: set[GridCell], rects: Sequence[GridRect], rust_backend: Any | None
+) -> int:
+    """The number of cells a merged map blocks: its cells and its rectangles together.
+
+    A cell that is in the set and under a rectangle, or under several
+    rectangles, counts once.
+    """
+    blocked_area = getattr(rust_backend, "static_blocked_area_rs", None)
+    if blocked_area is None:
+        raise RuntimeError(
+            "The Rust extension has no static_blocked_area_rs. Rebuild "
+            "photonic_router._rust with `python3 -m maturin develop --release`."
+        )
+    return int(blocked_area(list(cells), list(rects)))
+
+
 def _merge_rust_static_cell_handles(
     data_items: Iterable[StaticObstacleMapData],
     *,
-    blocked_cells: Set[GridCell],
+    blocked_cells: set[GridCell],
     rust_backend: Any | None,
 ) -> Any | None:
     handle_cls = (
@@ -424,13 +446,17 @@ def _normalize_layers(layers: Iterable[Any]) -> tuple[tuple[int, int], ...]:
     return tuple(normalized)
 
 
-def build_static_obstacle_map_python_from_extracted(
+def _empty_layer_group_static_obstacles(
     benchmark: ExtractedBenchmark,
-    config: StaticObstacleMapConfig | None = None,
+    config: StaticObstacleMapConfig,
 ) -> StaticObstacleMapData:
-    """Pure-Python fallback builder from already extracted benchmark geometry."""
+    """Obstacle data for a layer group without geometry: only the port openings.
 
-    config = config or StaticObstacleMapConfig()
+    Used by the heater-clearance split when one of the two layer groups has no
+    polygons; the grid and the port-opening cells match what the Rust builder
+    produces for the other group, so the two merge cell for cell.
+    """
+
     grid = make_grid_spec(
         benchmark,
         grid_size_um=config.grid_size_um,
@@ -439,42 +465,15 @@ def build_static_obstacle_map_python_from_extracted(
         chip_add_x_um=config.chip_add_x_um,
         chip_add_y_um=config.chip_add_y_um,
     )
-
-    raw_blocked: Set[GridCell] = set()
-    if config.obstacle_mode == "rasterized_polygons":
-        for polygon in benchmark.polygons:
-            raw_blocked.update(rasterize_polygon(polygon, grid))
-    elif config.obstacle_mode == "bounding_boxes":
-        for polygon in benchmark.polygons:
-            raw_blocked.update(polygon_to_bbox_cells(polygon, grid))
-    else:
-        raise ValueError("obstacle_mode must be 'rasterized_polygons' or 'bounding_boxes'")
-
-    clearance_radius = math.ceil(config.clearance_um / config.grid_size_um)
-    blocked = inflate_cells(
-        raw_blocked,
-        grid.width,
-        grid.height,
-        clearance_radius,
-        metric=config.clearance_metric,
-    )
-
     port_radius = math.ceil(config.port_open_radius_um / config.grid_size_um)
     port_open_cells = build_port_open_cells(benchmark, grid, port_radius)
-
-    if config.clear_port_open_cells_from_static:
-        blocked.difference_update(port_open_cells)
-
     return StaticObstacleMapData(
         grid=grid,
-        raw_blocked_cells=raw_blocked,
-        blocked_cells=blocked,
+        raw_blocked_cells=set(),
+        blocked_cells=set(),
         port_open_cells=port_open_cells,
-        raw_static_rects=(),
-        blocked_static_rects=(),
         benchmark=benchmark,
         backend="python",
-        build_stats=None,
     )
 
 
@@ -487,121 +486,22 @@ def _build_static_obstacle_map_rust(
         (port.name, port.position[0], port.position[1], port.orientation)
         for port in benchmark.ports
     ]
-    fallback_without_clear_port_flag = False
-    used_legacy_builder_signature = False
     effective_die_bbox = resolve_die_bbox(benchmark, config)
-
-    def _call_rust_builder() -> dict[str, Any]:
-        positional_compat_message = (
-            "clear_port_open_cells_from_static",
-            "positional argument",
-            "positional arguments",
-            "takes from",
-            "unexpected argument count",
-        )
-
-        def _is_compat_error(message: str) -> bool:
-            return any(token in message for token in positional_compat_message)
-
-        try:
-            result_obj = rust_backend.build_static_obstacle_map_rs(
-                benchmark.polygons,
-                ports,
-                config.grid_size_um,
-                config.security_margin_um,
-                config.clearance_um,
-                config.clearance_metric,
-                config.port_open_radius_um,
-                effective_die_bbox,
-                config.obstacle_mode,
-                config.clear_port_open_cells_from_static,
-                config.materialize_bbox_cells,
-                config.populate_obstacle_map,
-                config.materialize_cell_sets,
-            )
-            return result_obj
-        except TypeError as exc:
-            # Backward compatibility with older local wheels/extensions.
-            msg = str(exc)
-            if not _is_compat_error(msg):
-                raise
-            nonlocal used_legacy_builder_signature
-            used_legacy_builder_signature = True
-            try:
-                return rust_backend.build_static_obstacle_map_rs(
-                    benchmark.polygons,
-                    ports,
-                    config.grid_size_um,
-                    config.security_margin_um,
-                    config.clearance_um,
-                    config.clearance_metric,
-                    config.port_open_radius_um,
-                    effective_die_bbox,
-                    config.obstacle_mode,
-                    config.clear_port_open_cells_from_static,
-                    config.materialize_bbox_cells,
-                )
-            except TypeError as exc_without_populate:
-                if not _is_compat_error(str(exc_without_populate)):
-                    raise
-                try:
-                    return rust_backend.build_static_obstacle_map_rs(
-                        benchmark.polygons,
-                        ports,
-                        config.grid_size_um,
-                        config.security_margin_um,
-                        config.clearance_um,
-                        config.clearance_metric,
-                        config.port_open_radius_um,
-                        effective_die_bbox,
-                        config.obstacle_mode,
-                        config.clear_port_open_cells_from_static,
-                    )
-                except TypeError as exc_without_materialize:
-                    if not _is_compat_error(str(exc_without_materialize)):
-                        raise
-                    nonlocal fallback_without_clear_port_flag
-                    fallback_without_clear_port_flag = True
-                    try:
-                        return rust_backend.build_static_obstacle_map_rs(
-                            benchmark.polygons,
-                            ports,
-                            config.grid_size_um,
-                            config.security_margin_um,
-                            config.clearance_um,
-                            config.clearance_metric,
-                            config.port_open_radius_um,
-                            effective_die_bbox,
-                            config.obstacle_mode,
-                        )
-                    except TypeError as exc_without_mode:
-                        if not _is_compat_error(str(exc_without_mode)):
-                            raise
-                        try:
-                            return rust_backend.build_static_obstacle_map_rs(
-                                benchmark.polygons,
-                                ports,
-                                config.grid_size_um,
-                                config.security_margin_um,
-                                config.clearance_um,
-                                config.clearance_metric,
-                                config.port_open_radius_um,
-                                effective_die_bbox,
-                            )
-                        except TypeError as exc_without_die_bbox:
-                            if not _is_compat_error(str(exc_without_die_bbox)):
-                                raise
-                            return rust_backend.build_static_obstacle_map_rs(
-                                benchmark.polygons,
-                                ports,
-                                config.grid_size_um,
-                                config.security_margin_um,
-                                config.clearance_um,
-                                config.clearance_metric,
-                                config.port_open_radius_um,
-                            )
-
-    result = _call_rust_builder()
+    result = rust_backend.build_static_obstacle_map_rs(
+        benchmark.polygons,
+        ports,
+        config.grid_size_um,
+        config.security_margin_um,
+        config.clearance_um,
+        config.clearance_metric,
+        config.port_open_radius_um,
+        effective_die_bbox,
+        config.obstacle_mode,
+        config.clear_port_open_cells_from_static,
+        config.materialize_bbox_cells,
+        config.populate_obstacle_map,
+        config.materialize_cell_sets,
+    )
 
     width_raw, height_raw, grid_size_raw, origin_raw, die_bbox_raw = result["grid"]
     width = int(width_raw)
@@ -636,21 +536,6 @@ def _build_static_obstacle_map_rust(
     compact_bbox_requested = (
         config.obstacle_mode == "bounding_boxes" and not config.materialize_bbox_cells
     )
-    if compact_bbox_requested and used_legacy_builder_signature:
-        extension_path = getattr(rust_backend, "__file__", "<unknown>")
-        router_cls = getattr(rust_backend, "PyPhotonicRouter", None)
-        has_static_rect_router = bool(
-            router_cls is not None and hasattr(router_cls, "set_static_rects")
-        )
-        raise RuntimeError(
-            "The loaded photonic_router._rust extension does not support compact "
-            "bounding-box obstacle payloads. "
-            f"Loaded extension: {extension_path}. "
-            f"PyPhotonicRouter.set_static_rects available: {has_static_rect_router}. "
-            "Rebuild the extension with `python3 -m maturin develop --release` "
-            "using the same Python interpreter that runs routing_flow.py; "
-            "otherwise bbox mode falls back to materialized cells and will be slow."
-        )
     if compact_bbox_requested and not blocked_static_rects:
         extension_path = getattr(rust_backend, "__file__", "<unknown>")
         raise RuntimeError(
@@ -661,36 +546,19 @@ def _build_static_obstacle_map_rust(
             "`python3 -m maturin develop --release` and verify the active extension path."
         )
 
-    if fallback_without_clear_port_flag and not config.clear_port_open_cells_from_static:
-        if not config.materialize_cell_sets:
-            raise RuntimeError(
-                "The loaded photonic_router._rust extension cannot build a strict "
-                "handle-only obstacle map with port openings preserved in static cells. "
-                "Rebuild the extension or enable materialize_cell_sets."
-            )
-        # Older builders always clear port opening cells from static blockers.
-        # Emulate the strict-per-net mode by re-adding those cells on the Python
-        # side to keep routing behavior usable with stale backends.
-        blocked_cells |= port_open_cells
-        rust_blocked_cell_handle = None
-    else:
-        rust_blocked_cell_handle = result.get("blocked_cell_handle")
-        if not config.materialize_cell_sets and rust_blocked_cell_handle is None:
-            extension_path = getattr(rust_backend, "__file__", "<unknown>")
-            raise RuntimeError(
-                "Handle-only static obstacle mode requested, but the Rust obstacle "
-                "builder returned no blocked_cell_handle. "
-                f"Loaded extension: {extension_path}. "
-                "Rebuild photonic_router._rust with "
-                "`python3 -m maturin develop --release` or enable "
-                "materialize_cell_sets."
-            )
+    rust_blocked_cell_handle = result.get("blocked_cell_handle")
+    if not config.materialize_cell_sets and rust_blocked_cell_handle is None:
+        extension_path = getattr(rust_backend, "__file__", "<unknown>")
+        raise RuntimeError(
+            "Handle-only static obstacle mode requested, but the Rust obstacle "
+            "builder returned no blocked_cell_handle. "
+            f"Loaded extension: {extension_path}. "
+            "Rebuild photonic_router._rust with "
+            "`python3 -m maturin develop --release` or enable "
+            "materialize_cell_sets."
+        )
 
     stats_raw = result.get("stats")
-    if fallback_without_clear_port_flag:
-        if isinstance(stats_raw, dict):
-            stats_raw["clear_port_open_cells_from_static"] = False
-            stats_raw["blocked_cells_after_port_opening"] = len(blocked_cells)
     build_stats = (
         {str(key): value for key, value in stats_raw.items()}
         if isinstance(stats_raw, dict)
@@ -720,7 +588,14 @@ def _build_static_obstacle_map_rust(
     )
 
 
-def _load_rust_backend() -> Any | None:
+def load_rust_backend() -> Any | None:
+    """Return the compiled extension `photonic_router._rust`, or None when there is none.
+
+    Imports the installed module first. Without one, loads the first
+    `libphotonic_router.so` that exists under the repository's `target/`
+    (release before debug) and registers it under that module name, so a
+    plain `cargo build` is enough during development.
+    """
     try:
         return import_module("photonic_router._rust")
     except ImportError:
@@ -750,11 +625,22 @@ def _load_rust_backend() -> Any | None:
             module = util.module_from_spec(spec)
             loader.exec_module(module)
             sys.modules[module_name] = module
-            return module
         except ImportError:
             continue
+        else:
+            return module
 
     return None
+
+
+def _require_rust_backend() -> Any:
+    backend = load_rust_backend()
+    if backend is None:
+        raise ImportError(
+            "photonic_router._rust is not importable; build the extension with "
+            "`maturin develop --release` using the interpreter that runs the flow"
+        )
+    return backend
 
 
 def make_grid_spec(
@@ -762,7 +648,7 @@ def make_grid_spec(
     *,
     grid_size_um: float,
     security_margin_um: float,
-    die_bbox: Optional[BBox] = None,
+    die_bbox: BBox | None = None,
     chip_add_x_um: float = 0.0,
     chip_add_y_um: float = 0.0,
 ) -> GridSpec:
@@ -954,45 +840,6 @@ def grid_cell_center(gx: int, gy: int, grid: GridSpec) -> Point:
     )
 
 
-def rasterize_polygon(polygon: Polygon, grid: GridSpec) -> Set[GridCell]:
-    """Rasterize a polygon by testing grid-cell centers inside its bbox."""
-
-    if len(polygon) < 3:
-        return set()
-
-    min_x = min(point[0] for point in polygon)
-    min_y = min(point[1] for point in polygon)
-    max_x = max(point[0] for point in polygon)
-    max_y = max(point[1] for point in polygon)
-
-    gx_min, gy_min = physical_to_grid(min_x, min_y, grid)
-    gx_max, gy_max = physical_to_grid(max_x, max_y, grid)
-
-    gx_min = max(gx_min, 0)
-    gy_min = max(gy_min, 0)
-    gx_max = min(gx_max, grid.width - 1)
-    gy_max = min(gy_max, grid.height - 1)
-
-    cells: Set[GridCell] = set()
-    for gx in range(gx_min, gx_max + 1):
-        for gy in range(gy_min, gy_max + 1):
-            center = grid_cell_center(gx, gy, grid)
-            if point_in_polygon(center, polygon):
-                cells.add((gx, gy))
-
-    return cells
-
-
-def polygon_to_bbox_cells(polygon: Polygon, grid: GridSpec) -> Set[GridCell]:
-    """Conservatively mark polygon bounding-box cell range."""
-
-    rect = polygon_to_grid_rect(polygon, grid)
-    if rect is None:
-        return set()
-    gx_min, gy_min, gx_max, gy_max = rect
-    return {(gx, gy) for gx in range(gx_min, gx_max + 1) for gy in range(gy_min, gy_max + 1)}
-
-
 def polygon_to_grid_rect(polygon: Polygon, grid: GridSpec) -> GridRect | None:
     """Conservatively map a polygon bbox to an inclusive grid rectangle."""
 
@@ -1020,29 +867,6 @@ def polygon_to_grid_rect(polygon: Polygon, grid: GridSpec) -> GridRect | None:
     return gx_min, gy_min, gx_max, gy_max
 
 
-def point_in_polygon(point: Point, polygon: Sequence[Point]) -> bool:
-    """Return true when `point` is inside or on the boundary of `polygon`."""
-
-    x, y = point
-    inside = False
-    count = len(polygon)
-
-    for i in range(count):
-        x1, y1 = polygon[i]
-        x2, y2 = polygon[(i + 1) % count]
-
-        if _point_on_segment(x, y, x1, y1, x2, y2):
-            return True
-
-        crosses = (y1 > y) != (y2 > y)
-        if crosses:
-            x_intersection = (x2 - x1) * (y - y1) / (y2 - y1) + x1
-            if x <= x_intersection:
-                inside = not inside
-
-    return inside
-
-
 def inflate_cells(
     cells: Iterable[GridCell],
     width: int,
@@ -1050,7 +874,7 @@ def inflate_cells(
     radius: int,
     *,
     metric: str,
-) -> Set[GridCell]:
+) -> set[GridCell]:
     """Expand cells by Manhattan or Chebyshev distance, clipped to grid bounds."""
 
     if radius < 0:
@@ -1060,7 +884,7 @@ def inflate_cells(
     if normalized_metric not in {"manhattan", "chebyshev"}:
         raise ValueError("metric must be 'manhattan' or 'chebyshev'")
 
-    inflated: Set[GridCell] = set()
+    inflated: set[GridCell] = set()
     for gx, gy in cells:
         if not in_bounds(gx, gy, width, height):
             continue
@@ -1086,7 +910,7 @@ def build_port_open_cells(
     benchmark: ExtractedBenchmark,
     grid: GridSpec,
     radius: int,
-) -> Set[GridCell]:
+) -> set[GridCell]:
     """Generate temporary opening cells around every extracted port."""
 
     base_cells = [
@@ -1096,6 +920,7 @@ def build_port_open_cells(
 
 
 def in_bounds(gx: int, gy: int, width: int, height: int) -> bool:
+    """Whether the cell (gx, gy) lies inside a grid of `width` by `height` cells."""
     return 0 <= gx < width and 0 <= gy < height
 
 
@@ -1115,9 +940,11 @@ def grid_to_svg(
     width_px = grid.width * cell_px
     height_px = grid.height * cell_px
 
-    parts: List[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" '
-        f'viewBox="0 0 {grid.width} {grid.height}">',
+    parts: list[str] = [
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" '
+            f'viewBox="0 0 {grid.width} {grid.height}">'
+        ),
         '<rect width="100%" height="100%" fill="#eeeeee" />',
         '<path d="'
         + " ".join(f"M {x} 0 V {grid.height}" for x in range(grid.width + 1))
@@ -1140,23 +967,3 @@ def grid_to_svg(
 
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
-
-
-def _point_on_segment(
-    px: float,
-    py: float,
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
-    *,
-    eps: float = 1e-9,
-) -> bool:
-    cross = (px - x1) * (y2 - y1) - (py - y1) * (x2 - x1)
-    if abs(cross) > eps:
-        return False
-
-    return (
-        min(x1, x2) - eps <= px <= max(x1, x2) + eps
-        and min(y1, y2) - eps <= py <= max(y1, y2) + eps
-    )

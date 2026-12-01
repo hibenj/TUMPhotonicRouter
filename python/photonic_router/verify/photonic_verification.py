@@ -1,0 +1,1326 @@
+"""Post-route verification for photonic waveguide routing."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal, NamedTuple
+
+import klayout.db as kdb
+import numpy as np
+from gdsfactory.component import Component
+from shapely.geometry import LineString, Point
+
+from photonic_router.records.route_rust_realization import (
+    RealizationRouter,
+    build_realization_router,
+    realized_record_polygons,
+)
+from photonic_router.records.route_rust_types import RoutedNetRecord
+
+Layer = tuple[int, int]
+PortEndpoint = tuple[str, str]
+RouteKey = tuple[str, PortEndpoint, PortEndpoint]
+NetIdPair = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class PhotonicVerificationIssue:
+    """One finding of the photonic verification.
+
+    `code` names the check that found it (`missing_route_record`,
+    `empty_route_geometry`, ...) and `message` says it in a sentence.
+    `severity` is "error" or "warning"; only errors make the verification
+    fail. `net_name` is the net concerned, when there is one, and `details`
+    carries data specific to the check.
+    """
+
+    code: str
+    message: str
+    severity: str = "error"
+    net_name: str | None = None
+    details: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PhotonicVerificationResult:
+    """What `verify_photonic_routing` returns: every issue found and the run's metrics."""
+
+    issues: tuple[PhotonicVerificationIssue, ...]
+    metrics: dict[str, object]
+
+    @property
+    def success(self) -> bool:
+        """Whether no issue of severity "error" was found; warnings do not count."""
+        return self.error_count == 0
+
+    @property
+    def error_count(self) -> int:
+        """The number of issues of severity "error"."""
+        return sum(1 for issue in self.issues if issue.severity == "error")
+
+    @property
+    def warning_count(self) -> int:
+        """The number of issues of severity "warning"."""
+        return sum(1 for issue in self.issues if issue.severity == "warning")
+
+    def as_dict(self) -> dict[str, object]:
+        """The result as a JSON-serializable dict, provided metrics and details are.
+
+        Carries `success`, the two counts, a copy of the metrics and one dict
+        per issue with the issue's five fields.
+        """
+        return {
+            "success": self.success,
+            "error_count": self.error_count,
+            "warning_count": self.warning_count,
+            "metrics": dict(self.metrics),
+            "issues": [
+                {
+                    "code": issue.code,
+                    "message": issue.message,
+                    "severity": issue.severity,
+                    "net_name": issue.net_name,
+                    "details": dict(issue.details),
+                }
+                for issue in self.issues
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class RealizedRouteGeometry:
+    """How the routes under verification were realized into polygons, and where."""
+
+    #: (width cells, height cells, grid size um, origin x um, origin y um)
+    realization_grid_spec: tuple[int, int, float, float, float]
+    route_width_um: float = 0.5
+    route_layer: Layer = (1, 0)
+    #: layers whose shapes a route must not touch
+    obstacle_layers: Iterable[Layer] = ((1, 0),)
+    allow_45_degree_turns: bool = True
+    bend_radius_cells: int = 4
+    #: the die the routes may use; None does not check it
+    routable_bbox_um: tuple[float, float, float, float] | None = None
+
+
+@dataclass(frozen=True)
+class LegalCrossings:
+    """Where two routes may overlap: the crossings the plan placed."""
+
+    #: polygons any pair of routes may overlap in
+    overlap_polygons_um: Iterable[Iterable[tuple[float, float]]] = ()
+    #: polygons one pair of nets may overlap in
+    overlap_polygons_by_net_id_pair_um: (
+        Mapping[NetIdPair, Iterable[Iterable[tuple[float, float]]]] | None
+    ) = None
+    #: the placed crossing components, as a record or as the footprint polygon
+    component_footprints_um: Iterable[Mapping[str, object] | Iterable[tuple[float, float]]] = ()
+
+
+@dataclass(frozen=True)
+class VerificationChecks:
+    """Which checks run, and the areas and radii below which a finding is ignored."""
+
+    check_route_coverage: bool = True
+    check_endpoint_connectivity: bool = True
+    #: None uses the larger of the route width and the grid size
+    port_contact_radius_um: float | None = None
+    port_obstacle_exemption_radius_um: float = 25.0
+    min_route_overlap_area_um2: float = 0.05
+    min_obstacle_overlap_area_um2: float = 2.0
+    min_crossing_component_route_overlap_area_um2: float = 0.25
+    min_crossing_component_overlap_area_um2: float = 0.25
+
+
+def _crossing_clip_plan_info(
+    polygons_by_net_id_pair_um: Mapping[tuple[int, int], Iterable[object]],
+) -> Mapping[str, object] | None:
+    """The legal crossing polygons as the crossing plan record the realization clips by.
+
+    One ``legal_verification_clip`` intersection per polygon; a pair whose
+    net ids are not integers is left out. None without any polygon.
+    """
+
+    crossing_clip_intersections: list[dict[str, object]] = []
+    for pair, polygons in polygons_by_net_id_pair_um.items():
+        try:
+            net_id_a = int(pair[0])
+            net_id_b = int(pair[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        for polygon in polygons:
+            crossing_clip_intersections.append(
+                {
+                    "classification": "legal_verification_clip",
+                    "net_id_a": net_id_a,
+                    "net_id_b": net_id_b,
+                    "crossing_footprint_polygon_um": polygon,
+                }
+            )
+    return (
+        {"enabled": True, "realized_intersections": crossing_clip_intersections}
+        if crossing_clip_intersections
+        else None
+    )
+
+
+def verify_photonic_routing(
+    routed_layout: Component,
+    schematic: Any,
+    *,
+    routed_net_records: Iterable[RoutedNetRecord],
+    geometry: RealizedRouteGeometry,
+    unrouted_layout: Component | None = None,
+    crossings: LegalCrossings | None = None,
+    checks: VerificationChecks | None = None,
+) -> PhotonicVerificationResult:
+    """Verify routed optical topology and realized waveguide geometry.
+
+    The topology check compares the routed records against
+    ``schematic.netlist.routes``. Geometry checks are performed on the realized
+    polygons for each route, so post-processing such as endpoint correction and
+    path-length meanders is covered.
+    """
+    crossings = crossings if crossings is not None else LegalCrossings()
+    checks = checks if checks is not None else VerificationChecks()
+    port_contact_radius_um = checks.port_contact_radius_um
+    route_width_um = float(geometry.route_width_um)
+    if route_width_um <= 0.0:
+        raise ValueError("route_width_um must be > 0")
+    if port_contact_radius_um is None:
+        port_contact_radius_um = max(route_width_um, float(geometry.realization_grid_spec[2]))
+
+    records = tuple(routed_net_records)
+    issues: list[PhotonicVerificationIssue] = []
+    expected_keys = _expected_route_keys(schematic)
+    actual_keys = [_record_key(record) for record in records]
+
+    if checks.check_route_coverage:
+        _verify_record_coverage(issues, expected_keys, actual_keys)
+
+    dbu = _component_dbu(routed_layout)
+    all_port_contact_windows = kdb.Region()
+    route_obstacle_windows_by_key: dict[RouteKey, kdb.Region] = {}
+    non_route_obstacle_windows_by_key: dict[RouteKey, kdb.Region] = {}
+    legal_route_overlap_region = _polygons_region_um(crossings.overlap_polygons_um, dbu)
+    legal_route_overlap_regions_by_pair = _polygon_regions_by_pair_um(
+        crossings.overlap_polygons_by_net_id_pair_um or {},
+        dbu,
+    )
+    route_regions_by_key: dict[RouteKey, kdb.Region] = {}
+    record_by_key: dict[RouteKey, RoutedNetRecord] = {}
+    net_id_by_key: dict[RouteKey, int] = {}
+    crossing_component_footprints = tuple(crossings.component_footprints_um)
+    crossing_clip_plan_info = _crossing_clip_plan_info(
+        crossings.overlap_polygons_by_net_id_pair_um or {}
+    )
+
+    # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): one router
+    # for the whole verification pass instead of one per record. Profiling
+    # attributed 13 s of `_realized_record_region`'s 26 s on Benes 64x64
+    # contribution 2 (5,824 records) to constructing a fresh
+    # `PyPhotonicRouter` per record, each allocating a whole-grid obstacle
+    # map; every method the realization path calls on it takes `&self` and
+    # touches no field a later call reads (see the plan's Milestone 4
+    # section), so one router is safe to reuse across every record.
+    realization_router = build_realization_router(
+        realization_grid_spec=geometry.realization_grid_spec,
+        allow_45_degree_turns=geometry.allow_45_degree_turns,
+        bend_radius_cells=geometry.bend_radius_cells,
+    )
+    for record in records:
+        key = _record_key(record)
+        if key in record_by_key:
+            continue
+        record_by_key[key] = record
+        if record.net_id is not None:
+            net_id_by_key[key] = int(record.net_id)
+        route_region = _realized_record_region(
+            record,
+            route_width_um=route_width_um,
+            realization_grid_spec=geometry.realization_grid_spec,
+            dbu=dbu,
+            router=realization_router,
+            crossing_plan_info=crossing_clip_plan_info,
+        )
+        route_regions_by_key[key] = route_region
+        _verify_record_connectivity(
+            issues,
+            record,
+            route_region,
+            dbu=dbu,
+            port_contact_radius_um=float(port_contact_radius_um),
+            check_endpoint_connectivity=checks.check_endpoint_connectivity,
+        )
+        all_port_contact_windows += _record_port_windows_region(
+            record,
+            dbu=dbu,
+            radius_um=float(port_contact_radius_um),
+        )
+        obstacle_port_contact_radius_um = min(
+            float(port_contact_radius_um),
+            float(checks.port_obstacle_exemption_radius_um),
+        )
+        route_obstacle_windows_by_key[key] = _record_port_windows_region(
+            record,
+            dbu=dbu,
+            radius_um=max(0.0, obstacle_port_contact_radius_um),
+        )
+        non_route_obstacle_windows_by_key[key] = _record_port_windows_region(
+            record,
+            dbu=dbu,
+            radius_um=max(
+                float(port_contact_radius_um),
+                float(checks.port_obstacle_exemption_radius_um),
+            ),
+        )
+
+    cross_net_overlap_count = _verify_cross_net_route_overlaps(
+        issues,
+        route_regions_by_key,
+        dbu=dbu,
+        legal_overlap_region=_combined_region(
+            all_port_contact_windows,
+            legal_route_overlap_region,
+        ),
+        net_id_by_key=net_id_by_key,
+        legal_overlap_regions_by_net_id_pair=legal_route_overlap_regions_by_pair,
+        min_overlap_area_um2=float(checks.min_route_overlap_area_um2),
+    )
+    normalized_obstacle_layers = tuple(
+        _normalize_layer(layer) for layer in geometry.obstacle_layers
+    )
+    normalized_route_layer = _normalize_layer(geometry.route_layer)
+    obstacle_overlap_count = _verify_route_obstacle_overlaps(
+        issues,
+        route_regions_by_key,
+        obstacles=_ObstacleSources(
+            obstacle_component=unrouted_layout,
+            routed_layout=routed_layout,
+            route_layer=geometry.route_layer,
+            obstacle_layers=normalized_obstacle_layers,
+        ),
+        legal=_LegalOverlaps(
+            everywhere=legal_route_overlap_region,
+            by_key=route_obstacle_windows_by_key,
+            by_layer={
+                layer: non_route_obstacle_windows_by_key
+                for layer in normalized_obstacle_layers
+                if layer != normalized_route_layer
+            },
+        ),
+        dbu=dbu,
+        min_overlap_area_um2=float(checks.min_obstacle_overlap_area_um2),
+    )
+    crossing_component_route_overlap_count = _verify_crossing_component_route_overlaps(
+        issues,
+        route_regions_by_key,
+        crossing_component_footprints,
+        dbu=dbu,
+        min_overlap_area_um2=float(checks.min_crossing_component_route_overlap_area_um2),
+    )
+    crossing_component_overlap_count = _verify_crossing_component_overlaps(
+        issues,
+        crossing_component_footprints,
+        dbu=dbu,
+        min_overlap_area_um2=float(checks.min_crossing_component_overlap_area_um2),
+    )
+    self_intersecting_route_count = _verify_self_intersecting_routes(
+        issues,
+        record_by_key.values(),
+    )
+    outside_chip_route_count = _verify_routes_inside_routable_bbox(
+        issues,
+        record_by_key.values(),
+        routable_bbox_um=geometry.routable_bbox_um,
+        tolerance_um=0.5 * float(geometry.realization_grid_spec[2]) + 1e-6,
+    )
+
+    return PhotonicVerificationResult(
+        issues=tuple(issues),
+        metrics={
+            "expected_route_count": len(expected_keys),
+            "routed_record_count": len(records),
+            "unique_routed_record_count": len(set(actual_keys)),
+            "cross_net_waveguide_overlap_count": cross_net_overlap_count,
+            "waveguide_obstacle_overlap_count": obstacle_overlap_count,
+            "crossing_component_route_overlap_count": (crossing_component_route_overlap_count),
+            "crossing_component_overlap_count": crossing_component_overlap_count,
+            "self_intersecting_route_count": self_intersecting_route_count,
+            "outside_chip_route_count": outside_chip_route_count,
+        },
+    )
+
+
+def _expected_route_keys(schematic: Any) -> set[RouteKey]:
+    routes = getattr(getattr(schematic, "netlist", None), "routes", {})
+    expected: set[RouteKey] = set()
+    for net_name, bundle in routes.items():
+        links = getattr(bundle, "links", {})
+        for port1_spec, port2_spec in links.items():
+            expected.add(
+                (
+                    str(net_name),
+                    _parse_port_spec(str(port1_spec)),
+                    _parse_port_spec(str(port2_spec)),
+                )
+            )
+    return expected
+
+
+def _parse_port_spec(port_spec: str) -> PortEndpoint:
+    instance, port = port_spec.split(",", 1)
+    return instance, port
+
+
+def _record_key(record: RoutedNetRecord) -> RouteKey:
+    return (
+        record.net_name,
+        (record.source.instance, record.source.port),
+        (record.target.instance, record.target.port),
+    )
+
+
+def _verify_record_coverage(
+    issues: list[PhotonicVerificationIssue],
+    expected_keys: set[RouteKey],
+    actual_keys: list[RouteKey],
+) -> None:
+    actual_key_set = set(actual_keys)
+    duplicate_keys = sorted(key for key in actual_key_set if actual_keys.count(key) > 1)
+    for key in sorted(expected_keys - actual_key_set):
+        issues.append(
+            PhotonicVerificationIssue(
+                code="missing_route_record",
+                message=f"No routed record was produced for {key[0]} {key[1]} -> {key[2]}.",
+                net_name=key[0],
+                details={"source": key[1], "target": key[2]},
+            )
+        )
+    for key in sorted(actual_key_set - expected_keys):
+        issues.append(
+            PhotonicVerificationIssue(
+                code="extra_route_record",
+                message=f"Unexpected routed record for {key[0]} {key[1]} -> {key[2]}.",
+                net_name=key[0],
+                details={"source": key[1], "target": key[2]},
+            )
+        )
+    for key in duplicate_keys:
+        issues.append(
+            PhotonicVerificationIssue(
+                code="duplicate_route_record",
+                message=f"Duplicate routed records were produced for {key[0]}.",
+                net_name=key[0],
+                details={"source": key[1], "target": key[2]},
+            )
+        )
+
+
+def _realized_record_region(
+    record: RoutedNetRecord,
+    *,
+    route_width_um: float,
+    realization_grid_spec: tuple[int, int, float, float, float],
+    dbu: float,
+    router: RealizationRouter,
+    crossing_plan_info: Mapping[str, object] | None = None,
+) -> kdb.Region:
+    # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): the region
+    # straight from the router's polygon, no scratch `Component`/`add_polygon`/
+    # `get_polygons` round trip (was 12 s of the 26 s on Benes 64x64
+    # contribution 2). `realized_record_polygons` is proven bit-identical to
+    # that round trip by
+    # `tests/test_photonic_verification.py::test_realized_record_region_equals_component_path`.
+    polygons = realized_record_polygons(
+        record,
+        route_width_um=route_width_um,
+        realization_grid_spec=realization_grid_spec,
+        dbu=dbu,
+        router=router,
+        crossing_plan_info=crossing_plan_info,
+    )
+    region = kdb.Region()
+    for polygon in polygons:
+        region.insert(polygon)
+    return region
+
+
+def _verify_record_connectivity(
+    issues: list[PhotonicVerificationIssue],
+    record: RoutedNetRecord,
+    route_region: kdb.Region,
+    *,
+    dbu: float,
+    port_contact_radius_um: float,
+    check_endpoint_connectivity: bool = True,
+) -> None:
+    if route_region.is_empty():
+        issues.append(
+            PhotonicVerificationIssue(
+                code="empty_route_geometry",
+                message=f"Route geometry for {record.net_name} is empty.",
+                net_name=record.net_name,
+            )
+        )
+        return
+    if not check_endpoint_connectivity:
+        return
+    if record.endpoint_correction_error is not None:
+        issues.append(
+            PhotonicVerificationIssue(
+                code="endpoint_correction_error",
+                message=record.endpoint_correction_error,
+                net_name=record.net_name,
+            )
+        )
+    if not record.corrected_centerline_um:
+        issues.append(
+            PhotonicVerificationIssue(
+                code="missing_corrected_centerline",
+                message=f"Route {record.net_name} has no corrected centerline.",
+                net_name=record.net_name,
+            )
+        )
+
+    _verify_one_port_connection(
+        issues,
+        record,
+        route_region,
+        dbu=dbu,
+        role="source",
+        port_contact_radius_um=port_contact_radius_um,
+    )
+    _verify_one_port_connection(
+        issues,
+        record,
+        route_region,
+        dbu=dbu,
+        role="target",
+        port_contact_radius_um=port_contact_radius_um,
+    )
+
+
+def _verify_one_port_connection(
+    issues: list[PhotonicVerificationIssue],
+    record: RoutedNetRecord,
+    route_region: kdb.Region,
+    *,
+    dbu: float,
+    role: Literal["source", "target"],
+    port_contact_radius_um: float,
+) -> None:
+    """Check that the route of ``record`` meets its source or target port.
+
+    Appends an issue when the record has no centre for that port, when
+    ``route_region`` does not touch the square of half side
+    ``port_contact_radius_um`` around the centre, or when the corrected
+    centerline ends farther from the centre than that radius.
+    """
+
+    if role == "source":
+        center_um, endpoint = record.source_port_center_um, record.source
+    else:
+        center_um, endpoint = record.target_port_center_um, record.target
+    if center_um is None:
+        issues.append(
+            PhotonicVerificationIssue(
+                code=f"{role}_port_center_missing",
+                message=f"{role.title()} port center is missing for {record.net_name}.",
+                net_name=record.net_name,
+                details={"instance": endpoint.instance, "port": endpoint.port},
+            )
+        )
+        return
+    port_box = _box_region_around(center_um, port_contact_radius_um, dbu)
+    if (route_region & port_box).is_empty():
+        issues.append(
+            PhotonicVerificationIssue(
+                code=f"{role}_port_not_connected",
+                message=(
+                    f"Route {record.net_name} does not touch {role} port "
+                    f"{endpoint.instance},{endpoint.port}."
+                ),
+                net_name=record.net_name,
+                details={
+                    "instance": endpoint.instance,
+                    "port": endpoint.port,
+                    "center_um": center_um,
+                    "contact_radius_um": port_contact_radius_um,
+                },
+            )
+        )
+    if record.corrected_centerline_um:
+        expected_point = (
+            record.corrected_centerline_um[0]
+            if role == "source"
+            else record.corrected_centerline_um[-1]
+        )
+        distance = math.hypot(
+            float(expected_point[0]) - float(center_um[0]),
+            float(expected_point[1]) - float(center_um[1]),
+        )
+        if distance > max(port_contact_radius_um, 1.0e-6):
+            issues.append(
+                PhotonicVerificationIssue(
+                    code=f"{role}_endpoint_mismatch",
+                    message=(
+                        f"Corrected centerline endpoint for {record.net_name} is "
+                        f"{distance:.3f}um away from {role} port."
+                    ),
+                    net_name=record.net_name,
+                    details={
+                        "instance": endpoint.instance,
+                        "port": endpoint.port,
+                        "distance_um": distance,
+                        "tolerance_um": port_contact_radius_um,
+                    },
+                )
+            )
+
+
+def _verify_cross_net_route_overlaps(
+    issues: list[PhotonicVerificationIssue],
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    *,
+    dbu: float,
+    legal_overlap_region: kdb.Region,
+    net_id_by_key: Mapping[RouteKey, int] | None = None,
+    legal_overlap_regions_by_net_id_pair: Mapping[NetIdPair, kdb.Region] | None = None,
+    min_overlap_area_um2: float = 0.0,
+) -> int:
+    overlap_count = 0
+    items = [(key, region) for key, region in route_regions_by_key.items() if not region.is_empty()]
+    bboxes = [region.bbox() for _key, region in items]
+    # Performance pass 2026-09-25 (Milestone 3): candidate pairs come from a
+    # `_BoxBucketIndex` over `bboxes` instead of a quadratic Python double
+    # loop -- 209 million pair visits at N = 20,480 records (Benes 128x128
+    # contribution 2), almost all Python iteration paid before the cheap
+    # bbox test below ever ran (a boolean is rare). Before the 2026-09-07
+    # bounding-box prefilter this loop paid a region boolean on every pair
+    # unconditionally: 663k pairs and 90 s on benes_32x32 in grid mode
+    # (1152 routes).
+    #
+    # Why the issues are identical to the old double loop: that loop
+    # visited (i, j) for every i < j in ascending record order and emitted
+    # an issue only when box i and box j overlapped or touched. A box is
+    # registered in every grid cell its bounding box covers, and a query
+    # over box i's bbox visits every cell box i covers, so `index.candidates
+    # (left_bbox)` returns every j whose box can meet box i's bbox
+    # (conservative coverage), in ascending j (`candidates()` sorts) --
+    # a superset of the pairs the old loop tested, filtered here to j > i.
+    # The same bbox overlap-or-touch test then filters exactly the same
+    # pairs, so the sequence of (i, j) that reaches the boolean below, and
+    # therefore the issues appended, is identical.
+    index = _BoxBucketIndex(bboxes)
+    for index_left, (left_key, left_region) in enumerate(items):
+        left_bbox = bboxes[index_left]
+        for index_right in index.candidates(left_bbox):
+            if index_right <= index_left:
+                continue
+            right_key, right_region = items[index_right]
+            right_bbox = bboxes[index_right]
+            if not left_bbox.overlaps(right_bbox) and not left_bbox.touches(right_bbox):
+                continue
+            allowed_region = legal_overlap_region
+            if (
+                net_id_by_key is not None
+                and legal_overlap_regions_by_net_id_pair is not None
+                and left_key in net_id_by_key
+                and right_key in net_id_by_key
+            ):
+                allowed_region = _combined_region(
+                    legal_overlap_region,
+                    legal_overlap_regions_by_net_id_pair.get(
+                        _net_id_pair(net_id_by_key[left_key], net_id_by_key[right_key]),
+                        kdb.Region(),
+                    ),
+                )
+            overlap = (left_region & right_region) - allowed_region
+            if overlap.is_empty():
+                continue
+            overlap_area_um2 = _region_area_um2(overlap, dbu)
+            if overlap_area_um2 <= float(min_overlap_area_um2):
+                continue
+            overlap_count += 1
+            issues.append(
+                PhotonicVerificationIssue(
+                    code="cross_net_waveguide_overlap",
+                    message=(f"Waveguide for {left_key[0]} overlaps waveguide for {right_key[0]}."),
+                    net_name=left_key[0],
+                    details={
+                        "other_net_name": right_key[0],
+                        "overlap_area_um2": overlap_area_um2,
+                        "overlap_bbox_um": _region_bbox_um(overlap, dbu),
+                    },
+                )
+            )
+    return overlap_count
+
+
+class _BoxBucketIndex:
+    """Uniform grid index over a list of `kdb.Box` bounding boxes.
+
+    Performance pass 2026-09-25 (Milestone 2): `_verify_route_obstacle_overlaps`
+    used to boolean every route against the whole residue (thousands of
+    legal crossing-tile overlap polygons under contribution 2, on every
+    obstacle layer): 510 of 551 s of verification on Benes 64x64. This index
+    lets that check ask only the residue polygons whose bounding box can
+    possibly meet a route's bounding box; `_verify_cross_net_route_overlaps`
+    (Milestone 3) uses the same index over the route bboxes to find
+    candidate pairs instead of a quadratic Python double loop.
+
+    Performance pass 2026-09-25 (Milestone 2, cell-size decision): the cell
+    size is the larger of the median box extent and
+    `ceil(sqrt(area(bbox of all boxes) / n_boxes))`. A query box always lies
+    inside the indexed boxes' own bbox, so it covers at most
+    `area(query) / cell^2 <= area(bbox of all boxes) / cell^2 <= n_boxes`
+    cells -- a query is never worse than a linear scan of the boxes, no
+    matter how large the query box is relative to the individual boxes. A
+    dense set (Benes crossing tiles: thousands of polygons at one pitch)
+    still gets a cell near the tile pitch from the median term; a sparse
+    one on a chip-wide bbox (multiportmmi: 42 sub-micron slivers on a
+    layer spanning the whole chip) gets a chip-scale cell from the area
+    term instead of the tiny median, which is what made a route's bbox
+    query cost millions of empty cells before this term was added.
+    Registration stays cheap either way because the cell is never smaller
+    than the median box extent.
+    """
+
+    def __init__(self, boxes: list[kdb.Box]) -> None:
+        self._boxes = boxes
+        self._cell = self._cell_size(boxes)
+        self._buckets: dict[tuple[int, int], list[int]] = {}
+        for index, box in enumerate(boxes):
+            for grid_x in range(box.left // self._cell, box.right // self._cell + 1):
+                for grid_y in range(box.bottom // self._cell, box.top // self._cell + 1):
+                    self._buckets.setdefault((grid_x, grid_y), []).append(index)
+
+    @staticmethod
+    def _cell_size(boxes: list[kdb.Box]) -> int:
+        if not boxes:
+            return 1
+        widths = sorted(box.width() for box in boxes)
+        heights = sorted(box.height() for box in boxes)
+        median_width = widths[len(widths) // 2]
+        median_height = heights[len(heights) // 2]
+        median_extent = max(int(median_width), int(median_height))
+        bbox = kdb.Box()
+        for box in boxes:
+            bbox += box
+        region_area = int(bbox.width()) * int(bbox.height())
+        bounded_extent = math.ceil(math.sqrt(region_area / len(boxes)))
+        return max(median_extent, bounded_extent, 1)
+
+    def candidates(self, box: kdb.Box) -> list[int]:
+        indices: set[int] = set()
+        for grid_x in range(box.left // self._cell, box.right // self._cell + 1):
+            for grid_y in range(box.bottom // self._cell, box.top // self._cell + 1):
+                indices.update(self._buckets.get((grid_x, grid_y), ()))
+        return sorted(indices)
+
+
+class _ObstacleSources(NamedTuple):
+    """The layers a route must not overlap, and the layout each is read from."""
+
+    #: the layout without the routes; None reads `routed_layout`, where the
+    #: route layer holds the routes themselves and is left out
+    obstacle_component: Component | None
+    routed_layout: Component
+    route_layer: Layer
+    obstacle_layers: tuple[Layer, ...]
+
+
+class _LegalOverlaps(NamedTuple):
+    """Where a route may lie on an obstacle layer."""
+
+    #: for every route on every layer
+    everywhere: kdb.Region
+    #: per route, on every layer `by_layer` does not name
+    by_key: Mapping[RouteKey, kdb.Region] | None = None
+    #: per layer and route, in place of `by_key`
+    by_layer: Mapping[Layer, Mapping[RouteKey, kdb.Region]] | None = None
+
+    def of_layer(self, layer: Layer) -> Mapping[RouteKey, kdb.Region] | None:
+        """The per-route regions that hold on `layer`."""
+        if self.by_layer is None:
+            return self.by_key
+        return self.by_layer.get(layer, self.by_key)
+
+
+def _verify_route_obstacle_overlaps(
+    issues: list[PhotonicVerificationIssue],
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    *,
+    obstacles: _ObstacleSources,
+    legal: _LegalOverlaps,
+    dbu: float,
+    min_overlap_area_um2: float = 0.0,
+) -> int:
+    """Append a `waveguide_obstacle_overlap` issue per route and obstacle layer it lies on.
+
+    An overlap inside `legal` or of at most `min_overlap_area_um2` is not
+    an issue. Returns the number of issues appended.
+    """
+    overlap_count = 0
+    for layer in obstacles.obstacle_layers:
+        source_component = obstacles.obstacle_component
+        if source_component is None:
+            if layer == obstacles.route_layer:
+                continue
+            source_component = obstacles.routed_layout
+        obstacle_region = _component_layer_region(source_component, layer)
+        if obstacle_region.is_empty():
+            continue
+        # Performance pass 2026-09-03 (P5): one boolean per layer over the
+        # union of all routes decides whether ANY illegal overlap exists;
+        # the per-route booleans against the whole obstacle layer (223
+        # routes x 7 layers x ~10 ms on multiportmmi_16x16 = 17 s of a 66 s
+        # run) then only run for routes that touch that residue. Issues are
+        # identical: the per-route computation below is unchanged.
+        all_routes_region = kdb.Region()
+        for route_region in route_regions_by_key.values():
+            all_routes_region.insert(route_region)
+        residue = (all_routes_region & obstacle_region) - legal.everywhere
+        if residue.is_empty():
+            continue
+        # Performance pass 2026-09-25 (Milestone 2): route & residue equals
+        # route & candidates when candidates holds every residue polygon
+        # whose bounding box overlaps or touches the route's bounding box,
+        # because a polygon whose bounding box is disjoint from the
+        # route's contributes nothing to the intersection; the issue below
+        # is built from the emptiness, area and bounding box of the
+        # result, all properties of the point set. The index's coverage is
+        # conservative -- a polygon sits in every cell its bounding box
+        # covers, and a query returns every cell the route's bounding box
+        # covers -- so a polygon whose bounding box meets the query box is
+        # always among the candidates.
+        residue_polygons = list(residue.each())
+        residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
+        for key, route_region in route_regions_by_key.items():
+            candidate_indices = residue_index.candidates(route_region.bbox())
+            if not candidate_indices:
+                continue
+            candidates_region = kdb.Region()
+            for candidate_index in candidate_indices:
+                candidates_region.insert(residue_polygons[candidate_index])
+            touching = route_region & candidates_region
+            if touching.is_empty():
+                continue
+            per_key_regions = legal.of_layer(layer)
+            # (route & obstacle) - (legal_global | per_key) equals
+            # (route & residue) - per_key, because residue already excludes
+            # legal_global and the route is part of all_routes_region; the
+            # residue is tiny while the obstacle layer is the whole chip
+            # (2026-09-07: 916 grid-mode routes on multiportmmi_32x32 spent
+            # 16 s here).
+            overlap = touching
+            if per_key_regions is not None:
+                overlap = touching - per_key_regions.get(key, kdb.Region())
+            if overlap.is_empty():
+                continue
+            overlap_area_um2 = _region_area_um2(overlap, dbu)
+            if overlap_area_um2 <= float(min_overlap_area_um2):
+                continue
+            overlap_count += 1
+            issues.append(
+                PhotonicVerificationIssue(
+                    code="waveguide_obstacle_overlap",
+                    message=f"Waveguide for {key[0]} overlaps obstacle layer {layer}.",
+                    net_name=key[0],
+                    details={
+                        "obstacle_layer": layer,
+                        "overlap_area_um2": overlap_area_um2,
+                        "overlap_bbox_um": _region_bbox_um(overlap, dbu),
+                    },
+                )
+            )
+    return overlap_count
+
+
+@dataclass(frozen=True)
+class _CrossingFootprint:
+    region: kdb.Region
+    details: dict[str, object]
+
+
+def _verify_crossing_component_route_overlaps(
+    issues: list[PhotonicVerificationIssue],
+    route_regions_by_key: Mapping[RouteKey, kdb.Region],
+    crossing_component_footprints_um: Iterable[
+        Mapping[str, object] | Iterable[tuple[float, float]]
+    ],
+    *,
+    dbu: float,
+    min_overlap_area_um2: float = 0.0,
+) -> int:
+    overlap_count = 0
+    footprints = _crossing_footprints_from_metadata(
+        crossing_component_footprints_um,
+        dbu=dbu,
+    )
+    for footprint_index, footprint in enumerate(footprints):
+        owner_net_names = _crossing_footprint_owner_net_names(footprint.details)
+        for key, route_region in route_regions_by_key.items():
+            if route_region.is_empty():
+                continue
+            if key[0] in owner_net_names:
+                continue
+            overlap = route_region & footprint.region
+            if overlap.is_empty():
+                continue
+            overlap_area_um2 = _region_area_um2(overlap, dbu)
+            if overlap_area_um2 <= float(min_overlap_area_um2):
+                continue
+            overlap_count += 1
+            issues.append(
+                PhotonicVerificationIssue(
+                    code="crossing_component_route_overlap",
+                    message=(
+                        f"Waveguide for {key[0]} overlaps a realized crossing component footprint."
+                    ),
+                    net_name=key[0],
+                    details={
+                        "crossing_index": footprint_index,
+                        "crossing": dict(footprint.details),
+                        "overlap_area_um2": overlap_area_um2,
+                        "overlap_bbox_um": _region_bbox_um(overlap, dbu),
+                    },
+                )
+            )
+    return overlap_count
+
+
+def _crossing_footprint_owner_net_names(
+    details: Mapping[str, object],
+) -> set[str]:
+    names: set[str] = set()
+    for key in ("net_name_a", "net_name_b"):
+        value = details.get(key)
+        if isinstance(value, str) and value:
+            names.add(value)
+    raw_shared_names = details.get("shared_owner_net_names")
+    if isinstance(raw_shared_names, Iterable) and not isinstance(
+        raw_shared_names,
+        (str, bytes, bytearray),
+    ):
+        for value in raw_shared_names:
+            if isinstance(value, str) and value:
+                names.add(value)
+    return names
+
+
+def _verify_crossing_component_overlaps(
+    issues: list[PhotonicVerificationIssue],
+    crossing_component_footprints_um: Iterable[
+        Mapping[str, object] | Iterable[tuple[float, float]]
+    ],
+    *,
+    dbu: float,
+    min_overlap_area_um2: float = 0.0,
+) -> int:
+    overlap_count = 0
+    footprints = _crossing_footprints_from_metadata(
+        crossing_component_footprints_um,
+        dbu=dbu,
+    )
+    for left_index, left in enumerate(footprints):
+        if left.region.is_empty():
+            continue
+        for right_index, right in enumerate(footprints[left_index + 1 :], start=left_index + 1):
+            if right.region.is_empty():
+                continue
+            overlap = left.region & right.region
+            if overlap.is_empty():
+                continue
+            overlap_area_um2 = _region_area_um2(overlap, dbu)
+            if overlap_area_um2 <= float(min_overlap_area_um2):
+                continue
+            overlap_count += 1
+            issues.append(
+                PhotonicVerificationIssue(
+                    code="crossing_component_overlap",
+                    message="Realized crossing component footprints overlap.",
+                    net_name=_footprint_net_name(left.details),
+                    details={
+                        "left_crossing_index": left_index,
+                        "right_crossing_index": right_index,
+                        "left_crossing": dict(left.details),
+                        "right_crossing": dict(right.details),
+                        "overlap_area_um2": overlap_area_um2,
+                        "overlap_bbox_um": _region_bbox_um(overlap, dbu),
+                    },
+                )
+            )
+    return overlap_count
+
+
+def _verify_self_intersecting_routes(
+    issues: list[PhotonicVerificationIssue],
+    records: Iterable[RoutedNetRecord],
+) -> int:
+    """A single net's own realized centerline must not cross itself.
+
+    Complements the router-side rejection (`src/astar.rs`'s
+    `polyline_self_intersects`, applied to the raw grid-cell search
+    result before it can ever be committed) as defense in depth: this
+    checks the *final*, post-endpoint-correction physical centerline, so
+    it also catches a self-crossing introduced downstream of the search
+    (e.g. by endpoint correction's own centerline splicing), not just one
+    produced by the search itself. Found necessary by a real bug: a net
+    negotiating several closely-spaced crossings produced a route whose
+    own path looped back and crossed itself, which no existing check
+    (cross-*net* overlap, obstacle overlap, crossing-component overlap)
+    was positioned to catch, since all of them compare a route against
+    something else, never against its own earlier segments. See
+    `.agent/execplans/2026-08-25-negotiated-repair-engine.md`.
+    """
+    self_intersecting_route_count = 0
+    for record in records:
+        centerline = record.corrected_centerline_um
+        if not centerline:
+            continue
+        offending_point = _polyline_self_intersects_um(centerline)
+        if offending_point is None:
+            continue
+        self_intersecting_route_count += 1
+        issues.append(
+            PhotonicVerificationIssue(
+                code="self_intersecting_route",
+                message=f"Route for net {record.net_name!r} crosses its own path.",
+                net_name=record.net_name,
+                details={
+                    "net_id": record.net_id,
+                    "intersection_point_um": offending_point,
+                    "centerline_point_count": len(centerline),
+                },
+            )
+        )
+    return self_intersecting_route_count
+
+
+def _verify_routes_inside_routable_bbox(
+    issues: list[PhotonicVerificationIssue],
+    records: Iterable[RoutedNetRecord],
+    *,
+    routable_bbox_um: tuple[float, float, float, float] | None,
+    tolerance_um: float,
+) -> int:
+    """Every realized centerline must stay inside the routable die.
+
+    Defense in depth for the chip-boundary keepout
+    (`static_obstacle_builder.chip_boundary_keepout_rects`): the router marks
+    the grid padding outside `routable_bbox` static, this checks the final
+    centerlines against the same bbox. `tolerance_um` is half a grid cell: the
+    keepout snaps the bbox bounds to cells like ports do, so a centerline may
+    legitimately sit on the center of the cell that holds the bound (at most
+    half a cell beyond it), never further. Found necessary by a
+    real layout: a multiportmmi_32x32 route ran east of the output couplers
+    through the 20 um `security_margin_um` padding and came back.
+    """
+    if routable_bbox_um is None:
+        return 0
+    xmin, ymin, xmax, ymax = (float(value) for value in routable_bbox_um)
+    outside_route_count = 0
+    for record in records:
+        centerline = record.corrected_centerline_um
+        if not centerline:
+            continue
+        offending = None
+        for point in centerline:
+            x, y = float(point[0]), float(point[1])
+            if (
+                x < xmin - tolerance_um
+                or x > xmax + tolerance_um
+                or y < ymin - tolerance_um
+                or y > ymax + tolerance_um
+            ):
+                offending = (x, y)
+                break
+        if offending is None:
+            continue
+        outside_route_count += 1
+        issues.append(
+            PhotonicVerificationIssue(
+                code="route_outside_chip",
+                message=(
+                    f"Route for net {record.net_name!r} leaves the routable die "
+                    f"at {offending} (bbox {routable_bbox_um})."
+                ),
+                net_name=record.net_name,
+                details={
+                    "net_id": record.net_id,
+                    "point_um": offending,
+                    "routable_bbox_um": tuple(routable_bbox_um),
+                    "tolerance_um": tolerance_um,
+                },
+            )
+        )
+    return outside_route_count
+
+
+def _polyline_self_intersects_um(
+    points: tuple[tuple[float, float], ...],
+    *,
+    tolerance_um: float = 1.0e-6,
+) -> tuple[float, float] | None:
+    """Returns the first offending intersection point, or `None` if this
+    physical-unit polyline does not cross itself.
+
+    Mirrors `src/astar.rs`'s `polyline_self_intersects`/`segments_intersect`
+    semantics exactly, at float precision: permissive on a simple shared-
+    vertex touch between two non-adjacent segments (e.g. a one-cell
+    overshoot-and-return to satisfy a required terminal heading is *not*
+    flagged -- see that Rust function's own doc comment for why), but
+    rejects a genuine transversal crossing, a T-junction into a
+    previously-drawn segment's interior, or a collinear overlap spanning
+    more than a single point. Keeping this in sync with the Rust version
+    by hand (rather than exposing the Rust check to Python) is an accepted
+    tradeoff: the input domains differ enough (exact grid-cell integers
+    pre-correction here vs. physical float coordinates post-correction)
+    that sharing one implementation would need its own float-tolerance
+    design anyway.
+    """
+    if len(points) < 4:
+        return None
+    # Bounding-box prefilter, vectorized: a realized centerline can have a
+    # few thousand vertices (finely sampled bends, long meanders), and the
+    # exact pairwise check below costs a shapely call per pair. Only pairs
+    # of non-adjacent segments whose boxes overlap (within the tolerance)
+    # reach it; for a well-formed route that is a handful of pairs.
+    coords = np.asarray(points, dtype=float)
+    starts, ends = coords[:-1], coords[1:]
+    lengths = np.hypot(*(ends - starts).T)
+    lower = np.minimum(starts, ends) - tolerance_um
+    upper = np.maximum(starts, ends) + tolerance_um
+    overlap = (
+        (lower[:, None, 0] <= upper[None, :, 0])
+        & (lower[None, :, 0] <= upper[:, None, 0])
+        & (lower[:, None, 1] <= upper[None, :, 1])
+        & (lower[None, :, 1] <= upper[:, None, 1])
+    )
+    segment_count = len(starts)
+    non_adjacent_upper = np.triu(np.ones((segment_count, segment_count), dtype=bool), k=2)
+    long_enough = lengths > tolerance_um
+    candidates = overlap & non_adjacent_upper & long_enough[:, None] & long_enough[None, :]
+    for i, j in zip(*np.nonzero(candidates), strict=True):
+        p1, q1 = points[i], points[i + 1]
+        p2, q2 = points[j], points[j + 1]
+        intersection = LineString([p1, q1]).intersection(LineString([p2, q2]))
+        if intersection.is_empty:
+            continue
+        if isinstance(intersection, Point):
+            point = (intersection.x, intersection.y)
+            touches_a_endpoint = any(
+                math.hypot(point[0] - ep[0], point[1] - ep[1]) <= tolerance_um for ep in (p1, q1)
+            )
+            touches_b_endpoint = any(
+                math.hypot(point[0] - ep[0], point[1] - ep[1]) <= tolerance_um for ep in (p2, q2)
+            )
+            if touches_a_endpoint and touches_b_endpoint:
+                continue
+            return point
+        # Not a single point (a MultiPoint, an overlapping LineString, or a
+        # GeometryCollection): a genuine overlap spanning more than one
+        # shared vertex.
+        centroid = intersection.centroid
+        return (centroid.x, centroid.y)
+    return None
+
+
+def _crossing_footprints_from_metadata(
+    crossing_component_footprints_um: Iterable[
+        Mapping[str, object] | Iterable[tuple[float, float]]
+    ],
+    *,
+    dbu: float,
+) -> tuple[_CrossingFootprint, ...]:
+    footprints: list[_CrossingFootprint] = []
+    for raw in crossing_component_footprints_um:
+        details = dict(raw) if isinstance(raw, Mapping) else {}
+        region = _crossing_footprint_region(raw, dbu=dbu)
+        if region.is_empty():
+            continue
+        footprints.append(_CrossingFootprint(region=region, details=details))
+    return tuple(footprints)
+
+
+def _crossing_footprint_region(
+    raw: Mapping[str, object] | Iterable[tuple[float, float]],
+    *,
+    dbu: float,
+) -> kdb.Region:
+    if isinstance(raw, Mapping):
+        polygon = raw.get(
+            "crossing_footprint_polygon_um",
+            raw.get("footprint_polygon_um", raw.get("polygon_um")),
+        )
+        if isinstance(polygon, Iterable) and not isinstance(
+            polygon,
+            (str, bytes, bytearray),
+        ):
+            region = _polygons_region_um((polygon,), dbu)
+            if not region.is_empty():
+                return region
+        center = _as_point(raw.get("point_um", raw.get("center_um")))
+        bbox = _as_point(raw.get("component_bbox_um"))
+        if center is None or bbox is None:
+            return kdb.Region()
+        half_width = max(0.0, float(bbox[0]) / 2.0)
+        half_height = max(0.0, float(bbox[1]) / 2.0)
+        return kdb.Region(
+            kdb.Box(
+                _um_to_dbu(float(center[0]) - half_width, dbu),
+                _um_to_dbu(float(center[1]) - half_height, dbu),
+                _um_to_dbu(float(center[0]) + half_width, dbu),
+                _um_to_dbu(float(center[1]) + half_height, dbu),
+            )
+        )
+    return _polygons_region_um((raw,), dbu)
+
+
+def _footprint_net_name(details: Mapping[str, object]) -> str | None:
+    for key in ("net_name_a", "net_name_b", "net_name"):
+        value = details.get(key)
+        if value is not None:
+            return str(value)
+    return None
+
+
+def _record_port_windows_region(
+    record: RoutedNetRecord,
+    *,
+    dbu: float,
+    radius_um: float,
+) -> kdb.Region:
+    region = kdb.Region()
+    for center in (record.source_port_center_um, record.target_port_center_um):
+        if center is None:
+            continue
+        region += _box_region_around(center, radius_um, dbu)
+    return region
+
+
+def _component_layer_region(component: Component, layer: Layer) -> kdb.Region:
+    region = kdb.Region()
+    for polygon in component.get_polygons(merge=False, by="tuple").get(layer, []):
+        region.insert(polygon)
+    return region
+
+
+def _combined_region(*regions: kdb.Region) -> kdb.Region:
+    combined = kdb.Region()
+    for region in regions:
+        combined += region
+    return combined
+
+
+def _polygons_region_um(
+    polygons_um: Iterable[Iterable[object]],
+    dbu: float,
+) -> kdb.Region:
+    region = kdb.Region()
+    for polygon in polygons_um:
+        points: list[kdb.Point] = []
+        for raw_point in polygon:
+            if not isinstance(raw_point, (tuple, list)) or len(raw_point) != 2:
+                points = []
+                break
+            points.append(
+                kdb.Point(
+                    _um_to_dbu(float(raw_point[0]), dbu),
+                    _um_to_dbu(float(raw_point[1]), dbu),
+                )
+            )
+        if len(points) < 3:
+            continue
+        region.insert(kdb.Polygon(points))
+    return region
+
+
+def _polygon_regions_by_pair_um(
+    polygons_by_pair: Mapping[
+        NetIdPair,
+        Iterable[Iterable[tuple[float, float]]],
+    ],
+    dbu: float,
+) -> dict[NetIdPair, kdb.Region]:
+    return {
+        _net_id_pair(pair[0], pair[1]): _polygons_region_um(polygons, dbu)
+        for pair, polygons in polygons_by_pair.items()
+    }
+
+
+def _net_id_pair(net_id_a: int, net_id_b: int) -> NetIdPair:
+    a = int(net_id_a)
+    b = int(net_id_b)
+    return (a, b) if a <= b else (b, a)
+
+
+def _box_region_around(
+    center_um: tuple[float, float],
+    radius_um: float,
+    dbu: float,
+) -> kdb.Region:
+    x, y = float(center_um[0]), float(center_um[1])
+    radius = float(radius_um)
+    return kdb.Region(
+        kdb.Box(
+            _um_to_dbu(x - radius, dbu),
+            _um_to_dbu(y - radius, dbu),
+            _um_to_dbu(x + radius, dbu),
+            _um_to_dbu(y + radius, dbu),
+        )
+    )
+
+
+def _component_dbu(component: Component) -> float:
+    kcl = getattr(component, "kcl", None)
+    dbu = getattr(kcl, "dbu", None)
+    if dbu is None:
+        return 0.001
+    return float(dbu)
+
+
+def _um_to_dbu(value_um: float, dbu: float) -> int:
+    return round(float(value_um) / float(dbu))
+
+
+def _dbu_to_um(value_dbu: float, dbu: float) -> float:
+    return float(value_dbu) * float(dbu)
+
+
+def _region_area_um2(region: kdb.Region, dbu: float) -> float:
+    return float(region.area()) * float(dbu) * float(dbu)
+
+
+def _region_bbox_um(region: kdb.Region, dbu: float) -> tuple[float, float, float, float] | None:
+    if region.is_empty():
+        return None
+    bbox = region.bbox()
+    return (
+        _dbu_to_um(bbox.left, dbu),
+        _dbu_to_um(bbox.bottom, dbu),
+        _dbu_to_um(bbox.right, dbu),
+        _dbu_to_um(bbox.top, dbu),
+    )
+
+
+def _as_point(value: object) -> tuple[float, float] | None:
+    if not isinstance(value, (tuple, list)) or len(value) < 2:
+        return None
+    try:
+        x = float(value[0])
+        y = float(value[1])
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(x) or not math.isfinite(y):
+        return None
+    return x, y
+
+
+def _normalize_layer(layer: Iterable[int]) -> Layer:
+    layer_number, datatype = tuple(layer)
+    return int(layer_number), int(datatype)

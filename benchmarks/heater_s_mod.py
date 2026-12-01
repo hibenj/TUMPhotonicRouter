@@ -7,41 +7,10 @@ while the lower output bypasses the heater. Both paths then meet again in a
 second-stage MMI, whose upper output passes through another heater.
 """
 
+from __future__ import annotations
+
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
-
-# Stable configuration (repository owner, 2026-08-28): 90-degree routing with
-# a 10 um bend radius, path-length matching of every gate and of the outputs,
-# heater obstacles, and heater electrical routing. This is the configuration
-# `tests/test_routing_flow_stats.py::`
-# `test_heater_s_mod_stable_configuration_routes_matches_and_wires`
-# runs end to end:
-#   python routing_flow.py heater_s_mod --allow-45-degree-turns false --bend-radius-um 10
-#     --path-length-matching true --path-length-match-outputs true
-#     --include-heater-obstacles true --electrical-routing true
-#     --waveguide-clearance-um 3.0 --crossings false
-# 3 um between waveguides (at 0 um, routes and meander bumps may run one grid
-# cell -- 1.5 um edge to edge -- from each other); crossings off because this
-# benchmark has none and the crossing-aware search only costs repairs here.
-# `routing_flow.py heater_s_mod` applies these flags as its defaults.
-STABLE_ROUTING_FLAGS: tuple[str, ...] = (
-    "--allow-45-degree-turns",
-    "false",
-    "--bend-radius-um",
-    "10",
-    "--path-length-matching",
-    "true",
-    "--path-length-match-outputs",
-    "true",
-    "--include-heater-obstacles",
-    "true",
-    "--electrical-routing",
-    "true",
-    "--waveguide-clearance-um",
-    "3.0",
-    "--crossings",
-    "false",
-)
 
 LANE_COUNT = 4
 
@@ -669,14 +638,14 @@ def build_schematic() -> Schematic:
 
 
 if __name__ == "__main__":
-    from pathlib import Path
     import sys
+    from pathlib import Path
 
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
 
-    from translation.layout_from_schematic import layout_from_schematic
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
 
     schematic = build_schematic()
     print("Schematic instances:", list(schematic.netlist.instances.keys()))

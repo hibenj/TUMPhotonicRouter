@@ -1,4 +1,4 @@
-"""Tests for translation/electrical/metrics.py.
+"""Tests for python/photonic_router/electrical/metrics.py.
 
 The pad-wire quality numbers (length, Manhattan distance, detour, bend
 count) reported into ``ElectricalVerificationResult.metrics``.
@@ -7,17 +7,12 @@ count) reported into ``ElectricalVerificationResult.metrics``.
 from __future__ import annotations
 
 import pytest
-
-from tests.electrical.support import _terminal, _verification_obstacle_map
-from tests.fixtures.synthetic_layouts import (
-    single_heater_schematic as build_single_heater_schematic,
-)
-from translation.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from translation.electrical.metrics import _bend_count, _polyline_length
-from translation.electrical.net_geometry import (
+from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
+from photonic_router.electrical.metrics import _bend_count, _polyline_length
+from photonic_router.electrical.net_geometry import (
     detailed_route_centerline_points as _detailed_route_centerline_points,
 )
-from translation.electrical.types import (
+from photonic_router.electrical.types import (
     CommonBusEscapeResult,
     CommonBusRoutingResult,
     DetailedBundleRoute,
@@ -26,8 +21,13 @@ from translation.electrical.types import (
     PadPlan,
     PadSlot,
 )
-from translation.electrical.verification import verify_electrical_routing
-from translation.layout_from_schematic import layout_from_schematic
+from photonic_router.electrical.verification import verify_electrical_routing
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+
+from tests.electrical.support import _terminal, _verification_obstacle_map
+from tests.fixtures.synthetic_layouts import (
+    single_heater_schematic as build_single_heater_schematic,
+)
 
 
 def test_pad_wire_metrics_report_consistent_length_manhattan_and_bends():
@@ -52,8 +52,13 @@ def test_pad_wire_metrics_report_consistent_length_manhattan_and_bends():
         assert entry["length_um"] == pytest.approx(_polyline_length(centerline))
         assert entry["bend_count"] == _bend_count(centerline)
         assert entry["length_um"] >= entry["manhattan_um"] - 1e-9
-        assert entry["detour_um"] == pytest.approx(entry["length_um"] - entry["manhattan_um"])
+        assert entry["lane_path_um"] >= entry["manhattan_um"] - 1e-9
+        # detour against the monotone path through the wire's own lane
+        # (owner decision 2026-10-05): zero for every channel-routed wire
+        assert entry["detour_um"] == pytest.approx(entry["length_um"] - entry["lane_path_um"])
         assert entry["detour_um"] >= 0.0
+        if route.construction == "river":
+            assert entry["detour_um"] == pytest.approx(0.0)
 
     metrics = result.verification.metrics
     assert metrics["pad_wire_detour_total_um"] == pytest.approx(
@@ -104,7 +109,9 @@ def test_pad_wire_metrics_report_detour_for_a_deliberately_jogged_centerline():
         reason="not relevant for this test",
     )
     # A deliberate up/right/down/right jog: twice the Manhattan distance
-    # between its own endpoints, with three bends.
+    # between its own endpoints, with three bends. Its first vertical segment
+    # is at the port's own x, so the lane path equals the Manhattan distance
+    # and the whole jog is detour.
     detailed_routes = DetailedBundleRoutingResult(
         routes=(
             DetailedBundleRoute(
@@ -143,6 +150,7 @@ def test_pad_wire_metrics_report_detour_for_a_deliberately_jogged_centerline():
     entry = pad_wires[0]
     assert entry["length_um"] == pytest.approx(80.0)
     assert entry["manhattan_um"] == pytest.approx(40.0)
+    assert entry["lane_path_um"] == pytest.approx(40.0)
     assert entry["detour_um"] == pytest.approx(40.0)
     assert entry["bend_count"] == 3
     assert verification.metrics["pad_wire_detour_total_um"] == pytest.approx(40.0)

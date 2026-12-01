@@ -34,23 +34,31 @@ else
     .venv/bin/python -m ruff check .
 fi
 
+echo "== generated files =="
+.venv/bin/python scripts/generate_config_reference.py --check
+.venv/bin/python scripts/generate_rust_stubs.py --check
+
 echo "== mypy =="
 .venv/bin/python -m mypy
 
+# The counts of docs/CODING_STANDARDS.md section 8 may only fall.
+echo "== quality ratchet =="
+.venv/bin/python scripts/quality_ratchet.py
+
 echo "== cargo fmt =="
 if [[ "$FIX" == 1 ]]; then
-    RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu cargo fmt
+    cargo fmt --all
 else
-    RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu cargo fmt -- --check
+    cargo fmt --all -- --check
 fi
 
 echo "== cargo clippy =="
 if [[ "$FIX" == 1 ]]; then
-    RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu PYO3_PYTHON="$PWD/.venv/bin/python" \
-        cargo clippy --fix --lib -p photonic-router --allow-dirty
+    PYO3_PYTHON="$PWD/.venv/bin/python" \
+        cargo clippy --fix --workspace --all-targets --allow-dirty
 else
-    RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu PYO3_PYTHON="$PWD/.venv/bin/python" \
-        cargo clippy --lib -- -D warnings
+    PYO3_PYTHON="$PWD/.venv/bin/python" \
+        cargo clippy --workspace --all-targets -- -D warnings
 fi
 
 echo "All checks passed."

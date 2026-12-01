@@ -13,8 +13,9 @@ callers that pass no configuration.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 
 #: `NetNameTrace` (Rust `crate::config::NetNameTrace`), represented without a
 #: dedicated class: `None` = no trace, the literal string `"*"` = every net,
@@ -28,13 +29,29 @@ ALL_NETS: str = "*"
 class NegotiationConfig:
     """Mirrors Rust `NegotiationConfig`."""
 
+    #: `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST`: the iteration cap of a fresh net's first attempt in the
+    #: two-step sequence (first attempt, then one retry at `budget_first_retry`). Since 2026-11-09 the
+    #: first attempt runs at the retry budget right away and this cap decides whether a failed first
+    #: attempt still gets the retry: only when every search of the attempt stayed within it. Routes are
+    #: identical to the two-step sequence.
     budget_first: int = 2_000_000
+    #: `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY`: expansion budget of a fresh net's merged first
+    #: attempt and of its retry.
     budget_first_retry: int = 10_000_000
+    #: `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY`: expansion budget of every attempt of a net that has
+    #: already failed a round; the last round is unbounded.
     budget_retry: int = 30_000_000
     braid_escalation: bool = False
     crossing_free_unplanned: bool = True
     disable_braid_repair: bool = False
-    pending_straight_ripup_threshold: int = 100
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch (do-over phase 1): in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening.
+    disable_source_column_widening: bool = False
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch (do-over phase 3, for the next ablation): run the post-rip-up search unguided even when the probe reported legal partners.
+    disable_post_ripup_guidance: bool = False
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch (do-over phase 1): skip the engine's straight/L/Z probe before the A* search.
+    disable_simple_route_probe: bool = False
+    #: `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch (do-over phase 1): weight the history cost on every attempt, not only after a net has failed once.
+    history_on_first_attempt: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,8 +73,6 @@ class SearchOverrides:
 class CrossingEngineConfig:
     """Mirrors Rust `CrossingEngineConfig`."""
 
-    enable_guided_collision_crossing: bool = False
-    disable_guided_collision_crossing: bool = False
     disable_rust_crossing_validation: bool = False
 
 
@@ -89,7 +104,7 @@ class KernelDiagnostics:
     trace_plain_route_net: int | None = None
     # `None` (no trace), `config.ALL_NETS` ("*", every net), or a tuple of
     # net-id strings -- see `NetNameTrace` above.
-    trace_endpoint_bump_nets: None | tuple[str, ...] | str = None
+    trace_endpoint_bump_nets: tuple[str, ...] | str | None = None
     trace_endpoint_correction_net: int | None = None
     crossing_mismatch_dump: bool = False
     crossing_mismatch_dump_net: int | None = None
@@ -99,7 +114,7 @@ class KernelDiagnostics:
 
 @dataclass(frozen=True)
 class CrossingPlanConfig:
-    """Mirrors the env reads of `translation/route_rust_crossing_plan.py`.
+    """Mirrors the env reads of `python/photonic_router/crossings/route_rust_crossing_plan.py`.
     Every field is `None` when unset, in which case the site keeps its own
     literal default (named below)."""
 
@@ -119,9 +134,9 @@ class CrossingPlanConfig:
 
 @dataclass(frozen=True)
 class CrossingGridConfig:
-    """Mirrors the env reads of `translation/preplaced_crossing_grids.py`'s
-    `crossing_grid_geometry_from_config`/`_column_grid_stage` and
-    `translation/crossing_structures.py`'s `select_layer_structure`. Every
+    """Mirrors the env reads of `python/photonic_router/crossings/preplaced_crossing_grids.py`'s
+    `crossing_grid_geometry_from_config`/`place_column_grid` and
+    `python/photonic_router/crossings/crossing_structures.py`'s `select_layer_structure`. Every
     float/string field is `None` when unset, in which case the site's own
     (`CrossingGridGeometry` or literal) default applies."""
 
@@ -135,28 +150,6 @@ class CrossingGridConfig:
     column_pitch_um: float | None = None
     #: `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` (default 14.0).
     corner_margin_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_ENTRY_STRAIGHT_UM` (default 4.0).
-    entry_straight_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_FAN_COLUMN_PITCH_UM` (default 4.0).
-    fan_column_pitch_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_LANE_PITCH_UM` (default 14.0).
-    lane_pitch_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_PORT_PAIR_SPREAD_UM` (default 2.0).
-    port_pair_spread_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_SLOT_SPREAD_UM` (default 11.0).
-    slot_spread_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_STUB_STAGGER_UM` (default 6.0).
-    stub_stagger_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_TILE_MIN_SPACING_UM` (default 14.0).
-    tile_min_spacing_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_UNROUTED_SIBLING_CLEARANCE_UM` (default 0.0).
-    unrouted_sibling_clearance_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_FAN_MODE`: string (site default
-    #: `base.fan_mode`, "tiles"); a blank value is also "unset".
-    fan_mode: str | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_TILE_PLACEMENT`: string (site default
-    #: "auto"); a blank value is also "unset".
-    tile_placement: str | None = None
     #: `PHOTONIC_ROUTER_CROSSING_GRID_CORNERS`: string (site default
     #: "always"); a blank value is also "unset".
     corners: str | None = None
@@ -169,13 +162,13 @@ class CrossingGridConfig:
 
 @dataclass(frozen=True)
 class FanoutAccessConfig:
-    """Mirrors the fan-out-related env reads of `translation/route_rust.py`."""
+    """Mirrors the fan-out-related env reads of `python/photonic_router/routing/`."""
 
     #: `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES`: comma-separated instance
     #: names. Unset (`None`) means no override. Also SELF-SET: the
     #: pre-placed crossing-grid stage computes this set and
-    #: `run_routing_flow` folds it into the routing-stage config (see
-    #: `translation/preplaced_crossing_grids.py`'s `_derive_crossing_tiles`).
+    #: the flow folds it into the routing-stage config (see
+    #: `python/photonic_router/crossings/preplaced_crossing_grids.py`'s `_derive_crossing_tiles`).
     dense_fanout_instances: frozenset[str] | None = None
     #: `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`: int >= 2, else raises.
     #: `None` = unset (site default 3).
@@ -197,7 +190,7 @@ class FanoutAccessConfig:
     #: int, else raises. `None` = unset -> outermost of that fallback chain.
     target_protected_lane_spacing_cells: int | None = None
     #: `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES`: alias table (see
-    #: `_fanout_stub_bend_steps`), site default `"90"`. `None` = unset.
+    #: `fanout_stub_bend_steps`), site default `"90"`. `None` = unset.
     fanout_stub_bend_degrees: str | None = None
     #: `PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS`: non-negative int, else
     #: raises. `None` = unset (site computes `max(3, bend_radius_cells + 3)`).
@@ -215,12 +208,10 @@ class FanoutAccessConfig:
 
 @dataclass(frozen=True)
 class SearchTuning:
-    """Mirrors the search-tuning env reads of `translation/route_rust.py`."""
+    """Mirrors the search-tuning env reads of `python/photonic_router/routing/`."""
 
     #: `PHOTONIC_ROUTER_MIN_BEND_WEIGHT`: float, default 12.0.
     min_bend_weight: float = 12.0
-    #: `PHOTONIC_ROUTER_MIN_HEURISTIC_WEIGHT`: float, default 1.0.
-    min_heuristic_weight: float = 1.0
     #: `PHOTONIC_ROUTER_HEAP_TIE_BREAKER`: only exactly `"smaller_g"` or
     #: `"larger_g"` override; any other value (including unset) means
     #: `None`, and the site computes its own default.
@@ -230,12 +221,21 @@ class SearchTuning:
     #: pre-placed crossing grids are enabled and this field is still
     #: `None`; the site tests `is True`.
     long_straight_exempt_dense_fanout: bool | None = None
+    #: `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS`: non-negative int, `None`
+    #: = unset = the kernel's default, which since 2026-11-05 (speed pass S4)
+    #: is `0`: window 0 only. The paper's ladder is `3` (with the fallback
+    #: below set to `1`); the ablation variant `paper_ladder` sets both.
+    routing_window_max_expansions: int | None = None
+    #: `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID`: `0` or `1`, `None`
+    #: = unset = the kernel's default, off since 2026-11-05 (speed pass S4).
+    #: `1` restores the paper's full-grid fallback after the ladder.
+    routing_window_fallback_full_grid: bool | None = None
 
 
 @dataclass(frozen=True)
 class FlowDiagnostics:
     """Mirrors the Python-side diagnostic env reads of
-    `translation/route_rust.py` and `translation/route_rust_endpoint_correction.py`."""
+    `python/photonic_router/routing/` and `python/photonic_router/verify/route_rust_endpoint_correction.py`."""
 
     #: `PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT`: int >= 1, else raises.
     #: `None` = unset.
@@ -296,13 +296,14 @@ class RouterConfig:
             negotiation_braid_escalation=n.braid_escalation,
             negotiation_crossing_free_unplanned=n.crossing_free_unplanned,
             negotiation_disable_braid_repair=n.disable_braid_repair,
-            negotiation_pending_straight_ripup_threshold=n.pending_straight_ripup_threshold,
+            negotiation_disable_source_column_widening=n.disable_source_column_widening,
+            negotiation_disable_post_ripup_guidance=n.disable_post_ripup_guidance,
+            negotiation_disable_simple_route_probe=n.disable_simple_route_probe,
+            negotiation_history_on_first_attempt=n.history_on_first_attempt,
             search_astar_timeout_ms=s.astar_timeout_ms,
             search_max_dense_states=s.max_dense_states,
             search_long_straight_congestion_weight=s.long_straight_congestion_weight,
             search_engine=s.engine,
-            crossing_enable_guided_collision_crossing=c.enable_guided_collision_crossing,
-            crossing_disable_guided_collision_crossing=c.disable_guided_collision_crossing,
             crossing_disable_rust_crossing_validation=c.disable_rust_crossing_validation,
             diag_native_progress=d.native_progress,
             diag_native_repair_diag=d.native_repair_diag,
@@ -336,7 +337,7 @@ class RouterConfig:
         )
 
     @classmethod
-    def from_environment(cls, environ: Mapping[str, str] | None = None) -> "RouterConfig":
+    def from_environment(cls, environ: Mapping[str, str] | None = None) -> RouterConfig:
         """`apply_env_overlay(RouterConfig(), environ or os.environ)` --
         imported lazily so `config.py` never depends on `env_overlay.py` at
         module-import time (the overlay module imports the dataclasses from
@@ -351,10 +352,10 @@ class RouterConfig:
 @dataclass(frozen=True)
 class RoutingConfig:
     """Milestone 1, Slice 2: the top-level Python-side configuration tree.
-    Every `PHOTONIC_ROUTER_*` variable read by `translation/` and
-    `routing_flow*.py` (outside `env_overlay.py` itself) is a typed field
-    somewhere under this tree, threaded explicitly from `run_routing_flow`
-    down to `_RouteNetsRustSession` (whose `.router` field is `RouterConfig`,
+    Every `PHOTONIC_ROUTER_*` variable read by the Python
+    modules of this package (outside `env_overlay.py` itself) is a typed field
+    somewhere under this tree, threaded explicitly from `route_benchmark`
+    down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`,
     the Rust-boundary configuration Milestone 1 Slice 1 introduced)."""
 
     router: RouterConfig = field(default_factory=RouterConfig)
@@ -364,12 +365,12 @@ class RoutingConfig:
     search: SearchTuning = field(default_factory=SearchTuning)
     diagnostics: FlowDiagnostics = field(default_factory=FlowDiagnostics)
     #: `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE`
-    #: (`routing_flow_verification.py`): `.strip().lower() in
+    #: (`python/photonic_router/flow_verification.py`): `.strip().lower() in
     #: {"1", "true", "yes", "on"}`, default False.
     write_gds_on_photonic_verification_failure: bool = False
 
     @classmethod
-    def from_environment(cls, environ: Mapping[str, str] | None = None) -> "RoutingConfig":
+    def from_environment(cls, environ: Mapping[str, str] | None = None) -> RoutingConfig:
         """`apply_env_overlay(RoutingConfig(), environ or os.environ)` --
         imported lazily for the same reason as `RouterConfig.from_environment`."""
         import os

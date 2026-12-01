@@ -1,0 +1,38 @@
+# Citation metadata (https://citation-file-format.github.io/).
+#
+# Placeholders the repository owner fills before the release:
+#   - every "TODO owner" author entry (software and paper);
+#   - the paper's final title, pages and DOI once the paper's venue
+#     proceedings are out (the title stays a placeholder while the review is blind);
+#   - the copyright holder in LICENSE (MIT, owner decision 20 of 2026-11-05;
+#     the file names the authors collectively until the owner sets the holder).
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+type: software
+title: "TUMPhotonicRouter"
+abstract: >-
+  A grid-based photonic waveguide router for gdsfactory schematics: A* search
+  with straight, 45-degree and 90-degree primitives of a fixed bend radius,
+  legal waveguide crossings, negotiated rip-up and reroute, pre-placed
+  crossing grids, path-length matching with meanders, and heater electrical
+  routing. Rust core, Python flow.
+authors:
+  - name: "TODO owner"
+repository-code: "https://github.com/hibenj/TUMPhotonicRouter"
+version: "0.1.0"
+license: MIT
+keywords:
+  - photonics
+  - photonic integrated circuits
+  - waveguide routing
+  - electronic design automation
+  - gdsfactory
+preferred-citation:
+  type: conference-paper
+  title: "TODO paper title (the paper is under double-blind review; fill in after acceptance)"
+  authors:
+    - name: "TODO owner"
+  conference:
+    name: "TODO venue (the paper is under double-blind review; fill in after acceptance)"
+  collection-title: "TODO proceedings"
+  year: 2027

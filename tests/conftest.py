@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from photonic_router.reporting import show_reports
 
 from tests.fixtures.sessions import Pipeline, pipeline_for_test
 from tests.fixtures.sessions import (
@@ -27,12 +28,14 @@ from tests.fixtures.sessions import (
 )
 from tests.fixtures.sessions import settings_for_test as _settings_for_test
 from tests.fixtures.synthetic_layouts import (
-    DummySchematic,
     GRID_HEIGHT,
     GRID_WIDTH,
+    DummySchematic,
     port_from_instance,
-    single_rectangle_schematic as _single_rectangle_schematic,
     three_net_schematic,
+)
+from tests.fixtures.synthetic_layouts import (
+    single_rectangle_schematic as _single_rectangle_schematic,
 )
 
 # Mixed files: tests that load a benchmark and route it, or spawn a
@@ -40,6 +43,7 @@ from tests.fixtures.synthetic_layouts import (
 # unit-level testing.
 _E2E_NODE_IDS = {
     "tests/electrical/test_metal_realization.py::test_show_realized_electrical_metal_in_klayout",
+    "tests/electrical/test_individual_topology.py::test_bundle_route_side_follows_the_ports",
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_pass0_characterizes_current_port_alignment",
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_route_match_uses_corrected_records_for_realization",
     "tests/test_route_rust_geometry.py::test_rust_routed_layout_uses_waveguide_geometry",
@@ -52,7 +56,7 @@ _E2E_NODE_IDS = {
 # loads a benchmark, so these are integration, not end-to-end; the one test
 # that spawns KLayout stays in `_E2E_NODE_IDS`. Milestone 4 Slice 5 split
 # that one file into `tests/electrical/`, one module per
-# `translation/electrical/stages.py` stage; each module still holds pure
+# stage of `electrical/route_electrical.py`; each module still holds pure
 # unit tests alongside these, so the classification stays per test (by node
 # id, now under its new path). Two node ids from the pre-split list matched
 # no test at HEAD (a stale rename each: the old
@@ -77,8 +81,8 @@ _INTEGRATION_NODE_IDS = {
     "tests/electrical/test_pad_slots.py::test_top_pad_offset_moves_pad_row_further_from_layout",
     "tests/electrical/test_pad_slots.py::test_pad_plan_allows_empty_pitch_slots_and_keeps_individual_order",
     "tests/electrical/test_pad_slots.py::test_auto_pad_origin_compacts_row_toward_escape_topology",
-    "tests/electrical/test_pad_slots.py::test_auto_pad_channel_height_uses_widest_topology_bundle",
-    "tests/electrical/test_pad_slots.py::test_auto_pad_assignment_places_topology_bundles_as_intervals_with_gaps",
+    "tests/electrical/test_pad_slots.py::test_auto_pad_channel_height_uses_the_channel_routers_track_count",
+    "tests/electrical/test_pad_slots.py::test_auto_pad_assignment_is_monotone_in_the_lanes_and_centered_on_each_bundle",
     "tests/electrical/test_individual_topology.py::test_individual_topology_groups_escape_corridors_before_pad_assignment",
     "tests/electrical/test_metal_realization.py::test_metal_realization_creates_assigned_pads_but_not_empty_slots",
     "tests/electrical/test_metal_realization.py::test_metal_realization_adds_wire_polygons_for_bus_and_individual_routes",
@@ -98,6 +102,12 @@ _INTEGRATION_FILE_STEMS = {
     "test_routing_stages",
     "test_static_obstacle_builder",
 }
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _reports_on_the_console() -> None:
+    """Show the package's reports as the command line does, so `capsys` sees them."""
+    show_reports()
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -161,7 +171,7 @@ def settings_for_test():
 
 @pytest.fixture
 def pipeline(monkeypatch: pytest.MonkeyPatch) -> Pipeline:
-    """The nine `translation.routing` stages over the three-net synthetic
+    """The nine `photonic_router.routing` stages over the three-net synthetic
     scenario, each run at most once; see `tests.fixtures.sessions.Pipeline`."""
     return pipeline_for_test(monkeypatch)
 

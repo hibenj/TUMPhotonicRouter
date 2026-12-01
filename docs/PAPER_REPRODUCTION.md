@@ -1,0 +1,161 @@
+# Paper results: engine, provenance and reproduction
+
+Branch `DATE2027-results` holds the engine that produced every row of ours
+in the paper's results table (`EXPERIMENTS_TABLE_SOURCES.json` next to the
+paper's `main.tex`, written by `scripts/results/paper_table.py`). The paper
+is final; this branch exists so the numbers can be regenerated.
+
+## The engine on this branch
+
+- Kernel: the frozen baseline engine, commit `8ddde83` (`src/py_router.rs`
+  restored to that state), plus one addition: the long-straight congestion
+  penalty exemption for dense fan-out nets (commit `a181115`,
+  `set_long_straight_exempt_net_ids`, `long_straight_weight_override`).
+  `git diff 8ddde83 -- src/py_router.rs` shows nothing else.
+- Contribution 2 configuration: `--preplaced-crossing-grids true`.
+  `routing_flow.py` then sets `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT=1`
+  (unless the shell sets it to `0`), and `python/photonic_router/routing/` hands the
+  nets with a static fan-out anchor on a dense multi-port instance to the
+  kernel, which searches them with `long_straight_congestion_weight = 0`.
+  Benes benchmarks have no dense instances, so the exemption is a no-op there.
+- Not on this branch: Milestone 9 of the negotiated engine (span-scaled first
+  budgets, retry budget after a rip-up, clean-probe escalation; commit
+  `39ea78d`). It regresses the Benes ladder and was never part of the
+  baseline / contribution 1 rows. See "Verification" for the mesh
+  contribution 2 rows, which were archived with it in the kernel.
+- Benchmark defaults: the flags `routing_flow.py <bench>` applies by itself (for
+  the Benes and ADEPT rows `--crossings true --crossing-mode lidar-pure`, the
+  static-stub fan-out access and the congestion settings) and the
+  `PHOTONIC_ROUTER_*` overlay live in `benchmarks/<name>.toml` (`[flags]`,
+  `[config]`), one file per benchmark; the command line overrides them.
+- Baseline (`--crossing-mode lidar-pure`) and contribution 1
+  (`--crossing-mode lidar-guided`) run the kernel with no extra environment.
+- Build: `.venv/bin/maturin develop --release` (`rust-toolchain.toml` pins
+  the host's stable toolchain).
+
+## Provenance of the archived rows (results/)
+
+Every archive's `run.txt` records `commit=`. `--verbose-routes` only adds
+per-route log lines; all lengths in the table are measured on the routed GDS.
+
+| rows | benchmark files | commit | worktree | arguments |
+|---|---|---|---|---|
+| Benes 4x4 .. 32x32, baseline | `benes_<n>x<n>_flat` | 8ddde83 | frozen | `--crossing-mode lidar-pure` |
+| Benes 4x4 .. 32x32, contribution 1 | `benes_<n>x<n>_flat` | 8ddde83 | frozen | `--crossing-mode lidar-guided` |
+| Benes 4x4 .. 128x128, contribution 2 | `benes_<n>x<n>_flat` | 8ddde83 | frozen | `--preplaced-crossing-grids true --verbose-routes` |
+| ADEPT 8x8, 16x16, baseline | `multiportmmi_<n>x<n>` | 96735e9 (= 8ddde83 minus a docs line) | main | `--crossing-mode lidar-pure` |
+| ADEPT 32x32, 64x64, baseline | `multiportmmi_<n>x<n>` | 8ddde83 | main | `--crossing-mode lidar-pure` |
+| ADEPT 8x8 .. 64x64, contribution 1 | `multiportmmi_<n>x<n>` | 8ddde83 | main | `--crossing-mode lidar-guided` |
+| ADEPT 8x8 .. 32x32, contribution 2 | `multiportmmi_<n>x<n>` | a181115 (8ddde83 + Milestone 9 + exemption) | main | `--preplaced-crossing-grids true --verbose-routes` |
+| ADEPT 64x64, 128x128, contribution 2 | `multiportmmi_<n>x<n>` | 7965428 (same engine as a181115) | main | `--preplaced-crossing-grids true --verbose-routes` |
+
+The frozen worktree (`TUMPhotonicRouter-frozen`, detached at 8ddde83) carried
+the `benes_<n>x<n>_flat.py` benchmark files and the switch-expanding
+`benchmarks/benes.py`, byte-identical to this branch's copies.
+
+LiDAR rows (`lidar_p300`, `lidar_p300_12h`, `lidar_p0*` archives) come from
+the reference router via `scripts/results/lidar_12h*.sh` and the bridge in
+`scripts/lidar_bridge/`; they are not reproduced by the script below.
+
+## Reproduction
+
+```
+scripts/results/reproduce_paper.sh            # all rows of ours, sequential
+scripts/results/reproduce_paper.sh ladder     # Benes ladder only, all three configurations
+scripts/results/reproduce_paper.sh c2-mesh    # the five mesh contribution 2 rows
+.venv/bin/python scripts/results/compare_paper.py results_paper <path>/EXPERIMENTS_TABLE_SOURCES.json
+```
+
+Archives go to `results_paper/` (`RESULTS_ROOT`), never to `results/`, so
+the paper's archives stay the latest under their labels. The comparison is
+exact on crossing count and GDS length and requires zero verifier errors;
+routing-loop time is printed as a ratio and not compared, since it depends
+on the machine. `paper_table.py results_paper <main.tex>` would regenerate
+the table from a full reproduction (the LiDAR columns then need the LiDAR
+archives copied or linked into that root).
+
+`compare_paper.py ... --with-bounds` adds two columns: the
+placement-derived lower bound on crossings (band inversions between the
+component columns, `scripts/results/crossing_lower_bound.py`, stored in
+`docs/paper_crossing_bounds.json`) and the excess of the reproduced count
+over it, "realised minus unavoidable". The bound is exact for any routing
+that keeps every net inside the band between its two component columns,
+which all 17 paper benchmarks allow (no net joins non-adjacent columns). On
+the 27 cells the excess is 0 everywhere except multiportmmi_64x64 in
+lidar-pure (217 realised, 209 unavoidable, +8), which both contributions
+close.
+
+The path-length-matching flow (heater_s_mod and the twelve cascades) has
+its own baseline and short gate of the same pattern, `scripts/results/
+plm_baseline.sh`, `plm_table.py` and `plm_gate.sh` against
+`docs/plm_baseline.json`: see `docs/PLM_REPRODUCTION.md` (phase 6 slice 0).
+
+## Verification (2026-09-22, commits bb317c9..bcc86e8, `results_paper/`)
+
+`reproduce_paper.sh` in the order ladder, c2-mesh, mesh-base,
+benes-large (sequential, 12:52-16:59, machine otherwise idle): all 27
+cells of ours reproduced, every one exact on crossing count and GDS
+length (to the archived 0.001 um), zero verifier errors, routing-loop time
+ratio 0.92-1.14 to the archives. `compare_paper.py` output:
+
+| benchmark | config | crossings paper/repro | GDS length um paper/repro | errors | t_loop ratio | status |
+|---|---|---|---|---|---|---|
+| benes_4x4_flat | lidar-pure | 2 / 2 | 9484.511 / 9484.511 | 0 | 1.09 | ok |
+| benes_4x4_flat | contribution1 | 2 / 2 | 9475.187 / 9475.187 | 0 | 1.06 | ok |
+| benes_4x4_flat | contribution2 | 2 / 2 | 9475.255 / 9475.255 | 0 | 1.01 | ok |
+| benes_8x8_flat | lidar-pure | 16 / 16 | 31418.224 / 31418.224 | 0 | 1.13 | ok |
+| benes_8x8_flat | contribution1 | 16 / 16 | 31312.203 / 31312.203 | 0 | 1.06 | ok |
+| benes_8x8_flat | contribution2 | 16 / 16 | 31348.89 / 31348.89 | 0 | 1.06 | ok |
+| benes_16x16_flat | lidar-pure | 88 / 88 | 92323.991 / 92323.991 | 0 | 0.92 | ok |
+| benes_16x16_flat | contribution1 | 88 / 88 | 92106.172 / 92106.172 | 0 | 1.02 | ok |
+| benes_16x16_flat | contribution2 | 88 / 88 | 93654.793 / 93654.793 | 0 | 1.05 | ok |
+| benes_32x32_flat | lidar-pure | 416 / 416 | 270827.61 / 270827.61 | 0 | 1.05 | ok |
+| benes_32x32_flat | contribution1 | 416 / 416 | 270872.224 / 270872.224 | 0 | 1.04 | ok |
+| benes_32x32_flat | contribution2 | 416 / 416 | 277886.703 / 277886.703 | 0 | 1.06 | ok |
+| benes_64x64_flat | contribution2 | 1824 / 1824 | 1159313.33 / 1159313.33 | 0 | 1.04 | ok |
+| benes_128x128_flat | contribution2 | 7680 / 7680 | 4938323.005 / 4938323.005 | 0 | 0.99 | ok |
+| multiportmmi_8x8 | lidar-pure | 33 / 33 | 25160.335 / 25160.335 | 0 | 1.13 | ok |
+| multiportmmi_8x8 | contribution1 | 33 / 33 | 25073.626 / 25073.626 | 0 | 1.07 | ok |
+| multiportmmi_8x8 | contribution2 | 33 / 33 | 26319.97 / 26319.97 | 0 | 1.05 | ok |
+| multiportmmi_16x16 | lidar-pure | 63 / 63 | 90200.066 / 90200.066 | 0 | 1.14 | ok |
+| multiportmmi_16x16 | contribution1 | 63 / 63 | 89586.04 / 89586.04 | 0 | 1.04 | ok |
+| multiportmmi_16x16 | contribution2 | 63 / 63 | 96331.277 / 96331.277 | 0 | 1.03 | ok |
+| multiportmmi_32x32 | lidar-pure | 121 / 121 | 336038.575 / 336038.575 | 0 | 1.11 | ok |
+| multiportmmi_32x32 | contribution1 | 121 / 121 | 334816.567 / 334816.567 | 0 | 1.01 | ok |
+| multiportmmi_32x32 | contribution2 | 121 / 121 | 360764.408 / 360764.408 | 0 | 1.01 | ok |
+| multiportmmi_64x64 | lidar-pure | 217 / 217 | 1305628.208 / 1305628.208 | 0 | 1.07 | ok |
+| multiportmmi_64x64 | contribution1 | 209 / 209 | 1302769.96 / 1302769.96 | 0 | 1.06 | ok |
+| multiportmmi_64x64 | contribution2 | 209 / 209 | 1408033.109 / 1408033.109 | 0 | 0.97 | ok |
+| multiportmmi_128x128 | contribution2 | 311 / 311 | 5573562.981 / 5573562.981 | 0 | 1.08 | ok |
+
+all reproduced cells match
+
+Notes: the five ADEPT contribution 2 rows were archived with Milestone 9
+in the kernel and reproduce exactly without it, so Milestone 9 never
+influenced the paper's rows and stays absent from this branch. Benes
+128x128 with contribution 2: loop 912 s (archive 925 s); the wall time was
+5443 s until 2026-09-25, when the verifier plan
+(`.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md`) took its
+verification from 4,265 s to 33 s (run wall 912 s), with the verification
+report byte-identical. LiDAR rows are not covered.
+
+## Where the archives are
+
+The reproduction roots are not in git. The paper's run (`results_paper/`, produced on commit 960d0ee, tag `date2027-results`) is attached to the GitHub release of that tag as `results_date2027.tar.gz` (36 MB, SHA256 in the release's `SHA256SUMS`); fetch and unpack it in the repository root with
+
+    gh release download date2027-results -p 'results_date2027.tar.gz'
+    tar xzf results_date2027.tar.gz
+
+Every other root named below was an intermediate re-verification whose numbers are recorded here; the roots themselves were deleted on 2026-09-25.
+
+## Re-verification on the restructuring branch
+
+- 2026-09-23, commit c57bf31 (Milestone 1 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`: every environment variable became a typed configuration field): all 27 cells exact on crossings and GDS length, 0 verifier errors, loop-time ratio 0.88-1.05 (`results_m1_check/`, 10:49-14:38).
+- 2026-09-23, commit 235be3f (Milestone 3: one `NetSearch` interface, the kernel split into `src/search/astar/`, the loop rewritten as `kernel::run`, the Dijkstra oracle engine): all 27 cells exact, 0 verifier errors, loop-time ratio 0.90-1.05 (`results_m3_check/`, 19:04-22:56).
+- 2026-09-24, commit 59cd76f (Milestone 4: the negotiated loop as 241 lines over named policies, loop-level tests): all 27 cells exact, 0 verifier errors, loop-time ratio 0.88-1.04 (`results_m4_check/`, 23:59-03:50).
+- 2026-09-24, commit f8a711b (Milestone 5: the Python session as typed stages, `route_benchmark`/`route_schematic`, `python -m photonic_router route`): all 27 cells exact, 0 verifier errors, loop-time ratio 0.90-1.05 (`results_m5_check/`, 06:39-10:34).
+- 2026-09-24, commit e1ea40f (Milestones 6 and 7: tests per module, fixtures, architecture and configuration documents): all 27 cells exact, 0 verifier errors, loop-time ratio 0.88-1.18 (`results_m7_check/`, 11:43-15:36).
+- 2026-09-24, commit 26ce54b (Milestone 8: legacy repair engine, window/collision crossing modes and dead helpers removed): all 27 cells exact, 0 verifier errors, loop-time ratio 0.91-1.05 (`results_m8_check/`, 18:56-22:48).
+- 2026-09-25, commit 7f3e4fa (verifier plan, Milestones 2 to 4: residue and pair-check bucket indexes, one realization router per pass, record regions without a scratch component): all 27 cells exact, 0 verifier errors, loop-time ratio 0.89-1.05, all 43 verification reports byte-identical to `results_m8_check/` (`scripts/results/compare_verification_reports.sh`), verifier total 5,207 s to 140 s, run 2 h 27 min instead of 3 h 51 min (`results_verifier_check/`, 02:09-04:36).
+- 2026-11-05, commit 60f4957 (speed pass phase 9 closed: rounds 1 and 2 exact, window ladder default window 0 only): 24 cells exact on crossings and GDS length, three cells at their `current` block (ADEPT 32x32 contribution 1 334827.361 um, ADEPT 64x64 baseline 213 crossings / 1305375.37 um, ADEPT 64x64 contribution 1 1302768.792 um), 0 verifier errors, loop-time ratio 0.35-0.80 against the paper's archive (cda-server-4 `TUMPhotonicRouter-s4/results_default/`, 15:29-16:45).
+- 2026-11-05/06, commit ce06082 (one crossing legality, phase 4 decision 1; run as the switch-on variant of 60f4957, which the switch-free head reproduces exactly on the nine gate cells): 20 cells exact, seven at their new `current` block (Benes 32x32 baseline 270835.316 um and contribution 1 270879.93 um, ADEPT 8x8 baseline 25171.624 um and contribution 1 25090.058 um, ADEPT 32x32 contribution 1 334811.783 um, ADEPT 64x64 baseline 211 crossings / 1305454.237 um, ADEPT 64x64 contribution 1 1302746.103 um), no cell gains a crossing, 0 verifier errors, loop-time ratio 0.35-0.81 (cda-server-4 `TUMPhotonicRouter-s4/results_unified_default/`, 22:53-00:10).

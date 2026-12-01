@@ -1,45 +1,41 @@
-"""Flow options: the 48 keyword arguments of `run_routing_flow` as one frozen
-tree, grouped by the stage that consumes them (Milestone 5, Slice 3).
+"""Flow options: every flow-level choice as one frozen tree, grouped by the
+stage that consumes it.
 
 `FlowOptions` is the second argument of `photonic_router.flow.route_benchmark`
 and `route_schematic`; the first is the `RoutingConfig` built by
 `photonic_router.config_loading.build_config`. The split is deliberate:
-`RoutingConfig` carries the router's own settings (the former
-`PHOTONIC_ROUTER_*` overlay, Milestone 1), `FlowOptions` carries the flow-level
-choices that used to be `run_routing_flow`'s keywords - which benchmark, which
-stages run, which artifacts are written.
+`RoutingConfig` carries the router's own settings, `FlowOptions` carries the
+flow-level choices - which benchmark, which stages run, which artifacts are
+written.
 
-Every default below is copied from `run_routing_flow`'s signature, so
-`FlowOptions()` is exactly today's default flow (see
-`tests/test_flow_entry_points.py`, which introspects the wrapper's signature so
-the two cannot drift apart). The single exception is `loading.benchmark_name`:
-`run_routing_flow` takes it positionally without a default, so the group uses
-the command line's own default (`SCRIPT_BENCHMARK`).
+`FlowOptions()` is the default flow. `FlowOptions.from_names` builds the tree
+from leaf field names for a caller that sets a few of them, such as a script
+or a test.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 
-from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-from routing_flow_config import (
-    DebugSvgSelector,
+from photonic_router.electrical import ElectricalRoutingConfig
+from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
     SCRIPT_BENCHMARK,
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
     SCRIPT_CHIP_ADD_Y_UM,
+    SCRIPT_ENABLE_CROSSINGS,
     SCRIPT_FANOUT_ACCESS_MODE,
     SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS,
     SCRIPT_GRID_SIZE_UM,
-    SCRIPT_MIN_STRAIGHT_CELLS_PER_CROSSING,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
     SCRIPT_PROACTIVE_CONGESTION_WEIGHT,
+    DebugSvgSelector,
 )
-from routing_flow_stats import RoutingFlowStats
-from translation.electrical import ElectricalRoutingConfig
-from translation.route_rust import RipupRerouteConfig
+from photonic_router.flow_stats import RoutingFlowStats
+from photonic_router.records.route_rust_types import RipupRerouteConfig
+from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 
 @dataclass(frozen=True)
@@ -83,9 +79,16 @@ class ObstacleOptions:
 
 @dataclass(frozen=True)
 class PreplacedCrossingGridOptions:
-    """Contribution 2: the pre-placed crossing grid stage (stage 2b)."""
+    """Contribution 2: the pre-placed crossing grid stage (stage 2b).
+
+    `standard_router_crossings` is `enable_crossings` of the standard router
+    for this design: what the run uses when the design is not band-layered
+    and the flow routes it with the standard router instead
+    (`flow.STANDARD_ROUTER_FALLBACK`).
+    """
 
     preplaced_crossing_grids: bool = False
+    standard_router_crossings: bool = SCRIPT_ENABLE_CROSSINGS
 
 
 @dataclass(frozen=True)
@@ -95,17 +98,17 @@ class OpticalStageOptions:
     enable_crossings: bool = False
     crossing_mode: str = "lidar-pure"
     crossing_half_size_cells: int = 0
-    min_straight_cells_per_crossing: int = SCRIPT_MIN_STRAIGHT_CELLS_PER_CROSSING
     foreign_port_keepout_cells: int = SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS
     fanout_access_mode: str | None = SCRIPT_FANOUT_ACCESS_MODE
     proactive_congestion_weight: float = SCRIPT_PROACTIVE_CONGESTION_WEIGHT
     proactive_congestion_radius_cells: int = SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS
-    enable_jps4: bool = False
     use_indexed_heap: bool = False
     enable_simple_routes: bool = True
     primitive_ordering: str = "library"
     heuristic_mode: str = "heading_aware"
     net_order: str | None = None
+    #: > 0 runs the detour pass after routing with this factor; 0 (default) off
+    detour_pass_factor: float = 0.0
     heap_tie_breaker: str = "smaller_g"
     max_iterations: int = 500_000
     routing_window_scale: float | None = None
@@ -131,6 +134,13 @@ class PathLengthMatchingOptions:
 
     enable_path_length_matching: bool = False
     path_length_match_outputs: bool = False
+    #: node names of groups the design leaves unmatched on purpose (decision 11,
+    #: 2026-11-05): a residual there is reported (SUMMARY plm_over_tolerance),
+    #: a residual in any other group fails the run; default none (strict)
+    path_length_declared_unmatched_groups: tuple[str, ...] = ()
+    #: which outputs `--path-length-match-outputs` aligns with each other: ``all``
+    #: (every output to the latest) or ``depth`` (only outputs of the same depth)
+    path_length_output_scope: str = "all"
     path_length_meander_height_um: float = SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM
 
 
@@ -158,6 +168,9 @@ class DebugArtifactOptions:
     debug_meanders: bool = False
     verbose_routes: bool = False
     collect_attempt_diagnostics: bool = False
+    #: check what every stage hands on (`logic_checks.stages.verify_stages`); an
+    #: error ends the run
+    verify_stages: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,3 +211,29 @@ class FlowOptions:
     debug: DebugArtifactOptions = field(default_factory=DebugArtifactOptions)
     output: OutputOptions = field(default_factory=OutputOptions)
     stats: StatsOptions = field(default_factory=StatsOptions)
+
+    @classmethod
+    def from_names(cls, **values: object) -> FlowOptions:
+        """Build the options from leaf field names, each put into its group.
+
+        `FlowOptions.from_names(benchmark_name="heater_s_mod", debug_timing=True)`
+        is the default flow with those two values. A leaf name is declared by
+        exactly one group.
+
+        Raises:
+            TypeError: a name is not a field of any group.
+        """
+        options = cls()
+        remaining = dict(values)
+        for group in fields(cls):
+            group_value = getattr(options, group.name)
+            own = {
+                leaf.name: remaining.pop(leaf.name)
+                for leaf in fields(group_value)
+                if leaf.name in remaining
+            }
+            if own:
+                options = replace(options, **{group.name: replace(group_value, **own)})
+        if remaining:
+            raise TypeError(f"{sorted(remaining)} is not a flow option")
+        return options

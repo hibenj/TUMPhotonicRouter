@@ -24,3 +24,22 @@ dist/
 
 # Archived benchmark runs (scripts/results/run_and_archive.sh); GDS and reports, not versioned
 /results/
+
+# Benchmarks extracted from the owner's confidential tape-out circuits
+# (.agent/execplans/2026-10-05-private-circuits-from-gds.md): never versioned.
+/benchmarks/private/
+
+# Editor and per-machine build settings (the Windows linker and PYO3_PYTHON
+# overrides live in a local .cargo/config.toml, see docs/WINDOWS_RUST_TOOLCHAIN.md)
+.idea/
+.vscode/
+.cargo/config.toml
+/results_ablation/
+/results_ablation_server/
+/results_paper/
+/results_plm/
+/results_plm_workstation/
+# The agent-process layer lives outside the public tree (decision 21, 2026-11-05).
+/.agent/
+/.claude/
+/AGENTS.md

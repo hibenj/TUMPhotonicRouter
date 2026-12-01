@@ -1,11 +1,12 @@
 """The one environment-variable overlay loader (owner decision D4 of
 `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`): every
 `PHOTONIC_ROUTER_*` name from the Milestone 1 inventory -- Rust-side
-(Slice 1) and Python-side (Slice 2) -- maps to exactly one field of
-`photonic_router.config.RoutingConfig`, applied here and only here.
+(Slice 1) and Python-side (Slice 2) -- maps to one field of
+`photonic_router.config.RoutingConfig` (`PHOTONIC_ROUTER_MOVE_DIAG` to two:
+its presence and its cell pair), applied here and only here.
 Everything else in the codebase takes a `RoutingConfig` (or, at the
 Rust boundary, a `RouterConfig`) object explicitly; this module exists for
-the benchmark modules' `STABLE_ROUTING_ENV` blocks, the reproduction
+the benchmarks' `[config]` tables (`benchmarks/<name>.toml`), the reproduction
 scripts, and ad-hoc experiments.
 
 Each entry of `ENV_OVERLAY` is one `(name, path, parse)` triple: `path` is
@@ -28,13 +29,34 @@ from __future__ import annotations
 
 import math
 import os
-from collections import namedtuple
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
-from photonic_router.config import ALL_NETS, RouterConfig
+from photonic_router.config import ALL_NETS, RouterConfig, RoutingConfig
 
-EnvVar = namedtuple("EnvVar", ["name", "path", "parse"])
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
+#: any frozen configuration dataclass of the tree, rebuilt by `_replace_path`
+_DataclassT = TypeVar("_DataclassT", bound="DataclassInstance")
+#: the two roots `apply_env_overlay` accepts; it returns the type it was given
+_ConfigT = TypeVar("_ConfigT", RouterConfig, RoutingConfig)
+
+
+class EnvVar(NamedTuple):
+    """One entry of `ENV_OVERLAY`: an environment variable and the field it sets.
+
+    `name` is the full variable name (with the `PHOTONIC_ROUTER_` prefix),
+    `path` the chain of group names into `RoutingConfig` that ends in the
+    leaf field, and `parse` turns the variable's raw string into that
+    field's value.
+    """
+
+    name: str
+    path: tuple[str, ...]
+    parse: Callable[[str], object]
+
 
 _PREFIX = "PHOTONIC_ROUTER_"
 
@@ -259,6 +281,21 @@ def nonnegative_int(name: str) -> Callable[[str], int | None]:
     return parse
 
 
+def zero_one_or_unset(name: str) -> Callable[[str], bool | None]:
+    """Parse `0` / `1` to a bool; a blank (after `.strip()`) value is "unset"
+    (`None`); any other value raises."""
+
+    def parse(raw: str) -> bool | None:
+        text = raw.strip()
+        if not text:
+            return None
+        if text in ("0", "1"):
+            return text == "1"
+        raise ValueError(f"{name} must be 0 or 1")
+
+    return parse
+
+
 def dense_fanout_min_ports_override(name: str) -> Callable[[str], int | None]:
     """Parse `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`: blank (after
     `.strip()`) is "unset" (`None`); an unparseable value propagates
@@ -377,9 +414,24 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         presence,
     ),
     EnvVar(
-        _PREFIX + "PENDING_STRAIGHT_RIPUP_THRESHOLD",
-        ("router", "negotiation", "pending_straight_ripup_threshold"),
-        usize_or_default(100),
+        _PREFIX + "NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING",
+        ("router", "negotiation", "disable_source_column_widening"),
+        presence,
+    ),
+    EnvVar(
+        _PREFIX + "NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE",
+        ("router", "negotiation", "disable_post_ripup_guidance"),
+        presence,
+    ),
+    EnvVar(
+        _PREFIX + "NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE",
+        ("router", "negotiation", "disable_simple_route_probe"),
+        presence,
+    ),
+    EnvVar(
+        _PREFIX + "NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT",
+        ("router", "negotiation", "history_on_first_attempt"),
+        presence,
     ),
     # Search overrides (src/py_router.rs) -- ASTAR_TIMEOUT_MS/S and
     # LONG_STRAIGHT_CONGESTION_WEIGHT are applied by their own functions
@@ -396,23 +448,15 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     ),
     # Crossing engine (src/py_router.rs)
     EnvVar(
-        _PREFIX + "ENABLE_GUIDED_COLLISION_CROSSING",
-        ("router", "crossing", "enable_guided_collision_crossing"),
-        presence,
-    ),
-    EnvVar(
-        _PREFIX + "DISABLE_GUIDED_COLLISION_CROSSING",
-        ("router", "crossing", "disable_guided_collision_crossing"),
-        presence,
-    ),
-    EnvVar(
         _PREFIX + "DISABLE_RUST_CROSSING_VALIDATION",
         ("router", "crossing", "disable_rust_crossing_validation"),
         presence,
     ),
     # Diagnostics (src/py_router.rs)
     EnvVar(_PREFIX + "NATIVE_PROGRESS", ("router", "diagnostics", "native_progress"), presence),
-    EnvVar(_PREFIX + "NATIVE_REPAIR_DIAG", ("router", "diagnostics", "native_repair_diag"), presence),
+    EnvVar(
+        _PREFIX + "NATIVE_REPAIR_DIAG", ("router", "diagnostics", "native_repair_diag"), presence
+    ),
     EnvVar(
         _PREFIX + "TRACE_PLAIN_ROUTE_NET",
         ("router", "diagnostics", "trace_plain_route_net"),
@@ -420,9 +464,13 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     ),
     EnvVar(_PREFIX + "TRACE_CROSSING", ("router", "diagnostics", "trace_crossing"), presence),
     EnvVar(
-        _PREFIX + "TRACE_CROSSING_NET", ("router", "diagnostics", "trace_crossing_net"), optional_int
+        _PREFIX + "TRACE_CROSSING_NET",
+        ("router", "diagnostics", "trace_crossing_net"),
+        optional_int,
     ),
-    EnvVar(_PREFIX + "TRACE_PARTNER_NET", ("router", "diagnostics", "trace_partner_net"), optional_int),
+    EnvVar(
+        _PREFIX + "TRACE_PARTNER_NET", ("router", "diagnostics", "trace_partner_net"), optional_int
+    ),
     EnvVar(
         _PREFIX + "TRACE_ENDPOINT_BUMP_NETS",
         ("router", "diagnostics", "trace_endpoint_bump_nets"),
@@ -460,7 +508,9 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     EnvVar(_PREFIX + "MOVE_DIAG", ("router", "diagnostics", "move_diag_cell"), cell_pair),
     EnvVar(_PREFIX + "POP_DIAG_BELOW_Y", ("router", "diagnostics", "pop_diag_below_y"), i32),
     EnvVar(_PREFIX + "PROBE_CELLS", ("router", "diagnostics", "probe_cells"), cell_pairs_semicolon),
-    EnvVar(_PREFIX + "SEARCH_FAILURE_DIAG", ("router", "diagnostics", "search_failure_diag"), presence),
+    EnvVar(
+        _PREFIX + "SEARCH_FAILURE_DIAG", ("router", "diagnostics", "search_failure_diag"), presence
+    ),
     EnvVar(
         _PREFIX + "SEARCH_FAILURE_MAP", ("router", "diagnostics", "search_failure_map"), comma_ints
     ),
@@ -475,10 +525,14 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         presence,
     ),
     EnvVar(
-        _PREFIX + "TRACE_CROSSING_LEVEL1", ("router", "diagnostics", "trace_crossing_level1"), presence
+        _PREFIX + "TRACE_CROSSING_LEVEL1",
+        ("router", "diagnostics", "trace_crossing_level1"),
+        presence,
     ),
     EnvVar(
-        _PREFIX + "TRACE_CROSSING_PENDING", ("router", "diagnostics", "trace_crossing_pending"), presence
+        _PREFIX + "TRACE_CROSSING_PENDING",
+        ("router", "diagnostics", "trace_crossing_pending"),
+        presence,
     ),
     EnvVar(
         _PREFIX + "TRACE_CROSSING_PENDING_THRESHOLD",
@@ -491,7 +545,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         optional_int,
     ),
     # --- Milestone 1 Slice 2: Python-side RoutingConfig fields ------------
-    # Crossing plan (translation/route_rust_crossing_plan.py)
+    # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
     EnvVar(
         _PREFIX + "COLLISION_CROSSING_SEARCH_LOSS_UM",
         ("crossing_plan", "collision_crossing_search_loss_um"),
@@ -507,7 +561,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("crossing_plan", "planned_crossing_budget"),
         zero_one_crossing_budget(_PREFIX + "PLANNED_CROSSING_BUDGET"),
     ),
-    # Crossing grid (translation/preplaced_crossing_grids.py, crossing_structures.py)
+    # Crossing grid (python/photonic_router/crossings/preplaced_crossing_grids.py, crossing_structures.py)
     EnvVar(
         _PREFIX + "CROSSING_GRID_BAND_MARGIN_UM",
         ("crossing_grid", "band_margin_um"),
@@ -533,62 +587,14 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("crossing_grid", "corner_margin_um"),
         float_or_unset(_PREFIX + "CROSSING_GRID_CORNER_MARGIN_UM"),
     ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_ENTRY_STRAIGHT_UM",
-        ("crossing_grid", "entry_straight_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_ENTRY_STRAIGHT_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_FAN_COLUMN_PITCH_UM",
-        ("crossing_grid", "fan_column_pitch_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_FAN_COLUMN_PITCH_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_LANE_PITCH_UM",
-        ("crossing_grid", "lane_pitch_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_LANE_PITCH_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_PORT_PAIR_SPREAD_UM",
-        ("crossing_grid", "port_pair_spread_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_PORT_PAIR_SPREAD_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_SLOT_SPREAD_UM",
-        ("crossing_grid", "slot_spread_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_SLOT_SPREAD_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_STUB_STAGGER_UM",
-        ("crossing_grid", "stub_stagger_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_STUB_STAGGER_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_TILE_MIN_SPACING_UM",
-        ("crossing_grid", "tile_min_spacing_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_TILE_MIN_SPACING_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_UNROUTED_SIBLING_CLEARANCE_UM",
-        ("crossing_grid", "unrouted_sibling_clearance_um"),
-        float_or_unset(_PREFIX + "CROSSING_GRID_UNROUTED_SIBLING_CLEARANCE_UM"),
-    ),
-    EnvVar(_PREFIX + "CROSSING_GRID_FAN_MODE", ("crossing_grid", "fan_mode"), string_or_unset),
-    EnvVar(
-        _PREFIX + "CROSSING_GRID_TILE_PLACEMENT",
-        ("crossing_grid", "tile_placement"),
-        string_or_unset,
-    ),
     EnvVar(_PREFIX + "CROSSING_GRID_CORNERS", ("crossing_grid", "corners"), string_or_unset),
     EnvVar(
         _PREFIX + "CROSSING_GRID_ROUTER_LAYERS",
         ("crossing_grid", "router_layers"),
         comma_digit_ints_frozenset,
     ),
-    EnvVar(
-        _PREFIX + "TRACE_COLUMN_GRID", ("crossing_grid", "trace_column_grid"), truthy
-    ),
-    # Fan-out access (translation/route_rust.py)
+    EnvVar(_PREFIX + "TRACE_COLUMN_GRID", ("crossing_grid", "trace_column_grid"), truthy),
+    # Fan-out access (python/photonic_router/routing/)
     EnvVar(
         _PREFIX + "DENSE_FANOUT_INSTANCES",
         ("fanout", "dense_fanout_instances"),
@@ -638,18 +644,25 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("fanout", "stub_port_lane_length_cells"),
         nonnegative_int(_PREFIX + "STUB_PORT_LANE_LENGTH_CELLS"),
     ),
-    # Search tuning (translation/route_rust.py)
+    # Search tuning (python/photonic_router/routing/)
     EnvVar(_PREFIX + "MIN_BEND_WEIGHT", ("search", "min_bend_weight"), plain_float),
-    EnvVar(_PREFIX + "MIN_HEURISTIC_WEIGHT", ("search", "min_heuristic_weight"), plain_float),
+    EnvVar(_PREFIX + "HEAP_TIE_BREAKER", ("search", "heap_tie_breaker"), heap_tie_breaker_override),
     EnvVar(
-        _PREFIX + "HEAP_TIE_BREAKER", ("search", "heap_tie_breaker"), heap_tie_breaker_override
+        _PREFIX + "ROUTING_WINDOW_MAX_EXPANSIONS",
+        ("search", "routing_window_max_expansions"),
+        nonnegative_int(_PREFIX + "ROUTING_WINDOW_MAX_EXPANSIONS"),
+    ),
+    EnvVar(
+        _PREFIX + "ROUTING_WINDOW_FALLBACK_FULL_GRID",
+        ("search", "routing_window_fallback_full_grid"),
+        zero_one_or_unset(_PREFIX + "ROUTING_WINDOW_FALLBACK_FULL_GRID"),
     ),
     EnvVar(
         _PREFIX + "LONG_STRAIGHT_EXEMPT_DENSE_FANOUT",
         ("search", "long_straight_exempt_dense_fanout"),
         exact_one,
     ),
-    # Flow diagnostics (translation/route_rust.py, route_rust_endpoint_correction.py)
+    # Flow diagnostics (python/photonic_router/routing/, route_rust_endpoint_correction.py)
     EnvVar(
         _PREFIX + "DEBUG_EXECUTION_LIMIT",
         ("diagnostics", "debug_execution_limit"),
@@ -670,9 +683,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("diagnostics", "trace_endpoint_correction_nets"),
         comma_token_frozenset,
     ),
-    EnvVar(
-        _PREFIX + "TRACE_FANOUT_STUBS", ("diagnostics", "trace_fanout_stubs"), truthy_stripped
-    ),
+    EnvVar(_PREFIX + "TRACE_FANOUT_STUBS", ("diagnostics", "trace_fanout_stubs"), truthy_stripped),
     EnvVar(_PREFIX + "TRACE_GRID", ("diagnostics", "trace_grid"), truthy),
     EnvVar(
         _PREFIX + "TRACE_RUNWAY_INSTANCE",
@@ -684,7 +695,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("diagnostics", "trace_terminal_bump_distance_checks"),
         comma_token_frozenset,
     ),
-    # Debug artifact (routing_flow_verification.py)
+    # Debug artifact (python/photonic_router/flow_verification.py)
     EnvVar(
         _PREFIX + "WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE",
         ("write_gds_on_photonic_verification_failure",),
@@ -703,7 +714,7 @@ SPECIALLY_HANDLED_NAMES: frozenset[str] = frozenset(
 )
 
 
-def _replace_path(config: object, path: tuple[str, ...], value: object) -> object:
+def _replace_path(config: _DataclassT, path: tuple[str, ...], value: object) -> _DataclassT:
     """Set the field named by `path` (arbitrary depth: a leaf name, or a
     chain of group names ending in a leaf) on `config`, rebuilding every
     frozen dataclass along the way with `dataclasses.replace`."""
@@ -724,9 +735,7 @@ def _apply_astar_timeout(config: RouterConfig, environ: Mapping[str, str]) -> Ro
         try:
             ms = int(ms_raw.strip())
         except ValueError as exc:
-            raise ValueError(
-                f"{_PREFIX}ASTAR_TIMEOUT_MS must be an integer"
-            ) from exc
+            raise ValueError(f"{_PREFIX}ASTAR_TIMEOUT_MS must be an integer") from exc
         return _replace_path(config, ("search", "astar_timeout_ms"), ms)
     s_raw = environ.get(_PREFIX + "ASTAR_TIMEOUT_S")
     if s_raw is not None:
@@ -735,9 +744,7 @@ def _apply_astar_timeout(config: RouterConfig, environ: Mapping[str, str]) -> Ro
         except ValueError as exc:
             raise ValueError(f"{_PREFIX}ASTAR_TIMEOUT_S must be a number") from exc
         if not math.isfinite(seconds) or seconds < 0:
-            raise ValueError(
-                f"{_PREFIX}ASTAR_TIMEOUT_S must be finite and non-negative"
-            )
+            raise ValueError(f"{_PREFIX}ASTAR_TIMEOUT_S must be finite and non-negative")
         ms = math.ceil(seconds * 1000.0)
         return _replace_path(config, ("search", "astar_timeout_ms"), ms)
     return config
@@ -754,7 +761,7 @@ def _apply_long_straight_congestion_weight(
     return _replace_path(config, ("search", "long_straight_congestion_weight"), value)
 
 
-def apply_env_overlay(config: object, environ: Mapping[str, str] | None = None) -> object:
+def apply_env_overlay(config: _ConfigT, environ: Mapping[str, str] | None = None) -> _ConfigT:
     """Apply every present `PHOTONIC_ROUTER_*` name of `ENV_OVERLAY` plus
     the two specially-handled ones onto `config`, returning a new config of
     the same type. A variable absent from `environ` is never applied -- its
@@ -781,7 +788,7 @@ def apply_env_overlay(config: object, environ: Mapping[str, str] | None = None) 
             path = path[1:]
         value = entry.parse(environ[entry.name])
         config = _replace_path(config, path, value)
-    if is_router_config:
+    if isinstance(config, RouterConfig):
         config = _apply_astar_timeout(config, environ)
         config = _apply_long_straight_congestion_weight(config, environ)
     else:
@@ -794,8 +801,8 @@ def apply_env_overlay(config: object, environ: Mapping[str, str] | None = None) 
 
 __all__ = [
     "ENV_OVERLAY",
-    "EnvVar",
     "SPECIALLY_HANDLED_NAMES",
+    "EnvVar",
     "apply_env_overlay",
     "cell_pair",
     "cell_pairs_semicolon",
@@ -828,4 +835,5 @@ __all__ = [
     "usize_or_default",
     "usize_positive",
     "zero_one_crossing_budget",
+    "zero_one_or_unset",
 ]

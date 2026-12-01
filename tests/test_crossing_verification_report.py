@@ -1,11 +1,12 @@
+from __future__ import annotations
+
 import json
 import math
 
-from translation.crossing_verification_report import (
+from photonic_router.crossings.crossing_verification_report import (
     RouteCostTerms,
     build_crossing_verification_report,
     route_cost_terms_from_mapping,
-    write_crossing_verification_report,
 )
 
 
@@ -61,11 +62,7 @@ def test_report_accepts_legal_crossing_with_matching_component(tmp_path):
     assert math.isclose(report.metrics["total_physical_insertion_loss"], 0.15)
     assert math.isclose(report.metrics["total_search_guidance_penalty"], 3.0)
 
-    path = write_crossing_verification_report(
-        report,
-        tmp_path / "verification" / "crossings.json",
-    )
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(json.dumps(report.as_dict()))
     assert payload["success"] is True
     assert payload["crossings"][0]["classification"] == "legal_unexpected_crossing"
     assert math.isclose(payload["route_costs"][0]["search_guidance_penalty"], 3.0)
@@ -220,6 +217,40 @@ def test_report_rejects_degraded_non_perpendicular_component_crossing():
     assert report.issues[0].details["reason"] == "not_perpendicular"
 
 
+def test_report_does_not_retest_a_crossing_classified_from_a_rust_verdict():
+    """Phase 4 slice B: a record whose legality is the Rust predicate's
+    verdict (`legality_source`) is not re-decided from its stored segments,
+    whatever the segments look like; without that marker the same record is."""
+    plan = _plan_with_legal_crossing()
+    crossing = plan["realized_intersections"][0]
+    crossing["segment_b_um"] = [[5.0, 0.0], [9.0, 10.0]]
+    crossing["perpendicular"] = True
+    crossing["legality_source"] = "rust_crossing_verdict"
+    components = [
+        {
+            "component_name": "crossing",
+            "point_um": [5.0, 5.0],
+            "component_bbox_um": [10.0, 10.0],
+            "rotation_deg": 0.0,
+        }
+    ]
+
+    report = build_crossing_verification_report(
+        crossing_plan_info=plan,
+        realized_crossing_components=components,
+    )
+    assert report.success is True
+    assert list(report.issues) == []
+
+    del crossing["legality_source"]
+    legacy_report = build_crossing_verification_report(
+        crossing_plan_info=plan,
+        realized_crossing_components=components,
+    )
+    assert [issue.code for issue in legacy_report.issues] == ["illegal_realized_crossing"]
+    assert legacy_report.issues[0].details["reason"] == "not_perpendicular"
+
+
 def test_report_flags_protected_segment_movement():
     report = build_crossing_verification_report(
         crossing_plan_info={"enabled": True},
@@ -290,11 +321,6 @@ def test_report_counts_final_repair_attempts():
         {"status": "routed"},
         {"status": "skipped"},
     ]
-    plan["final_photonic_repair_attempts"] = [
-        {"status": "routed"},
-        {"status": "routed"},
-        {"status": "routed", "endpoint_correction_failed_net_ids": [9]},
-    ]
 
     report = build_crossing_verification_report(
         crossing_plan_info=plan,
@@ -310,5 +336,3 @@ def test_report_counts_final_repair_attempts():
 
     assert report.metrics["final_crossing_repair_attempt_count"] == 2
     assert report.metrics["final_crossing_repair_success_count"] == 1
-    assert report.metrics["final_photonic_repair_attempt_count"] == 3
-    assert report.metrics["final_photonic_repair_success_count"] == 2

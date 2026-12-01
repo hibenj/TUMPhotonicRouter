@@ -1,12 +1,53 @@
 [
   {
-    "artifacts": {
-      "common_bus_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_single/electrical/heater_single_common_bus.svg",
-      "gds": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_single/heater_single_electrical.gds",
-      "metal_snapshot_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_single/electrical/heater_single_metal_snapshot.svg",
-      "summary_json": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_single/heater_single_summary.json",
-      "summary_md": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_single/heater_single_summary.md"
-    },
+    "baseline_violations": [
+      {
+        "actual": 0.0,
+        "benchmark": "heater_single",
+        "expected": 20.0,
+        "name": "metrics.pad_wire_detour_total_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": 0.0,
+        "benchmark": "heater_single",
+        "expected": 20.0,
+        "name": "metrics.pad_wire_max_detour_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": [
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_0",
+            "lane_path_um": 140.0,
+            "length_um": 140.0,
+            "manhattan_um": 120.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:r"
+          }
+        ],
+        "benchmark": "heater_single",
+        "expected": [
+          {
+            "bend_count": 3,
+            "detour_um": 20.0,
+            "heater_id": "heater_0",
+            "length_um": 140.0,
+            "manhattan_um": 120.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:r"
+          }
+        ],
+        "name": "metrics.pad_wires",
+        "operator": "=="
+      }
+    ],
     "benchmark": "heater_single",
     "common_bus_escape_success": true,
     "common_bus_success": true,
@@ -15,42 +56,43 @@
     "guardrail_violations": [],
     "individual_topology_success": true,
     "metrics": {
-      "bend_count": 2,
-      "bus_bend_count": 1,
-      "bus_length_um": 1540.0,
-      "centerline_length_um": 1620.0,
-      "cross_net_min_spacing_um": 152.47299999999996,
+      "bend_count": 3,
+      "bus_bend_count": 0,
+      "bus_length_um": 560.0,
+      "centerline_length_um": 700.0,
+      "cross_net_min_spacing_um": 145.00000000000006,
       "metal_area_overcount_by_reason_um2": {
         "bus_stripe_contact": 200.0,
         "pad_contact": 79802.68000000001,
-        "terminal_access_join": 246.91150000000016
+        "terminal_access_join": 242.14850000000024
       },
       "metal_area_overcount_by_source_um2": {
         "bus_escape/pad": 79621.6,
         "bus_route/bus_stripe": 200.0,
         "bus_route/terminal_adapter": 170.5,
         "pad/route_tail": 181.0800000000006,
-        "route_tail/terminal_adapter": 76.41150000000016
+        "route_tail/terminal_adapter": 71.64850000000024
       },
-      "metal_area_overcount_ratio": 0.09541787920619042,
-      "metal_area_overcount_um2": 80249.59149999998,
+      "metal_area_overcount_ratio": 0.09284703663027952,
+      "metal_area_overcount_um2": 80244.82850000018,
       "metal_redundant_area_overcount_by_source_um2": {},
       "metal_redundant_area_overcount_um2": 0,
       "net_count": 2,
       "pad_channel_height_um": 60.000000000000014,
       "pad_metal_area_um2": 183999.99999999997,
       "pad_wire_detour_total_um": 0.0,
-      "pad_wire_max_bend_count": 1,
+      "pad_wire_max_bend_count": 3,
       "pad_wire_max_detour_um": 0.0,
       "pad_wires": [
         {
-          "bend_count": 1,
+          "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_0",
-          "length_um": 80.0,
-          "manhattan_um": 80.0,
+          "lane_path_um": 140.0,
+          "length_um": 140.0,
+          "manhattan_um": 120.0,
           "net_id": "individual:heater_0",
-          "shape": "L",
+          "shape": "Z",
           "terminal_id": "heater_0:r"
         }
       ],
@@ -72,38 +114,38 @@
         "common_bus": 1,
         "individual": 1
       },
-      "raw_metal_area_um2": 841033.066,
-      "rect_count": 11,
+      "raw_metal_area_um2": 864269.14,
+      "rect_count": 12,
       "required_cross_net_clearance_um": 10.0,
       "same_net_duplicate_rect_count": 0,
       "same_net_intentional_overlap_pair_count": 6,
       "same_net_intentional_overlap_pair_count_by_reason": {
         "bus_stripe_contact": 1,
-        "pad_contact": 2,
-        "terminal_access_join": 3
+        "pad_contact": 3,
+        "terminal_access_join": 2
       },
       "same_net_overlap_pair_count": 6,
       "same_net_overlap_pair_count_by_source": {
         "bus_escape/pad": 1,
         "bus_route/bus_stripe": 1,
         "bus_route/terminal_adapter": 1,
-        "pad/route_tail": 1,
-        "route_tail/terminal_adapter": 2
+        "pad/route_tail": 2,
+        "route_tail/terminal_adapter": 1
       },
       "same_net_redundant_overlap_pair_count": 0,
       "same_net_redundant_overlap_pair_count_by_source": {},
-      "union_metal_area_um2": 760783.4745,
-      "wire_metal_area_um2": 656586.1545
+      "union_metal_area_um2": 784024.3114999998,
+      "wire_metal_area_um2": 679826.9915
     },
     "pad_assignment_count": 2,
     "pad_side": "top",
     "realization_metrics": {
-      "metal_area_overcount_um2": 0.0,
+      "metal_area_overcount_um2": 1.1641532182693481e-10,
       "net_count": 2,
       "output_polygon_count": 2,
-      "pre_union_rect_count": 12,
-      "raw_metal_area_um2": 760783.4745,
-      "union_metal_area_um2": 760783.4745
+      "pre_union_rect_count": 13,
+      "raw_metal_area_um2": 784024.3115,
+      "union_metal_area_um2": 784024.3114999998
     },
     "terminal_group_count": 1,
     "verification_error_count": 0,
@@ -112,13 +154,453 @@
     "verification_warning_count": 0
   },
   {
-    "artifacts": {
-      "common_bus_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_20/electrical/heater_lanes_20_common_bus.svg",
-      "gds": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_20/heater_lanes_20_electrical.gds",
-      "metal_snapshot_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_20/electrical/heater_lanes_20_metal_snapshot.svg",
-      "summary_json": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_20/heater_lanes_20_summary.json",
-      "summary_md": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_20/heater_lanes_20_summary.md"
-    },
+    "baseline_violations": [
+      {
+        "actual": 0.0,
+        "benchmark": "heater_lanes_20",
+        "expected": 940.0,
+        "name": "metrics.pad_wire_detour_total_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": 0.0,
+        "benchmark": "heater_lanes_20",
+        "expected": 180.0,
+        "name": "metrics.pad_wire_max_detour_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": [
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_0",
+            "lane_path_um": 350.0,
+            "length_um": 350.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_1",
+            "lane_path_um": 450.0,
+            "length_um": 450.0,
+            "manhattan_um": 270.0,
+            "net_id": "individual:heater_1",
+            "shape": "Z",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "lane_path_um": 570.0,
+            "length_um": 570.0,
+            "manhattan_um": 570.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "lane_path_um": 850.0,
+            "length_um": 850.0,
+            "manhattan_um": 850.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_0",
+            "lane_path_um": 300.0,
+            "length_um": 300.0,
+            "manhattan_um": 240.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_1",
+            "lane_path_um": 450.0,
+            "length_um": 450.0,
+            "manhattan_um": 450.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "Z",
+            "terminal_id": "heater_extra_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "lane_path_um": 420.0,
+            "length_um": 420.0,
+            "manhattan_um": 420.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "Z",
+            "terminal_id": "heater_extra_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_3",
+            "lane_path_um": 600.0,
+            "length_um": 600.0,
+            "manhattan_um": 600.0,
+            "net_id": "individual:heater_extra_3",
+            "shape": "Z",
+            "terminal_id": "heater_extra_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_0",
+            "lane_path_um": 300.0,
+            "length_um": 300.0,
+            "manhattan_um": 180.0,
+            "net_id": "individual:heater_final_0",
+            "shape": "Z",
+            "terminal_id": "heater_final_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_1",
+            "lane_path_um": 400.0,
+            "length_um": 400.0,
+            "manhattan_um": 320.0,
+            "net_id": "individual:heater_final_1",
+            "shape": "Z",
+            "terminal_id": "heater_final_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_2",
+            "lane_path_um": 620.0,
+            "length_um": 620.0,
+            "manhattan_um": 620.0,
+            "net_id": "individual:heater_final_2",
+            "shape": "Z",
+            "terminal_id": "heater_final_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_3",
+            "lane_path_um": 900.0,
+            "length_um": 900.0,
+            "manhattan_um": 900.0,
+            "net_id": "individual:heater_final_3",
+            "shape": "Z",
+            "terminal_id": "heater_final_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_0",
+            "lane_path_um": 290.0,
+            "length_um": 290.0,
+            "manhattan_um": 170.0,
+            "net_id": "individual:heater_output_0",
+            "shape": "Z",
+            "terminal_id": "heater_output_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_1",
+            "lane_path_um": 370.0,
+            "length_um": 370.0,
+            "manhattan_um": 350.0,
+            "net_id": "individual:heater_output_1",
+            "shape": "Z",
+            "terminal_id": "heater_output_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_2",
+            "lane_path_um": 630.0,
+            "length_um": 630.0,
+            "manhattan_um": 630.0,
+            "net_id": "individual:heater_output_2",
+            "shape": "Z",
+            "terminal_id": "heater_output_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_3",
+            "lane_path_um": 930.0,
+            "length_um": 930.0,
+            "manhattan_um": 930.0,
+            "net_id": "individual:heater_output_3",
+            "shape": "Z",
+            "terminal_id": "heater_output_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_0",
+            "lane_path_um": 320.0,
+            "length_um": 320.0,
+            "manhattan_um": 200.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_1",
+            "lane_path_um": 420.0,
+            "length_um": 420.0,
+            "manhattan_um": 300.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "Z",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "lane_path_um": 600.0,
+            "length_um": 600.0,
+            "manhattan_um": 600.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "lane_path_um": 880.0,
+            "length_um": 880.0,
+            "manhattan_um": 880.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "benchmark": "heater_lanes_20",
+        "expected": [
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_0",
+            "length_um": 350.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 180.0,
+            "heater_id": "heater_1",
+            "length_um": 450.0,
+            "manhattan_um": 270.0,
+            "net_id": "individual:heater_1",
+            "shape": "Z",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "length_um": 570.0,
+            "manhattan_um": 570.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "length_um": 850.0,
+            "manhattan_um": 850.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 60.0,
+            "heater_id": "heater_extra_0",
+            "length_um": 300.0,
+            "manhattan_um": 240.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_1",
+            "length_um": 450.0,
+            "manhattan_um": 450.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "Z",
+            "terminal_id": "heater_extra_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "length_um": 420.0,
+            "manhattan_um": 420.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "Z",
+            "terminal_id": "heater_extra_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_3",
+            "length_um": 600.0,
+            "manhattan_um": 600.0,
+            "net_id": "individual:heater_extra_3",
+            "shape": "Z",
+            "terminal_id": "heater_extra_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_final_0",
+            "length_um": 300.0,
+            "manhattan_um": 180.0,
+            "net_id": "individual:heater_final_0",
+            "shape": "Z",
+            "terminal_id": "heater_final_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 80.0,
+            "heater_id": "heater_final_1",
+            "length_um": 400.0,
+            "manhattan_um": 320.0,
+            "net_id": "individual:heater_final_1",
+            "shape": "Z",
+            "terminal_id": "heater_final_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_2",
+            "length_um": 620.0,
+            "manhattan_um": 620.0,
+            "net_id": "individual:heater_final_2",
+            "shape": "Z",
+            "terminal_id": "heater_final_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_final_3",
+            "length_um": 900.0,
+            "manhattan_um": 900.0,
+            "net_id": "individual:heater_final_3",
+            "shape": "Z",
+            "terminal_id": "heater_final_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_output_0",
+            "length_um": 290.0,
+            "manhattan_um": 170.0,
+            "net_id": "individual:heater_output_0",
+            "shape": "Z",
+            "terminal_id": "heater_output_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 20.0,
+            "heater_id": "heater_output_1",
+            "length_um": 370.0,
+            "manhattan_um": 350.0,
+            "net_id": "individual:heater_output_1",
+            "shape": "Z",
+            "terminal_id": "heater_output_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_2",
+            "length_um": 630.0,
+            "manhattan_um": 630.0,
+            "net_id": "individual:heater_output_2",
+            "shape": "Z",
+            "terminal_id": "heater_output_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_output_3",
+            "length_um": 930.0,
+            "manhattan_um": 930.0,
+            "net_id": "individual:heater_output_3",
+            "shape": "Z",
+            "terminal_id": "heater_output_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_post_0",
+            "length_um": 320.0,
+            "manhattan_um": 200.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_post_1",
+            "length_um": 420.0,
+            "manhattan_um": 300.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "Z",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "length_um": 600.0,
+            "manhattan_um": 600.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "length_um": 880.0,
+            "manhattan_um": 880.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "name": "metrics.pad_wires",
+        "operator": "=="
+      }
+    ],
     "benchmark": "heater_lanes_20",
     "common_bus_escape_success": true,
     "common_bus_success": true,
@@ -127,40 +609,41 @@
     "guardrail_violations": [],
     "individual_topology_success": true,
     "metrics": {
-      "bend_count": 73,
-      "bus_bend_count": 19,
-      "bus_length_um": 7630.0,
-      "centerline_length_um": 21920.0,
-      "cross_net_min_spacing_um": 15.0,
+      "bend_count": 80,
+      "bus_bend_count": 20,
+      "bus_length_um": 7670.0,
+      "centerline_length_um": 18320.0,
+      "cross_net_min_spacing_um": 10.0,
       "metal_area_overcount_by_reason_um2": {
-        "bus_stripe_contact": 1600.0,
-        "pad_contact": 88600.0,
-        "terminal_access_join": 5208.749999999995
+        "bus_stripe_contact": 1400.0,
+        "pad_contact": 88000.0,
+        "terminal_access_join": 5111.9
       },
       "metal_area_overcount_by_source_um2": {
         "bus_escape/pad": 82000.0,
-        "bus_route/bus_stripe": 1600.0,
-        "bus_route/terminal_adapter": 3405.349999999994,
-        "pad/route_tail": 6600.0,
-        "route_tail/terminal_adapter": 1803.400000000001
+        "bus_route/bus_stripe": 1400.0,
+        "bus_route/terminal_adapter": 3406.8999999999996,
+        "pad/route_tail": 6000.0,
+        "route_tail/terminal_adapter": 1705.0
       },
-      "metal_area_overcount_ratio": 0.02376740323082484,
-      "metal_area_overcount_um2": 95408.75,
+      "metal_area_overcount_ratio": 0.024143740834835874,
+      "metal_area_overcount_um2": 94511.89999999944,
       "metal_redundant_area_overcount_by_source_um2": {},
       "metal_redundant_area_overcount_um2": 0,
       "net_count": 21,
-      "pad_channel_height_um": 180.0,
+      "pad_channel_height_um": 90.0,
       "pad_metal_area_um2": 640000.0,
-      "pad_wire_detour_total_um": 40.0,
+      "pad_wire_detour_total_um": 0.0,
       "pad_wire_max_bend_count": 3,
-      "pad_wire_max_detour_um": 20.0,
+      "pad_wire_max_detour_um": 0.0,
       "pad_wires": [
         {
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_0",
-          "length_um": 380.0,
-          "manhattan_um": 380.0,
+          "lane_path_um": 350.0,
+          "length_um": 350.0,
+          "manhattan_um": 230.0,
           "net_id": "individual:heater_0",
           "shape": "Z",
           "terminal_id": "heater_0:l"
@@ -169,8 +652,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_1",
-          "length_um": 660.0,
-          "manhattan_um": 660.0,
+          "lane_path_um": 450.0,
+          "length_um": 450.0,
+          "manhattan_um": 270.0,
           "net_id": "individual:heater_1",
           "shape": "Z",
           "terminal_id": "heater_1:l"
@@ -179,8 +663,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_2",
-          "length_um": 960.0,
-          "manhattan_um": 960.0,
+          "lane_path_um": 570.0,
+          "length_um": 570.0,
+          "manhattan_um": 570.0,
           "net_id": "individual:heater_2",
           "shape": "Z",
           "terminal_id": "heater_2:l"
@@ -189,58 +674,64 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_3",
-          "length_um": 1240.0,
-          "manhattan_um": 1240.0,
+          "lane_path_um": 850.0,
+          "length_um": 850.0,
+          "manhattan_um": 850.0,
           "net_id": "individual:heater_3",
           "shape": "Z",
           "terminal_id": "heater_3:l"
         },
         {
-          "bend_count": 2,
-          "detour_um": 20.0,
+          "bend_count": 3,
+          "detour_um": 0.0,
           "heater_id": "heater_extra_0",
-          "length_um": 330.0,
-          "manhattan_um": 310.0,
+          "lane_path_um": 300.0,
+          "length_um": 300.0,
+          "manhattan_um": 240.0,
           "net_id": "individual:heater_extra_0",
           "shape": "Z",
           "terminal_id": "heater_extra_0:r"
         },
         {
-          "bend_count": 1,
+          "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_1",
-          "length_um": 470.0,
-          "manhattan_um": 470.0,
+          "lane_path_um": 450.0,
+          "length_um": 450.0,
+          "manhattan_um": 450.0,
           "net_id": "individual:heater_extra_1",
-          "shape": "L",
-          "terminal_id": "heater_extra_1:r"
+          "shape": "Z",
+          "terminal_id": "heater_extra_1:l"
         },
         {
-          "bend_count": 1,
+          "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_2",
-          "length_um": 460.0,
-          "manhattan_um": 460.0,
+          "lane_path_um": 420.0,
+          "length_um": 420.0,
+          "manhattan_um": 420.0,
           "net_id": "individual:heater_extra_2",
-          "shape": "L",
+          "shape": "Z",
           "terminal_id": "heater_extra_2:r"
         },
         {
-          "bend_count": 2,
-          "detour_um": 20.0,
+          "bend_count": 3,
+          "detour_um": 0.0,
           "heater_id": "heater_extra_3",
-          "length_um": 630.0,
-          "manhattan_um": 610.0,
+          "lane_path_um": 600.0,
+          "length_um": 600.0,
+          "manhattan_um": 600.0,
           "net_id": "individual:heater_extra_3",
           "shape": "Z",
-          "terminal_id": "heater_extra_3:l"
+          "terminal_id": "heater_extra_3:r"
         },
         {
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_final_0",
-          "length_um": 350.0,
-          "manhattan_um": 350.0,
+          "lane_path_um": 300.0,
+          "length_um": 300.0,
+          "manhattan_um": 180.0,
           "net_id": "individual:heater_final_0",
           "shape": "Z",
           "terminal_id": "heater_final_0:r"
@@ -249,8 +740,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_final_1",
-          "length_um": 630.0,
-          "manhattan_um": 630.0,
+          "lane_path_um": 400.0,
+          "length_um": 400.0,
+          "manhattan_um": 320.0,
           "net_id": "individual:heater_final_1",
           "shape": "Z",
           "terminal_id": "heater_final_1:r"
@@ -259,8 +751,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_final_2",
-          "length_um": 930.0,
-          "manhattan_um": 930.0,
+          "lane_path_um": 620.0,
+          "length_um": 620.0,
+          "manhattan_um": 620.0,
           "net_id": "individual:heater_final_2",
           "shape": "Z",
           "terminal_id": "heater_final_2:r"
@@ -269,8 +762,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_final_3",
-          "length_um": 1210.0,
-          "manhattan_um": 1210.0,
+          "lane_path_um": 900.0,
+          "length_um": 900.0,
+          "manhattan_um": 900.0,
           "net_id": "individual:heater_final_3",
           "shape": "Z",
           "terminal_id": "heater_final_3:r"
@@ -279,8 +773,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_output_0",
-          "length_um": 320.0,
-          "manhattan_um": 320.0,
+          "lane_path_um": 290.0,
+          "length_um": 290.0,
+          "manhattan_um": 170.0,
           "net_id": "individual:heater_output_0",
           "shape": "Z",
           "terminal_id": "heater_output_0:l"
@@ -289,8 +784,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_output_1",
-          "length_um": 600.0,
-          "manhattan_um": 600.0,
+          "lane_path_um": 370.0,
+          "length_um": 370.0,
+          "manhattan_um": 350.0,
           "net_id": "individual:heater_output_1",
           "shape": "Z",
           "terminal_id": "heater_output_1:l"
@@ -299,8 +795,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_output_2",
-          "length_um": 900.0,
-          "manhattan_um": 900.0,
+          "lane_path_um": 630.0,
+          "length_um": 630.0,
+          "manhattan_um": 630.0,
           "net_id": "individual:heater_output_2",
           "shape": "Z",
           "terminal_id": "heater_output_2:l"
@@ -309,8 +806,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_output_3",
-          "length_um": 1180.0,
-          "manhattan_um": 1180.0,
+          "lane_path_um": 930.0,
+          "length_um": 930.0,
+          "manhattan_um": 930.0,
           "net_id": "individual:heater_output_3",
           "shape": "Z",
           "terminal_id": "heater_output_3:l"
@@ -319,8 +817,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_0",
-          "length_um": 330.0,
-          "manhattan_um": 330.0,
+          "lane_path_um": 320.0,
+          "length_um": 320.0,
+          "manhattan_um": 200.0,
           "net_id": "individual:heater_post_0",
           "shape": "Z",
           "terminal_id": "heater_post_0:r"
@@ -329,8 +828,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_1",
-          "length_um": 610.0,
-          "manhattan_um": 610.0,
+          "lane_path_um": 420.0,
+          "length_um": 420.0,
+          "manhattan_um": 300.0,
           "net_id": "individual:heater_post_1",
           "shape": "Z",
           "terminal_id": "heater_post_1:r"
@@ -339,8 +839,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_2",
-          "length_um": 910.0,
-          "manhattan_um": 910.0,
+          "lane_path_um": 600.0,
+          "length_um": 600.0,
+          "manhattan_um": 600.0,
           "net_id": "individual:heater_post_2",
           "shape": "Z",
           "terminal_id": "heater_post_2:r"
@@ -349,8 +850,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_3",
-          "length_um": 1190.0,
-          "manhattan_um": 1190.0,
+          "lane_path_um": 880.0,
+          "length_um": 880.0,
+          "manhattan_um": 880.0,
           "net_id": "individual:heater_post_3",
           "shape": "Z",
           "terminal_id": "heater_post_3:r"
@@ -374,38 +876,38 @@
         "common_bus": 20,
         "individual": 20
       },
-      "raw_metal_area_um2": 4014269.0,
-      "rect_count": 200,
+      "raw_metal_area_um2": 3914550.8,
+      "rect_count": 205,
       "required_cross_net_clearance_um": 10.0,
       "same_net_duplicate_rect_count": 0,
-      "same_net_intentional_overlap_pair_count": 91,
+      "same_net_intentional_overlap_pair_count": 86,
       "same_net_intentional_overlap_pair_count_by_reason": {
-        "bus_stripe_contact": 8,
+        "bus_stripe_contact": 7,
         "pad_contact": 23,
-        "terminal_access_join": 60
+        "terminal_access_join": 56
       },
-      "same_net_overlap_pair_count": 91,
+      "same_net_overlap_pair_count": 86,
       "same_net_overlap_pair_count_by_source": {
         "bus_escape/pad": 1,
-        "bus_route/bus_stripe": 8,
+        "bus_route/bus_stripe": 7,
         "bus_route/terminal_adapter": 36,
         "pad/route_tail": 22,
-        "route_tail/terminal_adapter": 24
+        "route_tail/terminal_adapter": 20
       },
       "same_net_redundant_overlap_pair_count": 0,
       "same_net_redundant_overlap_pair_count_by_source": {},
-      "union_metal_area_um2": 3918860.25,
-      "wire_metal_area_um2": 3367460.2500000005
+      "union_metal_area_um2": 3820038.9000000004,
+      "wire_metal_area_um2": 3268038.9000000004
     },
     "pad_assignment_count": 21,
     "pad_side": "top",
     "realization_metrics": {
-      "metal_area_overcount_um2": 0.0,
+      "metal_area_overcount_um2": -4.656612873077393e-10,
       "net_count": 21,
       "output_polygon_count": 21,
-      "pre_union_rect_count": 247,
-      "raw_metal_area_um2": 3918860.25,
-      "union_metal_area_um2": 3918860.25
+      "pre_union_rect_count": 252,
+      "raw_metal_area_um2": 3820038.9,
+      "union_metal_area_um2": 3820038.9000000004
     },
     "terminal_group_count": 20,
     "verification_error_count": 0,
@@ -414,13 +916,264 @@
     "verification_warning_count": 0
   },
   {
-    "artifacts": {
-      "common_bus_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_ripup/electrical/heater_lanes_ripup_common_bus.svg",
-      "gds": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_ripup/heater_lanes_ripup_electrical.gds",
-      "metal_snapshot_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_ripup/electrical/heater_lanes_ripup_metal_snapshot.svg",
-      "summary_json": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_ripup/heater_lanes_ripup_summary.json",
-      "summary_md": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_lanes_ripup/heater_lanes_ripup_summary.md"
-    },
+    "baseline_violations": [
+      {
+        "actual": 0.0,
+        "benchmark": "heater_lanes_ripup",
+        "expected": 620.0,
+        "name": "metrics.pad_wire_detour_total_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": 0.0,
+        "benchmark": "heater_lanes_ripup",
+        "expected": 160.0,
+        "name": "metrics.pad_wire_max_detour_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": [
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_0",
+            "lane_path_um": 340.0,
+            "length_um": 340.0,
+            "manhattan_um": 220.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_1",
+            "lane_path_um": 440.0,
+            "length_um": 440.0,
+            "manhattan_um": 280.0,
+            "net_id": "individual:heater_1",
+            "shape": "Z",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "lane_path_um": 580.0,
+            "length_um": 580.0,
+            "manhattan_um": 580.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "lane_path_um": 860.0,
+            "length_um": 860.0,
+            "manhattan_um": 860.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_0",
+            "lane_path_um": 310.0,
+            "length_um": 310.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_1",
+            "lane_path_um": 410.0,
+            "length_um": 410.0,
+            "manhattan_um": 410.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "L",
+            "terminal_id": "heater_extra_1:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "lane_path_um": 450.0,
+            "length_um": 450.0,
+            "manhattan_um": 450.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "L",
+            "terminal_id": "heater_extra_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_0",
+            "lane_path_um": 330.0,
+            "length_um": 330.0,
+            "manhattan_um": 210.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_1",
+            "lane_path_um": 430.0,
+            "length_um": 430.0,
+            "manhattan_um": 290.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "Z",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "lane_path_um": 590.0,
+            "length_um": 590.0,
+            "manhattan_um": 590.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "lane_path_um": 870.0,
+            "length_um": 870.0,
+            "manhattan_um": 870.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "benchmark": "heater_lanes_ripup",
+        "expected": [
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_0",
+            "length_um": 340.0,
+            "manhattan_um": 220.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 160.0,
+            "heater_id": "heater_1",
+            "length_um": 440.0,
+            "manhattan_um": 280.0,
+            "net_id": "individual:heater_1",
+            "shape": "Z",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "length_um": 580.0,
+            "manhattan_um": 580.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "length_um": 860.0,
+            "manhattan_um": 860.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 80.0,
+            "heater_id": "heater_extra_0",
+            "length_um": 310.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_1",
+            "length_um": 410.0,
+            "manhattan_um": 410.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "L",
+            "terminal_id": "heater_extra_1:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "length_um": 450.0,
+            "manhattan_um": 450.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "L",
+            "terminal_id": "heater_extra_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_post_0",
+            "length_um": 330.0,
+            "manhattan_um": 210.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 140.0,
+            "heater_id": "heater_post_1",
+            "length_um": 430.0,
+            "manhattan_um": 290.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "Z",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "length_um": 590.0,
+            "manhattan_um": 590.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "length_um": 870.0,
+            "manhattan_um": 870.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "name": "metrics.pad_wires",
+        "operator": "=="
+      }
+    ],
     "benchmark": "heater_lanes_ripup",
     "common_bus_escape_success": true,
     "common_bus_success": true,
@@ -429,29 +1182,29 @@
     "guardrail_violations": [],
     "individual_topology_success": true,
     "metrics": {
-      "bend_count": 36,
-      "bus_bend_count": 9,
-      "bus_length_um": 4770.0,
-      "centerline_length_um": 12350.0,
-      "cross_net_min_spacing_um": 20.0,
+      "bend_count": 37,
+      "bus_bend_count": 8,
+      "bus_length_um": 3520.0,
+      "centerline_length_um": 9130.0,
+      "cross_net_min_spacing_um": 10.0,
       "metal_area_overcount_by_reason_um2": {
         "bus_stripe_contact": 1000.0,
         "pad_contact": 85300.0,
-        "terminal_access_join": 2813.2500000000027
+        "terminal_access_join": 2808.600000000001
       },
       "metal_area_overcount_by_source_um2": {
         "bus_escape/pad": 82000.0,
         "bus_route/bus_stripe": 1000.0,
         "bus_route/terminal_adapter": 1870.8500000000008,
         "pad/route_tail": 3300.0,
-        "route_tail/terminal_adapter": 942.4000000000019
+        "route_tail/terminal_adapter": 937.75
       },
-      "metal_area_overcount_ratio": 0.03512508069487006,
-      "metal_area_overcount_um2": 89113.24999999953,
+      "metal_area_overcount_ratio": 0.036110657013556806,
+      "metal_area_overcount_um2": 89108.6000000001,
       "metal_redundant_area_overcount_by_source_um2": {},
       "metal_redundant_area_overcount_um2": 0,
       "net_count": 12,
-      "pad_channel_height_um": 180.0,
+      "pad_channel_height_um": 90.0,
       "pad_metal_area_um2": 424000.0,
       "pad_wire_detour_total_um": 0.0,
       "pad_wire_max_bend_count": 3,
@@ -461,8 +1214,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_0",
-          "length_um": 360.0,
-          "manhattan_um": 360.0,
+          "lane_path_um": 340.0,
+          "length_um": 340.0,
+          "manhattan_um": 220.0,
           "net_id": "individual:heater_0",
           "shape": "Z",
           "terminal_id": "heater_0:l"
@@ -471,8 +1225,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_1",
-          "length_um": 650.0,
-          "manhattan_um": 650.0,
+          "lane_path_um": 440.0,
+          "length_um": 440.0,
+          "manhattan_um": 280.0,
           "net_id": "individual:heater_1",
           "shape": "Z",
           "terminal_id": "heater_1:l"
@@ -481,8 +1236,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_2",
-          "length_um": 940.0,
-          "manhattan_um": 940.0,
+          "lane_path_um": 580.0,
+          "length_um": 580.0,
+          "manhattan_um": 580.0,
           "net_id": "individual:heater_2",
           "shape": "Z",
           "terminal_id": "heater_2:l"
@@ -491,28 +1247,31 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_3",
-          "length_um": 1230.0,
-          "manhattan_um": 1230.0,
+          "lane_path_um": 860.0,
+          "length_um": 860.0,
+          "manhattan_um": 860.0,
           "net_id": "individual:heater_3",
           "shape": "Z",
           "terminal_id": "heater_3:l"
         },
         {
-          "bend_count": 1,
+          "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_0",
+          "lane_path_um": 310.0,
           "length_um": 310.0,
-          "manhattan_um": 310.0,
+          "manhattan_um": 230.0,
           "net_id": "individual:heater_extra_0",
-          "shape": "L",
+          "shape": "Z",
           "terminal_id": "heater_extra_0:r"
         },
         {
           "bend_count": 1,
           "detour_um": 0.0,
           "heater_id": "heater_extra_1",
-          "length_um": 480.0,
-          "manhattan_um": 480.0,
+          "lane_path_um": 410.0,
+          "length_um": 410.0,
+          "manhattan_um": 410.0,
           "net_id": "individual:heater_extra_1",
           "shape": "L",
           "terminal_id": "heater_extra_1:r"
@@ -521,8 +1280,9 @@
           "bend_count": 1,
           "detour_um": 0.0,
           "heater_id": "heater_extra_2",
-          "length_um": 510.0,
-          "manhattan_um": 510.0,
+          "lane_path_um": 450.0,
+          "length_um": 450.0,
+          "manhattan_um": 450.0,
           "net_id": "individual:heater_extra_2",
           "shape": "L",
           "terminal_id": "heater_extra_2:r"
@@ -531,8 +1291,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_0",
-          "length_um": 340.0,
-          "manhattan_um": 340.0,
+          "lane_path_um": 330.0,
+          "length_um": 330.0,
+          "manhattan_um": 210.0,
           "net_id": "individual:heater_post_0",
           "shape": "Z",
           "terminal_id": "heater_post_0:r"
@@ -541,8 +1302,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_1",
-          "length_um": 630.0,
-          "manhattan_um": 630.0,
+          "lane_path_um": 430.0,
+          "length_um": 430.0,
+          "manhattan_um": 290.0,
           "net_id": "individual:heater_post_1",
           "shape": "Z",
           "terminal_id": "heater_post_1:r"
@@ -551,8 +1313,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_2",
-          "length_um": 920.0,
-          "manhattan_um": 920.0,
+          "lane_path_um": 590.0,
+          "length_um": 590.0,
+          "manhattan_um": 590.0,
           "net_id": "individual:heater_post_2",
           "shape": "Z",
           "terminal_id": "heater_post_2:r"
@@ -561,8 +1324,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_3",
-          "length_um": 1210.0,
-          "manhattan_um": 1210.0,
+          "lane_path_um": 870.0,
+          "length_um": 870.0,
+          "manhattan_um": 870.0,
           "net_id": "individual:heater_post_3",
           "shape": "Z",
           "terminal_id": "heater_post_3:r"
@@ -586,38 +1350,38 @@
         "common_bus": 11,
         "individual": 11
       },
-      "raw_metal_area_um2": 2537026.1999999997,
-      "rect_count": 107,
+      "raw_metal_area_um2": 2467653.8,
+      "rect_count": 108,
       "required_cross_net_clearance_um": 10.0,
       "same_net_duplicate_rect_count": 0,
-      "same_net_intentional_overlap_pair_count": 48,
+      "same_net_intentional_overlap_pair_count": 47,
       "same_net_intentional_overlap_pair_count_by_reason": {
         "bus_stripe_contact": 5,
         "pad_contact": 12,
-        "terminal_access_join": 31
+        "terminal_access_join": 30
       },
-      "same_net_overlap_pair_count": 48,
+      "same_net_overlap_pair_count": 47,
       "same_net_overlap_pair_count_by_source": {
         "bus_escape/pad": 1,
         "bus_route/bus_stripe": 5,
         "bus_route/terminal_adapter": 19,
         "pad/route_tail": 11,
-        "route_tail/terminal_adapter": 12
+        "route_tail/terminal_adapter": 11
       },
       "same_net_redundant_overlap_pair_count": 0,
       "same_net_redundant_overlap_pair_count_by_source": {},
-      "union_metal_area_um2": 2447912.95,
-      "wire_metal_area_um2": 2109212.9499999997
+      "union_metal_area_um2": 2378545.1999999997,
+      "wire_metal_area_um2": 2039845.2
     },
     "pad_assignment_count": 12,
     "pad_side": "top",
     "realization_metrics": {
-      "metal_area_overcount_um2": -4.656612873077393e-10,
+      "metal_area_overcount_um2": 4.656612873077393e-10,
       "net_count": 12,
       "output_polygon_count": 12,
-      "pre_union_rect_count": 134,
-      "raw_metal_area_um2": 2447912.9499999997,
-      "union_metal_area_um2": 2447912.95
+      "pre_union_rect_count": 136,
+      "raw_metal_area_um2": 2378545.2,
+      "union_metal_area_um2": 2378545.1999999997
     },
     "terminal_group_count": 11,
     "verification_error_count": 0,
@@ -626,13 +1390,474 @@
     "verification_warning_count": 0
   },
   {
-    "artifacts": {
-      "common_bus_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_s_mod/electrical/heater_s_mod_common_bus.svg",
-      "gds": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_s_mod/heater_s_mod_electrical.gds",
-      "metal_snapshot_svg": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_s_mod/electrical/heater_s_mod_metal_snapshot.svg",
-      "summary_json": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_s_mod/heater_s_mod_summary.json",
-      "summary_md": "/tmp/claude-1000/-home-benjamin-Documents-Repositories-working-TUMPhotonicRouter/a304ec03-c42b-42ac-b169-ff749c8d2cec/scratchpad/suite_pin/heater_s_mod/heater_s_mod_summary.md"
-    },
+    "baseline_violations": [
+      {
+        "actual": 0.0,
+        "benchmark": "heater_s_mod",
+        "expected": 860.0,
+        "name": "metrics.pad_wire_detour_total_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": 0.0,
+        "benchmark": "heater_s_mod",
+        "expected": 180.0,
+        "name": "metrics.pad_wire_max_detour_um",
+        "operator": "~=",
+        "tolerance": 1e-06
+      },
+      {
+        "actual": [
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_0",
+            "lane_path_um": 290.0,
+            "length_um": 290.0,
+            "manhattan_um": 170.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_1",
+            "lane_path_um": 470.0,
+            "length_um": 470.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_1",
+            "shape": "L",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "lane_path_um": 840.0,
+            "length_um": 840.0,
+            "manhattan_um": 840.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "lane_path_um": 1230.0,
+            "length_um": 1230.0,
+            "manhattan_um": 1230.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_0",
+            "lane_path_um": 420.0,
+            "length_um": 420.0,
+            "manhattan_um": 420.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_10",
+            "lane_path_um": 550.0,
+            "length_um": 550.0,
+            "manhattan_um": 390.0,
+            "net_id": "individual:heater_extra_10",
+            "shape": "Z",
+            "terminal_id": "heater_extra_10:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_11",
+            "lane_path_um": 780.0,
+            "length_um": 780.0,
+            "manhattan_um": 780.0,
+            "net_id": "individual:heater_extra_11",
+            "shape": "Z",
+            "terminal_id": "heater_extra_11:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_12",
+            "lane_path_um": 1150.0,
+            "length_um": 1150.0,
+            "manhattan_um": 1150.0,
+            "net_id": "individual:heater_extra_12",
+            "shape": "Z",
+            "terminal_id": "heater_extra_12:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_1",
+            "lane_path_um": 490.0,
+            "length_um": 490.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "Z",
+            "terminal_id": "heater_extra_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "lane_path_um": 760.0,
+            "length_um": 760.0,
+            "manhattan_um": 760.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "Z",
+            "terminal_id": "heater_extra_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_3",
+            "lane_path_um": 740.0,
+            "length_um": 740.0,
+            "manhattan_um": 720.0,
+            "net_id": "individual:heater_extra_3",
+            "shape": "Z",
+            "terminal_id": "heater_extra_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_4",
+            "lane_path_um": 1010.0,
+            "length_um": 1010.0,
+            "manhattan_um": 1010.0,
+            "net_id": "individual:heater_extra_4",
+            "shape": "Z",
+            "terminal_id": "heater_extra_4:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_5",
+            "lane_path_um": 370.0,
+            "length_um": 370.0,
+            "manhattan_um": 250.0,
+            "net_id": "individual:heater_extra_5",
+            "shape": "Z",
+            "terminal_id": "heater_extra_5:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_6",
+            "lane_path_um": 570.0,
+            "length_um": 570.0,
+            "manhattan_um": 390.0,
+            "net_id": "individual:heater_extra_6",
+            "shape": "Z",
+            "terminal_id": "heater_extra_6:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_7",
+            "lane_path_um": 760.0,
+            "length_um": 760.0,
+            "manhattan_um": 760.0,
+            "net_id": "individual:heater_extra_7",
+            "shape": "Z",
+            "terminal_id": "heater_extra_7:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_8",
+            "lane_path_um": 1130.0,
+            "length_um": 1130.0,
+            "manhattan_um": 1130.0,
+            "net_id": "individual:heater_extra_8",
+            "shape": "Z",
+            "terminal_id": "heater_extra_8:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_9",
+            "lane_path_um": 350.0,
+            "length_um": 350.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_extra_9",
+            "shape": "Z",
+            "terminal_id": "heater_extra_9:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_0",
+            "lane_path_um": 270.0,
+            "length_um": 270.0,
+            "manhattan_um": 150.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_1",
+            "lane_path_um": 470.0,
+            "length_um": 470.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "L",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "lane_path_um": 860.0,
+            "length_um": 860.0,
+            "manhattan_um": 860.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "lane_path_um": 1230.0,
+            "length_um": 1230.0,
+            "manhattan_um": 1230.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "benchmark": "heater_s_mod",
+        "expected": [
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_0",
+            "length_um": 290.0,
+            "manhattan_um": 170.0,
+            "net_id": "individual:heater_0",
+            "shape": "Z",
+            "terminal_id": "heater_0:l"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_1",
+            "length_um": 470.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_1",
+            "shape": "L",
+            "terminal_id": "heater_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_2",
+            "length_um": 840.0,
+            "manhattan_um": 840.0,
+            "net_id": "individual:heater_2",
+            "shape": "Z",
+            "terminal_id": "heater_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_3",
+            "length_um": 1230.0,
+            "manhattan_um": 1230.0,
+            "net_id": "individual:heater_3",
+            "shape": "Z",
+            "terminal_id": "heater_3:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_0",
+            "length_um": 420.0,
+            "manhattan_um": 420.0,
+            "net_id": "individual:heater_extra_0",
+            "shape": "Z",
+            "terminal_id": "heater_extra_0:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 160.0,
+            "heater_id": "heater_extra_10",
+            "length_um": 550.0,
+            "manhattan_um": 390.0,
+            "net_id": "individual:heater_extra_10",
+            "shape": "Z",
+            "terminal_id": "heater_extra_10:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_11",
+            "length_um": 780.0,
+            "manhattan_um": 780.0,
+            "net_id": "individual:heater_extra_11",
+            "shape": "Z",
+            "terminal_id": "heater_extra_11:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_12",
+            "length_um": 1150.0,
+            "manhattan_um": 1150.0,
+            "net_id": "individual:heater_extra_12",
+            "shape": "Z",
+            "terminal_id": "heater_extra_12:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 20.0,
+            "heater_id": "heater_extra_1",
+            "length_um": 490.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_extra_1",
+            "shape": "Z",
+            "terminal_id": "heater_extra_1:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_2",
+            "length_um": 760.0,
+            "manhattan_um": 760.0,
+            "net_id": "individual:heater_extra_2",
+            "shape": "Z",
+            "terminal_id": "heater_extra_2:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 20.0,
+            "heater_id": "heater_extra_3",
+            "length_um": 740.0,
+            "manhattan_um": 720.0,
+            "net_id": "individual:heater_extra_3",
+            "shape": "Z",
+            "terminal_id": "heater_extra_3:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_4",
+            "length_um": 1010.0,
+            "manhattan_um": 1010.0,
+            "net_id": "individual:heater_extra_4",
+            "shape": "Z",
+            "terminal_id": "heater_extra_4:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_extra_5",
+            "length_um": 370.0,
+            "manhattan_um": 250.0,
+            "net_id": "individual:heater_extra_5",
+            "shape": "Z",
+            "terminal_id": "heater_extra_5:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 180.0,
+            "heater_id": "heater_extra_6",
+            "length_um": 570.0,
+            "manhattan_um": 390.0,
+            "net_id": "individual:heater_extra_6",
+            "shape": "Z",
+            "terminal_id": "heater_extra_6:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_7",
+            "length_um": 760.0,
+            "manhattan_um": 760.0,
+            "net_id": "individual:heater_extra_7",
+            "shape": "Z",
+            "terminal_id": "heater_extra_7:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_extra_8",
+            "length_um": 1130.0,
+            "manhattan_um": 1130.0,
+            "net_id": "individual:heater_extra_8",
+            "shape": "Z",
+            "terminal_id": "heater_extra_8:l"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_extra_9",
+            "length_um": 350.0,
+            "manhattan_um": 230.0,
+            "net_id": "individual:heater_extra_9",
+            "shape": "Z",
+            "terminal_id": "heater_extra_9:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 120.0,
+            "heater_id": "heater_post_0",
+            "length_um": 270.0,
+            "manhattan_um": 150.0,
+            "net_id": "individual:heater_post_0",
+            "shape": "Z",
+            "terminal_id": "heater_post_0:r"
+          },
+          {
+            "bend_count": 1,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_1",
+            "length_um": 470.0,
+            "manhattan_um": 470.0,
+            "net_id": "individual:heater_post_1",
+            "shape": "L",
+            "terminal_id": "heater_post_1:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_2",
+            "length_um": 860.0,
+            "manhattan_um": 860.0,
+            "net_id": "individual:heater_post_2",
+            "shape": "Z",
+            "terminal_id": "heater_post_2:r"
+          },
+          {
+            "bend_count": 3,
+            "detour_um": 0.0,
+            "heater_id": "heater_post_3",
+            "length_um": 1230.0,
+            "manhattan_um": 1230.0,
+            "net_id": "individual:heater_post_3",
+            "shape": "Z",
+            "terminal_id": "heater_post_3:r"
+          }
+        ],
+        "name": "metrics.pad_wires",
+        "operator": "=="
+      }
+    ],
     "benchmark": "heater_s_mod",
     "common_bus_escape_success": true,
     "common_bus_success": true,
@@ -641,29 +1866,29 @@
     "guardrail_violations": [],
     "individual_topology_success": true,
     "metrics": {
-      "bend_count": 82,
-      "bus_bend_count": 21,
-      "bus_length_um": 8260.0,
-      "centerline_length_um": 27190.0,
-      "cross_net_min_spacing_um": 20.0,
+      "bend_count": 79,
+      "bus_bend_count": 20,
+      "bus_length_um": 6840.0,
+      "centerline_length_um": 21580.0,
+      "cross_net_min_spacing_um": 10.0,
       "metal_area_overcount_by_reason_um2": {
         "bus_stripe_contact": 1400.0,
         "pad_contact": 84244.28000000007,
-        "terminal_access_join": 5252.802500000002
+        "terminal_access_join": 5261.641000000001
       },
       "metal_area_overcount_by_source_um2": {
         "bus_escape/pad": 80021.60000000003,
         "bus_route/bus_stripe": 1400.0,
         "bus_route/terminal_adapter": 3580.5,
         "pad/route_tail": 4222.680000000037,
-        "route_tail/terminal_adapter": 1672.3025000000016
+        "route_tail/terminal_adapter": 1681.1410000000014
       },
-      "metal_area_overcount_ratio": 0.02228357973897497,
-      "metal_area_overcount_um2": 90897.08250000002,
+      "metal_area_overcount_ratio": 0.02278760149654809,
+      "metal_area_overcount_um2": 90905.92100000009,
       "metal_redundant_area_overcount_by_source_um2": {},
       "metal_redundant_area_overcount_um2": 0,
       "net_count": 22,
-      "pad_channel_height_um": 179.99999999999994,
+      "pad_channel_height_um": 89.99999999999994,
       "pad_metal_area_um2": 664000.0,
       "pad_wire_detour_total_um": 0.0,
       "pad_wire_max_bend_count": 3,
@@ -673,28 +1898,31 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_0",
-          "length_um": 380.0,
-          "manhattan_um": 380.0,
+          "lane_path_um": 290.0,
+          "length_um": 290.0,
+          "manhattan_um": 170.0,
           "net_id": "individual:heater_0",
           "shape": "Z",
           "terminal_id": "heater_0:l"
         },
         {
-          "bend_count": 3,
+          "bend_count": 1,
           "detour_um": 0.0,
           "heater_id": "heater_1",
-          "length_um": 770.0,
-          "manhattan_um": 770.0,
+          "lane_path_um": 470.0,
+          "length_um": 470.0,
+          "manhattan_um": 470.0,
           "net_id": "individual:heater_1",
-          "shape": "Z",
+          "shape": "L",
           "terminal_id": "heater_1:l"
         },
         {
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_2",
-          "length_um": 1150.0,
-          "manhattan_um": 1150.0,
+          "lane_path_um": 840.0,
+          "length_um": 840.0,
+          "manhattan_um": 840.0,
           "net_id": "individual:heater_2",
           "shape": "Z",
           "terminal_id": "heater_2:l"
@@ -703,28 +1931,31 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_3",
-          "length_um": 1530.0,
-          "manhattan_um": 1530.0,
+          "lane_path_um": 1230.0,
+          "length_um": 1230.0,
+          "manhattan_um": 1230.0,
           "net_id": "individual:heater_3",
           "shape": "Z",
           "terminal_id": "heater_3:l"
         },
         {
-          "bend_count": 1,
+          "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_0",
-          "length_um": 430.0,
-          "manhattan_um": 430.0,
+          "lane_path_um": 420.0,
+          "length_um": 420.0,
+          "manhattan_um": 420.0,
           "net_id": "individual:heater_extra_0",
-          "shape": "L",
+          "shape": "Z",
           "terminal_id": "heater_extra_0:r"
         },
         {
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_10",
-          "length_um": 790.0,
-          "manhattan_um": 790.0,
+          "lane_path_um": 550.0,
+          "length_um": 550.0,
+          "manhattan_um": 390.0,
           "net_id": "individual:heater_extra_10",
           "shape": "Z",
           "terminal_id": "heater_extra_10:r"
@@ -733,8 +1964,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_11",
-          "length_um": 1170.0,
-          "manhattan_um": 1170.0,
+          "lane_path_um": 780.0,
+          "length_um": 780.0,
+          "manhattan_um": 780.0,
           "net_id": "individual:heater_extra_11",
           "shape": "Z",
           "terminal_id": "heater_extra_11:r"
@@ -743,8 +1975,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_12",
-          "length_um": 1550.0,
-          "manhattan_um": 1550.0,
+          "lane_path_um": 1150.0,
+          "length_um": 1150.0,
+          "manhattan_um": 1150.0,
           "net_id": "individual:heater_extra_12",
           "shape": "Z",
           "terminal_id": "heater_extra_12:r"
@@ -753,8 +1986,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_1",
-          "length_um": 640.0,
-          "manhattan_um": 640.0,
+          "lane_path_um": 490.0,
+          "length_um": 490.0,
+          "manhattan_um": 470.0,
           "net_id": "individual:heater_extra_1",
           "shape": "Z",
           "terminal_id": "heater_extra_1:l"
@@ -763,8 +1997,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_2",
-          "length_um": 940.0,
-          "manhattan_um": 940.0,
+          "lane_path_um": 760.0,
+          "length_um": 760.0,
+          "manhattan_um": 760.0,
           "net_id": "individual:heater_extra_2",
           "shape": "Z",
           "terminal_id": "heater_extra_2:l"
@@ -773,8 +2008,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_3",
-          "length_um": 850.0,
-          "manhattan_um": 850.0,
+          "lane_path_um": 740.0,
+          "length_um": 740.0,
+          "manhattan_um": 720.0,
           "net_id": "individual:heater_extra_3",
           "shape": "Z",
           "terminal_id": "heater_extra_3:r"
@@ -783,8 +2019,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_4",
-          "length_um": 1150.0,
-          "manhattan_um": 1150.0,
+          "lane_path_um": 1010.0,
+          "length_um": 1010.0,
+          "manhattan_um": 1010.0,
           "net_id": "individual:heater_extra_4",
           "shape": "Z",
           "terminal_id": "heater_extra_4:r"
@@ -793,8 +2030,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_5",
-          "length_um": 290.0,
-          "manhattan_um": 290.0,
+          "lane_path_um": 370.0,
+          "length_um": 370.0,
+          "manhattan_um": 250.0,
           "net_id": "individual:heater_extra_5",
           "shape": "Z",
           "terminal_id": "heater_extra_5:l"
@@ -803,8 +2041,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_6",
-          "length_um": 680.0,
-          "manhattan_um": 680.0,
+          "lane_path_um": 570.0,
+          "length_um": 570.0,
+          "manhattan_um": 390.0,
           "net_id": "individual:heater_extra_6",
           "shape": "Z",
           "terminal_id": "heater_extra_6:l"
@@ -813,8 +2052,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_7",
-          "length_um": 1060.0,
-          "manhattan_um": 1060.0,
+          "lane_path_um": 760.0,
+          "length_um": 760.0,
+          "manhattan_um": 760.0,
           "net_id": "individual:heater_extra_7",
           "shape": "Z",
           "terminal_id": "heater_extra_7:l"
@@ -823,8 +2063,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_8",
-          "length_um": 1439.9999999999995,
-          "manhattan_um": 1439.9999999999995,
+          "lane_path_um": 1130.0,
+          "length_um": 1130.0,
+          "manhattan_um": 1130.0,
           "net_id": "individual:heater_extra_8",
           "shape": "Z",
           "terminal_id": "heater_extra_8:l"
@@ -833,8 +2074,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_extra_9",
-          "length_um": 400.0,
-          "manhattan_um": 400.0,
+          "lane_path_um": 350.0,
+          "length_um": 350.0,
+          "manhattan_um": 230.0,
           "net_id": "individual:heater_extra_9",
           "shape": "Z",
           "terminal_id": "heater_extra_9:r"
@@ -843,28 +2085,31 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_0",
-          "length_um": 350.0,
-          "manhattan_um": 350.0,
+          "lane_path_um": 270.0,
+          "length_um": 270.0,
+          "manhattan_um": 150.0,
           "net_id": "individual:heater_post_0",
           "shape": "Z",
           "terminal_id": "heater_post_0:r"
         },
         {
-          "bend_count": 3,
+          "bend_count": 1,
           "detour_um": 0.0,
           "heater_id": "heater_post_1",
-          "length_um": 740.0,
-          "manhattan_um": 740.0,
+          "lane_path_um": 470.0,
+          "length_um": 470.0,
+          "manhattan_um": 470.0,
           "net_id": "individual:heater_post_1",
-          "shape": "Z",
+          "shape": "L",
           "terminal_id": "heater_post_1:r"
         },
         {
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_2",
-          "length_um": 1120.0,
-          "manhattan_um": 1120.0,
+          "lane_path_um": 860.0,
+          "length_um": 860.0,
+          "manhattan_um": 860.0,
           "net_id": "individual:heater_post_2",
           "shape": "Z",
           "terminal_id": "heater_post_2:r"
@@ -873,8 +2118,9 @@
           "bend_count": 3,
           "detour_um": 0.0,
           "heater_id": "heater_post_3",
-          "length_um": 1500.0,
-          "manhattan_um": 1500.0,
+          "lane_path_um": 1230.0,
+          "length_um": 1230.0,
+          "manhattan_um": 1230.0,
           "net_id": "individual:heater_post_3",
           "shape": "Z",
           "terminal_id": "heater_post_3:r"
@@ -898,28 +2144,28 @@
         "common_bus": 21,
         "individual": 21
       },
-      "raw_metal_area_um2": 4079105.9409999996,
-      "rect_count": 216,
+      "raw_metal_area_um2": 3989271.1399999997,
+      "rect_count": 214,
       "required_cross_net_clearance_um": 10.0,
       "same_net_duplicate_rect_count": 0,
-      "same_net_intentional_overlap_pair_count": 93,
+      "same_net_intentional_overlap_pair_count": 94,
       "same_net_intentional_overlap_pair_count_by_reason": {
         "bus_stripe_contact": 7,
-        "pad_contact": 23,
-        "terminal_access_join": 63
+        "pad_contact": 25,
+        "terminal_access_join": 62
       },
-      "same_net_overlap_pair_count": 93,
+      "same_net_overlap_pair_count": 94,
       "same_net_overlap_pair_count_by_source": {
         "bus_escape/pad": 1,
         "bus_route/bus_stripe": 7,
         "bus_route/terminal_adapter": 41,
-        "pad/route_tail": 22,
-        "route_tail/terminal_adapter": 22
+        "pad/route_tail": 24,
+        "route_tail/terminal_adapter": 21
       },
       "same_net_redundant_overlap_pair_count": 0,
       "same_net_redundant_overlap_pair_count_by_source": {},
-      "union_metal_area_um2": 3988208.8584999996,
-      "wire_metal_area_um2": 3408453.1384999994
+      "union_metal_area_um2": 3898365.2189999996,
+      "wire_metal_area_um2": 3318609.4989999994
     },
     "pad_assignment_count": 22,
     "pad_side": "top",
@@ -927,9 +2173,9 @@
       "metal_area_overcount_um2": 0.0,
       "net_count": 22,
       "output_polygon_count": 22,
-      "pre_union_rect_count": 257,
-      "raw_metal_area_um2": 3988208.8584999996,
-      "union_metal_area_um2": 3988208.8584999996
+      "pre_union_rect_count": 256,
+      "raw_metal_area_um2": 3898365.2189999996,
+      "union_metal_area_um2": 3898365.2189999996
     },
     "terminal_group_count": 21,
     "verification_error_count": 0,

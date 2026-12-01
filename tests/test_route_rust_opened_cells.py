@@ -8,27 +8,35 @@ from typing import Any
 
 import pytest
 
+from tests.fixtures.sessions import session_options
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 import gdsfactory as gf
 from gdsfactory.gpdk import get_generic_pdk
+from photonic_router.records.route_rust_types import EndpointCorrectionCategory
+from photonic_router.routing import crossing_plan_stage as routing_crossing_plan_stage
+from photonic_router.routing import diagnostics as routing_diagnostics
+from photonic_router.routing import finalize as routing_finalize
+from photonic_router.routing import obstacle_context as routing_obstacle_context
+from photonic_router.routing import route_jobs as routing_route_jobs
+from photonic_router.routing import session as routing_session
+from photonic_router.routing.session import load_rust_backend, route_nets_rust
+from photonic_router.routing.state import SessionState
 from photonic_router.routing_layers import ComponentPortAccessRule
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
-from translation import route_rust
-from translation.routing import crossing_plan_stage as routing_crossing_plan_stage
-from translation.routing import dispatch as routing_dispatch
-from translation.routing import finalize as routing_finalize
-from translation.routing import obstacle_context as routing_obstacle_context
-from translation.routing import route_jobs as routing_route_jobs
-from translation.routing import session as routing_session
-from translation.routing.state import SessionState
-
-from tests.fixtures.sessions import settings_for_test
+from tests.fixtures.sessions import settings_for_test, state_for_test
 from tests.fixtures.synthetic_layouts import (
     DummyBundle as _DummyBundle,
+)
+from tests.fixtures.synthetic_layouts import (
     DummyNetlist as _DummyNetlist,
+)
+from tests.fixtures.synthetic_layouts import (
     DummySchematic as _DummySchematic,
+)
+from tests.fixtures.synthetic_layouts import (
     make_dummy_layout as _make_dummy_layout,
 )
 
@@ -52,8 +60,10 @@ class _DummyObstacleData:
             die_bbox=(0.0, 0.0, float(width), float(height)),
         )
         self.blocked_cells = blocked_cells
-        if raw_blocked_cells is not None:
-            self.raw_blocked_cells = raw_blocked_cells
+        self.raw_blocked_cells = blocked_cells if raw_blocked_cells is None else raw_blocked_cells
+        self.raw_static_rects: tuple[tuple[int, int, int, int], ...] = ()
+        self.blocked_static_rects: tuple[tuple[int, int, int, int], ...] = ()
+        self.chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
         if port_open_cells is not None:
             self.port_open_cells = port_open_cells
 
@@ -71,7 +81,7 @@ def _diagnostic_opened_cells(text: str) -> set[tuple[int, int]]:
 
 
 def _corridor_state(width: int, height: int, bend_radius_cells: int = 2) -> SessionState:
-    return SessionState(
+    return state_for_test(
         grid_width=width,
         grid_height=height,
         bend_radius_cells=bend_radius_cells,
@@ -136,6 +146,9 @@ def test_port_lane_half_width_scales_with_bend_radius(monkeypatch):
         ) -> None:
             pass
 
+        def set_route_width_um(self, _width_um: float) -> None:
+            pass
+
         def build_port_footprint_cells(
             self,
             ports: list[tuple[str, float, float, float | None, int, int]],
@@ -163,7 +176,7 @@ def test_port_lane_half_width_scales_with_bend_radius(monkeypatch):
         }
         return ports[(inst, port)]
 
-    monkeypatch.setattr(routing_session, "_load_rust_backend", lambda: fake_backend)
+    monkeypatch.setattr(routing_session, "load_rust_backend", lambda: fake_backend)
     monkeypatch.setattr(
         routing_obstacle_context, "build_static_obstacle_map", fake_build_static_obstacle_map
     )
@@ -179,50 +192,57 @@ def test_port_lane_half_width_scales_with_bend_radius(monkeypatch):
 
     for bend_radius_um in (1.0, 3.0):
         with pytest.raises(_PortOpeningCaptured):
-            route_rust.route_nets_rust(
+            route_nets_rust(
                 _make_dummy_layout(),
-                schematic,  # type: ignore[arg-type]
-                obstacle_config=StaticObstacleMapConfig(
-                    obstacle_mode="rasterized_polygons",
-                    grid_size_um=1.0,
-                    security_margin_um=0.0,
-                    clearance_um=0.0,
-                    port_open_radius_um=0.0,
-                    die_bbox=(0.0, 0.0, 30.0, 20.0),
+                schematic,
+                session_options(
+                    obstacle_config=StaticObstacleMapConfig(
+                        obstacle_mode="rasterized_polygons",
+                        grid_size_um=1.0,
+                        security_margin_um=0.0,
+                        clearance_um=0.0,
+                        port_open_radius_um=0.0,
+                        die_bbox=(0.0, 0.0, 30.0, 20.0),
+                    ),
+                    route_width_um=0.5,
+                    allow_45_degree_turns=False,
+                    bend_radius_um=bend_radius_um,
+                    max_iterations=100_000,
+                    defer_realization=True,
                 ),
-                route_width_um=0.5,
-                allow_45_degree_turns=False,
-                bend_radius_um=bend_radius_um,
-                max_iterations=100_000,
-                defer_realization=True,
             )
 
     assert captured_lane_widths == [2, 2, 4, 4]
 
 
 @pytest.fixture
-def footprint_resolver_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
+def footprint_resolver_stubs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, ComponentPortAccessRule | None]:
     """Stub the two `route_jobs` helpers `_resolve_port_footprint_cells` reaches.
 
-    Milestone 5 Slice 2b: the helper calls `_port_access_rule_for` and
-    `_is_dense_source_fanout_instance` as module functions (imported into
+    Milestone 5 Slice 2b: the helper calls `port_access_rule_for` and
+    `is_dense_source_fanout_instance` as module functions (imported into
     `crossing_plan_stage` from their home module) instead of through a session
-    forwarder, so the test stubs them where the helper looks them up. Each stub
-    answers from the fake session it is handed, so one monkeypatch serves
-    several fake sessions in the same test.
+    forwarder, so the test stubs them where the helper looks them up. The
+    access rule every port gets is the returned dict's `"rule"` (none unless
+    the test sets one); the dense fan-out stub answers from the fake session
+    it is handed.
     """
+    current: dict[str, ComponentPortAccessRule | None] = {"rule": None}
     monkeypatch.setattr(
         routing_crossing_plan_stage,
-        "_port_access_rule_for",
-        lambda _settings, state, **_kwargs: state.access_rule,
+        "port_access_rule_for",
+        lambda _settings, **_kwargs: current["rule"],
     )
     monkeypatch.setattr(
         routing_crossing_plan_stage,
-        "_is_dense_source_fanout_instance",
+        "is_dense_source_fanout_instance",
         lambda _settings, state, instance_name: (
             instance_name in state.dense_source_fanout_instances
         ),
     )
+    return current
 
 
 def _footprint_resolver_state(
@@ -230,19 +250,22 @@ def _footprint_resolver_state(
     bend_radius_cells: int,
     commit_radius_cells: int = 0,
     grid_size_um: float = 1.0,
-    access_rule: ComponentPortAccessRule | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        grid=SimpleNamespace(grid_size_um=grid_size_um),
-        port_lane_length_cells=max(3, 2 * bend_radius_cells + 2),
-        port_lane_half_width_cells=max(1, bend_radius_cells + commit_radius_cells + 1),
-        access_rule=access_rule,
+        obstacles=SimpleNamespace(grid=SimpleNamespace(grid_size_um=grid_size_um)),
+        kernel=SimpleNamespace(
+            lanes=SimpleNamespace(
+                port_lane_length_cells=max(3, 2 * bend_radius_cells + 2),
+                port_lane_half_width_cells=max(1, bend_radius_cells + commit_radius_cells + 1),
+            )
+        ),
+        fanout=SimpleNamespace(anchor_by_port_spec={}),
         dense_source_fanout_instances=frozenset(),
     )
 
 
 def test_resolve_port_footprint_cells_uses_lane_sized_optical_default(
-    footprint_resolver_stubs: None,
+    footprint_resolver_stubs: dict[str, ComponentPortAccessRule | None],
 ):
     small_bend_state = _footprint_resolver_state(bend_radius_cells=1)
     large_bend_state = _footprint_resolver_state(bend_radius_cells=3)
@@ -264,24 +287,21 @@ def test_resolve_port_footprint_cells_uses_lane_sized_optical_default(
     )
 
     assert small_footprint == (
-        small_bend_state.port_lane_length_cells,
-        small_bend_state.port_lane_half_width_cells,
+        small_bend_state.kernel.lanes.port_lane_length_cells,
+        small_bend_state.kernel.lanes.port_lane_half_width_cells,
     )
     assert large_footprint == (
-        large_bend_state.port_lane_length_cells,
-        large_bend_state.port_lane_half_width_cells,
+        large_bend_state.kernel.lanes.port_lane_length_cells,
+        large_bend_state.kernel.lanes.port_lane_half_width_cells,
     )
     assert large_footprint[1] > small_footprint[1]
 
-    custom_state = _footprint_resolver_state(
-        bend_radius_cells=3,
-        grid_size_um=2.0,
-        access_rule=ComponentPortAccessRule(
-            component_name_pattern="gc",
-            port_names=("o1",),
-            access_length_um=6.1,
-            access_width_um=5.0,
-        ),
+    custom_state = _footprint_resolver_state(bend_radius_cells=3, grid_size_um=2.0)
+    footprint_resolver_stubs["rule"] = ComponentPortAccessRule(
+        component_name_pattern="gc",
+        port_names=("o1",),
+        access_length_um=6.1,
+        access_width_um=5.0,
     )
     assert routing_crossing_plan_stage._resolve_port_footprint_cells(
         settings_for_test(),
@@ -298,14 +318,28 @@ def test_resolve_port_footprint_cells_uses_stub_override_only_for_dense_fanout_i
     port = SimpleNamespace(port_type="optical")
 
     state = SimpleNamespace(
-        grid=SimpleNamespace(grid_size_um=1.0),
-        port_lane_length_cells=8,
-        port_lane_half_width_cells=4,
-        stub_port_lane_length_cells=8,
-        stub_port_lane_half_width_cells=2,
-        access_rule=None,
+        obstacles=SimpleNamespace(grid=SimpleNamespace(grid_size_um=1.0)),
+        kernel=SimpleNamespace(
+            lanes=SimpleNamespace(
+                port_lane_length_cells=8,
+                port_lane_half_width_cells=4,
+                stub_port_lane_length_cells=8,
+                stub_port_lane_half_width_cells=2,
+            )
+        ),
+        fanout=SimpleNamespace(anchor_by_port_spec={"mmi1_multiport_0_0,o2": object()}),
         dense_source_fanout_instances=frozenset({"mmi0_multiport_0_0"}),
     )
+
+    # A target port with a static stub of its own gets the same stub-scoped
+    # sizing, although its instance is not a dense source fan-out.
+    assert routing_crossing_plan_stage._resolve_port_footprint_cells(
+        settings_for_test(),
+        state,
+        instance_name="mmi1_multiport_0_0",
+        port_name="o2",
+        port=port,
+    ) == (8, 2)
 
     # A port on the dense-fanout instance gets the stub-scoped override...
     assert routing_crossing_plan_stage._resolve_port_footprint_cells(
@@ -332,8 +366,7 @@ def test_corridor_clearance_reports_no_bare_centerline_path():
     state = _corridor_state(width=12, height=6)
     blocked_cells = {(5, y) for y in range(6)}
 
-    diagnostic = routing_dispatch._corridor_clearance_diagnostic(
-        settings_for_test(),
+    diagnostic = routing_diagnostics._corridor_clearance_diagnostic(
         state,
         _state(2, 3),
         _state(9, 3),
@@ -352,8 +385,7 @@ def test_corridor_clearance_reports_narrow_gap_closed_by_one_cell_clearance():
     state = _corridor_state(width=12, height=6)
     blocked_cells = {(8, y) for y in range(6) if y != 3}
 
-    diagnostic = routing_dispatch._corridor_clearance_diagnostic(
-        settings_for_test(),
+    diagnostic = routing_diagnostics._corridor_clearance_diagnostic(
         state,
         _state(2, 3),
         _state(10, 3),
@@ -372,8 +404,7 @@ def test_corridor_clearance_reports_narrow_gap_closed_by_one_cell_clearance():
 def test_corridor_clearance_reports_open_grid_stays_connected():
     state = _corridor_state(width=12, height=6)
 
-    diagnostic = routing_dispatch._corridor_clearance_diagnostic(
-        settings_for_test(),
+    diagnostic = routing_diagnostics._corridor_clearance_diagnostic(
         state,
         _state(2, 3),
         _state(10, 3),
@@ -417,15 +448,17 @@ def test_route_nets_rust_does_not_open_static_geometry(monkeypatch, tmp_path):
     )
 
     try:
-        route_rust.route_nets_rust(
+        route_nets_rust(
             _make_dummy_layout(),
-            schematic,  # type: ignore[arg-type]
-            debug_dir=tmp_path,
-            debug_prefix="opened_cells_regression",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            max_iterations=100_000,
-            defer_realization=True,
+            schematic,
+            session_options(
+                debug_dir=tmp_path,
+                debug_prefix="opened_cells_regression",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                max_iterations=100_000,
+                defer_realization=True,
+            ),
         )
     except RuntimeError as exc:
         assert "No route found" in str(exc)
@@ -461,7 +494,7 @@ def test_route_nets_rust_does_not_open_static_geometry(monkeypatch, tmp_path):
 
 
 def test_rust_dynamic_clearance_exempt_batch_covers_endpoint_boxes_and_run_in_corridors():
-    rust_backend = route_rust._load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend is not available")
 
@@ -560,18 +593,22 @@ def test_route_nets_rust_applies_heater_opening_without_heater_obstacle_layers(
         )
     )
 
-    _routed_layout, debug_artifacts = route_rust.route_nets_rust(
+    routed_layout, debug_artifacts = route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        debug_dir=tmp_path,
-        debug_prefix="heater_keyed_openings",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        include_heater_obstacles=False,
-        max_iterations=100_000,
-        defer_realization=True,
+        schematic,
+        session_options(
+            debug_dir=tmp_path,
+            debug_prefix="heater_keyed_openings",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            include_heater_obstacles=False,
+            max_iterations=100_000,
+            defer_realization=True,
+        ),
     )
 
+    # the top cell carries the run's name, like the GDS file the flow writes
+    assert routed_layout.name == "routed_heater_keyed_openings"
     heater_diag = (
         tmp_path / "routes" / "heater_keyed_openings_heater_net_diagnostics.txt"
     ).read_text(encoding="utf-8")
@@ -629,16 +666,18 @@ def test_route_nets_rust_does_not_apply_heater_rule_to_electrical_port(
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        debug_dir=tmp_path,
-        debug_prefix="heater_electrical_opening",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        include_heater_obstacles=True,
-        max_iterations=100_000,
-        defer_realization=True,
+        schematic,
+        session_options(
+            debug_dir=tmp_path,
+            debug_prefix="heater_electrical_opening",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            include_heater_obstacles=True,
+            max_iterations=100_000,
+            defer_realization=True,
+        ),
     )
 
     diag_text = (
@@ -676,15 +715,17 @@ def test_route_nets_rust_defaults_to_strict_bounding_box_mode(monkeypatch, tmp_p
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        debug_dir=tmp_path,
-        debug_prefix="strict_default_mode",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
+        schematic,
+        session_options(
+            debug_dir=tmp_path,
+            debug_prefix="strict_default_mode",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            max_iterations=100_000,
+            defer_realization=True,
+        ),
     )
 
     resolved = captured["config"]
@@ -722,15 +763,17 @@ def test_route_nets_rust_does_not_open_dynamic_geometry(monkeypatch, tmp_path):
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        debug_dir=tmp_path,
-        debug_prefix="opened_dynamic_regression",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
+        schematic,
+        session_options(
+            debug_dir=tmp_path,
+            debug_prefix="opened_dynamic_regression",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            max_iterations=100_000,
+            defer_realization=True,
+        ),
     )
 
     diag_path = tmp_path / "routes" / "opened_dynamic_regression_net_b_diagnostics.txt"
@@ -772,23 +815,25 @@ def test_route_nets_rust_opened_port_cell_in_bounding_box_mode(monkeypatch, tmp_
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         layout,
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="bounding_boxes",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 30.0, 20.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="bounding_boxes",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 30.0, 20.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="bounding_box_opened",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            max_iterations=100_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="bounding_box_opened",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
     )
 
     diag_path = tmp_path / "routes" / "bounding_box_opened_boxed_port_net_diagnostics.txt"
@@ -827,24 +872,26 @@ def test_route_nets_rust_route_to_blocked_port_with_opened_cells(monkeypatch, tm
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            clear_port_open_cells_from_static=False,
-            die_bbox=(0.0, 0.0, 30.0, 20.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="rasterized_polygons",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                clear_port_open_cells_from_static=False,
+                die_bbox=(0.0, 0.0, 30.0, 20.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="strict_mode_blocked_port",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            max_iterations=100_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="strict_mode_blocked_port",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
     )
 
     diag_path = (
@@ -895,25 +942,27 @@ def test_route_nets_rust_foreign_port_keepout_blocks_unrelated_net(monkeypatch, 
     )
 
     with pytest.raises(RuntimeError, match="No route found for unrelated"):
-        route_rust.route_nets_rust(
+        route_nets_rust(
             _make_dummy_layout(),
-            schematic,  # type: ignore[arg-type]
-            obstacle_config=StaticObstacleMapConfig(
-                obstacle_mode="rasterized_polygons",
-                grid_size_um=1.0,
-                security_margin_um=0.0,
-                clearance_um=0.0,
-                port_open_radius_um=0.0,
-                die_bbox=(0.0, 0.0, 30.0, 21.0),
+            schematic,
+            session_options(
+                obstacle_config=StaticObstacleMapConfig(
+                    obstacle_mode="rasterized_polygons",
+                    grid_size_um=1.0,
+                    security_margin_um=0.0,
+                    clearance_um=0.0,
+                    port_open_radius_um=0.0,
+                    die_bbox=(0.0, 0.0, 30.0, 21.0),
+                ),
+                debug_dir=tmp_path,
+                debug_prefix="foreign_keepout_blocks",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                bend_radius_um=3.0,
+                foreign_port_keepout_cells=3,
+                max_iterations=10_000,
+                defer_realization=True,
             ),
-            debug_dir=tmp_path,
-            debug_prefix="foreign_keepout_blocks",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            bend_radius_um=3.0,
-            foreign_port_keepout_cells=3,
-            max_iterations=10_000,
-            defer_realization=True,
         )
 
 
@@ -957,25 +1006,27 @@ def test_route_nets_rust_foreign_port_keepout_does_not_open_sibling_port(
     )
 
     with pytest.raises(RuntimeError, match="No route found for to_active_port"):
-        route_rust.route_nets_rust(
+        route_nets_rust(
             _make_dummy_layout(),
-            schematic,  # type: ignore[arg-type]
-            obstacle_config=StaticObstacleMapConfig(
-                obstacle_mode="rasterized_polygons",
-                grid_size_um=1.0,
-                security_margin_um=0.0,
-                clearance_um=0.0,
-                port_open_radius_um=0.0,
-                die_bbox=(0.0, 0.0, 30.0, 21.0),
+            schematic,
+            session_options(
+                obstacle_config=StaticObstacleMapConfig(
+                    obstacle_mode="rasterized_polygons",
+                    grid_size_um=1.0,
+                    security_margin_um=0.0,
+                    clearance_um=0.0,
+                    port_open_radius_um=0.0,
+                    die_bbox=(0.0, 0.0, 30.0, 21.0),
+                ),
+                debug_dir=tmp_path,
+                debug_prefix="foreign_keepout_sibling_closed",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                bend_radius_um=3.0,
+                foreign_port_keepout_cells=3,
+                max_iterations=10_000,
+                defer_realization=True,
             ),
-            debug_dir=tmp_path,
-            debug_prefix="foreign_keepout_sibling_closed",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            bend_radius_um=3.0,
-            foreign_port_keepout_cells=3,
-            max_iterations=10_000,
-            defer_realization=True,
         )
 
 
@@ -1024,25 +1075,27 @@ def test_route_nets_rust_dense_same_instance_keepout_does_not_open_raw_static_si
     )
 
     with pytest.raises(RuntimeError, match="No route found for to_active_port"):
-        route_rust.route_nets_rust(
+        route_nets_rust(
             _make_dummy_layout(),
-            schematic,  # type: ignore[arg-type]
-            obstacle_config=StaticObstacleMapConfig(
-                obstacle_mode="rasterized_polygons",
-                grid_size_um=1.0,
-                security_margin_um=0.0,
-                clearance_um=0.0,
-                port_open_radius_um=0.0,
-                die_bbox=(0.0, 0.0, 30.0, 21.0),
+            schematic,
+            session_options(
+                obstacle_config=StaticObstacleMapConfig(
+                    obstacle_mode="rasterized_polygons",
+                    grid_size_um=1.0,
+                    security_margin_um=0.0,
+                    clearance_um=0.0,
+                    port_open_radius_um=0.0,
+                    die_bbox=(0.0, 0.0, 30.0, 21.0),
+                ),
+                debug_dir=tmp_path,
+                debug_prefix="dense_same_instance_raw_static_closed",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                bend_radius_um=2.0,
+                foreign_port_keepout_cells=3,
+                max_iterations=10_000,
+                defer_realization=True,
             ),
-            debug_dir=tmp_path,
-            debug_prefix="dense_same_instance_raw_static_closed",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            bend_radius_um=2.0,
-            foreign_port_keepout_cells=3,
-            max_iterations=10_000,
-            defer_realization=True,
         )
 
     diag_path = (
@@ -1091,25 +1144,27 @@ def test_route_nets_rust_foreign_port_keepout_uses_unified_self_opening_for_same
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 30.0, 21.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="rasterized_polygons",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 30.0, 21.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="foreign_keepout_opens",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            bend_radius_um=3.0,
+            foreign_port_keepout_cells=3,
+            max_iterations=10_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="foreign_keepout_opens",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        bend_radius_um=3.0,
-        foreign_port_keepout_cells=3,
-        max_iterations=10_000,
-        defer_realization=True,
     )
 
     diag_path = tmp_path / "routes" / "foreign_keepout_opens_to_mid_diagnostics.txt"
@@ -1161,24 +1216,26 @@ def test_route_nets_rust_removes_foreign_keepout_after_port_is_routed(
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 30.0, 21.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="rasterized_polygons",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 30.0, 21.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="foreign_keepout_cleanup",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            foreign_port_keepout_cells=3,
+            max_iterations=10_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="foreign_keepout_cleanup",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        foreign_port_keepout_cells=3,
-        max_iterations=10_000,
-        defer_realization=True,
     )
 
     diag_path = (
@@ -1233,27 +1290,29 @@ def test_route_nets_rust_static_stub_fanout_uses_virtual_source_anchor(
         )
     )
 
-    _routed_layout, debug_artifacts = route_rust.route_nets_rust(
+    _routed_layout, debug_artifacts = route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 45.0, 20.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="rasterized_polygons",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 45.0, 20.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="static_stub_fanout",
+            debug_stop_after_route_index=1,
+            route_width_um=0.5,
+            allow_45_degree_turns=True,
+            bend_radius_um=1.0,
+            foreign_port_keepout_cells=0,
+            fanout_access_mode="static-stubs",
+            max_iterations=20_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="static_stub_fanout",
-        debug_stop_after_route_index=1,
-        route_width_um=0.5,
-        allow_45_degree_turns=True,
-        bend_radius_um=1.0,
-        foreign_port_keepout_cells=0,
-        fanout_access_mode="static-stubs",
-        max_iterations=20_000,
-        defer_realization=True,
     )
 
     diag_path = tmp_path / "routes" / "static_stub_fanout_spread_0_diagnostics.txt"
@@ -1300,7 +1359,7 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
     # target at the raw cell center and realization then rejected the
     # slanted spliced stub. The pass must now submit a correction job for
     # the net with the source side left alone (pre-stitched) and the target
-    # resolved through `_routing_endpoint_center_um` (the anchor). See
+    # resolved through `routing_endpoint_center_um` (the anchor). See
     # `.agent/execplans/2026-08-27-router-fixes-for-crossing-grid-stubs.md`.
     net_id = 1
     record = SimpleNamespace(
@@ -1318,9 +1377,7 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
         submitted.extend(jobs)
         return []
 
-    def _endpoint(
-        _settings: Any, _state: Any, job_arg: Any, *, source: bool
-    ) -> tuple[float, float]:
+    def _endpoint(_state: Any, job_arg: Any, *, source: bool) -> tuple[float, float]:
         endpoint_calls.append(source)
         assert job_arg is job
         return anchor
@@ -1330,14 +1387,14 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
         enable_crossings=False,
         route_width_um=0.5,
     )
-    state = SessionState(
-        fanout_anchor_net_ids={net_id},
-        fanout_anchor_source_net_ids={net_id},
-        fanout_anchor_target_net_ids={net_id},
-        fanout_stub_static_cells_by_spec={},
+    state = state_for_test(
+        anchor_net_ids={net_id},
+        anchor_source_net_ids={net_id},
+        anchor_target_net_ids={net_id},
+        stub_static_cells_by_spec={},
         collect_timing=False,
         router=SimpleNamespace(apply_checked_endpoint_corrections=_apply),
-        route_bookkeeping=SimpleNamespace(records_by_id={net_id: record}),
+        bookkeeping=SimpleNamespace(records_by_id={net_id: record}),
         route_jobs_by_id={net_id: job},
         commit_radius_cells=0,
         core_commit_radius_cells=0,
@@ -1345,19 +1402,17 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
     # Milestone 5 Slice 2b: the pass calls its collaborators as module
     # functions, so the stubs are monkeypatched where `finalize` looks them up
     # instead of being attached to the fake session.
-    monkeypatch.setattr(
-        routing_finalize, "_timing_start", lambda _settings, _state: 0.0
-    )
-    monkeypatch.setattr(routing_finalize, "_routing_endpoint_center_um", _endpoint)
+    monkeypatch.setattr(routing_finalize, "timing_start", lambda _state: 0.0)
+    monkeypatch.setattr(routing_finalize, "routing_endpoint_center_um", _endpoint)
     monkeypatch.setattr(
         routing_finalize,
-        "_state_openings_for_job",
-        lambda _settings, _state, _job: (None, None, set(), None, None),
+        "state_openings_for_job",
+        lambda _state, _job: (None, None, set(), None, None),
     )
     monkeypatch.setattr(
         routing_finalize,
-        "_clearance_exempt_cells_for_job",
-        lambda _settings, _state, _job: [],
+        "clearance_exempt_cells_for_job",
+        lambda _state, _job: [],
     )
     monkeypatch.setattr(
         routing_finalize,
@@ -1398,13 +1453,22 @@ def test_classify_net_for_endpoint_correction_covers_every_category():
         return SimpleNamespace(corrected_centerline_um=corrected_centerline_um)
 
     settings = settings_for_test(enable_crossings=True)
-    state = SessionState()
-    state.fanout_anchor_source_net_ids = {source_stub_net_id, both_stub_net_id}
-    state.fanout_anchor_target_net_ids = {target_stub_net_id, both_stub_net_id}
-    state.fanout_anchor_net_ids = (
-        state.fanout_anchor_source_net_ids | state.fanout_anchor_target_net_ids
+    state = state_for_test(
+        anchor_source_net_ids={source_stub_net_id, both_stub_net_id},
+        anchor_target_net_ids={target_stub_net_id, both_stub_net_id},
+        anchor_net_ids={source_stub_net_id, target_stub_net_id, both_stub_net_id},
+        route_jobs_by_id={
+            net_id: SimpleNamespace()
+            for net_id in (
+                plain_net_id,
+                crossing_net_id,
+                source_stub_net_id,
+                target_stub_net_id,
+                both_stub_net_id,
+            )
+        },
     )
-    state.route_bookkeeping = SimpleNamespace(
+    state.search.bookkeeping = SimpleNamespace(
         records_by_id={
             plain_net_id: _record(),
             crossing_net_id: _record(),
@@ -1413,16 +1477,6 @@ def test_classify_net_for_endpoint_correction_covers_every_category():
             both_stub_net_id: _record(corrected_centerline_um=((0.0, 0.0), (1.0, 0.0))),
         }
     )
-    state.route_jobs_by_id = {
-        net_id: SimpleNamespace()
-        for net_id in (
-            plain_net_id,
-            crossing_net_id,
-            source_stub_net_id,
-            target_stub_net_id,
-            both_stub_net_id,
-        )
-    }
     crossing_net_ids = {crossing_net_id}
 
     def classify(net_id: int):
@@ -1433,27 +1487,27 @@ def test_classify_net_for_endpoint_correction_covers_every_category():
     assert classify(missing_net_id) is None
 
     plain = classify(plain_net_id)
-    assert plain.category is route_rust.EndpointCorrectionCategory.UNRESTRICTED
+    assert plain.category is EndpointCorrectionCategory.UNRESTRICTED
     assert not plain.has_crossing
     assert not plain.source_has_fanout_stub
     assert not plain.target_has_fanout_stub
 
     crossing = classify(crossing_net_id)
-    assert crossing.category is route_rust.EndpointCorrectionCategory.CROSSING_AWARE
+    assert crossing.category is EndpointCorrectionCategory.CROSSING_AWARE
     assert crossing.has_crossing
 
     source_only = classify(source_stub_net_id)
-    assert source_only.category is route_rust.EndpointCorrectionCategory.FANOUT_STUB_SOURCE_ONLY
+    assert source_only.category is EndpointCorrectionCategory.FANOUT_STUB_SOURCE_ONLY
     assert source_only.source_has_fanout_stub
     assert not source_only.target_has_fanout_stub
 
     target_only = classify(target_stub_net_id)
-    assert target_only.category is route_rust.EndpointCorrectionCategory.FANOUT_STUB_TARGET_ONLY
+    assert target_only.category is EndpointCorrectionCategory.FANOUT_STUB_TARGET_ONLY
     assert not target_only.source_has_fanout_stub
     assert target_only.target_has_fanout_stub
 
     both = classify(both_stub_net_id)
-    assert both.category is route_rust.EndpointCorrectionCategory.ALREADY_CORRECTED_NO_OP
+    assert both.category is EndpointCorrectionCategory.ALREADY_CORRECTED_NO_OP
     assert both.source_has_fanout_stub
     assert both.target_has_fanout_stub
 
@@ -1461,9 +1515,9 @@ def test_classify_net_for_endpoint_correction_covers_every_category():
     # corrected centerline falls through to UNRESTRICTED, matching the
     # real pass 1 today (see _classify_net_for_endpoint_correction's own
     # docstring) -- not a bug, an explicit, tested edge case.
-    state.route_bookkeeping.records_by_id[source_stub_net_id] = _record()
+    state.search.bookkeeping.records_by_id[source_stub_net_id] = _record()
     not_yet_precorrected = classify(source_stub_net_id)
-    assert not_yet_precorrected.category is route_rust.EndpointCorrectionCategory.UNRESTRICTED
+    assert not_yet_precorrected.category is EndpointCorrectionCategory.UNRESTRICTED
 
 
 def test_endpoint_correction_crossing_net_ids_propagates_real_failures():
@@ -1480,7 +1534,7 @@ def test_endpoint_correction_crossing_net_ids_propagates_real_failures():
             raise RuntimeError("crossing_events backend failure")
 
     settings = settings_for_test(enable_crossings=True)
-    state = SessionState(router=_BrokenCrossingEventsRouter())
+    state = state_for_test(router=_BrokenCrossingEventsRouter())
 
     with pytest.raises(RuntimeError, match="crossing_events backend failure"):
         routing_finalize._endpoint_correction_crossing_net_ids(settings, state)
@@ -1524,26 +1578,28 @@ def test_route_nets_rust_same_instance_port_access_does_not_open_sibling_lane(
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 40.0, 25.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="rasterized_polygons",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 40.0, 25.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="same_instance_sibling_lane",
+            debug_stop_after_route_index=1,
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            bend_radius_um=2.0,
+            foreign_port_keepout_cells=0,
+            max_iterations=10_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="same_instance_sibling_lane",
-        debug_stop_after_route_index=1,
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        bend_radius_um=2.0,
-        foreign_port_keepout_cells=0,
-        max_iterations=10_000,
-        defer_realization=True,
     )
 
     diag_path = tmp_path / "routes" / "same_instance_sibling_lane_to_active_port_diagnostics.txt"
@@ -1596,44 +1652,48 @@ def test_route_nets_rust_clear_port_opening_flag_controls_global_crossing_blocki
     )
 
     with pytest.raises(RuntimeError, match="No route found"):
-        route_rust.route_nets_rust(
+        route_nets_rust(
             _make_dummy_layout(),
-            schematic,  # type: ignore[arg-type]
+            schematic,
+            session_options(
+                obstacle_config=StaticObstacleMapConfig(
+                    obstacle_mode="rasterized_polygons",
+                    grid_size_um=1.0,
+                    security_margin_um=0.0,
+                    clearance_um=0.0,
+                    port_open_radius_um=0.0,
+                    clear_port_open_cells_from_static=False,
+                    die_bbox=(0.0, 0.0, 30.0, 20.0),
+                ),
+                debug_dir=tmp_path,
+                debug_prefix="strict_mode_compare_false",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                max_iterations=100_000,
+                defer_realization=True,
+            ),
+        )
+
+    route_nets_rust(
+        _make_dummy_layout(),
+        schematic,
+        session_options(
             obstacle_config=StaticObstacleMapConfig(
                 obstacle_mode="rasterized_polygons",
                 grid_size_um=1.0,
                 security_margin_um=0.0,
                 clearance_um=0.0,
                 port_open_radius_um=0.0,
-                clear_port_open_cells_from_static=False,
+                clear_port_open_cells_from_static=True,
                 die_bbox=(0.0, 0.0, 30.0, 20.0),
             ),
             debug_dir=tmp_path,
-            debug_prefix="strict_mode_compare_false",
+            debug_prefix="strict_mode_compare_true",
             route_width_um=0.5,
             allow_45_degree_turns=False,
             max_iterations=100_000,
             defer_realization=True,
-        )
-
-    route_rust.route_nets_rust(
-        _make_dummy_layout(),
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="rasterized_polygons",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            clear_port_open_cells_from_static=True,
-            die_bbox=(0.0, 0.0, 30.0, 20.0),
         ),
-        debug_dir=tmp_path,
-        debug_prefix="strict_mode_compare_true",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
     )
 
 
@@ -1664,23 +1724,25 @@ def test_route_nets_rust_multi_net_with_bounding_box_mode(monkeypatch, tmp_path)
         )
     )
 
-    route_rust.route_nets_rust(
+    route_nets_rust(
         layout,
-        schematic,  # type: ignore[arg-type]
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="bounding_boxes",
-            grid_size_um=1.0,
-            security_margin_um=0.0,
-            clearance_um=0.0,
-            port_open_radius_um=0.0,
-            die_bbox=(0.0, 0.0, 30.0, 20.0),
+        schematic,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="bounding_boxes",
+                grid_size_um=1.0,
+                security_margin_um=0.0,
+                clearance_um=0.0,
+                port_open_radius_um=0.0,
+                die_bbox=(0.0, 0.0, 30.0, 20.0),
+            ),
+            debug_dir=tmp_path,
+            debug_prefix="bounding_box_multi_net",
+            route_width_um=0.5,
+            allow_45_degree_turns=False,
+            max_iterations=100_000,
+            defer_realization=True,
         ),
-        debug_dir=tmp_path,
-        debug_prefix="bounding_box_multi_net",
-        route_width_um=0.5,
-        allow_45_degree_turns=False,
-        max_iterations=100_000,
-        defer_realization=True,
     )
 
     for net_name in ("bbox_net_a", "bbox_net_b"):
@@ -1700,8 +1762,6 @@ def test_only_rules_flagged_for_instance_geometry_open_the_heater_pad(monkeypatc
     from photonic_router import routing_layers
     from photonic_router.routing_layers import HEATER_OPTICAL_PORT_ACCESS_RULES
 
-    from translation import route_rust as route_rust_module
-
     grid_rule = ComponentPortAccessRule(
         component_name_pattern="crossing_grid_test",
         port_names=("in_0",),
@@ -1717,17 +1777,16 @@ def test_only_rules_flagged_for_instance_geometry_open_the_heater_pad(monkeypatc
     }
     monkeypatch.setattr(
         routing_route_jobs,
-        "_schematic_instance_component_name",
+        "schematic_instance_component_name",
         lambda _schematic, name: component_by_instance[name],
     )
     monkeypatch.setattr(routing_layers, "REGISTERED_PORT_ACCESS_RULES", [grid_rule])
     settings = SimpleNamespace(schematic=object())
-    state = SessionState()
-    rule_for = routing_route_jobs._port_access_rule_for
+    rule_for = routing_route_jobs.port_access_rule_for
     port = SimpleNamespace(port_type="optical")
 
-    grid = rule_for(settings, state, instance_name="grid", port_name="in_0", port=port)
+    grid = rule_for(settings, instance_name="grid", port_name="in_0", port=port)
     assert grid is grid_rule and not grid.opens_instance_static_geometry
-    heater = rule_for(settings, state, instance_name="heater", port_name="o1", port=port)
+    heater = rule_for(settings, instance_name="heater", port_name="o1", port=port)
     assert heater is not None and heater.opens_instance_static_geometry
-    assert rule_for(settings, state, instance_name="heater", port_name="e1", port=port) is None
+    assert rule_for(settings, instance_name="heater", port_name="e1", port=port) is None

@@ -1,4 +1,4 @@
-"""Tests for translation/electrical/verification.py.
+"""Tests for python/photonic_router/electrical/verification.py.
 
 Stage 11 (``ElectricalVerifier``): verifying the realized electrical
 geometry's contracts -- terminal contacts, cross-net and raw-obstacle
@@ -7,21 +7,23 @@ overlap, and common-bus connectivity.
 
 from __future__ import annotations
 
-from tests.electrical.support import _terminal, _verification_obstacle_map
-from translation.electrical import ElectricalRoutingConfig
-from translation.electrical.types import (
+from photonic_router.electrical import ElectricalRoutingConfig
+from photonic_router.electrical.types import (
     BusStripe,
     CommonBusEscapeResult,
     CommonBusRoutingResult,
     DetailedBundleRoute,
     DetailedBundleRoutingResult,
+    ElectricalPortRef,
     ElectricalTerminal,
     PadAssignment,
     PadPlan,
     PadSlot,
     TerminalBusRoute,
 )
-from translation.electrical.verification import verify_electrical_routing
+from photonic_router.electrical.verification import verify_electrical_routing
+
+from tests.electrical.support import _terminal, _verification_obstacle_map
 
 
 def test_verifier_models_terminal_landing_contact():
@@ -316,7 +318,7 @@ def test_common_bus_verification_reports_a_branch_that_reaches_nothing():
     nothing; the verifier must say so, transitively accepting branches that
     reach the stripe through other branches."""
 
-    from translation.electrical.verification import _verify_common_bus_connectivity
+    from photonic_router.electrical.verification import _verify_common_bus_connectivity
 
     def terminal(identifier: str, heater_id: str, x: float) -> ElectricalTerminal:
         return ElectricalTerminal(
@@ -325,7 +327,7 @@ def test_common_bus_verification_reports_a_branch_that_reaches_nothing():
             side_key=identifier.rsplit(":", 1)[-1],
             center=(x, 100.0),
             bbox=(x - 5.0, 95.0, x + 5.0, 105.0),
-            ports=(),
+            ports=(ElectricalPortRef("e1", (x, 100.0), None, 4.0, (49, 0)),),
         )
 
     stripe = BusStripe(
@@ -361,3 +363,37 @@ def test_common_bus_verification_reports_a_branch_that_reaches_nothing():
     assert [issue.code for issue in issues] == ["common_bus_route_disconnected"]
     assert issues[0].details["terminal_id"] == "h2:l"
     assert issues[0].details["route_end_cell"] == (12, 3)
+
+
+def test_cross_net_spacing_accepts_metal_exactly_at_the_required_clearance():
+    """Two nets whose rectangles sit exactly ``obstacle_clearance_um`` apart
+    are legal, also when the gap carries floating-point noise (measured
+    9.999999999999545 um against 10 um on the folded cascades at a 740 um
+    column pitch, 2026-10-05); a gap one nanometre too small is an issue.
+    """
+
+    from photonic_router.electrical.net_geometry import NetGeometry
+    from photonic_router.electrical.verification import _verify_cross_net_spacing
+
+    config = ElectricalRoutingConfig(obstacle_clearance_um=10.0)
+
+    def net(net_id: str, rect: tuple[float, float, float, float]) -> NetGeometry:
+        return NetGeometry(
+            net_id=net_id,
+            rects=(rect,),
+            rect_sources=("route_tail",),
+            allowed_cells=frozenset(),
+        )
+
+    left = net("individual:a", (0.0, 0.0, 20.0, 20.0))
+    exact = net("individual:b", (30.0, 0.0, 50.0, 20.0))
+    noisy = net("individual:c", (29.999999999999545, 0.0, 50.0, 20.0))
+    too_close = net("individual:d", (29.999, 0.0, 50.0, 20.0))
+
+    issues: list = []
+    _verify_cross_net_spacing(issues, [left, exact], config)
+    _verify_cross_net_spacing(issues, [left, noisy], config)
+    assert issues == []
+
+    _verify_cross_net_spacing(issues, [left, too_close], config)
+    assert [issue.code for issue in issues] == ["cross_net_metal_spacing"]

@@ -1,32 +1,24 @@
-import math
-import json
-from dataclasses import replace
+from __future__ import annotations
 
-from routing_flow import (
-    RipupRerouteConfig,
-    RoutingFlowStats,
-    SCRIPT_ELECTRICAL_BUS_WIDTH_UM,
-    SCRIPT_ELECTRICAL_PAD_PITCH_UM,
-    SCRIPT_ELECTRICAL_WIRE_WIDTH_UM,
-    SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
-    _build_arg_parser,
-    _format_debug_route_indices,
-    _verification_status_metadata,
-    load_benchmark,
-    _parse_debug_svg_selector,
-    run_routing_flow,
-)
-import inspect
-import benchmark_metadata
-from translation.path_length_requirements import analyze_path_length_matching
-from translation.route_rust_types import RoutedNetRecord
-import pytest
+import itertools
+import json
+import math
+from dataclasses import replace
 from pathlib import Path
-from photonic_router.routing_layers import get_routing_obstacle_layers
-from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-from tests.fixtures.sessions import route_electrical_benchmark_result
-from tests.fixtures.synthetic_layouts import path_length_schematic
-from translation.electrical import (
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+from photonic_router import benchmark_metadata
+from photonic_router.cli import _build_arg_parser
+from photonic_router.crossings.route_rust_crossing_plan import (
+    COLLISION_CROSSING_SEARCH_LOSS_ENV,
+    DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
+    CrossingPlanRequest,
+    build_crossing_plan_info,
+    effective_crossing_search_loss,
+)
+from photonic_router.electrical import (
     DEFAULT_BONDPAD_WIDTH_UM,
     DEFAULT_BUS_WIDTH_UM,
     DEFAULT_COMMON_BUS_BONDPAD_LENGTH_UM,
@@ -35,26 +27,47 @@ from translation.electrical import (
     DEFAULT_WIRE_WIDTH_UM,
     ElectricalRoutingConfig,
 )
-from translation.layout_from_schematic import layout_from_schematic
-from translation.photonic_verification import verify_photonic_routing
-from translation.route_rust import (
-    COLLISION_CROSSING_SEARCH_LOSS_ENV,
-    DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-    _build_crossing_plan_info,
-    _effective_crossing_search_loss,
-    route_match_and_realize,
+from photonic_router.flow import load_benchmark
+from photonic_router.flow_config import (
+    SCRIPT_ELECTRICAL_BUS_WIDTH_UM,
+    SCRIPT_ELECTRICAL_PAD_PITCH_UM,
+    SCRIPT_ELECTRICAL_WIRE_WIDTH_UM,
+    SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
 )
-from translation.route_rust_types import (
+from photonic_router.flow_config import (
+    parse_debug_svg_selector as _parse_debug_svg_selector,
+)
+from photonic_router.flow_options import FlowOptions
+from photonic_router.flow_reporting import _format_debug_route_indices
+from photonic_router.flow_stats import RoutingFlowStats
+from photonic_router.flow_verification import _verification_status_metadata
+from photonic_router.plm.path_length_requirements import analyze_path_length_matching
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.records.route_rust_types import (
     DEFAULT_BEND_RADIUS_UM,
     DEFAULT_MEANDER_MAX_HEIGHT_UM,
     MeanderInsertionConfig,
+    RipupRerouteConfig,
     RouteAttemptRecord,
+    RoutedNetRecord,
     RouteJob,
+    RouteRustPipelineResult,
     RouteSearchSummary,
+    RustRouteDebugArtifacts,
     bend_radius_cells_from_um,
 )
-from types import SimpleNamespace
-from typing import cast
+from photonic_router.routing.api import route_match_and_realize
+from photonic_router.routing.options import CircuitMetadata, MatchingOptions, SessionOptions
+from photonic_router.routing_layers import get_routing_obstacle_layers
+from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
+from photonic_router.verify.photonic_verification import (
+    RealizedRouteGeometry,
+    verify_photonic_routing,
+)
+
+from tests.fixtures.flows import run_flow
+from tests.fixtures.sessions import route_electrical_benchmark_result, session_options
+from tests.fixtures.synthetic_layouts import path_length_schematic
 
 
 def test_default_bend_radius_is_ten_um_on_routing_grid():
@@ -68,16 +81,8 @@ def test_path_length_meander_height_defaults_are_centralized():
     assert DEFAULT_MEANDER_MAX_HEIGHT_UM == 80.0
     assert MeanderInsertionConfig().max_meander_height_um == DEFAULT_MEANDER_MAX_HEIGHT_UM
     assert SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM == DEFAULT_MEANDER_MAX_HEIGHT_UM
-    assert (
-        inspect.signature(run_routing_flow).parameters["path_length_meander_height_um"].default
-        == DEFAULT_MEANDER_MAX_HEIGHT_UM
-    )
-    assert (
-        inspect.signature(route_match_and_realize)
-        .parameters["path_length_meander_height_um"]
-        .default
-        == DEFAULT_MEANDER_MAX_HEIGHT_UM
-    )
+    assert FlowOptions().path_length.path_length_meander_height_um == DEFAULT_MEANDER_MAX_HEIGHT_UM
+    assert MatchingOptions().path_length_meander_height_um == DEFAULT_MEANDER_MAX_HEIGHT_UM
 
 
 def test_electrical_width_defaults_are_centralized():
@@ -88,7 +93,7 @@ def test_electrical_width_defaults_are_centralized():
     assert DEFAULT_BONDPAD_WIDTH_UM == 80.0
     assert DEFAULT_COMMON_BUS_BONDPAD_WIDTH_UM == DEFAULT_BUS_WIDTH_UM
     assert DEFAULT_COMMON_BUS_BONDPAD_LENGTH_UM == DEFAULT_BUS_WIDTH_UM
-    assert DEFAULT_PAD_PITCH_UM == (config.bondpad_width_um + config.bondpad_spacing_um)
+    assert (config.bondpad_width_um + config.bondpad_spacing_um) == DEFAULT_PAD_PITCH_UM
     assert config.wire_width_um == DEFAULT_WIRE_WIDTH_UM
     assert config.bus_width_um == DEFAULT_BUS_WIDTH_UM
     assert config.bondpad_width_um == DEFAULT_BONDPAD_WIDTH_UM
@@ -99,11 +104,11 @@ def test_electrical_width_defaults_are_centralized():
 
 
 def test_lidar_pure_uses_search_only_crossing_penalty_by_default():
-    assert _effective_crossing_search_loss(
+    assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,
     ) == pytest.approx(DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM)
-    assert _effective_crossing_search_loss(
+    assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.07,
     ) == pytest.approx(0.07)
@@ -115,12 +120,12 @@ def test_collision_crossing_search_penalty_can_be_overridden(monkeypatch):
     monkeypatch.setenv(COLLISION_CROSSING_SEARCH_LOSS_ENV, "30")
     crossing_plan_config = RoutingConfig.from_environment().crossing_plan
 
-    assert _effective_crossing_search_loss(
+    assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,
         config=crossing_plan_config,
     ) == pytest.approx(30.0)
-    assert _effective_crossing_search_loss(
+    assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.07,
         config=crossing_plan_config,
@@ -134,39 +139,25 @@ def test_crossing_plan_keeps_physical_loss_separate_from_search_penalty():
         def __init__(self, **kwargs: object) -> None:
             captured["config"] = dict(kwargs)
 
-    class FakeCrossingConstraint:
-        pass
-
     class FakeRouter:
-        def set_crossing_constraints(self, constraints: object) -> None:
-            captured["constraints"] = constraints
-
         def set_crossing_config(self, config: object) -> None:
             captured["set_config"] = config
 
-        def crossing_expected_count(self, _net_id: object) -> int:
-            return 0
+    fake_backend = SimpleNamespace(CrossingConfig=FakeCrossingConfig)
 
-    fake_backend = SimpleNamespace(
-        CrossingConfig=FakeCrossingConfig,
-        CrossingConstraint=FakeCrossingConstraint,
-    )
-
-    info = _build_crossing_plan_info(
+    info = build_crossing_plan_info(
         rust_backend=fake_backend,
         router=FakeRouter(),
         schematic=SimpleNamespace(),
+        unrouted_layout=SimpleNamespace(),
         route_jobs=[],
-        enable_crossings=True,
-        crossing_mode="lidar-pure",
-        node_depths=None,
-        node_ranks=None,
-        edge_ranks=None,
-        crossing_loss=0.0,
-        crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-        crossing_half_size_cells=3,
-        min_straight_cells_per_crossing=2,
-        allow_only_expected_crossings=False,
+        request=CrossingPlanRequest(
+            enable_crossings=True,
+            crossing_mode="lidar-pure",
+            crossing_loss=0.0,
+            crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
+            crossing_half_size_cells=3,
+        ),
     )
 
     assert captured["config"]["crossing_loss"] == pytest.approx(
@@ -184,7 +175,7 @@ def test_routing_flow_populates_stats():
     # shortage at one MMI input, documented 2026-08-18, and never routes).
     stats = RoutingFlowStats()
 
-    run_routing_flow(
+    run_flow(
         "heater_s_mod",
         show_unrouted=False,
         show_routed=False,
@@ -230,6 +221,40 @@ def test_routing_flow_populates_stats():
     assert stats_dict["expanded_states"] == stats.expanded_states
 
 
+def test_detour_pass_is_a_no_op_on_the_cascade_and_reports_in_the_summary():
+    # heater_s_mod has no detoured nets: the pass runs, re-routes nothing, and the
+    # SUMMARY line says so; without the pass the field prints "-" (stage skipped).
+    from photonic_router.flow_stats import format_flow_summary_line
+
+    with_pass = RoutingFlowStats()
+    run_flow(
+        "heater_s_mod",
+        show_unrouted=False,
+        show_routed=False,
+        show_static_obstacles_svg=False,
+        enable_path_length_matching=False,
+        path_length_match_outputs=False,
+        detour_pass_factor=3.0,
+        stats=with_pass,
+    )
+    assert with_pass.detour_pass_reroutes == 0
+    assert "detours=0" in format_flow_summary_line(with_pass)
+    assert with_pass.as_dict()["detour_pass_reroutes"] == 0
+
+    without = RoutingFlowStats()
+    run_flow(
+        "heater_s_mod",
+        show_unrouted=False,
+        show_routed=False,
+        show_static_obstacles_svg=False,
+        enable_path_length_matching=False,
+        path_length_match_outputs=False,
+        stats=without,
+    )
+    assert without.detour_pass_reroutes is None
+    assert "detours=-" in format_flow_summary_line(without)
+
+
 def test_route_match_uses_rust_batch_path_when_repair_disabled():
     # Four nets on the two-inputs-into-one-MMI synthetic schematic, which has
     # the topology and placement this test used to take from the TOY toy
@@ -240,18 +265,20 @@ def test_route_match_uses_rust_batch_path_when_repair_disabled():
     result = route_match_and_realize(
         unrouted_layout,
         schematic,
-        enable_path_length_matching=False,
-        allow_45_degree_turns=True,
-        bend_radius_um=5.0,
-        collect_route_stats=True,
-        ripup_reroute_config=RipupRerouteConfig(enabled=False),
-        obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
+        session_options(
+            allow_45_degree_turns=True,
+            bend_radius_um=5.0,
+            collect_route_stats=True,
+            ripup_reroute_config=RipupRerouteConfig(enabled=False),
+            obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
+        ),
+        matching=MatchingOptions(enable_path_length_matching=False),
     )
 
     summary = result.debug_artifacts.route_search_summary
     assert summary.route_count == 4
     assert summary.route_attempts == 4
-    assert summary.route_failures == 0
+    assert summary.failed_attempts == 0
     assert summary.repair_count == 0
     assert len(result.debug_artifacts.route_attempt_records) == 4
     assert {record.bucket_name for record in result.debug_artifacts.route_attempt_records} == {
@@ -271,7 +298,7 @@ def test_route_match_uses_rust_batch_path_when_repair_disabled():
 def test_benchmarks_route_with_astar_only(benchmark_name):
     stats = RoutingFlowStats()
 
-    run_routing_flow(
+    run_flow(
         benchmark_name,
         show_unrouted=False,
         show_routed=False,
@@ -300,26 +327,29 @@ def _route_heater_s_mod_for_regression(waveguide_clearance_um: float):
     result = route_match_and_realize(
         unrouted_layout,
         schematic,
-        enable_path_length_matching=True,
-        path_length_match_outputs=True,
-        node_types=metadata.get("node_types"),
-        internal_delays_um=metadata.get("internal_delays_um"),
-        debug_dir=None,
-        debug_prefix="heater_s_mod",
-        allow_45_degree_turns=False,
-        bend_radius_um=10.0,
-        max_iterations=5_000_000,
-        routing_window_scale=0.05,
-        collect_route_stats=True,
-        include_heater_obstacles=True,
-        obstacle_config=StaticObstacleMapConfig(
-            grid_size_um=2.0,
-            obstacle_mode="bounding_boxes",
-            clearance_um=float(waveguide_clearance_um),
-            heater_clearance_um=10.0,
-            chip_add_x_um=0.0,
-            chip_add_y_um=40.0,
-            clear_port_open_cells_from_static=False,
+        session_options(
+            debug_dir=None,
+            debug_prefix="heater_s_mod",
+            allow_45_degree_turns=False,
+            bend_radius_um=10.0,
+            max_iterations=5_000_000,
+            routing_window_scale=0.05,
+            collect_route_stats=True,
+            include_heater_obstacles=True,
+            obstacle_config=StaticObstacleMapConfig(
+                grid_size_um=2.0,
+                obstacle_mode="bounding_boxes",
+                clearance_um=float(waveguide_clearance_um),
+                heater_clearance_um=10.0,
+                chip_add_x_um=0.0,
+                chip_add_y_um=40.0,
+                clear_port_open_cells_from_static=False,
+            ),
+        ),
+        matching=MatchingOptions(enable_path_length_matching=True, path_length_match_outputs=True),
+        metadata=CircuitMetadata(
+            node_types=metadata.get("node_types"),
+            internal_delays_um=metadata.get("internal_delays_um"),
         ),
     )
     return schematic, unrouted_layout, result
@@ -331,7 +361,7 @@ def test_heater_s_mod_90_degree_plm_regression(waveguide_clearance_um):
     route_summary = result.debug_artifacts.route_search_summary
 
     assert route_summary.route_count == 81
-    assert route_summary.route_failures == 0
+    assert route_summary.failed_attempts == 0
     assert route_summary.repair_count == 0
     # At 3 um clearance the sibling-port corridors turn many of the simple
     # Z routes into A* routes (48 of 81); at 0 um most stay simple.
@@ -356,10 +386,12 @@ def test_heater_s_mod_90_degree_plm_regression(waveguide_clearance_um):
         schematic,
         routed_net_records=result.debug_artifacts.routed_net_records,
         unrouted_layout=unrouted_layout,
-        obstacle_layers=get_routing_obstacle_layers(include_heaters=True),
-        realization_grid_spec=result.debug_artifacts.realization_grid_spec,
-        allow_45_degree_turns=result.debug_artifacts.realization_allow_45_degree_turns,
-        bend_radius_cells=result.debug_artifacts.realization_bend_radius_cells,
+        geometry=RealizedRouteGeometry(
+            obstacle_layers=get_routing_obstacle_layers(include_heaters=True),
+            realization_grid_spec=result.debug_artifacts.realization_grid_spec,
+            allow_45_degree_turns=result.debug_artifacts.realization_allow_45_degree_turns,
+            bend_radius_cells=result.debug_artifacts.realization_bend_radius_cells,
+        ),
     )
     assert verification.success, verification.as_dict()
 
@@ -372,27 +404,29 @@ def _route_heater_s_mod_sibling_pair(crossing_mode: str | None):
     return route_match_and_realize(
         unrouted_layout,
         schematic,
-        enable_path_length_matching=False,
-        debug_dir=None,
-        debug_prefix="heater_s_mod",
-        allow_45_degree_turns=False,
-        bend_radius_um=10.0,
-        max_iterations=5_000_000,
-        routing_window_scale=0.05,
-        collect_route_stats=True,
-        include_heater_obstacles=True,
-        enable_crossings=crossing_mode is not None,
-        crossing_mode=crossing_mode or "lidar-pure",
-        debug_stop_after_route_index=2,
-        obstacle_config=StaticObstacleMapConfig(
-            grid_size_um=2.0,
-            obstacle_mode="bounding_boxes",
-            clearance_um=3.0,
-            heater_clearance_um=10.0,
-            chip_add_x_um=0.0,
-            chip_add_y_um=40.0,
-            clear_port_open_cells_from_static=False,
+        session_options(
+            debug_dir=None,
+            debug_prefix="heater_s_mod",
+            allow_45_degree_turns=False,
+            bend_radius_um=10.0,
+            max_iterations=5_000_000,
+            routing_window_scale=0.05,
+            collect_route_stats=True,
+            include_heater_obstacles=True,
+            enable_crossings=crossing_mode is not None,
+            crossing_mode=crossing_mode or "lidar-pure",
+            debug_stop_after_route_index=2,
+            obstacle_config=StaticObstacleMapConfig(
+                grid_size_um=2.0,
+                obstacle_mode="bounding_boxes",
+                clearance_um=3.0,
+                heater_clearance_um=10.0,
+                chip_add_x_um=0.0,
+                chip_add_y_um=40.0,
+                clear_port_open_cells_from_static=False,
+            ),
         ),
+        matching=MatchingOptions(enable_path_length_matching=False),
     )
 
 
@@ -407,7 +441,7 @@ def test_heater_s_mod_sibling_ports_route_side_by_side_inside_the_clearance(cros
     route_summary = result.debug_artifacts.route_search_summary
 
     assert route_summary.route_count == 2
-    assert route_summary.route_failures == 0
+    assert route_summary.failed_attempts == 0
     assert route_summary.repair_count == 0
 
 
@@ -419,7 +453,7 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
     edge to still be missing length. Guards the fill-box length model: until
     2026-08-28 it booked (amplitude - r) too little per meander, so every
     matched group was 58-240 um off in the GDS while the report said 0."""
-    from translation.routing import api as routing_api
+    from photonic_router.routing import api as routing_api
 
     captured: dict[str, list[RoutedNetRecord]] = {}
     original = routing_api.realize_routed_net_records
@@ -464,10 +498,10 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
 
 
 def test_heater_s_mod_stable_configuration_routes_matches_and_wires():
-    """`benchmarks.heater_s_mod.STABLE_ROUTING_FLAGS` end to end: 90-degree
+    """The `[flags]` of `benchmarks/heater_s_mod.toml` end to end: 90-degree
     routing, 10 um bends, path-length matching, heater electrical routing."""
     stats = RoutingFlowStats()
-    routed = run_routing_flow(
+    routed = run_flow(
         "heater_s_mod",
         show_unrouted=False,
         show_routed=False,
@@ -480,7 +514,7 @@ def test_heater_s_mod_stable_configuration_routes_matches_and_wires():
         enable_electrical_routing=True,
         waveguide_clearance_um=3.0,
         enable_crossings=False,
-        # CLI defaults that `run_routing_flow` does not share (the 1500-cell
+        # CLI defaults that `FlowOptions()` does not share (the 1500-cell
         # net 37 exhausts the API default of 500k iterations).
         max_iterations=5_000_000,
         routing_window_scale=0.05,
@@ -490,7 +524,7 @@ def test_heater_s_mod_stable_configuration_routes_matches_and_wires():
     )
 
     assert stats.net_count == 81
-    assert stats.route_failures == 0
+    assert stats.failed_attempts == 0
     analysis = routed.info["path_length_analysis"]
     assert analysis["path_length_acceptance"]["passed"] is True
     meander_report = routed.info["meander_insertion_report"]
@@ -503,7 +537,7 @@ def test_routing_flow_routes_heater_electrical_metal_end_to_end():
     # heater_s_mod (21 heater terminal groups) replaced the unroutable
     # single-heater mmi_heater on 2026-09-22 (D3); the electrical stage's
     # behaviour under test is the same.
-    routed = run_routing_flow(
+    routed = run_flow(
         "heater_s_mod",
         show_unrouted=False,
         show_routed=False,
@@ -540,7 +574,7 @@ def _route_electrical_benchmark(benchmark_name: str):
 
 
 def _segments(points):
-    return tuple(zip(points, points[1:], strict=False))
+    return tuple(itertools.pairwise(points))
 
 
 def _segments_intersect(first, second) -> bool:
@@ -622,42 +656,76 @@ def test_pad_wires_do_not_cross_each_other(benchmark_name):
                     )
 
 
-def test_bundle_falls_back_when_a_bundle_member_cannot_river_route():
-    """heater_extra_0 on heater_s_mod is the fixture already known to force
-    the per-wire fallback (its assigned pad column lies inward of where its
-    corridor lane would be, so the river construction refuses it before any
-    collision check even runs); this pins that a fallback bundle still
-    routes successfully and is reported as "fallback", not "river"."""
+def _force_one_wire_to_fall_back(monkeypatch):
+    """Make the channel router report its first placed wire as unplaced.
 
+    Since the second slice of the 2026-09-29 channel routing plan (the
+    channel sized from the global track count, tracks filled from the top)
+    no benchmark fixture reaches the per-wire fallback any more -- every
+    wire of every cascade channel-routes -- so the dispatcher's fallback
+    path is exercised by taking one wire away from the channel router's
+    result instead. Returns the id of the wire taken away.
+    """
+
+    import photonic_router.electrical.bundle_detail_router as bdr
+    from photonic_router.electrical.river_routing import ChannelRoutingResult
+
+    original = bdr.route_bundles_as_channels
+    taken: list[str] = []
+
+    def one_short(bundle_entries, obstacle_map, config, *rest):
+        result = original(bundle_entries, obstacle_map, config, *rest)
+        first, *others = result.placed
+        taken.append(first[0][1].id)
+        return ChannelRoutingResult(
+            placed=tuple(others),
+            unplaced=(*result.unplaced, (first[0], "taken away by the test")),
+        )
+
+    monkeypatch.setattr(bdr, "route_bundles_as_channels", one_short)
+    return taken
+
+
+def test_bundle_falls_back_when_a_wire_cannot_channel_route(monkeypatch):
+    """A wire the channel router could not place falls back individually
+    (2026-09-29 channel routing plan): the rest of its bundle still
+    channel-routes, the fallback wire routes successfully, and the two
+    constructions coexist within one bundle, since the fallback is per
+    wire, not per bundle. No fixture forces the fallback by itself any more
+    (second slice), so one wire of heater_s_mod is taken away from the
+    channel router's result."""
+
+    taken = _force_one_wire_to_fall_back(monkeypatch)
     result = _route_electrical_benchmark("heater_s_mod")
     detailed = result.detailed_bundle_routes
     assert detailed.bundle_fallback_reasons
-    fallback_bundle_ids = set(detailed.bundle_fallback_reasons)
-    fallback_routes = [route for route in detailed.routes if route.bundle_id in fallback_bundle_ids]
-    assert fallback_routes
-    assert all(route.construction == "fallback" for route in fallback_routes)
+    fallback_routes = [route for route in detailed.routes if route.construction == "fallback"]
+    river_routes = [route for route in detailed.routes if route.construction == "river"]
+    assert [route.terminal.id for route in fallback_routes] == taken
     assert all(route.success for route in fallback_routes)
-    river_routes = [
-        route for route in detailed.routes if route.bundle_id not in fallback_bundle_ids
-    ]
     assert river_routes
-    assert all(route.construction == "river" for route in river_routes)
+    fallback_bundle_ids = {route.bundle_id for route in fallback_routes}
+    assert any(route.bundle_id in fallback_bundle_ids for route in river_routes)
+    assert result.verification is not None
+    assert result.verification.success, result.verification.issues
 
 
-def test_z_fallback_never_crosses_committed_metal():
-    """Every fallback wire keeps the wire spacing from every river wire on
-    heater_s_mod: a river wire's committed footprint (its centerline dilated
-    by the spacing radius, exactly what commit() reserves) never contains a
-    cell of a fallback wire's bare centerline. The fallback is only reached
-    when the river construction refuses a bundle, and the guarantee that
-    matters is that it can never run into an already-committed river wire."""
+def test_z_fallback_never_crosses_committed_metal(monkeypatch):
+    """Every fallback wire keeps the wire spacing from every river wire: a
+    river wire's committed footprint (its centerline dilated by the spacing
+    radius, exactly what commit() reserves) never contains a cell of a
+    fallback wire's bare centerline. The fallback is only reached when the
+    channel router could not place a wire (forced here, see
+    ``_force_one_wire_to_fall_back``), and the guarantee that matters is
+    that it can never run into an already-committed river wire."""
 
-    from translation.electrical.wire_geometry import (
+    from photonic_router.electrical.wire_geometry import (
         cells_from_point_path,
         wire_reservation_cells_from_point_path,
         wire_spacing_radius_cells,
     )
 
+    _force_one_wire_to_fall_back(monkeypatch)
     result = _route_electrical_benchmark("heater_s_mod")
     obstacle_map = result.obstacle_map
     config = ElectricalRoutingConfig()
@@ -669,7 +737,7 @@ def test_z_fallback_never_crosses_committed_metal():
     river_footprint: set = set()
     for route in river_routes:
         river_footprint |= wire_reservation_cells_from_point_path(
-            route.centerline, obstacle_map, config, radius=spacing_radius
+            route.centerline, obstacle_map, radius=spacing_radius
         )
     for route in fallback_routes:
         fallback_centerline = set(cells_from_point_path(route.centerline))
@@ -769,7 +837,7 @@ def test_component_internal_delay_reads_kfactory_info_attributes():
     assert benchmark_metadata.component_internal_delay_um("straight_heater_metal") == 320.0
 
 
-def test_run_routing_flow_uses_strict_default_obstacle_config(monkeypatch):
+def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
     captured = {}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -784,7 +852,7 @@ def test_run_routing_flow_uses_strict_default_obstacle_config(monkeypatch):
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {
             "node_types": None,
             "internal_delays_um": None,
@@ -793,20 +861,21 @@ def test_run_routing_flow_uses_strict_default_obstacle_config(monkeypatch):
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
-        *,
-        obstacle_config: object | None = None,
-        ripup_reroute_config: object | None = None,
+        options: SessionOptions,
         **_kwargs: object,
     ):
-        captured["obstacle_config"] = obstacle_config
-        captured["ripup_reroute_config"] = ripup_reroute_config
-        captured["collect_route_stats"] = _kwargs.get("collect_route_stats")
-        captured["bend_radius_um"] = _kwargs.get("bend_radius_um")
-        routed_layout = SimpleNamespace(name="routed_layout_rust")
+        captured["obstacle_config"] = options.obstacle_config
+        captured["ripup_reroute_config"] = options.ripup_reroute_config
+        captured["collect_route_stats"] = options.debug.collect_route_stats
+        captured["bend_radius_um"] = options.realization.bend_radius_um
+        routed_layout = SimpleNamespace(name="routed_design", info={})
         routed_layout.write_gds = lambda *_args, **_kwargs: None
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
+                obstacle_svg=None,
+                route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(
@@ -842,17 +911,15 @@ def test_run_routing_flow_uses_strict_default_obstacle_config(monkeypatch):
         )
 
     from photonic_router import flow as routing_flow
-    import routing_flow_optical
+    from photonic_router import flow_optical
 
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
-    monkeypatch.setattr(
-        routing_flow_optical, "route_match_and_realize", fake_route_match_and_realize
-    )
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     ripup_config = RipupRerouteConfig(enabled=True)
-    run_routing_flow(
+    run_flow(
         "MMI8x4",
         debug_timing=False,
         show_klayout=False,
@@ -870,7 +937,7 @@ def test_run_routing_flow_uses_strict_default_obstacle_config(monkeypatch):
     assert captured.get("bend_radius_um") == 3.0
 
 
-def test_run_routing_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
+def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
     def fake_load_benchmark(_benchmark_name: str):
         return SimpleNamespace(
             netlist=SimpleNamespace(instances={"a": object()}, routes={"n0": object()}),
@@ -883,19 +950,23 @@ def test_run_routing_flow_writes_crossing_verification_report(monkeypatch, tmp_p
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
+        _options: SessionOptions,
         **_kwargs: object,
     ):
-        routed_layout = SimpleNamespace(name="routed_layout_rust", info={})
+        routed_layout = SimpleNamespace(name="routed_design", info={})
         routed_layout.write_gds = lambda *_args, **_kwargs: None
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
+                obstacle_svg=None,
+                route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(route_count=1),
@@ -950,17 +1021,15 @@ def test_run_routing_flow_writes_crossing_verification_report(monkeypatch, tmp_p
         )
 
     from photonic_router import flow as routing_flow
-    import routing_flow_optical
+    from photonic_router import flow_optical
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
-    monkeypatch.setattr(
-        routing_flow_optical, "route_match_and_realize", fake_route_match_and_realize
-    )
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
-    routed = run_routing_flow(
+    routed = run_flow(
         "FAKE",
         debug_timing=False,
         show_klayout=False,
@@ -984,7 +1053,7 @@ def test_run_routing_flow_writes_crossing_verification_report(monkeypatch, tmp_p
     assert payload["route_costs"][0]["total_physical_insertion_loss"] == pytest.approx(0.17)
 
 
-def test_run_routing_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_path):
+def test_the_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_path):
     captured: dict[str, object] = {"write_gds_called": False}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -999,23 +1068,27 @@ def test_run_routing_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_pa
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
+        _options: SessionOptions,
         **_kwargs: object,
     ):
-        routed_layout = SimpleNamespace(name="routed_layout_rust", info={})
+        routed_layout = SimpleNamespace(name="routed_design", info={})
 
         def fake_write_gds(*_args: object, **_kwargs: object) -> None:
             captured["write_gds_called"] = True
 
         routed_layout.write_gds = fake_write_gds
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
+                obstacle_svg=None,
+                route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(route_count=1),
@@ -1057,18 +1130,16 @@ def test_run_routing_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_pa
         )
 
     from photonic_router import flow as routing_flow
-    import routing_flow_optical
+    from photonic_router import flow_optical
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
-    monkeypatch.setattr(
-        routing_flow_optical, "route_match_and_realize", fake_route_match_and_realize
-    )
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     with pytest.raises(RuntimeError, match="Crossing verification failed"):
-        run_routing_flow(
+        run_flow(
             "FAKE",
             debug_timing=False,
             show_klayout=False,
@@ -1102,7 +1173,7 @@ def test_verification_status_metadata_marks_debug_stop_partial():
     }
 
 
-def test_run_routing_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
+def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
     captured: dict[str, object] = {"write_gds_called": False}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -1117,23 +1188,27 @@ def test_run_routing_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
+        _options: SessionOptions,
         **_kwargs: object,
     ):
-        routed_layout = SimpleNamespace(name="routed_layout_rust", info={})
+        routed_layout = SimpleNamespace(name="routed_design", info={})
 
         def fake_write_gds(*_args: object, **_kwargs: object) -> None:
             captured["write_gds_called"] = True
 
         routed_layout.write_gds = fake_write_gds
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
+                obstacle_svg=None,
+                route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 realization_allow_45_degree_turns=True,
                 realization_bend_radius_cells=4,
@@ -1180,24 +1255,21 @@ def test_run_routing_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_
     }
 
     from photonic_router import flow as routing_flow
-    import routing_flow_optical
-    import routing_flow_verification
+    from photonic_router import flow_optical, flow_verification
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
     monkeypatch.setattr(
-        routing_flow_optical, "route_match_and_realize", fake_route_match_and_realize
-    )
-    monkeypatch.setattr(
-        routing_flow_verification,
+        flow_verification,
         "verify_photonic_routing",
         lambda *_args, **_kwargs: verification,
     )
 
     with pytest.raises(RuntimeError, match="Photonic geometry verification failed"):
-        run_routing_flow(
+        run_flow(
             "FAKE",
             debug_timing=False,
             show_klayout=False,
@@ -1211,7 +1283,7 @@ def test_run_routing_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_
     assert payload["issues"][0]["code"] == "cross_net_waveguide_overlap"
 
 
-def test_run_routing_flow_collects_route_summary_when_stats_requested(monkeypatch):
+def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
     captured = {}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -1226,26 +1298,30 @@ def test_run_routing_flow_collects_route_summary_when_stats_requested(monkeypatc
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
-        **kwargs: object,
+        options: SessionOptions,
+        **_kwargs: object,
     ):
-        captured["collect_route_stats"] = kwargs.get("collect_route_stats")
-        routed_layout = SimpleNamespace(name="routed_layout_rust")
+        captured["collect_route_stats"] = options.debug.collect_route_stats
+        routed_layout = SimpleNamespace(name="routed_design", info={})
         routed_layout.write_gds = lambda *_args, **_kwargs: None
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
+                obstacle_svg=None,
+                route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 20, 0.5, 0.0, 0.0),
                 static_blocked_cells={(1, 1), (2, 2)},
                 route_search_summary=RouteSearchSummary(
                     route_count=1,
                     route_attempts=2,
-                    route_failures=1,
+                    failed_attempts=1,
                     simple_route_count=0,
                     repair_count=1,
                     astar_elapsed_s=0.25,
@@ -1311,17 +1387,15 @@ def test_run_routing_flow_collects_route_summary_when_stats_requested(monkeypatc
         )
 
     from photonic_router import flow as routing_flow
-    import routing_flow_optical
+    from photonic_router import flow_optical
 
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
-    monkeypatch.setattr(
-        routing_flow_optical, "route_match_and_realize", fake_route_match_and_realize
-    )
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     stats = RoutingFlowStats()
-    run_routing_flow(
+    run_flow(
         "FAKE",
         debug_timing=False,
         show_klayout=False,
@@ -1330,7 +1404,7 @@ def test_run_routing_flow_collects_route_summary_when_stats_requested(monkeypatc
 
     assert captured["collect_route_stats"] is True
     assert stats.route_attempts == 2
-    assert stats.route_failures == 1
+    assert stats.failed_attempts == 1
     assert stats.repair_count == 1
     assert stats.expanded_states == 123
     assert stats.generated_neighbors == 456
@@ -1454,7 +1528,7 @@ def test_run_routing_flow_collects_route_summary_when_stats_requested(monkeypatc
     ]
 
 
-def test_run_routing_flow_can_append_electrical_routing(monkeypatch):
+def test_the_flow_can_append_electrical_routing(monkeypatch):
     captured = {}
 
     schematic = SimpleNamespace(
@@ -1484,19 +1558,21 @@ def test_run_routing_flow_can_append_electrical_routing(monkeypatch):
     def fake_layout_from_schematic(_schematic: object):
         return optical_layout
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):  # noqa: ARG001
+    def fake_load_metadata(_benchmark_name: str, schematic: object):
         return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
+        _options: SessionOptions,
         **_kwargs: object,
     ):
-        return SimpleNamespace(
+        return RouteRustPipelineResult(
             routed_layout=optical_routed_layout,
-            debug_artifacts=SimpleNamespace(
+            debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
+                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_attempt_records=[],
@@ -1540,29 +1616,31 @@ def test_run_routing_flow_can_append_electrical_routing(monkeypatch):
         )
 
     from photonic_router import flow as routing_flow
-    import routing_flow_electrical
-    import routing_flow_optical
+    from photonic_router import flow_electrical, flow_optical
 
     monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    # the stand-in layout has no shapes to draw in the routes overview
+    monkeypatch.setattr(routing_flow, "layout_overview_shapes", lambda _layout: ([], []))
+    monkeypatch.setattr(routing_flow, "_component_bbox_um", lambda _layout: (0.0, 0.0, 10.0, 10.0))
     monkeypatch.setattr(
         routing_flow,
         "layout_from_schematic",
         fake_layout_from_schematic,
     )
-    monkeypatch.setattr(routing_flow_optical, "load_benchmark_metadata", fake_load_metadata)
+    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(
-        routing_flow_optical,
+        flow_optical,
         "route_match_and_realize",
         fake_route_match_and_realize,
     )
     monkeypatch.setattr(
-        routing_flow_electrical,
+        flow_electrical,
         "route_electrical_heaters",
         fake_route_electrical_heaters,
     )
 
     stats = RoutingFlowStats()
-    result = run_routing_flow(
+    result = run_flow(
         "FAKE",
         debug_timing=False,
         debug_svgs=True,
@@ -1632,19 +1710,9 @@ def _fake_crossing_plan_router_and_backend(captured: dict[str, object]):
         def __init__(self, **kwargs: object) -> None:
             captured["config"] = dict(kwargs)
 
-    class FakeCrossingConstraint:
-        def __init__(self, net_id_a: int, net_id_b: int, **kwargs: object) -> None:
-            self.pair = (net_id_a, net_id_b)
-
     class FakeRouter:
-        def set_crossing_constraints(self, constraints: object) -> None:
-            captured["constraints"] = constraints
-
         def set_crossing_config(self, config: object) -> None:
             captured["set_config"] = config
-
-        def crossing_expected_count(self, _net_id: object) -> int:
-            return 0
 
         def set_crossing_guidance(
             self,
@@ -1656,19 +1724,20 @@ def _fake_crossing_plan_router_and_backend(captured: dict[str, object]):
             captured["guidance_loss"] = planned_crossing_loss
             captured["guidance_single"] = single_discounted_crossing_per_pair
 
-    backend = SimpleNamespace(
-        CrossingConfig=FakeCrossingConfig,
-        CrossingConstraint=FakeCrossingConstraint,
-    )
+    backend = SimpleNamespace(CrossingConfig=FakeCrossingConfig)
     return FakeRouter(), backend
 
 
-def _mm8_route_jobs() -> tuple[list[RouteJob], object]:
+def _mm8_route_jobs() -> tuple[list[RouteJob], object, object]:
+    """Route jobs, schematic and placed layout of multiportmmi_8x8."""
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
+
     from benchmarks.multiportmmi_8x8 import build_schematic as build_mm8
 
     schematic = build_mm8()
+    layout = layout_from_schematic(schematic)
     jobs: list[RouteJob] = []
-    # same job build as `translation/route_rust.py` (net name = route name)
+    # same job build as `python/photonic_router/routing/route_rust.py` (net name = route name)
     for net_name, bundle in schematic.netlist.routes.items():
         for port1_spec, port2_spec in bundle.links.items():
             inst1, port1 = port1_spec.split(",")
@@ -1687,33 +1756,30 @@ def _mm8_route_jobs() -> tuple[list[RouteJob], object]:
                     target_port=cast(object, None),  # type: ignore[arg-type]
                 )
             )
-    return jobs, schematic
+    return jobs, schematic, layout
 
 
 def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
     """Contribution 1: the topology plan reaches the router ONLY as soft
-    guidance (planned pairs + planned price); the window-mode constraints stay
-    empty, so nothing else in the router (expected counts, whitelists, spacing
-    history) can see the plan."""
+    guidance (planned pairs + planned price); the router has no hard crossing
+    constraints (phase 4 slice A), so nothing else in it can see the plan."""
     captured: dict[str, object] = {}
     router, backend = _fake_crossing_plan_router_and_backend(captured)
-    jobs, schematic = _mm8_route_jobs()
+    jobs, schematic, layout = _mm8_route_jobs()
 
-    info = _build_crossing_plan_info(
+    info = build_crossing_plan_info(
         rust_backend=backend,
         router=router,
         schematic=schematic,
+        unrouted_layout=layout,
         route_jobs=jobs,
-        enable_crossings=True,
-        crossing_mode="lidar-guided",
-        node_depths={},
-        node_ranks={},
-        edge_ranks={},
-        crossing_loss=0.0,
-        crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-        crossing_half_size_cells=3,
-        min_straight_cells_per_crossing=0,
-        allow_only_expected_crossings=False,
+        request=CrossingPlanRequest(
+            enable_crossings=True,
+            crossing_mode="lidar-guided",
+            crossing_loss=0.0,
+            crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
+            crossing_half_size_cells=3,
+        ),
     )
 
     assert info["event_count"] == 33  # the multiportmmi_8x8 plan
@@ -1723,8 +1789,6 @@ def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
     assert len(cast(list, captured["guidance_pairs"])) == 33
     assert captured["guidance_loss"] == pytest.approx(0.0)
     assert captured["guidance_single"] is False
-    assert captured["constraints"] == []  # never hard constraints
-    assert captured["config"]["allow_only_expected_pairs"] is False
     assert captured["config"]["crossing_loss"] == pytest.approx(
         DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM
     )  # unplanned crossings keep the baseline search price
@@ -1733,34 +1797,31 @@ def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
 def test_lidar_pure_still_ignores_the_topology_plan():
     captured: dict[str, object] = {}
     router, backend = _fake_crossing_plan_router_and_backend(captured)
-    jobs, schematic = _mm8_route_jobs()
+    jobs, schematic, layout = _mm8_route_jobs()
 
-    info = _build_crossing_plan_info(
+    info = build_crossing_plan_info(
         rust_backend=backend,
         router=router,
         schematic=schematic,
+        unrouted_layout=layout,
         route_jobs=jobs,
-        enable_crossings=True,
-        crossing_mode="lidar-pure",
-        node_depths={},
-        node_ranks={},
-        edge_ranks={},
-        crossing_loss=0.0,
-        crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-        crossing_half_size_cells=3,
-        min_straight_cells_per_crossing=0,
-        allow_only_expected_crossings=False,
+        request=CrossingPlanRequest(
+            enable_crossings=True,
+            crossing_mode="lidar-pure",
+            crossing_loss=0.0,
+            crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
+            crossing_half_size_cells=3,
+        ),
     )
 
     assert info["reason"] == "lidar_pure_mode_ignores_topology_plan"
     assert info["event_count"] == 0
     assert "guidance_pairs" not in captured
-    assert captured["constraints"] == []
 
 
 def test_planned_crossing_search_loss_env_override(monkeypatch):
     from photonic_router.config import RoutingConfig
-    from translation.route_rust_crossing_plan import (
+    from photonic_router.crossings.route_rust_crossing_plan import (
         PLANNED_CROSSING_SEARCH_LOSS_ENV,
         _effective_planned_crossing_search_loss,
     )
@@ -1778,7 +1839,7 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
     """`PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET=0` (default, owner 2026-09-04) =
     every crossing of a planned partner discounted (S1); `1` = one per pair (S2)."""
     from photonic_router.config import RoutingConfig
-    from translation.route_rust_crossing_plan import (
+    from photonic_router.crossings.route_rust_crossing_plan import (
         PLANNED_CROSSING_BUDGET_ENV,
         _effective_single_discounted_crossing_per_pair,
     )
@@ -1804,24 +1865,22 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
 
     captured: dict[str, object] = {}
     router, backend = _fake_crossing_plan_router_and_backend(captured)
-    jobs, schematic = _mm8_route_jobs()
+    jobs, schematic, layout = _mm8_route_jobs()
     monkeypatch.setenv(PLANNED_CROSSING_BUDGET_ENV, "1")
-    info = _build_crossing_plan_info(
+    info = build_crossing_plan_info(
         rust_backend=backend,
         router=router,
         schematic=schematic,
+        unrouted_layout=layout,
         route_jobs=jobs,
-        enable_crossings=True,
-        crossing_mode="lidar-guided",
-        node_depths={},
-        node_ranks={},
-        edge_ranks={},
-        crossing_loss=0.0,
-        crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-        crossing_half_size_cells=3,
-        min_straight_cells_per_crossing=0,
-        allow_only_expected_crossings=False,
-        config=RoutingConfig.from_environment().crossing_plan,
+        request=CrossingPlanRequest(
+            enable_crossings=True,
+            crossing_mode="lidar-guided",
+            crossing_loss=0.0,
+            crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
+            crossing_half_size_cells=3,
+            plan_config=RoutingConfig.from_environment().crossing_plan,
+        ),
     )
     assert info["guidance"]["single_discounted_crossing_per_pair"] is True
     assert captured["guidance_single"] is True
@@ -1831,7 +1890,7 @@ def test_lidar_guided_shares_the_lidar_pure_search_penalty():
     # "Shares" is now structural rather than asserted per mode: since
     # Milestone 8 Slice C the price takes no crossing-mode argument at all,
     # so lidar-guided cannot get a different one.
-    assert _effective_crossing_search_loss(
+    assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,
     ) == pytest.approx(DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM)
@@ -1842,7 +1901,7 @@ def test_flow_rejects_guided_search_combined_with_preplaced_crossing_grids():
     contribution 2 (preplaced crossing structures) are alternatives; exactly
     one runs at a time."""
     with pytest.raises(ValueError, match="lidar-guided"):
-        run_routing_flow(
+        run_flow(
             "benes_4x4",
             show_unrouted=False,
             show_routed=False,
@@ -1860,7 +1919,7 @@ def test_plan_crossing_net_order_needs_the_guided_mode():
     lidar-guided builds; under lidar-pure (plan withheld) the flow must fail
     loudly instead of silently falling back to declaration order."""
     with pytest.raises(ValueError, match="topology plan"):
-        run_routing_flow(
+        run_flow(
             "benes_4x4",
             show_unrouted=False,
             show_routed=False,
@@ -1900,12 +1959,12 @@ def test_flow_net_order_default_follows_the_configuration(
     seen: dict[str, str] = {}
 
     def capture(*args, **kwargs):
-        seen["net_order"] = kwargs["config"].net_order
+        seen["net_order"] = kwargs["config"].session.search.net_order
         raise _StopAtRoutingStage()
 
     monkeypatch.setattr(routing_flow, "run_photonic_routing_stage", capture)
     with pytest.raises(_StopAtRoutingStage):
-        run_routing_flow(
+        run_flow(
             "benes_4x4",
             show_unrouted=False,
             show_routed=False,
@@ -1925,7 +1984,7 @@ def test_stable_flags_drop_crossing_discovery_under_preplaced_grids():
     contribution-2 configuration on a benchmark whose stable block routes
     the lidar-pure baseline: the crossing-discovery flags are dropped, the
     rest of the block stays."""
-    from routing_flow import stable_flags_for_configuration
+    from photonic_router.cli import stable_flags_for_configuration
 
     block = [
         "--crossings",

@@ -16,7 +16,6 @@ TOPOLOGY_METADATA = benes_topology_metadata(NETWORK_SIZE)
 NODE_DEPTHS = TOPOLOGY_METADATA["node_depths"]
 NODE_RANKS = TOPOLOGY_METADATA["node_ranks"]
 EDGE_RANKS = TOPOLOGY_METADATA["edge_ranks"]
-EXPECTED_CROSSINGS = TOPOLOGY_METADATA["crossings"]
 NODE_TYPES = benes_node_types(NETWORK_SIZE)
 INTERNAL_DELAYS_UM = benes_internal_delays_um(NETWORK_SIZE)
 
@@ -27,7 +26,7 @@ def build_schematic() -> Schematic:
 
 
 if __name__ == "__main__":
-    from translation.layout_from_schematic import layout_from_schematic
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
 
     schematic = build_schematic()
     print("Schematic instances:", list(schematic.netlist.instances.keys()))

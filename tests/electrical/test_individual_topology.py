@@ -1,4 +1,4 @@
-"""Tests for translation/electrical/individual_topology.py.
+"""Tests for python/photonic_router/electrical/individual_topology.py.
 
 Stage 5 (``EscapeTopologyPlanner``): inferring coarse individual escape
 corridors, grouped into bundles, before pad assignment.
@@ -6,11 +6,15 @@ corridors, grouped into bundles, before pad assignment.
 
 from __future__ import annotations
 
+from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
+from photonic_router.electrical.individual_topology import bundle_route_side
+from photonic_router.electrical.types import terminal_exit_dx
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+
+from tests.fixtures.sessions import route_electrical_benchmark_result
 from tests.fixtures.synthetic_layouts import (
     multi_heater_schematic as build_multi_heater_schematic,
 )
-from translation.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from translation.layout_from_schematic import layout_from_schematic
 
 
 def test_individual_topology_groups_escape_corridors_before_pad_assignment():
@@ -35,10 +39,16 @@ def test_individual_topology_groups_escape_corridors_before_pad_assignment():
     assert len(topology.routes) == 20
     assert len(topology.failed_routes) == 0
     assert topology.shared_cells
-    # heater_extra_2/heater_extra_3 use their :l terminal here (was :r):
-    # Milestone 4's pad-side consistency swap picked the other terminal for
-    # the bus branch for both, since neither is in a bus column group and
-    # each one's original individual terminal exited away from its pad.
+    # heater_extra_3 uses its :l terminal here (was :r): Milestone 4's
+    # pad-side consistency swap picked the other terminal for its bus
+    # branch, since it is not in a bus column group and its original
+    # individual terminal exited away from its pad. heater_extra_2 would
+    # have qualified the same way, but its original bus branch (from its
+    # :l terminal) is the one heater_extra_1's branch joins onto (a
+    # greedy-tree join, not a bus column group); swapping it would have
+    # stranded heater_extra_1 with no path to the stripe, so the
+    # eight-row-bundles plan's Rule C skips it: :l stays on the bus and :r
+    # stays its individual (pad-wire) terminal, which is the entry listed.
     assert [terminal.id for terminal in topology.terminal_order] == [
         "heater_3:l",
         "heater_2:l",
@@ -50,7 +60,7 @@ def test_individual_topology_groups_escape_corridors_before_pad_assignment():
         "heater_post_3:r",
         "heater_extra_0:l",
         "heater_extra_1:l",
-        "heater_extra_2:l",
+        "heater_extra_2:r",
         "heater_extra_3:l",
         "heater_output_3:l",
         "heater_output_2:l",
@@ -121,3 +131,40 @@ def test_individual_topology_groups_escape_corridors_before_pad_assignment():
         terminal.id for terminal in right_bundle.ordered_terminals
     ]
     assert [assignment.slot.index for assignment in right_bundle_assignments] == [4, 5, 6, 7]
+
+
+def test_bundle_route_side_follows_the_ports():
+    """Rule G (2026-09-28, eight-row-bundles plan): a bundle whose member
+    terminals all exit the same physical side (``side_key`` "l"/"r") takes
+    that side, regardless of where the coarse escape-topology route
+    happened to run. Only a bundle with mixed or unknown side keys falls
+    back to the exit-interval comparison.
+
+    Checked on ``cascade_16_folded``, which has the lone heater
+    ``heater_extra_0:r`` (bundle 2) whose escape-topology route ran
+    leftward although its port -- and its pad -- are on the right; before
+    Rule G, ``bundle_route_side`` returned "left" for it.
+    """
+
+    result = route_electrical_benchmark_result("cascade_16_folded")
+    assert result.individual_topology is not None
+    topology = result.individual_topology
+    obstacle_map = result.obstacle_map
+
+    side_by_bundle_id: dict[int, str] = {}
+    for bundle in topology.bundles:
+        side_keys = {terminal.side_key for terminal in bundle.ordered_terminals}
+        route_side = bundle_route_side(bundle, obstacle_map)
+        side_by_bundle_id[bundle.bundle_id] = route_side
+        if len(side_keys) != 1:
+            continue
+        (side_key,) = side_keys
+        expected_side = "left" if terminal_exit_dx(side_key) < 0 else "right"
+        assert route_side == expected_side, (bundle.bundle_id, side_keys, route_side)
+
+    lone_heater_bundle = next(
+        bundle
+        for bundle in topology.bundles
+        if [terminal.id for terminal in bundle.ordered_terminals] == ["heater_extra_0:r"]
+    )
+    assert side_by_bundle_id[lone_heater_bundle.bundle_id] == "right"

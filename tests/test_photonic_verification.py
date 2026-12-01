@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 import random
 import time
@@ -5,38 +7,47 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import klayout.db as kdb
+import photonic_router.verify.photonic_verification as photonic_verification_module
+import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
-from photonic_router.path_length_graph import PortRef
-from photonic_router.static_obstacle_builder import _load_rust_backend
-
-import translation.photonic_verification as photonic_verification_module
-from translation.photonic_verification import (
-    PhotonicVerificationIssue,
-    _BoxBucketIndex,
-    _combined_region,
-    _component_layer_region,
-    _net_id_pair,
-    _polygon_regions_by_pair_um,
-    _region_area_um2,
-    _region_bbox_um,
-    _verify_crossing_component_overlaps,
-    _verify_crossing_component_route_overlaps,
-    _verify_cross_net_route_overlaps,
-    _verify_record_coverage,
-    _realized_record_region,
-    _verify_route_obstacle_overlaps,
-    _verify_routes_inside_routable_bbox,
-    _verify_self_intersecting_routes,
-    _polyline_self_intersects_um,
-    verify_photonic_routing,
-)
-from translation.route_rust_realization import (
+from photonic_router.records.route_keys import PortRef
+from photonic_router.records.route_rust_realization import (
+    RealizationGeometry,
     build_realization_router,
     realize_routed_net_records,
     realized_record_polygons,
 )
-from translation.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.routing.options import CircuitMetadata, MatchingOptions
+from photonic_router.static_obstacle_builder import load_rust_backend
+from photonic_router.verify.photonic_verification import (
+    LegalCrossings,
+    PhotonicVerificationIssue,
+    RealizedRouteGeometry,
+    VerificationChecks,
+    _BoxBucketIndex,
+    _combined_region,
+    _component_layer_region,
+    _LegalOverlaps,
+    _net_id_pair,
+    _ObstacleSources,
+    _polygon_regions_by_pair_um,
+    _polyline_self_intersects_um,
+    _realized_record_region,
+    _region_area_um2,
+    _region_bbox_um,
+    _verify_cross_net_route_overlaps,
+    _verify_crossing_component_overlaps,
+    _verify_crossing_component_route_overlaps,
+    _verify_record_coverage,
+    _verify_route_obstacle_overlaps,
+    _verify_routes_inside_routable_bbox,
+    _verify_self_intersecting_routes,
+    verify_photonic_routing,
+)
+
+from tests.fixtures.sessions import session_options
 
 get_generic_pdk().activate()
 
@@ -104,7 +115,7 @@ def test_photonic_verifier_reports_missing_routed_record():
         Component(),
         _schematic_with_one_net(),
         routed_net_records=[],
-        realization_grid_spec=(100, 100, 1.0, 0.0, 0.0),
+        geometry=RealizedRouteGeometry(realization_grid_spec=(100, 100, 1.0, 0.0, 0.0)),
     )
 
     assert result.success is False
@@ -190,9 +201,10 @@ def test_photonic_verifier_reports_perpendicular_crossing_overlap_at_default_thr
                 target_port_center_um=(0.0, 10.0),
             ),
         ],
-        route_width_um=0.5,
-        realization_grid_spec=(40, 40, 1.0, -20.0, -20.0),
-        check_endpoint_connectivity=False,
+        geometry=RealizedRouteGeometry(
+            route_width_um=0.5, realization_grid_spec=(40, 40, 1.0, -20.0, -20.0)
+        ),
+        checks=VerificationChecks(check_endpoint_connectivity=False),
     )
 
     assert [issue.code for issue in result.issues] == ["cross_net_waveguide_overlap"]
@@ -225,10 +237,12 @@ def test_photonic_verifier_old_threshold_hid_the_perpendicular_crossing_overlap(
                 target_port_center_um=(0.0, 10.0),
             ),
         ],
-        route_width_um=0.5,
-        realization_grid_spec=(40, 40, 1.0, -20.0, -20.0),
-        check_endpoint_connectivity=False,
-        min_route_overlap_area_um2=2.0,
+        geometry=RealizedRouteGeometry(
+            route_width_um=0.5, realization_grid_spec=(40, 40, 1.0, -20.0, -20.0)
+        ),
+        checks=VerificationChecks(
+            check_endpoint_connectivity=False, min_route_overlap_area_um2=2.0
+        ),
     )
 
     assert result.issues == ()
@@ -546,9 +560,10 @@ def test_photonic_verifier_accepts_stubbed_centerline_port_connections(monkeypat
                 target_port_center_um=(20.0, 5.0),
             )
         ],
-        route_width_um=1.0,
-        realization_grid_spec=(40, 20, 1.0, -5.0, -5.0),
-        check_endpoint_connectivity=True,
+        geometry=RealizedRouteGeometry(
+            route_width_um=1.0, realization_grid_spec=(40, 20, 1.0, -5.0, -5.0)
+        ),
+        checks=VerificationChecks(check_endpoint_connectivity=True),
     )
 
     assert result.success is True
@@ -571,10 +586,11 @@ def test_photonic_verifier_reports_unconnected_port_with_crossings_enabled(monke
                 target_port_center_um=(30.0, 5.0),
             )
         ],
-        route_width_um=1.0,
-        realization_grid_spec=(40, 20, 1.0, -5.0, -5.0),
-        legal_overlap_polygons_by_net_id_pair_um={(1, 2): ()},
-        check_endpoint_connectivity=True,
+        geometry=RealizedRouteGeometry(
+            route_width_um=1.0, realization_grid_spec=(40, 20, 1.0, -5.0, -5.0)
+        ),
+        crossings=LegalCrossings(overlap_polygons_by_net_id_pair_um={(1, 2): ()}),
+        checks=VerificationChecks(check_endpoint_connectivity=True),
     )
 
     issue_codes = {issue.code for issue in result.issues}
@@ -601,12 +617,14 @@ def test_photonic_verifier_reports_waveguide_obstacle_overlap():
         {
             ("n1", ("a", "o1"), ("b", "o2")): _box_region(0, 0, 10_000, 2_000),
         },
-        obstacle_component=obstacle_layout,
-        routed_layout=Component(),
-        route_layer=(1, 0),
-        obstacle_layers=((47, 0),),
+        obstacles=_ObstacleSources(
+            obstacle_component=obstacle_layout,
+            routed_layout=Component(),
+            route_layer=(1, 0),
+            obstacle_layers=((47, 0),),
+        ),
+        legal=_LegalOverlaps(everywhere=kdb.Region()),
         dbu=0.001,
-        legal_overlap_region=kdb.Region(),
     )
 
     assert overlap_count == 1
@@ -643,11 +661,13 @@ def test_photonic_verifier_reports_static_overlap_inside_broad_port_window(monke
             )
         ],
         unrouted_layout=obstacle_layout,
-        route_width_um=1.0,
-        route_layer=(1, 0),
-        obstacle_layers=((1, 0),),
-        realization_grid_spec=(40, 20, 1.0, -5.0, -5.0),
-        port_obstacle_exemption_radius_um=25.0,
+        geometry=RealizedRouteGeometry(
+            route_width_um=1.0,
+            route_layer=(1, 0),
+            obstacle_layers=((1, 0),),
+            realization_grid_spec=(40, 20, 1.0, -5.0, -5.0),
+        ),
+        checks=VerificationChecks(port_obstacle_exemption_radius_um=25.0),
     )
 
     assert result.success is False
@@ -656,7 +676,7 @@ def test_photonic_verifier_reports_static_overlap_inside_broad_port_window(monke
 
 
 def test_photonic_verifier_reports_realized_bend_static_overlap():
-    backend = _load_rust_backend()
+    backend = load_rust_backend()
     assert backend is not None
     router = backend.PyPhotonicRouter(
         backend.GridSpec(40, 40, 1.0, -15.0, -20.0),
@@ -693,10 +713,12 @@ def test_photonic_verifier_reports_realized_bend_static_overlap():
             )
         ],
         unrouted_layout=obstacle_layout,
-        route_width_um=1.0,
-        route_layer=(1, 0),
-        obstacle_layers=((1, 0),),
-        realization_grid_spec=(40, 40, 1.0, -15.0, -20.0),
+        geometry=RealizedRouteGeometry(
+            route_width_um=1.0,
+            route_layer=(1, 0),
+            obstacle_layers=((1, 0),),
+            realization_grid_spec=(40, 40, 1.0, -15.0, -20.0),
+        ),
     )
 
     assert result.success is False
@@ -952,6 +974,40 @@ def test_photonic_verifier_allows_centerline_in_the_cell_holding_the_bound():
     )
 
 
+def _shipped_route_obstacle_overlaps(
+    issues,
+    *,
+    route_regions_by_key,
+    obstacle_component,
+    routed_layout,
+    route_layer,
+    obstacle_layers,
+    dbu,
+    legal_overlap_region,
+    legal_overlap_regions_by_key=None,
+    legal_overlap_regions_by_layer=None,
+    min_overlap_area_um2=0.0,
+):
+    """The shipped check, called with the arguments the oracle below takes."""
+    return _verify_route_obstacle_overlaps(
+        issues,
+        route_regions_by_key,
+        obstacles=_ObstacleSources(
+            obstacle_component=obstacle_component,
+            routed_layout=routed_layout,
+            route_layer=route_layer,
+            obstacle_layers=obstacle_layers,
+        ),
+        legal=_LegalOverlaps(
+            everywhere=legal_overlap_region,
+            by_key=legal_overlap_regions_by_key,
+            by_layer=legal_overlap_regions_by_layer,
+        ),
+        dbu=dbu,
+        min_overlap_area_um2=min_overlap_area_um2,
+    )
+
+
 def _oracle_verify_route_obstacle_overlaps(
     issues,
     route_regions_by_key,
@@ -1080,7 +1136,7 @@ def test_obstacle_overlap_issues_match_full_residue_oracle():
     }
 
     shipped_issues: list[PhotonicVerificationIssue] = []
-    shipped_count = _verify_route_obstacle_overlaps(shipped_issues, **kwargs)
+    shipped_count = _shipped_route_obstacle_overlaps(shipped_issues, **kwargs)
     oracle_issues: list[PhotonicVerificationIssue] = []
     oracle_count = _oracle_verify_route_obstacle_overlaps(oracle_issues, **kwargs)
 
@@ -1147,7 +1203,7 @@ def test_obstacle_overlap_index_is_exact_on_random_rectangles():
     }
 
     shipped_issues: list[PhotonicVerificationIssue] = []
-    shipped_count = _verify_route_obstacle_overlaps(shipped_issues, **kwargs)
+    shipped_count = _shipped_route_obstacle_overlaps(shipped_issues, **kwargs)
     oracle_issues: list[PhotonicVerificationIssue] = []
     oracle_count = _oracle_verify_route_obstacle_overlaps(oracle_issues, **kwargs)
 
@@ -1257,12 +1313,11 @@ def _component_path_region(
     realization_grid_spec: tuple[int, int, float, float, float],
     router: object,
     crossing_plan_info: dict[str, object] | None = None,
-    enable_endpoint_correction: bool = True,
 ) -> kdb.Region:
     """Oracle for `test_realized_record_region_equals_component_path`.
 
     A verbatim copy of `_realized_record_region`
-    (`translation/photonic_verification.py`) as it read before Milestone 4
+    (`python/photonic_router/verify/photonic_verification.py`) as it read before Milestone 4
     step 2 of `.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md`:
     realize the record into a scratch `Component` and read the layer back as
     a region. `realize_routed_net_records`'s outward behaviour for a given
@@ -1276,12 +1331,13 @@ def _component_path_region(
     realize_routed_net_records(
         temp,
         [record],
-        route_width_um=route_width_um,
-        route_layer=route_layer,
-        realization_grid_spec=realization_grid_spec,
         crossing_plan_info=crossing_plan_info,
-        enable_endpoint_correction=enable_endpoint_correction,
         router=router,
+        geometry=RealizationGeometry(
+            route_width_um=route_width_um,
+            route_layer=route_layer,
+            realization_grid_spec=realization_grid_spec,
+        ),
     )
     return _component_layer_region(temp, route_layer)
 
@@ -1306,7 +1362,7 @@ def test_realized_record_region_equals_component_path():
     route_layer = (1, 0)
     realization_grid_spec = (40, 40, 1.0, -15.0, -20.0)
 
-    backend = _load_rust_backend()
+    backend = load_rust_backend()
     assert backend is not None
     router = backend.PyPhotonicRouter(
         backend.GridSpec(40, 40, 1.0, -15.0, -20.0),
@@ -1327,22 +1383,28 @@ def test_realized_record_region_equals_component_path():
         target_port_center_um=(10.0, -10.0),
         route_obj=bend_route_obj,
     )
-    # The same route, forced through the plain `realize_route_polygon`
-    # branch (no corrected centerline, no ports).
-    record_plain = replace(
-        record_bend,
-        corrected_centerline_um=(),
-        source_port_center_um=None,
-        target_port_center_um=None,
-    )
-    # The same route, forced through `route_port_corrected_centerline` (only
-    # one port set, no corrected centerline yet).
-    record_port_corrected = replace(
-        record_bend,
-        corrected_centerline_um=(),
-        source_port_center_um=(0.0, 0.0),
-        target_port_center_um=None,
-    )
+    # The same route without ports: both ends follow the centerline.
+    record_plain = replace(record_bend, source_port_center_um=None, target_port_center_um=None)
+    # The same route with one port set.
+    record_port_corrected = replace(record_bend, target_port_center_um=None)
+    # A record without a corrected centerline is refused by both paths.
+    record_uncorrected = replace(record_bend, corrected_centerline_um=())
+    with pytest.raises(RuntimeError, match="without a corrected centerline"):
+        _component_path_region(
+            record_uncorrected,
+            route_layer=route_layer,
+            route_width_um=route_width_um,
+            realization_grid_spec=realization_grid_spec,
+            router=router,
+        )
+    with pytest.raises(RuntimeError, match="without a corrected centerline"):
+        _realized_record_region(
+            record_uncorrected,
+            route_width_um=route_width_um,
+            realization_grid_spec=realization_grid_spec,
+            dbu=0.001,
+            router=router,
+        )
 
     # A crossing clip region cut out of `record_bend`'s own realized
     # polygon, so the clip subtraction runs on real (not box) geometry.
@@ -1421,15 +1483,14 @@ def test_realized_record_region_equals_component_path():
 
     # heater_s_mod, routed with its own stable configuration (90-degree
     # routing, 10 um bends, path-length matching, heater obstacles --
-    # `benchmarks/heater_s_mod.py`'s `STABLE_ROUTING_FLAGS`, the way
+    # `benchmarks/heater_s_mod.toml`'s `[flags]`, the way
     # `tests/e2e/test_routing_flow_stats.py::test_heater_s_mod_90_degree_plm_regression`
     # loads and routes it), every routed record.
+    from photonic_router import benchmark_metadata
+    from photonic_router.flow import load_benchmark
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
+    from photonic_router.routing.api import route_match_and_realize
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-
-    import benchmark_metadata
-    from routing_flow import load_benchmark
-    from translation.layout_from_schematic import layout_from_schematic
-    from translation.routing.api import route_match_and_realize
 
     schematic = load_benchmark("heater_s_mod")
     unrouted_layout = layout_from_schematic(schematic)
@@ -1437,26 +1498,29 @@ def test_realized_record_region_equals_component_path():
     result = route_match_and_realize(
         unrouted_layout,
         schematic,
-        enable_path_length_matching=True,
-        path_length_match_outputs=True,
-        node_types=metadata.get("node_types"),
-        internal_delays_um=metadata.get("internal_delays_um"),
-        debug_dir=None,
-        debug_prefix="heater_s_mod",
-        allow_45_degree_turns=False,
-        bend_radius_um=10.0,
-        max_iterations=5_000_000,
-        routing_window_scale=0.05,
-        collect_route_stats=True,
-        include_heater_obstacles=True,
-        obstacle_config=StaticObstacleMapConfig(
-            grid_size_um=2.0,
-            obstacle_mode="bounding_boxes",
-            clearance_um=0.0,
-            heater_clearance_um=10.0,
-            chip_add_x_um=0.0,
-            chip_add_y_um=40.0,
-            clear_port_open_cells_from_static=False,
+        session_options(
+            debug_dir=None,
+            debug_prefix="heater_s_mod",
+            allow_45_degree_turns=False,
+            bend_radius_um=10.0,
+            max_iterations=5_000_000,
+            routing_window_scale=0.05,
+            collect_route_stats=True,
+            include_heater_obstacles=True,
+            obstacle_config=StaticObstacleMapConfig(
+                grid_size_um=2.0,
+                obstacle_mode="bounding_boxes",
+                clearance_um=0.0,
+                heater_clearance_um=10.0,
+                chip_add_x_um=0.0,
+                chip_add_y_um=40.0,
+                clear_port_open_cells_from_static=False,
+            ),
+        ),
+        matching=MatchingOptions(enable_path_length_matching=True, path_length_match_outputs=True),
+        metadata=CircuitMetadata(
+            node_types=metadata.get("node_types"),
+            internal_delays_um=metadata.get("internal_delays_um"),
         ),
     )
     heater_debug_artifacts = result.debug_artifacts
@@ -1498,7 +1562,7 @@ def test_realized_record_polygons_returns_dbu_polygons_matching_component_add_po
     realization_grid_spec = (40, 40, 1.0, -15.0, -20.0)
     dbu = 0.001
 
-    backend = _load_rust_backend()
+    backend = load_rust_backend()
     assert backend is not None
     router = backend.PyPhotonicRouter(
         backend.GridSpec(40, 40, 1.0, -15.0, -20.0),
@@ -1531,10 +1595,12 @@ def test_realized_record_polygons_returns_dbu_polygons_matching_component_add_po
     realize_routed_net_records(
         temp,
         [record],
-        route_width_um=route_width_um,
-        route_layer=(1, 0),
-        realization_grid_spec=realization_grid_spec,
         router=router,
+        geometry=RealizationGeometry(
+            route_width_um=route_width_um,
+            route_layer=(1, 0),
+            realization_grid_spec=realization_grid_spec,
+        ),
     )
     component_polygons = temp.get_polygons(merge=False, by="tuple").get((1, 0), [])
     assert len(component_polygons) == 1

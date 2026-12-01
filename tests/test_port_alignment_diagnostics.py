@@ -1,25 +1,31 @@
+from __future__ import annotations
+
+import itertools
 import math
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-
-from photonic_router.path_length_graph import PortRef
-from photonic_router.static_obstacle_builder import _load_rust_backend
-from translation.route_rust import (
-    _apply_crossing_aware_endpoint_correction_to_record,
-)
-from translation.route_rust_records import (
+from photonic_router.records.route_keys import PortRef
+from photonic_router.records.route_rust_records import (
     apply_port_endpoint_corrections,
     build_port_alignment_diagnostics,
 )
-from translation.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.routing.options import CircuitMetadata, MatchingOptions
+from photonic_router.static_obstacle_builder import load_rust_backend
+from photonic_router.verify.route_rust_endpoint_correction import (
+    EndpointCorrectionSetup,
+    apply_crossing_aware_endpoint_correction_to_record,
+)
+
+from tests.fixtures.sessions import session_options
 
 
 def _centerline_length_um(centerline: tuple[tuple[float, float], ...]) -> float:
     return sum(
-        math.hypot(p1[0] - p0[0], p1[1] - p0[1]) for p0, p1 in zip(centerline, centerline[1:])
+        math.hypot(p1[0] - p0[0], p1[1] - p0[1]) for p0, p1 in itertools.pairwise(centerline)
     )
 
 
@@ -161,13 +167,13 @@ def test_endpoint_correction_failure_prints_net_and_endpoints(capsys):
 
 def test_heater_s_mod_pass0_characterizes_current_port_alignment():
     pytest.importorskip("gdsfactory")
-    if _load_rust_backend() is None:
+    if load_rust_backend() is None:
         pytest.skip("Rust backend unavailable for heater_s_mod alignment diagnostics.")
 
+    from photonic_router.flow import load_benchmark
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
+    from photonic_router.routing.session import route_nets_rust
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-    from routing_flow import load_benchmark
-    from translation.layout_from_schematic import layout_from_schematic
-    from translation.route_rust import route_nets_rust
 
     schematic = load_benchmark("heater_s_mod")
     layout = layout_from_schematic(schematic)
@@ -175,12 +181,14 @@ def test_heater_s_mod_pass0_characterizes_current_port_alignment():
     _, artifacts = route_nets_rust(
         layout,
         schematic,
-        obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
-        defer_realization=True,
-        include_heater_obstacles=True,
-        collect_route_stats=True,
-        allow_45_degree_turns=False,
-        enable_checked_endpoint_correction=False,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
+            defer_realization=True,
+            include_heater_obstacles=True,
+            collect_route_stats=True,
+            allow_45_degree_turns=False,
+            enable_checked_endpoint_correction=False,
+        ),
     )
 
     # gc_in_0/gc_in_1 both feed lane 0's first MMI (mmi_a_0), analogous to the
@@ -219,32 +227,37 @@ def test_heater_s_mod_pass0_characterizes_current_port_alignment():
 
 def test_heater_s_mod_route_match_uses_corrected_records_for_realization():
     pytest.importorskip("gdsfactory")
-    if _load_rust_backend() is None:
+    if load_rust_backend() is None:
         pytest.skip("Rust backend unavailable for heater_s_mod endpoint correction.")
 
-    from benchmark_metadata import resolve_internal_delays_for_instances
-    from benchmarks.heater_s_mod import INTERNAL_DELAYS_UM, NODE_TYPES
+    from photonic_router.benchmark_metadata import resolve_internal_delays_for_instances
+    from photonic_router.flow import load_benchmark
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
+    from photonic_router.routing.api import route_match_and_realize
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-    from routing_flow import load_benchmark
-    from translation.layout_from_schematic import layout_from_schematic
-    from translation.route_rust import route_match_and_realize
+
+    from benchmarks.heater_s_mod import INTERNAL_DELAYS_UM, NODE_TYPES
 
     schematic = load_benchmark("heater_s_mod")
     layout = layout_from_schematic(schematic)
     result = route_match_and_realize(
         layout,
         schematic,
-        enable_path_length_matching=False,
-        node_types=NODE_TYPES,
-        internal_delays_um=resolve_internal_delays_for_instances(
-            schematic,
-            INTERNAL_DELAYS_UM,
+        session_options(
+            obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
+            include_heater_obstacles=True,
+            collect_route_stats=True,
+            allow_45_degree_turns=False,
+            enable_checked_endpoint_correction=False,
         ),
-        obstacle_config=StaticObstacleMapConfig(clearance_um=0.0),
-        include_heater_obstacles=True,
-        collect_route_stats=True,
-        allow_45_degree_turns=False,
-        enable_grid_endpoint_correction=False,
+        matching=MatchingOptions(enable_path_length_matching=False),
+        metadata=CircuitMetadata(
+            node_types=NODE_TYPES,
+            internal_delays_um=resolve_internal_delays_for_instances(
+                schematic,
+                INTERNAL_DELAYS_UM,
+            ),
+        ),
     )
 
     records = result.debug_artifacts.routed_net_records
@@ -271,7 +284,7 @@ def test_heater_s_mod_route_match_uses_corrected_records_for_realization():
 
 
 def test_py_router_exposes_endpoint_corrected_centerline_and_polygon():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -310,7 +323,7 @@ def test_py_router_exposes_endpoint_corrected_centerline_and_polygon():
 
 
 def test_py_router_corrects_full_diagonal_45_degree_centerline():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -335,13 +348,13 @@ def test_py_router_corrects_full_diagonal_45_degree_centerline():
 
     assert centerline[0] == pytest.approx((1.2, 1.2))
     assert centerline[-1] == pytest.approx((10.0, 10.0))
-    for p0, p1 in zip(centerline, centerline[1:]):
+    for p0, p1 in itertools.pairwise(centerline):
         assert (p1[0] - p0[0]) == pytest.approx(p1[1] - p0[1])
         assert p1[0] > p0[0]
 
 
 def test_py_router_safe_endpoint_correction_rejects_unchecked_bump():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -391,7 +404,7 @@ def _checked_case4_test_router_and_route(rust_backend, *, allow_45_degree_turns:
 
 
 def test_checked_case4_bump_allows_local_static_port_opening():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -415,7 +428,7 @@ def test_checked_case4_bump_allows_local_static_port_opening():
 
 
 def test_checked_case4_bump_uses_clear_mirrored_side_when_static_blocks_first_candidate():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -441,12 +454,12 @@ def test_checked_case4_bump_uses_clear_mirrored_side_when_static_blocks_first_ca
 
 
 def test_checked_case4_bump_rejects_static_without_active_port_opening():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
     router, route = _checked_case4_test_router_and_route(rust_backend)
-    router.add_static_cells([(x, y) for x in range(2, 22) for y in range(0, 4)])
+    router.add_static_cells([(x, y) for x in range(2, 22) for y in range(4)])
 
     with pytest.raises(RuntimeError, match="static_overlap"):
         router.route_port_corrected_centerline_checked_and_commit(
@@ -464,7 +477,7 @@ def test_checked_case4_bump_rejects_static_without_active_port_opening():
 
 
 def test_checked_case4_bump_skips_dynamic_blocked_start_top_candidate():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -491,7 +504,7 @@ def test_checked_case4_bump_skips_dynamic_blocked_start_top_candidate():
 
 
 def test_checked_case4_bump_allows_dynamic_only_in_inflated_footprint():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -516,7 +529,7 @@ def test_checked_case4_bump_allows_dynamic_only_in_inflated_footprint():
 
 
 def test_checked_case4_bump_rejects_dynamic_in_core_footprint():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -541,7 +554,7 @@ def test_checked_case4_bump_rejects_dynamic_in_core_footprint():
 
 
 def test_batch_checked_endpoint_correction_returns_per_net_metadata():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -579,7 +592,7 @@ def test_batch_checked_endpoint_correction_returns_per_net_metadata():
 
 
 def test_checked_endpoint_correction_dry_run_does_not_mutate_router_state():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -614,7 +627,7 @@ def test_checked_endpoint_correction_dry_run_does_not_mutate_router_state():
 
 
 def test_batch_checked_endpoint_correction_dry_run_returns_metadata_without_commit():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -651,7 +664,7 @@ def test_batch_checked_endpoint_correction_dry_run_returns_metadata_without_comm
 
 
 def test_checked_case4_bump_with_45_enabled_uses_clear_mirrored_side():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -715,10 +728,25 @@ class _FakeEndpointRouter:
     def centerline_length_um(self, centerline: list[tuple[float, float]]) -> float:
         return _centerline_length_um(tuple(centerline))
 
+    def realize_centerline_polygon_with_terminal_tangents(
+        self,
+        centerline: list[tuple[float, float]],
+        width_um: float,
+        route: object,
+        **kwargs: object,
+    ) -> list[tuple[float, float]]:
+        return []
+
+    def centerline_port_corrected_checked(
+        self, *args: object, **kwargs: object
+    ) -> dict[str, object]:
+        """The kernel raises when it finds no checked correction."""
+        raise ValueError("no checked endpoint correction")
+
 
 class _FakeCheckedEndpointRouter(_FakeEndpointRouter):
     """Mocks the checked, per-segment native correction (tier 1) that
-    `_apply_crossing_aware_endpoint_correction_to_record` tries first.
+    `apply_crossing_aware_endpoint_correction_to_record` tries first.
     Always succeeds, returning a straight connector directly between the
     two anchor points it is given -- enough to exercise tier 1's own
     accept path without needing to model the real native geometry search.
@@ -759,14 +787,16 @@ def test_crossing_aware_endpoint_correction_succeeds_via_checked_native_method()
     # is corrected through it directly -- there is no separate, weaker
     # fallback strategy to fall through to (see
     # .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md).
-    updated = _apply_crossing_aware_endpoint_correction_to_record(
+    updated = apply_crossing_aware_endpoint_correction_to_record(
         _simple_record(),
         router=_FakeCheckedEndpointRouter(),
         crossing_points=[(4.5, 0.0), (5.5, 0.0)],
-        realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
-        route_width_um=0.5,
-        allow_unchecked_bumps=True,
-        log_failures=True,
+        setup=EndpointCorrectionSetup(
+            realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
+            route_width_um=0.5,
+            allow_unchecked_bumps=True,
+            log_failures=True,
+        ),
     )
 
     assert updated.endpoint_correction_error is None
@@ -780,7 +810,7 @@ def test_crossing_aware_endpoint_correction_succeeds_via_checked_native_method()
     assert updated.total_length_um == pytest.approx(11.0)
 
 
-def test_crossing_aware_endpoint_correction_fails_honestly_without_checked_native_method():
+def test_crossing_aware_endpoint_correction_fails_honestly_when_the_kernel_rejects_it():
     # A crossing net whose checked, per-segment correction cannot produce
     # a result must fail with endpoint_correction_error -- it must not
     # silently fall through to an unchecked strategy that was never
@@ -788,14 +818,16 @@ def test_crossing_aware_endpoint_correction_fails_honestly_without_checked_nativ
     # .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md
     # closes; see that plan's Decision Log for the n_67/n_68 evidence
     # that motivated removing the old fallback tier entirely).
-    updated = _apply_crossing_aware_endpoint_correction_to_record(
+    updated = apply_crossing_aware_endpoint_correction_to_record(
         _simple_record(),
         router=_FakeEndpointRouter(),
         crossing_points=[(4.5, 0.0), (5.5, 0.0)],
-        realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
-        route_width_um=0.5,
-        allow_unchecked_bumps=True,
-        log_failures=True,
+        setup=EndpointCorrectionSetup(
+            realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
+            route_width_um=0.5,
+            allow_unchecked_bumps=True,
+            log_failures=True,
+        ),
     )
 
     assert updated.endpoint_correction_error is not None
@@ -808,14 +840,16 @@ def test_crossing_free_endpoint_correction_uses_normal_corrected_centerline():
         _simple_record(),
         corrected_centerline_um=((1.0, 0.0), (4.0, 0.0), (10.0, 0.0)),
     )
-    updated = _apply_crossing_aware_endpoint_correction_to_record(
+    updated = apply_crossing_aware_endpoint_correction_to_record(
         record,
         router=_FakeEndpointRouter(),
         crossing_points=[],
-        realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
-        route_width_um=0.5,
-        allow_unchecked_bumps=True,
-        log_failures=True,
+        setup=EndpointCorrectionSetup(
+            realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
+            route_width_um=0.5,
+            allow_unchecked_bumps=True,
+            log_failures=True,
+        ),
     )
 
     assert updated.corrected_centerline_um == (
@@ -829,7 +863,7 @@ def test_crossing_free_endpoint_correction_uses_normal_corrected_centerline():
 
 
 def test_checked_no_bump_endpoint_correction_allows_active_endpoint_static_contact():
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -868,7 +902,7 @@ def test_checked_no_bump_endpoint_correction_allows_own_route_middle_static_cont
     # time) -- this test previously asserted the opposite (a RuntimeError)
     # and had been silently stale since that change; updated here to match
     # current, intended behavior instead of the pre-2026-07-16 contract.
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 
@@ -908,7 +942,7 @@ def test_checked_no_bump_endpoint_correction_rejects_other_net_dynamic_overlap()
     # given that cell first via a route that is never committed for net 7
     # (route_single_net, not route_single_net_and_commit) so the only
     # occupant at (5, 5) is the other net, not net 7's own prior geometry.
-    rust_backend = _load_rust_backend()
+    rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")
 

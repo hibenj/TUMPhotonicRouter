@@ -1,7 +1,8 @@
 """LiDAR Clements 8x8 benchmark converted to a gdsfactory schematic.
 
 The instance placements and logical nets come from LiDAR's clements_8x8.yml.
-The routed LiDAR GDS path is kept as reference metadata for comparisons.
+`SOURCE_YAML` and `REFERENCE_GDS` (LiDAR's routed layout, for comparisons)
+are paths inside a checkout of the LiDAR repository.
 """
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ import gdsfactory as gf
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
-SOURCE_YAML = "/home/benjamin/Documents/Repositories/working/LiDAR/src/picroute/benchmarks/clements_8x8/clements_8x8.yml"
-REFERENCE_GDS = "/home/benjamin/Documents/Repositories/working/LiDAR/src/picroute/result/LiDAR/main_results/clements_8x8_comp_LiDAR_id-2.gds"
+SOURCE_YAML = "src/picroute/benchmarks/clements_8x8/clements_8x8.yml"
+REFERENCE_GDS = "src/picroute/result/LiDAR/main_results/clements_8x8_comp_LiDAR_id-2.gds"
 DIE_AREA_UM = ((0.0, 0.0), (4800.0, 1600.0))
 
 GC_SETTINGS = {
@@ -199,6 +200,13 @@ def _lidar_macro_component(
 
 
 def clements_lidar_gc() -> gf.Component:
+    """Grating coupler macro of the LiDAR Clements benchmark.
+
+    The `grating_coupler_elliptical_lumerical` cell with `GC_SETTINGS`, moved
+    so its bounding box starts at (0, 0), carrying only the port of `GC_PINS`:
+    `o1` on the left edge, facing 180 degrees. Builds a new component on
+    every call and needs the generic PDK to be active.
+    """
     return _lidar_macro_component(
         component="grating_coupler_elliptical_lumerical",
         settings=GC_SETTINGS,
@@ -207,6 +215,14 @@ def clements_lidar_gc() -> gf.Component:
 
 
 def clements_lidar_mmi1x2() -> gf.Component:
+    """1x2 MMI macro of the fan-out tree of the LiDAR Clements benchmark.
+
+    The `mmi1x2` cell with `MMI1X2_SETTINGS`, moved so its bounding box
+    starts at (0, 0), carrying only the ports of `MMI1X2_PINS`: the input
+    `o1` facing 180 degrees and the outputs `o2` (upper) and `o3` (lower)
+    facing 0 degrees, 25.5 um to the right. Builds a new component on every
+    call and needs the generic PDK to be active.
+    """
     return _lidar_macro_component(
         component="mmi1x2",
         settings=MMI1X2_SETTINGS,
@@ -215,6 +231,14 @@ def clements_lidar_mmi1x2() -> gf.Component:
 
 
 def clements_lidar_mod_mzi1x2() -> gf.Component:
+    """Two-port MZI macro (`mod_mzi1x2_*`) of the LiDAR Clements benchmark.
+
+    The `mzi` cell with `MOD_MZI1X2_SETTINGS` (1x2 MMIs as splitter and
+    combiner), moved so its bounding box starts at (0, 0), carrying only the
+    ports of `MOD_MZI1X2_PINS`: the input `o1` facing 180 degrees and the
+    output `o2` facing 0 degrees, 91.1 um to the right. Builds a new
+    component on every call and needs the generic PDK to be active.
+    """
     return _lidar_macro_component(
         component="mzi",
         settings=MOD_MZI1X2_SETTINGS,
@@ -223,6 +247,15 @@ def clements_lidar_mod_mzi1x2() -> gf.Component:
 
 
 def clements_lidar_mzi_array() -> gf.Component:
+    """2x2 MZI macro (`mzi_array_*`) of the LiDAR Clements benchmark.
+
+    The `mzi` cell with `MZI_ARRAY_SETTINGS` (2x2 MMIs, a metal heater in the
+    top arm), moved so its bounding box starts at (0, 0), carrying only the
+    ports of `MZI_ARRAY_PINS`: the inputs `o1` (lower) and `o2` (upper)
+    facing 180 degrees and the outputs `o4` (lower) and `o3` (upper) facing
+    0 degrees, 291 um to the right. Builds a new component on every call and
+    needs the generic PDK to be active.
+    """
     return _lidar_macro_component(
         component="mzi",
         settings=MZI_ARRAY_SETTINGS,
@@ -422,7 +455,7 @@ NODE_TYPES = {
     "gc_array_out_gc_7": "output",
 }
 
-INTERNAL_DELAYS_UM = {instance_name: 0.0 for instance_name in NODE_TYPES}
+INTERNAL_DELAYS_UM = dict.fromkeys(NODE_TYPES, 0.0)
 
 
 def build_schematic() -> Schematic:
@@ -455,7 +488,7 @@ def build_schematic() -> Schematic:
 
 
 if __name__ == "__main__":
-    from translation.layout_from_schematic import layout_from_schematic
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
 
     schematic = build_schematic()
     print("Schematic instances:", list(schematic.netlist.instances.keys()))

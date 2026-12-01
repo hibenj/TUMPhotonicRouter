@@ -1,7 +1,8 @@
 """Schematic-first Benes network benchmark generation.
 
 The generated schematic intentionally leaves all inter-stage waveguides unrouted.
-Topology metadata records stage depth, lane ranks, and unavoidable crossings so
+Topology metadata records stage depth and lane ranks (node and edge ranks), from
+which `photonic_router.crossings.crossing_plan` derives the unavoidable crossings, so
 crossing-aware routing can use the benchmark as a deterministic oracle.
 """
 
@@ -68,6 +69,11 @@ def primitive_name(switch: str, primitive: str) -> str:
 
 
 def internal_net_name(switch: str, source_primitive: str, target_primitive: str) -> str:
+    """Net name of one switch-internal connection of an expanded switch.
+
+    `n_<switch>__<source_primitive>_to_<target_primitive>`, with primitive
+    names as in `SWITCH_INTERNAL_NETS`.
+    """
     return f"n_{switch}__{source_primitive}_to_{target_primitive}"
 
 
@@ -86,32 +92,27 @@ class BenesLayerEdge:
     target_depth: int
 
 
-@dataclass(frozen=True)
-class BenesCrossing:
-    """A pair of inter-stage edges whose rank order is inverted."""
-
-    stage: int
-    edge_a: str
-    edge_b: str
-    edge_a_source_rank: int
-    edge_a_target_rank: int
-    edge_b_source_rank: int
-    edge_b_target_rank: int
-
-
 def switch_name(stage: int, index: int) -> str:
+    """Instance name `sw_s<stage>_<index>` of a switch.
+
+    Both numbers count from 0: stage from the input side, index from the top
+    switch of the stage downwards.
+    """
     return f"sw_s{stage}_{index}"
 
 
 def input_name(index: int) -> str:
+    """Instance name `in_<index>` of the input coupler on lane `index` (0 = top lane)."""
     return f"in_{index}"
 
 
 def output_name(index: int) -> str:
+    """Instance name `out_<index>` of the output coupler on lane `index` (0 = top lane)."""
     return f"out_{index}"
 
 
 def validate_benes_size(size: int) -> None:
+    """Raise ValueError unless `size` is a power of two and at least 4."""
     if size < 4 or size & (size - 1):
         raise ValueError(f"Benes size must be a power of two >= 4. Got {size}.")
 
@@ -170,11 +171,20 @@ def benes_mmi_heater_switch(
     c.add_port("o2", port=mmi_in.ports["o2"])
     c.add_port("o3", port=mmi_out.ports["o3"])
     c.add_port("o4", port=mmi_out.ports["o4"])
+    # The heater length of LiDAR's Benes switch (`length: 320.0` in its
+    # benes_8x8.yml): the internal delay the path-length graph gives the
+    # cell. Read only by path-length matching, which the Benes runs leave off.
     c.info["optical_length_um"] = 320.0
     return c
 
 
 def register_benes_cells() -> None:
+    """Activate the generic PDK and make the switch cell known to it.
+
+    Registers `benes_mmi_heater_switch` under the name `SWITCH_COMPONENT`
+    unless the PDK already has a cell of that name, so calling it again
+    changes nothing.
+    """
     pdk = get_generic_pdk()
     pdk.activate()
     if SWITCH_COMPONENT not in pdk.cells:
@@ -266,43 +276,26 @@ def _iter_interstage_edges(size: int) -> tuple[BenesLayerEdge, ...]:
     return tuple(edges)
 
 
-def find_rank_crossings(edges: tuple[BenesLayerEdge, ...]) -> tuple[BenesCrossing, ...]:
-    """Find pairwise rank inversions between edges in the same stage transition."""
-    crossings: list[BenesCrossing] = []
-    by_stage: dict[int, list[BenesLayerEdge]] = {}
-    for edge in edges:
-        by_stage.setdefault(edge.source_depth - 1, []).append(edge)
-
-    for stage, stage_edges in by_stage.items():
-        ordered = sorted(stage_edges, key=lambda edge: edge.source_rank)
-        for left_index, edge_a in enumerate(ordered):
-            for edge_b in ordered[left_index + 1 :]:
-                source_delta = edge_a.source_rank - edge_b.source_rank
-                target_delta = edge_a.target_rank - edge_b.target_rank
-                if source_delta * target_delta >= 0:
-                    continue
-                crossings.append(
-                    BenesCrossing(
-                        stage=stage,
-                        edge_a=edge_a.net_name,
-                        edge_b=edge_b.net_name,
-                        edge_a_source_rank=edge_a.source_rank,
-                        edge_a_target_rank=edge_a.target_rank,
-                        edge_b_source_rank=edge_b.source_rank,
-                        edge_b_target_rank=edge_b.target_rank,
-                    )
-                )
-
-    return tuple(crossings)
-
-
 def benes_topology_metadata(size: int) -> dict[str, Any]:
+    """Stage depths and lane ranks of the size x size Benes with unexpanded switches.
+
+    Keys: `network` ("benes"), `size`, `address_bits` (log2 of the size),
+    `stage_count` (2 * address_bits - 1), `switches_per_stage` (size / 2),
+    `connections` (see `benes_connection_pattern`), `node_depths` (inputs 0,
+    the switches of stage s at s + 1, outputs stage_count + 1), `node_ranks`
+    (the lane index of an input or output, the switch index of a switch),
+    `interstage_edges` (one dict per `BenesLayerEdge`) and `edge_ranks` (per
+    inter-stage net name its source and target rank and depth, the rank being
+    2 * switch index + 0 for the top or 1 for the bottom port). The nets from
+    the inputs and to the outputs have no entry in `edge_ranks`.
+
+    Raises ValueError unless `size` is a power of two and at least 4.
+    """
     validate_benes_size(size)
     address_bits = int(log2(size))
     stage_count = 2 * address_bits - 1
     switches_per_stage = size // 2
     interstage_edges = _iter_interstage_edges(size)
-    crossings = find_rank_crossings(interstage_edges)
 
     node_depths: dict[str, int] = {}
     node_ranks: dict[str, int] = {}
@@ -326,19 +319,6 @@ def benes_topology_metadata(size: int) -> dict[str, Any]:
         }
         for edge in interstage_edges
     }
-    crossings_by_stage: dict[int, list[dict[str, Any]]] = {}
-    for crossing in crossings:
-        crossings_by_stage.setdefault(crossing.stage, []).append(
-            {
-                "edge_a": crossing.edge_a,
-                "edge_b": crossing.edge_b,
-                "edge_a_source_rank": crossing.edge_a_source_rank,
-                "edge_a_target_rank": crossing.edge_a_target_rank,
-                "edge_b_source_rank": crossing.edge_b_source_rank,
-                "edge_b_target_rank": crossing.edge_b_target_rank,
-            }
-        )
-
     return {
         "network": "benes",
         "size": size,
@@ -350,12 +330,15 @@ def benes_topology_metadata(size: int) -> dict[str, Any]:
         "node_ranks": node_ranks,
         "interstage_edges": tuple(edge.__dict__ for edge in interstage_edges),
         "edge_ranks": edge_ranks,
-        "crossings": tuple(crossing.__dict__ for crossing in crossings),
-        "crossings_by_stage": crossings_by_stage,
     }
 
 
 def benes_node_types(size: int) -> dict[str, str]:
+    """Node type per instance of the unexpanded Benes.
+
+    "input" for every `in_<i>`, "output" for every `out_<i>` and "gate" for
+    every switch of every stage. Raises ValueError for an invalid `size`.
+    """
     metadata = benes_topology_metadata(size)
     stage_count = int(metadata["stage_count"])
     switches_per_stage = int(metadata["switches_per_stage"])
@@ -369,6 +352,12 @@ def benes_node_types(size: int) -> dict[str, str]:
 
 
 def benes_internal_delays_um(size: int) -> dict[str, float | str]:
+    """Internal delay per instance of the unexpanded Benes.
+
+    0.0 um for every input and output and the word "auto" for every switch,
+    which leaves the switch's length to be taken from its component. Raises
+    ValueError for an invalid `size`.
+    """
     metadata = benes_topology_metadata(size)
     stage_count = int(metadata["stage_count"])
     switches_per_stage = int(metadata["switches_per_stage"])
@@ -447,6 +436,12 @@ def benes_flat_topology_metadata(size: int) -> dict[str, Any]:
 
 
 def benes_flat_node_types(size: int) -> dict[str, str]:
+    """Node type per instance of the expanded Benes.
+
+    "input" for every `in_<i>`, "output" for every `out_<i>` and "gate" for
+    each of the four primitives (`SWITCH_PRIMITIVES`) of every switch. Raises
+    ValueError for an invalid `size`.
+    """
     metadata = benes_topology_metadata(size)
     node_types = {input_name(index): "input" for index in range(size)} | {
         output_name(index): "output" for index in range(size)
@@ -459,6 +454,13 @@ def benes_flat_node_types(size: int) -> dict[str, str]:
 
 
 def benes_flat_internal_delays_um(size: int) -> dict[str, float | str]:
+    """Internal delay per instance of the expanded Benes.
+
+    0.0 um for every input and output and the word "auto" for each of the
+    four primitives (`SWITCH_PRIMITIVES`) of every switch, which leaves the
+    primitive's length to be taken from its component. Raises ValueError for
+    an invalid `size`.
+    """
     metadata = benes_topology_metadata(size)
     io_names = [input_name(index) for index in range(size)] + [
         output_name(index) for index in range(size)

@@ -5,22 +5,23 @@ from __future__ import annotations
 
 import argparse
 import csv
-from collections.abc import Mapping
-from datetime import datetime
 import json
-import statistics
-from pathlib import Path
 import platform
+import statistics
 import subprocess
 import sys
-from typing import Any, Iterable, Literal, Protocol, TypeAlias, TypeGuard, cast
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal, Protocol, TypeAlias, TypeGuard, cast
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-from routing_flow import (
+from photonic_router.config import RoutingConfig
+from photonic_router.flow import load_benchmark, route_benchmark
+from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
     SCRIPT_CHIP_ADD_Y_UM,
@@ -28,12 +29,11 @@ from routing_flow import (
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_RIPUP_HISTORY_INCREMENT,
     SCRIPT_RIPUP_HISTORY_WEIGHT,
-    RipupRerouteConfig,
-    RoutingFlowStats,
-    load_benchmark,
-    run_routing_flow,
 )
-
+from photonic_router.flow_options import FlowOptions
+from photonic_router.flow_stats import RoutingFlowStats
+from photonic_router.records.route_rust_types import RipupRerouteConfig
+from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DEFAULT_BENCHMARKS = ("heater_s_mod", "benes_4x4", "benes_8x8")
 PERF_SMOKE_BENCHMARKS = ("heater_s_mod", "clements_8x8", "benes_4x4", "benes_8x8")
@@ -563,46 +563,49 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
     error = ""
     routed_layout = None
     try:
-        routed_layout = run_routing_flow(
-            benchmark,
-            debug_svgs=False,
-            debug_timing=False,
-            show_klayout=False,
-            enable_path_length_matching=args.path_length_matching,
-            path_length_match_outputs=args.path_length_match_outputs,
-            enable_crossings=args.crossings,
-            crossing_half_size_cells=args.crossing_half_size_cells,
-            min_straight_cells_per_crossing=args.min_straight_cells_per_crossing,
-            allow_45_degree_turns=args.allow_45_degree_turns,
-            bend_radius_um=args.bend_radius_um,
-            use_indexed_heap=args.use_indexed_heap,
-            enable_simple_routes=args.enable_simple_routes,
-            primitive_ordering=args.primitive_ordering,
-            heuristic_mode=args.heuristic_mode,
-            heap_tie_breaker=args.heap_tie_breaker,
-            max_iterations=args.max_iterations,
-            routing_window_scale=args.routing_window_scale,
-            include_heater_obstacles=args.include_heater_obstacles,
-            grid_size_um=args.grid_size_um,
-            chip_add_x_um=args.chip_add_x_um,
-            chip_add_y_um=args.chip_add_y_um,
-            path_length_meander_height_um=args.path_length_meander_height_um,
-            ripup_reroute_config=RipupRerouteConfig(
-                enabled=args.ripup_reroute,
-                history_weight=args.ripup_history_weight,
-                history_increment=args.ripup_history_increment,
-            ),
-            collect_attempt_diagnostics=getattr(args, "attempt_diagnostics", False),
-            static_obstacle_config=StaticObstacleMapConfig(
+        routed_layout = route_benchmark(
+            RoutingConfig.from_environment(),
+            FlowOptions.from_names(
+                benchmark_name=benchmark,
+                debug_svgs=False,
+                debug_timing=False,
+                show_klayout=False,
+                enable_path_length_matching=args.path_length_matching,
+                path_length_match_outputs=args.path_length_match_outputs,
+                enable_crossings=args.crossings,
+                crossing_half_size_cells=args.crossing_half_size_cells,
+                allow_45_degree_turns=args.allow_45_degree_turns,
+                bend_radius_um=args.bend_radius_um,
+                use_indexed_heap=args.use_indexed_heap,
+                enable_simple_routes=args.enable_simple_routes,
+                primitive_ordering=args.primitive_ordering,
+                heuristic_mode=args.heuristic_mode,
+                heap_tie_breaker=args.heap_tie_breaker,
+                max_iterations=args.max_iterations,
+                routing_window_scale=args.routing_window_scale,
+                include_heater_obstacles=args.include_heater_obstacles,
                 grid_size_um=args.grid_size_um,
-                obstacle_mode=args.obstacle_mode,
-                clearance_um=args.waveguide_clearance_um,
-                heater_clearance_um=args.heater_clearance_um,
                 chip_add_x_um=args.chip_add_x_um,
                 chip_add_y_um=args.chip_add_y_um,
-                clear_port_open_cells_from_static=args.clear_port_open_cells_from_static,
+                path_length_meander_height_um=args.path_length_meander_height_um,
+                ripup_reroute_config=RipupRerouteConfig(
+                    enabled=args.ripup_reroute,
+                    history_weight=args.ripup_history_weight,
+                    history_increment=args.ripup_history_increment,
+                ),
+                collect_attempt_diagnostics=getattr(args, "attempt_diagnostics", False),
+                static_obstacle_config=StaticObstacleMapConfig(
+                    grid_size_um=args.grid_size_um,
+                    obstacle_mode=args.obstacle_mode,
+                    clearance_um=args.waveguide_clearance_um,
+                    heater_clearance_um=args.heater_clearance_um,
+                    chip_add_x_um=args.chip_add_x_um,
+                    chip_add_y_um=args.chip_add_y_um,
+                    clear_port_open_cells_from_static=args.clear_port_open_cells_from_static,
+                ),
+                collect_route_stats=True,
+                stats=stats,
             ),
-            stats=stats,
         )
     except Exception as exc:
         if not getattr(args, "continue_on_failure", False):
@@ -749,7 +752,9 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
             "rejected_exact_length_mismatch"
         ),
         "route_attempts": stats.route_attempts,
-        "route_failures": max(stats.route_failures, int(failed)),
+        # None when per-route collection did not run (the SUMMARY line prints
+        # `-` then); this table keeps 0 for it, as before
+        "failed_attempts": max(stats.failed_attempts or 0, int(failed)),
         "simple_routes": stats.simple_route_count,
         "repairs": stats.repair_count,
         "expanded_states": stats.expanded_states,
@@ -866,14 +871,7 @@ def _worker_command(benchmark: str, args: argparse.Namespace) -> list[str]:
         command.append("--path-length-match-outputs")
     if args.crossings:
         command.append("--crossings")
-    command.extend(
-        [
-            "--crossing-half-size-cells",
-            str(args.crossing_half_size_cells),
-            "--min-straight-cells-per-crossing",
-            str(args.min_straight_cells_per_crossing),
-        ]
-    )
+    command.extend(["--crossing-half-size-cells", str(args.crossing_half_size_cells)])
     if args.allow_45_degree_turns:
         command.append("--allow-45-degree-turns")
     if args.include_heater_obstacles:
@@ -911,7 +909,9 @@ def _worker_row(benchmark: str, args: argparse.Namespace) -> dict[str, object]:
         raise RuntimeError(f"benchmark worker did not report stats for {benchmark}")
     loaded = json.loads(marker_lines[-1])
     if not isinstance(loaded, dict):
-        raise RuntimeError(f"benchmark worker reported invalid stats for {benchmark}")
+        raise RuntimeError(  # noqa: TRY004 (a protocol error of the worker, not a caller type error)
+            f"benchmark worker reported invalid stats for {benchmark}"
+        )
     return loaded
 
 
@@ -928,10 +928,11 @@ _REPEAT_MEDIAN_FIELDS = (
     "meander_obstacle_map_s",
     "meander_planning_s",
     "meander_planner_elapsed_s",
-) + tuple(f"route_nets_{key}_s" for key in ROUTE_NETS_TIMING_KEYS)
+    *tuple(f"route_nets_{key}_s" for key in ROUTE_NETS_TIMING_KEYS),
+)
 
 
-def _as_float(value: object) -> float | None:
+def as_float(value: object) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
@@ -940,7 +941,7 @@ def _as_float(value: object) -> float | None:
 
 
 def _median_float(values: Iterable[object]) -> float | None:
-    numbers = [_as_float(value) for value in values]
+    numbers = [as_float(value) for value in values]
     filtered = [value for value in numbers if value is not None]
     if not filtered:
         return None
@@ -958,7 +959,7 @@ def _aggregate_repeat_rows(samples: list[dict[str, object]], metric: str) -> dic
     sortable_samples = [
         (metric_value, sample)
         for sample in samples
-        if (metric_value := _as_float(sample.get(metric))) is not None
+        if (metric_value := as_float(sample.get(metric))) is not None
     ]
     representative = (
         sorted(sortable_samples, key=lambda item: item[0])[len(sortable_samples) // 2][1]
@@ -972,7 +973,7 @@ def _aggregate_repeat_rows(samples: list[dict[str, object]], metric: str) -> dic
             row[field] = median_value
 
     metric_samples = [
-        value for sample in samples if (value := _as_float(sample.get(metric))) is not None
+        value for sample in samples if (value := as_float(sample.get(metric))) is not None
     ]
     row["repeat_runs"] = len(samples)
     row["perf_metric"] = metric
@@ -1027,7 +1028,7 @@ def _perf_baseline_payload(
             "grid": row.get("grid"),
             "nets": row.get("nets"),
             "route_attempts": row.get("route_attempts"),
-            "route_failures": row.get("route_failures"),
+            "failed_attempts": row.get("failed_attempts"),
             "simple_routes": row.get("simple_routes"),
             "repairs": row.get("repairs"),
             "expanded_states": row.get("expanded_states"),
@@ -1105,8 +1106,8 @@ def _perf_baseline_violations(
             )
             continue
 
-        expected = _as_float(baseline.get(metric))
-        actual = _as_float(current.get(metric))
+        expected = as_float(baseline.get(metric))
+        actual = as_float(current.get(metric))
         if expected is None:
             violations.append(
                 {
@@ -1142,7 +1143,7 @@ def _perf_baseline_violations(
             "grid",
             "nets",
             "route_attempts",
-            "route_failures",
+            "failed_attempts",
             "simple_routes",
             "repairs",
         ):
@@ -1157,8 +1158,8 @@ def _perf_baseline_violations(
                 )
 
         for key in ("expanded_states", "generated_neighbors"):
-            expected_counter = _as_float(baseline.get(key))
-            actual_counter = _as_float(current.get(key))
+            expected_counter = as_float(baseline.get(key))
+            actual_counter = as_float(current.get(key))
             if expected_counter is None or actual_counter is None:
                 continue
             allowed_counter = expected_counter * (1.0 + counter_relative_tolerance)
@@ -1346,7 +1347,7 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
         row
         for row in rows
         if any(
-            _as_float(row.get(f"route_nets_{key}_s")) is not None for key in ROUTE_NETS_TIMING_KEYS
+            as_float(row.get(f"route_nets_{key}_s")) is not None for key in ROUTE_NETS_TIMING_KEYS
         )
     ]
     if route_split_rows:
@@ -1407,7 +1408,7 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
         row
         for row in rows
         if any(
-            _as_float(row.get(f"route_nets_native_batch_{key}_s")) is not None
+            as_float(row.get(f"route_nets_native_batch_{key}_s")) is not None
             for key in (
                 "route_job_unpack",
                 "route_search_total",
@@ -1510,7 +1511,7 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
                     median=_format_seconds(_record_seconds(row, metric)),
                     minimum=_format_seconds(_record_seconds(row, "perf_metric_min")),
                     maximum=_format_seconds(_record_seconds(row, "perf_metric_max")),
-                    samples=", ".join(_format_seconds(_as_float(value)) for value in sample_values),
+                    samples=", ".join(_format_seconds(as_float(value)) for value in sample_values),
                 )
             )
     violation_rows = [row for row in rows if row.get("perf_baseline_violations")]
@@ -1920,7 +1921,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--include-heater-obstacles", action="store_true")
     parser.add_argument("--crossings", action="store_true")
     parser.add_argument("--crossing-half-size-cells", type=int, default=0)
-    parser.add_argument("--min-straight-cells-per-crossing", type=int, default=2)
     parser.add_argument("--ripup-reroute", action="store_true")
     parser.add_argument("--ripup-history-weight", type=float, default=SCRIPT_RIPUP_HISTORY_WEIGHT)
     parser.add_argument(

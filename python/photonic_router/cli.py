@@ -11,7 +11,7 @@ else in the flow sees a command line.
 `--configuration {baseline,contribution1,contribution2}` names the three
 configurations the paper's rows were produced with (owner rule 2026-09-04:
 exactly one of them runs at a time). It expands to exactly the flags
-`scripts/results/reproduce_date2027.sh` passes, inserted before the user's own
+`scripts/results/reproduce_paper.sh` passes, inserted before the user's own
 flags so that an explicit flag always wins.
 
 `routing_flow.py` in the repository root is a shim over this module, so
@@ -19,33 +19,24 @@ flags so that an explicit flag always wins.
 reproduction scripts and the benchmark stable blocks use it; D4).
 """
 
+from __future__ import annotations
+
 import argparse
 import importlib
+import importlib.util
+import re
 import sys
+from dataclasses import replace
+from pathlib import Path
 
+import tomllib
 from gdsfactory.component import Component
 
 from photonic_router.config_loading import build_config
+from photonic_router.crossings.crossing_modes import CROSSING_MODES
+from photonic_router.electrical import ElectricalRoutingConfig
 from photonic_router.flow import route_benchmark
-from photonic_router.flow_options import (
-    DebugArtifactOptions,
-    ElectricalOptions,
-    FlowOptions,
-    LayoutOptions,
-    LoadingOptions,
-    ObstacleOptions,
-    OpticalStageOptions,
-    OutputOptions,
-    PathLengthMatchingOptions,
-    PreplacedCrossingGridOptions,
-)
-from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-from translation.crossing_modes import CROSSING_MODES
-from translation.electrical import ElectricalRoutingConfig
-from translation.route_order import NET_ORDERS
-from translation.route_rust import RipupRerouteConfig
-
-from routing_flow_config import (
+from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
     SCRIPT_ATTEMPT_DIAGNOSTICS,
     SCRIPT_BENCHMARK,
@@ -74,7 +65,6 @@ from routing_flow_config import (
     SCRIPT_HEATER_CLEARANCE_UM,
     SCRIPT_INCLUDE_HEATER_OBSTACLES,
     SCRIPT_MAX_ITERATIONS,
-    SCRIPT_MIN_STRAIGHT_CELLS_PER_CROSSING,
     SCRIPT_OBSTACLE_MODE,
     SCRIPT_PATH_LENGTH_MATCH_OUTPUTS,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
@@ -87,10 +77,25 @@ from routing_flow_config import (
     SCRIPT_VERBOSE_ROUTES,
     SCRIPT_WAVEGUIDE_CLEARANCE_UM,
 )
-
+from photonic_router.flow_options import (
+    DebugArtifactOptions,
+    ElectricalOptions,
+    FlowOptions,
+    LayoutOptions,
+    LoadingOptions,
+    ObstacleOptions,
+    OpticalStageOptions,
+    OutputOptions,
+    PathLengthMatchingOptions,
+    PreplacedCrossingGridOptions,
+)
+from photonic_router.records.route_order import NET_ORDERS
+from photonic_router.records.route_rust_types import RipupRerouteConfig
+from photonic_router.reporting import show_reports
+from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 _CONFIGURATION_FLAGS: dict[str, tuple[str, ...]] = {
-    # Exactly the flags scripts/results/reproduce_date2027.sh passes for each
+    # Exactly the flags scripts/results/reproduce_paper.sh passes for each
     # row of the paper's table. Changing one of these changes what the paper's
     # numbers mean, so they are pinned here and nowhere else.
     "baseline": ("--crossing-mode", "lidar-pure"),
@@ -123,8 +128,8 @@ def _parse_bool_flag(value: str) -> bool:
     raise argparse.ArgumentTypeError(f"expected boolean value, got {value!r}")
 
 
-def _build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run the photonic routing flow for a benchmark.")
+def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
+    """The benchmark, the named configuration and the debug and output switches."""
     parser.add_argument(
         "benchmark",
         nargs="?",
@@ -141,7 +146,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "'baseline' = --crossing-mode lidar-pure; 'contribution1' = "
             "--crossing-mode lidar-guided (crossing-guided A*); "
             "'contribution2' = --preplaced-crossing-grids true "
-            "--verbose-routes (pre-placed crossing structures). The flags are "
+            "--verbose-routes (pre-placed crossing structures; a design that "
+            "is not band-layered is routed with the standard router, with a "
+            "warning). The flags are "
             "inserted before the ones given here, so an explicit flag wins."
         ),
     )
@@ -186,11 +193,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Print per-net routing details, including simple vs A* route type.",
     )
     parser.add_argument(
+        "--verify-stages",
+        action="store_true",
+        default=False,
+        help=(
+            "Check what every stage hands on against the statements of the logic "
+            "harness (photonic_router.logic_checks); a stage with an error ends the run."
+        ),
+    )
+    parser.add_argument(
         "--show-klayout",
         action="store_true",
         default=SCRIPT_SHOW_KLAYOUT,
         help="Open the routed layout in KLayout instead of only writing GDS.",
     )
+
+
+def _add_layout_and_matching_arguments(parser: argparse.ArgumentParser) -> None:
+    """The turn and bend settings and the path-length matching options."""
     parser.add_argument(
         "--allow-45-degree-turns",
         type=_parse_bool_flag,
@@ -234,6 +254,28 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--path-length-declared-unmatched-groups",
+        type=str,
+        default="",
+        metavar="NAMES",
+        help=(
+            "Comma-separated node names of groups the design leaves unmatched on "
+            "purpose: a residual there is reported (SUMMARY plm_over_tolerance) "
+            "instead of failing the run; a residual in any other group fails it "
+            "(default: none; replaces --path-length-allow-residual)."
+        ),
+    )
+    parser.add_argument(
+        "--path-length-output-scope",
+        choices=("all", "depth"),
+        default="all",
+        help=(
+            "Which outputs --path-length-match-outputs aligns with each other: "
+            "all (every output to the latest) or depth (only outputs of the same "
+            "depth, the number of components behind them; default: all)."
+        ),
+    )
+    parser.add_argument(
         "--path-length-meander-height-um",
         type=float,
         default=SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
@@ -243,6 +285,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             f"(default: {SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM})."
         ),
     )
+
+
+def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
+    """The crossing options, port access and the search limits."""
     parser.add_argument(
         "--crossings",
         type=_parse_bool_flag,
@@ -280,16 +326,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
             "search; unplanned ones keep the collision price) "
             f"(default: {SCRIPT_CROSSING_MODE})."
-        ),
-    )
-    parser.add_argument(
-        "--min-straight-cells-per-crossing",
-        type=int,
-        default=SCRIPT_MIN_STRAIGHT_CELLS_PER_CROSSING,
-        metavar="N",
-        help=(
-            "Minimum straight access cells before and after each crossing "
-            f"(default: {SCRIPT_MIN_STRAIGHT_CELLS_PER_CROSSING})."
         ),
     )
     parser.add_argument(
@@ -360,6 +396,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             f"(default: {SCRIPT_ROUTING_WINDOW_SCALE})."
         ),
     )
+
+
+def _add_obstacle_arguments(parser: argparse.ArgumentParser) -> None:
+    """The obstacle map: grid size, clearances and the chip margin."""
     parser.add_argument(
         "--include-heater-obstacles",
         type=_parse_bool_flag,
@@ -443,6 +483,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             f"(default: {str(SCRIPT_CLEAR_PORT_OPEN_CELLS_FROM_STATIC).lower()})."
         ),
     )
+
+
+def _add_ripup_and_electrical_arguments(parser: argparse.ArgumentParser) -> None:
+    """Rip-up and reroute, attempt diagnostics and the electrical router."""
     parser.add_argument(
         "--ripup-reroute",
         type=_parse_bool_flag,
@@ -547,16 +591,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         metavar="UM",
         help=(f"Electrical bondpad pitch (default: {SCRIPT_ELECTRICAL_PAD_PITCH_UM})."),
     )
-    parser.add_argument(
-        "--enable-jps4",
-        type=_parse_bool_flag,
-        default=False,
-        metavar="BOOL",
-        help=(
-            "Request the experimental Manhattan JPS4 accelerator when eligible "
-            "(default: false). Pass 3A still falls back to baseline A*."
-        ),
-    )
+
+
+def _add_search_engine_arguments(parser: argparse.ArgumentParser) -> None:
+    """The search engine's internals: heap, primitives, heuristic and net order."""
     parser.add_argument(
         "--use-indexed-heap",
         type=_parse_bool_flag,
@@ -590,12 +628,26 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Dense A* heuristic mode (default: heading_aware).",
     )
     parser.add_argument(
+        "--detour-pass-factor",
+        type=float,
+        default=0.0,
+        metavar="FACTOR",
+        help=(
+            "After routing, rip up every net whose route is longer than FACTOR times "
+            "its free-space lower bound (Manhattan distance plus two bends) and route "
+            "those nets again together, shortest first, against the rest "
+            "(the detour-aware routing plan, 2026-10-06); 0 = off (default)."
+        ),
+    )
+    parser.add_argument(
         "--net-order",
         choices=NET_ORDERS,
         default=None,
         help=(
             "Net routing order within the topological layers: 'topological' = "
             "declaration order (default for the baseline and contribution 1); "
+            "'span' = shortest grid span first across the depth layers (nearest "
+            "ports first; the detour-aware routing plan, 2026-10-06); "
             "'topological-span' = shortest grid span first (LiDAR-like; default "
             "for --preplaced-crossing-grids, whose planar stubs need it); "
             "'plan-crossings-desc' / 'plan-crossings-asc' = most / fewest "
@@ -612,29 +664,83 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "historical smaller-g behavior."
         ),
     )
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run the photonic routing flow for a benchmark.")
+    _add_run_and_debug_arguments(parser)
+    _add_layout_and_matching_arguments(parser)
+    _add_crossing_and_search_arguments(parser)
+    _add_obstacle_arguments(parser)
+    _add_ripup_and_electrical_arguments(parser)
+    _add_search_engine_arguments(parser)
     return parser
 
 
-def _benchmark_stable_defaults(argv: list[str] | None) -> tuple[list[str], dict[str, str]]:
-    """The selected benchmark's `STABLE_ROUTING_FLAGS` / `STABLE_ROUTING_ENV`.
+_CONFIG_PREFIX = "PHOTONIC_ROUTER_"
+_BENCHMARK_NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
-    A benchmark module may declare the configuration it is known to route
-    cleanly with. Those flags become the CLI defaults for that benchmark:
-    they are parsed first, so anything given explicitly on the command line
-    still wins (argparse keeps the last occurrence). `benchmark_photonic.py`
-    and the tests pass their flags explicitly and are unaffected."""
+
+def _benchmark_defaults_path(name: str) -> Path | None:
+    """`benchmarks/<name>.toml` (a dotted name such as `private.x` is a
+    sub-directory), or None when the benchmark has no such file."""
+    if not _BENCHMARK_NAME.fullmatch(name):
+        return None
+    try:
+        spec = importlib.util.find_spec("benchmarks")
+    except (ImportError, ValueError):
+        return None
+    if spec is None or not spec.submodule_search_locations:
+        return None
+    for location in spec.submodule_search_locations:
+        path = Path(location).joinpath(*name.split(".")).with_suffix(".toml")
+        if path.is_file():
+            return path
+    return None
+
+
+def _toml_flag_token(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return repr(value)
+    return str(value)
+
+
+def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
+    """The default flags and the configuration overlay of benchmark `name`.
+
+    Read from `benchmarks/<name>.toml`: `[flags]` (keys are flag names without
+    `--`, in file order) become `--<key> <value>` argv tokens, `[config]`
+    (keys are `PHOTONIC_ROUTER_*` variable names without the prefix) become
+    the overlay mapping, returned under the full variable names. A benchmark
+    without a file has no defaults: `([], {})`."""
+    path = _benchmark_defaults_path(name)
+    if path is None:
+        return [], {}
+    with path.open("rb") as handle:
+        data = tomllib.load(handle)
+    flags: list[str] = []
+    for key, value in data.get("flags", {}).items():
+        flags += [f"--{key}", _toml_flag_token(value)]
+    env = {f"{_CONFIG_PREFIX}{key}": str(value) for key, value in data.get("config", {}).items()}
+    return flags, env
+
+
+def _benchmark_stable_defaults(argv: list[str] | None) -> tuple[list[str], dict[str, str]]:
+    """The selected benchmark's defaults from `benchmarks/<name>.toml`.
+
+    A benchmark may declare the configuration it is known to route cleanly
+    with. Those flags become the CLI defaults for that benchmark: they are
+    parsed first, so anything given explicitly on the command line still wins
+    (argparse keeps the last occurrence). `benchmark_photonic.py` and the
+    tests pass their flags explicitly and are unaffected."""
     probe = argparse.ArgumentParser(add_help=False)
     probe.add_argument("benchmark", nargs="?")
     known, _ = probe.parse_known_args(sys.argv[1:] if argv is None else argv)
     if not known.benchmark:
         return [], {}
-    try:
-        module = importlib.import_module(f"benchmarks.{known.benchmark}")
-    except ImportError:
-        return [], {}
-    flags = [str(flag) for flag in getattr(module, "STABLE_ROUTING_FLAGS", ())]
-    env = {str(k): str(v) for k, v in dict(getattr(module, "STABLE_ROUTING_ENV", {})).items()}
-    return flags, env
+    return load_benchmark_defaults(known.benchmark)
 
 
 _CROSSING_DISCOVERY_FLAGS: frozenset[str] = frozenset({"--crossings", "--crossing-mode"})
@@ -664,6 +770,19 @@ def stable_flags_for_configuration(
     return kept
 
 
+def _standard_router_crossings(stable_flags: list[str]) -> bool:
+    """`--crossings` of the benchmark's standard-router run: its stable flag, else the default.
+
+    Contribution 2 drops the flag from the stable block
+    (`stable_flags_for_configuration`); the flow needs it back when it
+    routes a design that is not band-layered with the standard router.
+    """
+    probe = argparse.ArgumentParser(add_help=False)
+    probe.add_argument("--crossings", type=_parse_bool_flag, default=None)
+    known, _ = probe.parse_known_args(stable_flags)
+    return SCRIPT_ENABLE_CROSSINGS if known.crossings is None else bool(known.crossings)
+
+
 def _requests_preplaced_crossing_grids(argv: list[str]) -> bool:
     probe = argparse.ArgumentParser(add_help=False)
     probe.add_argument("--preplaced-crossing-grids", type=_parse_bool_flag, default=False)
@@ -672,16 +791,29 @@ def _requests_preplaced_crossing_grids(argv: list[str]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> Component:
+    """Route the benchmark the command line names and return the routed layout.
+
+    `argv` is the argument list without the program name; None reads
+    `sys.argv[1:]`. Three groups of flags are parsed in this order, so that a
+    later group overrides an earlier one: the benchmark's stable flags
+    (`benchmarks/<name>.toml`, filtered by `stable_flags_for_configuration`),
+    the flags `--configuration` expands to, and the caller's own. The
+    benchmark's `[config]` table is turned into the `RoutingConfig` by
+    `build_config`. Prints one line per group that was applied.
+
+    Raises `SystemExit` (argparse) on an invalid command line, and whatever
+    `route_benchmark` raises.
+    """
+    show_reports()
     user_argv = sys.argv[1:] if argv is None else list(argv)
     configuration_argv = configuration_flags(user_argv)
     stable_flags, stable_env = _benchmark_stable_defaults(argv)
+    standard_router_crossings = _standard_router_crossings(stable_flags)
     stable_flags = stable_flags_for_configuration(
         stable_flags,
-        preplaced_crossing_grids=_requests_preplaced_crossing_grids(
-            configuration_argv + user_argv
-        ),
+        preplaced_crossing_grids=_requests_preplaced_crossing_grids(configuration_argv + user_argv),
     )
-    # The benchmark's STABLE_ROUTING_ENV block and the process environment go
+    # The benchmark's [config] table and the process environment go
     # through the overlay table into one configuration object (environment
     # wins, as os.environ.setdefault did before); nothing is written to the
     # environment any more.
@@ -696,11 +828,19 @@ def main(argv: list[str] | None = None) -> Component:
             f"      - Configuration '{args.configuration}' flags applied: "
             f"{' '.join(configuration_argv)}"
         )
-    return route_benchmark(config, _flow_options(args))
+    options = _flow_options(args)
+    preplaced_grids = replace(
+        options.preplaced_grids, standard_router_crossings=standard_router_crossings
+    )
+    return route_benchmark(config, replace(options, preplaced_grids=preplaced_grids))
 
 
 def _flow_options(args: argparse.Namespace) -> FlowOptions:
-    """The parsed command line as the flow's option tree."""
+    """The parsed command line as the flow's option tree.
+
+    `preplaced_grids.standard_router_crossings` is not on the command line;
+    `main` sets it from the benchmark's stable block.
+    """
     return FlowOptions(
         loading=LoadingOptions(benchmark_name=args.benchmark),
         layout=LayoutOptions(
@@ -736,17 +876,16 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
                 else (False if args.preplaced_crossing_grids else SCRIPT_ENABLE_CROSSINGS)
             ),
             crossing_mode=args.crossing_mode,
-            min_straight_cells_per_crossing=args.min_straight_cells_per_crossing,
             foreign_port_keepout_cells=args.foreign_port_keepout_cells,
             fanout_access_mode=args.fanout_access_mode,
             proactive_congestion_weight=args.proactive_congestion_weight,
             proactive_congestion_radius_cells=args.proactive_congestion_radius_cells,
-            enable_jps4=args.enable_jps4,
             use_indexed_heap=args.use_indexed_heap,
             enable_simple_routes=args.enable_simple_routes,
             primitive_ordering=args.primitive_ordering,
             heuristic_mode=args.heuristic_mode,
             net_order=args.net_order,
+            detour_pass_factor=args.detour_pass_factor,
             heap_tie_breaker=args.heap_tie_breaker,
             max_iterations=args.max_iterations,
             routing_window_scale=args.routing_window_scale,
@@ -759,6 +898,12 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
         path_length=PathLengthMatchingOptions(
             enable_path_length_matching=args.path_length_matching,
             path_length_match_outputs=args.path_length_match_outputs,
+            path_length_declared_unmatched_groups=tuple(
+                name.strip()
+                for name in str(args.path_length_declared_unmatched_groups).split(",")
+                if name.strip()
+            ),
+            path_length_output_scope=args.path_length_output_scope,
             path_length_meander_height_um=args.path_length_meander_height_um,
         ),
         electrical=ElectricalOptions(
@@ -780,6 +925,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
             debug_meanders=args.debug_meanders,
             verbose_routes=args.verbose_routes,
             collect_attempt_diagnostics=args.attempt_diagnostics,
+            verify_stages=args.verify_stages,
         ),
         output=OutputOptions(show_klayout=args.show_klayout),
     )

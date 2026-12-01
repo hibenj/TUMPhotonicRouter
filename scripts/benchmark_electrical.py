@@ -4,21 +4,20 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sys
 from collections import Counter
 from collections.abc import Mapping
-import json
 from pathlib import Path
-import sys
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from routing_flow import load_benchmark
-from translation.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from translation.layout_from_schematic import layout_from_schematic
-
+from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
+from photonic_router.flow import load_benchmark
+from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 DEFAULT_BENCHMARK = "heater_lanes_ripup"
 DEFAULT_BENCHMARKS = (
@@ -67,6 +66,107 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # and bends (heater_s_mod read 58 bends / 28990 um, truly 21 / 8260). The bus
 # limits are re-pinned on the per-branch values: one stub bend per trunk
 # member plus the escape's bend.
+# 2026-09-28 (eight-row bundles plan, Milestone 1): individual_route_spacing_um's
+# default dropped from 20 um to 10 um (equal to obstacle_clearance_um, the
+# verifier's cross-net clearance; the requirements allow 5 um between wires),
+# so cross_net_min_spacing_um drops to 10 um wherever it was pitch-bound, and
+# bus_length_um / wire_metal_area_um2 / pad_channel_height_um drop with the
+# tighter lanes and the common-bus trim now reaching under the bus pad slot
+# (Milestone 1 part 2). No case's zero-tolerance or routing-quantity
+# guardrail was violated by the drop; wire_metal_area_um2_max and
+# same_net_overlap_pair_count_max are re-pinned at the new measured value
+# plus ~2% on every case that landed within 10% of its old limit, and
+# pad_channel_height_um_max is re-pinned at the new measured value rounded
+# up to the next 10 um on every case where it dropped.
+# 2026-09-28 (eight-row bundles plan, Milestone 1 second slice, Rules A-C):
+# Rule A anchors a lone terminal's single-row "bundle" -- previously placed
+# at its own column with no offset -- at c_1, the river construction's row-1
+# corridor lane, clearance + one track pitch outward; the approximation
+# (each terminal's own coarse escape exit cell, not a fresh obstacle-map
+# scan) does not always land exactly on the true c_1, so on the suite's
+# lone-heater cases the wire sometimes takes river_routing's new row-1
+# inward-absorption Z (Rule A part 2) instead of a zero-detour L. On
+# heater_single and heater_s_mod this shows up as
+# pad_wire_max_bend_count/pad_wire_detour_total_um rising from the
+# previously-pinned zero-detour values to the measured ones (both still well
+# under the multi-terminal cases' existing pins); Rule C (skip a swap whose
+# branch carries another) changes which terminal a heater's bus branch uses
+# on heater_lanes_20, adding one bend to the bus (bus_bend_count 20 -> 21,
+# re-pinned at the next multiple of 5). No suite case's zero-tolerance
+# guardrail or verification success was affected.
+# 2026-09-28 (eight-row bundles plan, Milestone 1 third slice, Rule A' and
+# Rule F reverted): Rule A' replaces the single-terminal special case above
+# with a second pass that anchors every interval's row-1 pad (single- or
+# multi-terminal) at its exact physical corridor lane c_1 once the comb's
+# origin is resolved, instead of the coarse column-index approximation; on
+# heater_lanes_ripup this moves heater_extra_0's escape onto the river's
+# row-1 inward-absorption Z (0 -> 20 um detour, 1 -> 3 bends), violating the
+# zero-detour pin that case still carried -- pad_wire_detour_total_um_max
+# re-pinned to the measured 20.0 (matching heater_s_mod's existing pin for
+# the same construction). Rule F reverted (the greedy common-bus phase's
+# forbidden set drops the same-net relaxation Milestone 3 added, since it
+# let a branch cross a neighbouring selected terminal's open cells): no
+# effect on any suite case's guardrails, since none of the four cases has a
+# greedy branch that used another terminal's opening.
+# 2026-09-28 (eight-row bundles plan, Rule G): bundle_route_side now follows
+# a bundle's own ports (side_key "l"/"r") instead of the escape topology's
+# exit-interval comparison whenever every member shares one side; it only
+# breaks ties on a mixed/unknown-side bundle as before. On heater_lanes_ripup
+# this flips heater_extra_0/1/2's individual terminal from ":l" to their own
+# ":r" ports (the pad-side swap in stage 7 reads the corrected pad column):
+# heater_extra_0 now takes a zero-detour L (was the fallback's 20 um Z on the
+# wrong-side guess) while heater_extra_1 and heater_extra_2 now each take the
+# river's row-1 inward-absorption Z (20 um and 40 um detour). Net
+# pad_wire_detour_total_um rises from the measured 20.0 to the measured 60.0;
+# pad_wire_max_bend_count unchanged (still 3, the case's existing pin). No
+# other suite case's guardrails moved (heater_single, heater_lanes_20 and
+# heater_s_mod stay within their existing pins; only their unguarded
+# pad_wires/metal-area baseline entries drift, re-pinned below). No case's
+# zero-tolerance guardrail (verification_success/error/warning counts,
+# failed_detailed_route_count, the two redundant-overlap checks) or
+# verification success was affected.
+# 2026-10-05 (pad-choice plan): the individual pads are assigned to the
+# wires in corridor-lane order by the minimum sum of horizontal runs
+# (pad_slots.assign_pad_slots), so a multi-row bundle gets its pads on both
+# sides of its lane band instead of one block on its exit side, and the
+# channel is sized from the resulting track count plus the lowest track's
+# reservation radius over the layout. On every suite case
+# pad_channel_height_um drops from 140 to 90 um (heater_single: 50 to 60,
+# the radius headroom), centerline_length_um and wire_metal_area_um2 drop,
+# every wire channel-routes, verification stays clean. pad_wire_detour_total_um
+# rises on every case (heater_s_mod 0 -> 860, heater_lanes_20 40 -> 940,
+# heater_lanes_ripup 60 -> 620, heater_single 0 -> 20) by the metric's
+# definition, not by longer wires: detour_um is the wire's length minus the
+# Manhattan distance from its port to its pad, and a pad inward of the
+# wire's lane counts the lane excursion twice although the wire is no longer
+# than with the same pad outward of the lane (the lane is forced by the row;
+# the pad choice plan's Surprises). pad_wire_detour_total_um_max is re-pinned
+# at the measured value rounded up to the next 100 um on the three cases it
+# was violated on; pad_channel_height_um_max on heater_single at 70 (measured
+# 60 plus floating-point noise). No zero-tolerance guardrail moved.
+# 2026-10-05 (later, flush bus corner): the stripe is trimmed to the outer
+# edge of the escape's 400 um band under the bus pad (pad centre plus half
+# the bus width) instead of the pad centre plus one half overlap, so the
+# escape rises flush from the stripe's end instead of hanging 190 um past
+# it (the owner's step in the outer corner on the cascade renders). Every
+# suite case gains 190 um of stripe: bus_length_um +190, wire_metal_area_um2
+# +76,000 um2; and the escape now starts in the pad's own column when the
+# stripe covers it (escape_router._endpoint_dogleg_to_targets) instead of
+# walking back from the stripe's end, so bus_bend_count drops by one and
+# bus_length_um by 10 um on every case; verification stays clean, no
+# redundant overlap. wire_metal_area_um2_max re-pinned at the measured value plus ~2%
+# on every case (heater_single was violated, the other three within 10% of
+# their old limits, the standing convention).
+# 2026-10-05 (owner decision, detour redefined): pad_wire detour_um is now
+# a wire's length minus the monotone path through its own corridor lane
+# (stub from the port to the lane, run from the lane to the pad column,
+# vertical from the port to the pad; metrics._lane_path_length), no longer
+# length minus the endpoint Manhattan distance, which counted an inward
+# pad's forced lane excursion as a detour. Every channel-routed wire reads
+# 0; only a fallback wire's extra wiggle counts, and no suite case has a
+# fallback wire. pad_wire_detour_total_um_max re-pinned at the measured 0
+# on every case (the tightest pin the metric allows); pad_wires entries
+# carry the new lane_path_um field in the baseline.
 RIPUP_REROUTE_GUARDRAILS: Mapping[str, float | int | bool] = {
     "verification_success": True,
     "verification_error_count_max": 0,
@@ -74,7 +174,7 @@ RIPUP_REROUTE_GUARDRAILS: Mapping[str, float | int | bool] = {
     "failed_detailed_route_count_max": 0,
     "detailed_route_count_min": 11,
     "pad_assignment_count_min": 12,
-    "pad_channel_height_um_max": 180.0,
+    "pad_channel_height_um_max": 140.0,
     "metal_redundant_area_overcount_um2_max": 1e-6,
     "same_net_duplicate_rect_count_max": 0,
     "same_net_overlap_pair_count_max": 49,
@@ -82,7 +182,7 @@ RIPUP_REROUTE_GUARDRAILS: Mapping[str, float | int | bool] = {
     "pad_wire_max_bend_count_max": 3,
     "pad_wire_detour_total_um_max": 0.0,
     "bus_bend_count_max": 10,
-    "wire_metal_area_um2_max": 2_152_000.0,
+    "wire_metal_area_um2_max": 2_081_000.0,
 }
 DEFAULT_GUARDRAILS = RIPUP_REROUTE_GUARDRAILS
 BENCHMARK_GUARDRAILS: Mapping[str, Mapping[str, float | int | bool]] = {
@@ -93,15 +193,15 @@ BENCHMARK_GUARDRAILS: Mapping[str, Mapping[str, float | int | bool]] = {
         "failed_detailed_route_count_max": 0,
         "detailed_route_count_min": 1,
         "pad_assignment_count_min": 2,
-        "pad_channel_height_um_max": 65.0,
+        "pad_channel_height_um_max": 70.0,
         "metal_redundant_area_overcount_um2_max": 1e-6,
         "same_net_duplicate_rect_count_max": 0,
         "same_net_overlap_pair_count_max": 10,
         "same_net_redundant_overlap_pair_count_max": 0,
-        "pad_wire_max_bend_count_max": 1,
+        "pad_wire_max_bend_count_max": 3,
         "pad_wire_detour_total_um_max": 0.0,
         "bus_bend_count_max": 5,
-        "wire_metal_area_um2_max": 670_000.0,
+        "wire_metal_area_um2_max": 694_000.0,
     },
     "heater_lanes_20": {
         "verification_success": True,
@@ -110,15 +210,15 @@ BENCHMARK_GUARDRAILS: Mapping[str, Mapping[str, float | int | bool]] = {
         "failed_detailed_route_count_max": 0,
         "detailed_route_count_min": 20,
         "pad_assignment_count_min": 21,
-        "pad_channel_height_um_max": 180.0,
+        "pad_channel_height_um_max": 140.0,
         "metal_redundant_area_overcount_um2_max": 1e-6,
         "same_net_duplicate_rect_count_max": 0,
-        "same_net_overlap_pair_count_max": 92,
+        "same_net_overlap_pair_count_max": 93,
         "same_net_redundant_overlap_pair_count_max": 0,
         "pad_wire_max_bend_count_max": 3,
-        "pad_wire_detour_total_um_max": 40.0,
-        "bus_bend_count_max": 20,
-        "wire_metal_area_um2_max": 3_432_000.0,
+        "pad_wire_detour_total_um_max": 0.0,
+        "bus_bend_count_max": 25,
+        "wire_metal_area_um2_max": 3_334_000.0,
     },
     "heater_lanes_ripup": RIPUP_REROUTE_GUARDRAILS,
     "heater_s_mod": {
@@ -128,15 +228,15 @@ BENCHMARK_GUARDRAILS: Mapping[str, Mapping[str, float | int | bool]] = {
         "failed_detailed_route_count_max": 0,
         "detailed_route_count_min": 21,
         "pad_assignment_count_min": 22,
-        "pad_channel_height_um_max": 180.0,
+        "pad_channel_height_um_max": 140.0,
         "metal_redundant_area_overcount_um2_max": 1e-6,
         "same_net_duplicate_rect_count_max": 0,
-        "same_net_overlap_pair_count_max": 94,
+        "same_net_overlap_pair_count_max": 96,
         "same_net_redundant_overlap_pair_count_max": 0,
         "pad_wire_max_bend_count_max": 3,
         "pad_wire_detour_total_um_max": 0.0,
         "bus_bend_count_max": 25,
-        "wire_metal_area_um2_max": 3_470_000.0,
+        "wire_metal_area_um2_max": 3_385_000.0,
     },
 }
 
@@ -541,7 +641,9 @@ def _check_cross_net_spacing(
         return
     actual = _number(metrics.get("cross_net_min_spacing_um"))
     required = _number(metrics.get("required_cross_net_clearance_um"))
-    if actual < required:
+    # the same floating-point slack the verifier's spacing check applies
+    # (python/photonic_router/electrical/verification.py::SPACING_TOLERANCE_UM)
+    if actual < required - 1e-6:
         violations.append(
             {
                 "name": "metrics.cross_net_min_spacing_um",
@@ -821,7 +923,7 @@ def _resolve_benchmarks(args: argparse.Namespace) -> tuple[str, ...]:
     if args.suite:
         return DEFAULT_BENCHMARKS
     benchmarks = tuple(args.benchmark)
-    return benchmarks if benchmarks else (DEFAULT_BENCHMARK,)
+    return benchmarks or (DEFAULT_BENCHMARK,)
 
 
 def _has_guardrail_violations(payload: object) -> bool:

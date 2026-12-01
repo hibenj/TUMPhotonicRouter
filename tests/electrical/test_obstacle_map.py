@@ -1,4 +1,4 @@
-"""Tests for translation/electrical/obstacle_extraction.py.
+"""Tests for python/photonic_router/electrical/obstacle_extraction.py.
 
 Stage 2 (``ObstacleMapBuilder``): building the layer-filtered electrical
 obstacle grid, its role-specific terminal openings and the common-bus rail.
@@ -7,6 +7,12 @@ obstacle grid, its role-specific terminal openings and the common-bus rail.
 from __future__ import annotations
 
 import pytest
+from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
+from photonic_router.electrical.net_geometry import _common_bus_tagged_rects
+from photonic_router.electrical.obstacle_extraction import build_electrical_obstacle_map
+from photonic_router.electrical.pitch_grid import disk_cells
+from photonic_router.electrical.terminal_extraction import extract_heater_terminal_pairs
+from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 from tests.fixtures.synthetic_layouts import (
     multi_heater_schematic as build_multi_heater_schematic,
@@ -14,13 +20,6 @@ from tests.fixtures.synthetic_layouts import (
 from tests.fixtures.synthetic_layouts import (
     single_heater_schematic as build_single_heater_schematic,
 )
-from translation.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from translation.electrical.net_geometry import _common_bus_tagged_rects
-from translation.electrical.obstacle_extraction import build_electrical_obstacle_map
-from translation.electrical.pitch_grid import disk_cells
-from translation.electrical.terminal_contacts import terminal_contact_seed_points
-from translation.electrical.terminal_extraction import extract_heater_terminal_pairs
-from translation.layout_from_schematic import layout_from_schematic
 
 
 def test_obstacle_map_uses_role_specific_terminal_openings():
@@ -32,7 +31,7 @@ def test_obstacle_map_uses_role_specific_terminal_openings():
     obstacle_map = build_electrical_obstacle_map(component, groups, config)
     terminal = groups[0].terminal_a
     all_port_cells: set[tuple[int, int]] = set()
-    for point in terminal_contact_seed_points(terminal):
+    for point in (port.center for port in terminal.ports):
         all_port_cells.update(disk_cells(point, config.terminal_open_radius_um, obstacle_map.grid))
     common_cells = obstacle_map.common_bus_terminal_open_cells[terminal.id]
     individual_cells = obstacle_map.individual_terminal_open_cells[terminal.id]
@@ -108,11 +107,13 @@ def test_common_bus_rail_and_pad_escape_use_bus_width_only():
     assert escape_path[0] in result.common_bus.bus.cells
     first_y = escape_path[0][1]
     horizontal_prefix = [cell for cell in escape_path if cell[1] == first_y]
-    assert len(horizontal_prefix) > 1
-    if config.common_bus_pad_position == "right":
-        assert horizontal_prefix[-1][0] > horizontal_prefix[0][0]
-    else:
-        assert horizontal_prefix[-1][0] < horizontal_prefix[0][0]
+    assert horizontal_prefix
+    # Milestone 1 part 2 (eight-row bundles plan): the bus trim reaches under
+    # the bus pad slot's own column (below), and since 2026-10-05 the escape
+    # starts in the pad's target column when the stripe covers it, so the
+    # escape rises straight out of the stripe: the horizontal prefix is at
+    # most a one-grid-cell correction, never a walk back through the stripe.
+    assert abs(horizontal_prefix[-1][0] - horizontal_prefix[0][0]) <= 1
     bus_connection_cells = {
         cell
         for route in result.common_bus.routes
@@ -124,8 +125,15 @@ def test_common_bus_rail_and_pad_escape_use_bus_width_only():
     grid_pitch = result.obstacle_map.grid.grid_size_um
     connection_xs = [origin_x + (cell[0] + 0.5) * grid_pitch for cell in bus_connection_cells]
     half_overlap_um = max(grid_pitch / 2.0, config.wire_width_um / 2.0)
+    bus_pad_slot_x_um = bus_assignment.slot.center[0]
     assert result.common_bus.bus.bbox[0] == pytest.approx(min(connection_xs) - half_overlap_um)
-    assert result.common_bus.bus.bbox[2] == pytest.approx(max(connection_xs) + half_overlap_um)
+    # the stripe reaches the outer edge of the escape's band under the bus
+    # pad (pad centre plus half the bus width, 2026-10-05), so the escape
+    # rises flush from the stripe's end
+    assert result.common_bus.bus.bbox[2] == pytest.approx(
+        max(max(connection_xs) + half_overlap_um, bus_pad_slot_x_um + config.bus_width_um / 2.0)
+    )
+    assert result.common_bus.bus.bbox[0] <= bus_pad_slot_x_um <= result.common_bus.bus.bbox[2]
     bus_route_segments = [tagged.bbox for tagged in tagged_rects if tagged.source == "bus_route"]
     assert bus_route_segments
     for xmin, ymin, xmax, ymax in bus_route_segments:

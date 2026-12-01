@@ -1,15 +1,23 @@
-from routing_flow import load_benchmark, run_routing_flow
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any, Protocol, cast
+
+from photonic_router.flow import load_benchmark
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.records.route_rust_geometry import physical_point_to_grid_cell
+from photonic_router.records.route_rust_records import _grid_cell_center_um
+from photonic_router.routing.api import route_match_and_realize
+from photonic_router.routing.options import MatchingOptions
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
+
+from tests.fixtures.flows import run_flow
+from tests.fixtures.sessions import session_options
 from tests.fixtures.synthetic_layouts import (
     TIGHT_S_BEND_BEND_RADIUS_UM,
     TIGHT_S_BEND_OFFSET_UM,
     two_instance_s_bend_schematic,
 )
-from translation.layout_from_schematic import layout_from_schematic
-from translation.route_rust import route_match_and_realize
-from translation.route_rust_geometry import _physical_point_to_grid_cell
-from translation.route_rust_records import _grid_cell_center_um
-from typing import Any, Iterable, Protocol, cast
 
 
 class _RouteWithCompressedWaypoints(Protocol):
@@ -17,13 +25,13 @@ class _RouteWithCompressedWaypoints(Protocol):
 
 
 def test_physical_point_to_grid_cell_preserves_floor_snap_and_invalid_guards():
-    assert _physical_point_to_grid_cell(
+    assert physical_point_to_grid_cell(
         (-0.51, 2.49),
         grid_size_um=0.5,
         origin_x_um=-1.0,
         origin_y_um=2.0,
     ) == (0, 0)
-    assert _physical_point_to_grid_cell(
+    assert physical_point_to_grid_cell(
         (-5.01, -3.01),
         grid_size_um=2.0,
         origin_x_um=-5.0,
@@ -31,7 +39,7 @@ def test_physical_point_to_grid_cell_preserves_floor_snap_and_invalid_guards():
     ) == (-1, -1)
 
     assert (
-        _physical_point_to_grid_cell(
+        physical_point_to_grid_cell(
             (0.0, 0.0),
             grid_size_um=0.0,
             origin_x_um=0.0,
@@ -40,7 +48,7 @@ def test_physical_point_to_grid_cell_preserves_floor_snap_and_invalid_guards():
         is None
     )
     assert (
-        _physical_point_to_grid_cell(
+        physical_point_to_grid_cell(
             (float("nan"), 0.0),
             grid_size_um=1.0,
             origin_x_um=0.0,
@@ -78,7 +86,7 @@ def test_rust_routed_layout_uses_waveguide_geometry():
     # heater_s_mod routes under the current rules; TOY does not (placement
     # clearance shortage at an MMI input, 2026-08-18). Retargeted 2026-09-22.
     schematic = load_benchmark("heater_s_mod")
-    layout = run_routing_flow(
+    layout = run_flow(
         "heater_s_mod",
         show_unrouted=False,
         show_routed=False,
@@ -110,17 +118,19 @@ def test_ten_um_bend_radius_does_not_backtrack_on_a_one_cell_short_s_bend():
     result = route_match_and_realize(
         layout,
         schematic,
-        enable_path_length_matching=False,
-        debug_dir=None,
-        allow_45_degree_turns=False,
-        bend_radius_um=TIGHT_S_BEND_BEND_RADIUS_UM,
-        max_iterations=5_000_000,
-        obstacle_config=StaticObstacleMapConfig(
-            obstacle_mode="bounding_boxes",
-            clearance_um=3.0,
-            heater_clearance_um=5.0,
-            clear_port_open_cells_from_static=False,
+        session_options(
+            debug_dir=None,
+            allow_45_degree_turns=False,
+            bend_radius_um=TIGHT_S_BEND_BEND_RADIUS_UM,
+            max_iterations=5_000_000,
+            obstacle_config=StaticObstacleMapConfig(
+                obstacle_mode="bounding_boxes",
+                clearance_um=3.0,
+                heater_clearance_um=5.0,
+                clear_port_open_cells_from_static=False,
+            ),
         ),
+        matching=MatchingOptions(enable_path_length_matching=False),
     )
 
     records_by_name = {

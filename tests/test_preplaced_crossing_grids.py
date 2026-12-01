@@ -1,11 +1,11 @@
-"""Focused tests for the pre-placed crossing grid generator and derivation.
+"""Focused tests for the pre-placed crossing tile derivation.
 
-These exercise the grid geometry and the schematic/layout derivation for the
-three Benes benchmarks without routing anything: port counts and ordering,
-crossing counts against the topology, lattice movement analysis, fan column
-ordering, and -- most importantly -- that no two waveguide pieces inside a grid
-physically overlap (a collision that end-to-end verification cannot see,
-because grid geometry is a placed instance, not a routed record).
+These exercise the tile placement and the schematic/layout derivation for the
+four Benes benchmarks without routing anything: crossing counts against the
+placement's crossing demand, lane movement analysis, tile snapping, and -- most importantly
+-- that no two waveguide pieces inside a placed tile physically overlap (a
+collision that end-to-end verification cannot see, because tile geometry is a
+placed instance, not a routed record).
 """
 
 from __future__ import annotations
@@ -16,11 +16,10 @@ from dataclasses import replace
 import klayout.db as kdb
 import pytest
 from gdsfactory.gpdk import get_generic_pdk
-from photonic_router.crossing_plan import CrossingStagePlan
-
-from benchmark_metadata import load_benchmark_metadata
-from translation import preplaced_crossing_grids as pcg
-from translation.layout_from_schematic import layout_from_schematic
+from photonic_router.crossings import preplaced_crossing_grids as pcg
+from photonic_router.crossings.crossing_demand import build_crossing_demand
+from photonic_router.crossings.crossing_plan import CrossingStagePlan
+from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 get_generic_pdk().activate()
 
@@ -30,9 +29,8 @@ BENES_EXPECTED_CROSSINGS = {"benes_4x4": 2, "benes_8x8": 16, "benes_16x16": 88, 
 def _benchmark(name: str):
     module = importlib.import_module(f"benchmarks.{name}")
     schematic = module.build_schematic()
-    metadata = load_benchmark_metadata(name, schematic=schematic)
-    plan = pcg.build_crossing_plan_for_benchmark(schematic, metadata)
-    return schematic, plan
+    schedule = build_crossing_demand(schematic, layout_from_schematic(schematic)).stage_schedule()
+    return schematic, schedule
 
 
 def _piece_regions(component) -> list[kdb.Region]:
@@ -61,132 +59,24 @@ def _internal_overlap_count(component, *, min_area_um2: float = 0.05) -> int:
 
 
 @pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
-def test_participating_runs_cover_every_crossing(name: str) -> None:
-    _schematic, plan = _benchmark(name)
-    total = 0
-    for stage_plan in plan.stages.values():
-        runs = pcg.split_stage_into_participating_runs(stage_plan)
-        run_events = sum(len(run.events) for run in runs)
-        assert run_events == len(stage_plan.events)
-        total += run_events
-        for run in runs:
-            participating = {e.edge_a for e in run.events} | {e.edge_b for e in run.events}
-            assert set(run.initial_edge_order) == participating
-            assert set(run.final_edge_order) == participating
-            levels = sorted({event.level for event in run.events})
-            assert levels == list(range(len(levels)))
-    assert total == BENES_EXPECTED_CROSSINGS[name]
-
-
-@pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
-def test_grid_ports_and_crossings_match_the_stage_plan(name: str) -> None:
-    """Compact lattice (fan_mode "router"); the stretched mode's ports are
-    covered by test_stretched_grid_puts_every_crossing_at_the_midpoint..."""
-    _schematic, plan = _benchmark(name)
-    for stage_plan in plan.stages.values():
-        for run in pcg.split_stage_into_participating_runs(stage_plan):
-            build = pcg.build_crossing_grid_component(
-                run, pcg.CrossingGridGeometry(fan_mode="router")
-            )
-            component = build.component
-            lane_count = len(run.initial_edge_order)
-            assert build.crossing_count == len(run.events)
-            in_ports = [component.ports[f"in_{i}"] for i in range(lane_count)]
-            out_ports = [component.ports[f"out_{i}"] for i in range(lane_count)]
-            assert all(port.orientation == 180 for port in in_ports)
-            assert all(port.orientation == 0 for port in out_ports)
-            # Top to bottom: strictly decreasing y on both faces.
-            in_ys = [float(port.dcenter[1]) for port in in_ports]
-            out_ys = [float(port.dcenter[1]) for port in out_ports]
-            assert in_ys == sorted(in_ys, reverse=True)
-            assert out_ys == sorted(out_ys, reverse=True)
-            for index, edge in enumerate(run.initial_edge_order):
-                assert build.input_port_name_by_net_name[edge.net_name] == f"in_{index}"
-            for index, edge in enumerate(run.final_edge_order):
-                assert build.output_port_name_by_net_name[edge.net_name] == f"out_{index}"
-            assert all(length > 0.0 for length in build.lane_length_um_by_net_name.values())
-
-
-@pytest.mark.parametrize("fan_mode", ["router", "stretched"])
-@pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
-def test_derived_grids_have_no_internal_waveguide_collisions(name: str, fan_mode: str) -> None:
-    schematic, plan = _benchmark(name)
-    geometry = pcg.CrossingGridGeometry(fan_mode=fan_mode)
+def test_derived_tiles_cover_every_planned_crossing_without_internal_collisions(name: str) -> None:
+    schematic, schedule = _benchmark(name)
+    assert schedule.event_count == BENES_EXPECTED_CROSSINGS[name]
     derived = pcg.derive_preplaced_crossing_layout(
-        schematic, layout_from_schematic(schematic), plan, geometry=geometry
+        schematic, layout_from_schematic(schematic), schedule
     )
     assert derived.placed_crossing_count == BENES_EXPECTED_CROSSINGS[name]
     assert derived.expected_crossing_count == BENES_EXPECTED_CROSSINGS[name]
+    assert derived.plan_event_count == BENES_EXPECTED_CROSSINGS[name]
     for instance_name, build in derived.grid_builds.items():
         assert _internal_overlap_count(build.component) == 0, instance_name
 
 
-def _crossing_centers(component) -> list[tuple[float, float]]:
-    centers = []
-    for inst in component.insts:
-        if "crossing" in inst.cell.name:
-            box = inst.dbbox()
-            centers.append((round(float(box.center().x), 3), round(float(box.center().y), 3)))
-    return centers
-
-
-def test_stretched_grid_puts_every_crossing_at_the_midpoint_of_the_rows_it_swaps() -> None:
-    """Owner rule (2026-09-07): a crossing sits at the average position of the
-    two lanes it swaps -- the midpoint of their slot rows -- and the swap
-    levels are columns spread evenly over the band."""
-    _schematic, plan = _benchmark("benes_8x8")
-    stage_plan = next(p for p in plan.stages.values() if len(p.events) == 6)
-    run = pcg.split_stage_into_participating_runs(stage_plan)[0]
-    rows = {
-        edge.net_name: 300.0 - 110.0 * i - (11.0 if i % 2 else -11.0)
-        for i, edge in enumerate(run.initial_edge_order)
-    }
-    geometry = pcg.CrossingGridGeometry(fan_mode="stretched")
-    build = pcg.build_crossing_grid_component(
-        run, geometry, entry_row_by_net=rows, band_width_um=544.5
-    )
-    centers = _crossing_centers(build.component)
-    assert len(centers) == 6
-    usable = 544.5 - 2 * geometry.band_margin_um
-    pitch = usable / 3
-    slot_rows = [rows[edge.net_name] for edge in run.initial_edge_order]
-    _movement, crossings = pcg._lane_movement(run)
-    expected = set()
-    for level, upper_slot, _upper, _lower in crossings:
-        x = -usable / 2 + (level + 0.5) * pitch
-        y = 0.5 * (slot_rows[upper_slot] + slot_rows[upper_slot + 1])
-        expected.add((round(x, 3), round(y, 3)))
-    assert set(centers) == expected
-    assert build.width_um == pytest.approx(usable)
-    assert _internal_overlap_count(build.component) == 0
-    # every lane enters on its own row and leaves on its final slot row
-    for index in range(len(run.initial_edge_order)):
-        port = build.component.ports[f"in_{index}"]
-        assert float(port.dcenter[1]) == pytest.approx(slot_rows[index])
-    for index in range(len(run.final_edge_order)):
-        port = build.component.ports[f"out_{index}"]
-        assert float(port.dcenter[1]) == pytest.approx(slot_rows[index])
-
-
-def test_stretched_grid_rejects_a_band_too_narrow_for_its_levels() -> None:
-    _schematic, plan = _benchmark("benes_8x8")
-    stage_plan = next(p for p in plan.stages.values() if len(p.events) == 6)
-    run = pcg.split_stage_into_participating_runs(stage_plan)[0]
-    rows = {edge.net_name: 300.0 - 110.0 * i for i, edge in enumerate(run.initial_edge_order)}
-    with pytest.raises(ValueError, match="per level"):
-        pcg.build_crossing_grid_component(
-            run,
-            pcg.CrossingGridGeometry(fan_mode="stretched"),
-            entry_row_by_net=rows,
-            band_width_um=100.0,
-        )
-
-
 @pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
 def test_derived_schematic_splits_only_crossing_lanes(name: str) -> None:
-    schematic, plan = _benchmark(name)
+    schematic, schedule = _benchmark(name)
     derived = pcg.derive_preplaced_crossing_layout(
-        schematic, layout_from_schematic(schematic), plan
+        schematic, layout_from_schematic(schematic), schedule
     )
     original_nets = set(schematic.netlist.routes)
     derived_nets = set(derived.schematic.netlist.routes)
@@ -198,9 +88,8 @@ def test_derived_schematic_splits_only_crossing_lanes(name: str) -> None:
         assert net_name not in derived_nets
         assert to_name in derived_nets and from_name in derived_nets
         assert derived.grid_internal_length_um_by_original_net[net_name] > 0.0
-    # Every added net is a segment of a split lane (tiles mode adds one
-    # ``__via<i>`` net per extra crossing of a lane; the lattice modes add
-    # exactly two nets per lane).
+    # Every added net is a segment of a split lane (one ``__via<i>`` net per
+    # extra crossing of a lane, plus the ``__to_grid``/``__from_grid`` ends).
     added = derived_nets - original_nets
     assert len(added) >= 2 * len(split)
     for net_name in added:
@@ -208,14 +97,14 @@ def test_derived_schematic_splits_only_crossing_lanes(name: str) -> None:
         assert base in split, net_name
     for instance_name in derived.grid_instance_names:
         assert instance_name in derived.unrouted_layout.insts
-    # Every grid must fit in the free band between switch columns (~535 um).
+    # Every tile must fit in the free band between switch columns (~535 um).
     for build in derived.grid_builds.values():
         assert build.width_um < 500.0
 
 
 def test_lane_movement_rejects_direction_reversal() -> None:
-    _schematic, plan = _benchmark("benes_4x4")
-    stage_plan = next(plan for plan in plan.stages.values() if plan.events)
+    _schematic, schedule = _benchmark("benes_4x4")
+    stage_plan = schedule.stages[0].stage
     event = stage_plan.events[0]
     # Swap the same pair back at the next level: a reversal the lattice cannot draw.
     reversed_plan = CrossingStagePlan(
@@ -226,39 +115,7 @@ def test_lane_movement_rejects_direction_reversal() -> None:
         events=(event, replace(event, level=event.level + 1, order_index=event.order_index + 1)),
     )
     with pytest.raises(ValueError, match="reverses direction"):
-        pcg._lane_movement(reversed_plan)
-
-
-def test_fan_column_order_follows_rows_not_travel() -> None:
-    # Lane "outer" is farther from the core but travels less than "inner".
-    far_rows = {"outer": 109.0, "inner": 106.0}
-    slot_rows = {"outer": 35.0, "inner": 15.0}
-    entry = pcg._fan_column_order(far_rows, slot_rows, closest_first=True)
-    assert entry == {"inner": 0, "outer": 1}
-    exit_order = pcg._fan_column_order(far_rows, slot_rows, closest_first=False)
-    assert exit_order == {"outer": 0, "inner": 1}
-    # Lanes on opposite sides of the core share column indices.
-    both = pcg._fan_column_order(
-        {"up": 100.0, "down": -100.0}, {"up": 10.0, "down": -10.0}, closest_first=True
-    )
-    assert both == {"up": 0, "down": 0}
-
-
-def test_sibling_ports_are_spread_symmetrically() -> None:
-    rows = {"a": 0.625, "b": -0.625, "c": 220.0}
-    instances = {"a": "sw", "b": "sw", "c": "other"}
-    spread = pcg._spread_sibling_rows(rows, instances, 2.0)
-    assert spread["a"] == pytest.approx(2.0)
-    assert spread["b"] == pytest.approx(-2.0)
-    assert spread["c"] == pytest.approx(220.0)
-
-
-def test_grid_geometry_rejects_pitch_too_small_for_bends() -> None:
-    _schematic, plan = _benchmark("benes_4x4")
-    stage_plan = next(plan for plan in plan.stages.values() if plan.events)
-    run = pcg.split_stage_into_participating_runs(stage_plan)[0]
-    with pytest.raises(ValueError):
-        pcg.build_crossing_grid_component(run, pcg.CrossingGridGeometry(lane_pitch_um=6.0))
+        pcg.lane_movement(reversed_plan)
 
 
 def test_x_array_tiles_snap_to_the_routing_grid_so_port_cells_are_footprint_edge_cells():
@@ -271,16 +128,15 @@ def test_x_array_tiles_snap_to_the_routing_grid_so_port_cells_are_footprint_edge
     import importlib
     import math
 
-    from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
-
-    from benchmark_metadata import load_benchmark_metadata
-    from translation.layout_from_schematic import layout_from_schematic
-    from translation.preplaced_crossing_grids import (
+    from photonic_router.crossings.preplaced_crossing_grids import (
         CROSSING_TILE_PREFIX,
         _port_cells_stay_inside_footprint,
-        build_crossing_plan_for_benchmark,
         derive_preplaced_crossing_layout,
     )
+    from photonic_router.records.layout_from_schematic import layout_from_schematic
+    from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
+
+    from tests.fixtures.sessions import session_options
 
     probe = {
         "fanout_access_mode": "static-stubs",
@@ -290,10 +146,10 @@ def test_x_array_tiles_snap_to_the_routing_grid_so_port_cells_are_footprint_edge
     module = importlib.import_module("benchmarks.benes_8x8")
     schematic = module.build_schematic()
     layout = layout_from_schematic(schematic)
-    plan = build_crossing_plan_for_benchmark(
-        schematic, load_benchmark_metadata("benes_8x8", schematic=schematic)
+    schedule = build_crossing_demand(schematic, layout).stage_schedule()
+    derived = derive_preplaced_crossing_layout(
+        schematic, layout, schedule, router_probe_options=session_options(**probe)
     )
-    derived = derive_preplaced_crossing_layout(schematic, layout, plan, router_probe_kwargs=probe)
     grid = 2.0
     origin_x = float(layout.dbbox().left) - 20.0
     origin_y = float(layout.dbbox().bottom) - 20.0
@@ -309,3 +165,167 @@ def test_x_array_tiles_snap_to_the_routing_grid_so_port_cells_are_footprint_edge
         assert math.isclose(cells, round(cells), abs_tol=1e-6), (ref.name, cx)
         assert _port_cells_stay_inside_footprint(cx, origin_x, grid), (ref.name, "x")
         assert _port_cells_stay_inside_footprint(cy, origin_y, grid), (ref.name, "y")
+
+
+# ---------------------------------------------------------------------------
+# phase 4 slice D: the stage schedule and the band-layered refusal
+# ---------------------------------------------------------------------------
+
+
+def _lane_port_band(schematic, layout, stage_plan) -> tuple[float, float]:
+    """The free band the tiles builder measures: max source port x to min target port x."""
+    from photonic_router.gds.route_gds import get_port_from_instance
+
+    source_xs, target_xs = [], []
+    for edge in stage_plan.initial_edge_order:
+        p1, p2 = pcg.net_endpoints(schematic, edge.net_name)
+        source_xs.append(float(get_port_from_instance(layout, *p1.split(",")).dcenter[0]))
+        target_xs.append(float(get_port_from_instance(layout, *p2.split(",")).dcenter[0]))
+    return max(source_xs), min(target_xs)
+
+
+@pytest.mark.parametrize(
+    ("name", "stage_count", "right_recess_um"),
+    [("benes_8x8", 4, 0.0), ("multiportmmi_8x8", 5, 15.9)],
+)
+def test_the_tiles_free_band_starts_at_the_schedule_bands_left_wall_and_ends_at_the_ports(
+    name: str, stage_count: int, right_recess_um: float
+) -> None:
+    """The tiles builder keeps measuring its free band between the lanes' own
+    port faces; slice D did not switch it to the schedule's wall extent
+    because the two differ: on the Benes cells they are equal, on the
+    multiport-MMI cells the target ports of three stages sit 15.9 um inside
+    the right wall column (its face is set by a longer instance of the same
+    column), so the port band reaches that far past the wall face and the
+    column grid's columns are centred on it. Switching would move them."""
+    schematic, schedule = _benchmark(name)
+    layout = layout_from_schematic(schematic)
+    assert len(schedule) == stage_count
+    assert schedule.keys == tuple(sorted(schedule.keys))
+    recesses = []
+    for band in schedule:
+        assert band.key == (band.stage.source_depth, band.stage.target_depth)
+        assert band.nets == band.stage.initial_edge_order
+        port_x0, port_x1 = _lane_port_band(schematic, layout, band.stage)
+        assert port_x0 == pytest.approx(band.x_min, abs=1e-6)
+        assert port_x1 >= band.x_max - 1e-6
+        recesses.append(round(port_x1 - band.x_max, 3))
+    assert set(recesses) <= {0.0, right_recess_um}
+    if right_recess_um:
+        assert recesses.count(right_recess_um) == 3
+
+
+def test_the_derivation_reports_one_layer_decision_per_scheduled_stage() -> None:
+    schematic, schedule = _benchmark("benes_8x8")
+    derived = pcg.derive_preplaced_crossing_layout(
+        schematic, layout_from_schematic(schematic), schedule
+    )
+    assert tuple(d.stage_key for d in derived.layer_decisions) == schedule.keys
+    assert derived.plan_event_count == schedule.event_count == 16
+    # tile names carry the stage's source column index (`source_depth`)
+    for band in schedule:
+        prefix = f"{pcg.CROSSING_TILE_PREFIX}stage{band.index}_"
+        assert any(n.startswith(prefix) for n in derived.grid_instance_names), prefix
+
+
+def _non_layered_benes_4x4():
+    """benes_4x4 with two nets the band model does not cover."""
+    from gdsfactory.schematic import Net
+
+    schematic = importlib.import_module("benchmarks.benes_4x4").build_schematic()
+    # both terminals on the right wall of the stage-0 switches
+    schematic.add_net(Net(p1="sw_s0_0,o3", p2="sw_s0_1,o3", name="probe_same_wall"))
+    # a stage-0 output straight to the output column, skipping stage 1
+    schematic.add_net(Net(p1="sw_s0_0,o4", p2="out_0,o1", name="probe_skip"))
+    return schematic
+
+
+def test_the_crossing_demand_refuses_a_non_layered_design_with_nets_and_reasons() -> None:
+    schematic = _non_layered_benes_4x4()
+    with pytest.raises(ValueError) as info:
+        build_crossing_demand(schematic, layout_from_schematic(schematic)).require_band_layered()
+    assert str(info.value) == (
+        "2 net(s) outside the band model (non_adjacent_walls: probe_skip; "
+        "same_wall: probe_same_wall)"
+    )
+
+
+def test_the_flow_stage_refuses_a_non_layered_design_before_placing_anything() -> None:
+    from photonic_router.config import RoutingConfig
+    from photonic_router.flow import _preplaced_crossing_grids_stage
+    from photonic_router.placement_analysis import analyze_placement
+    from photonic_router.routing.products import LoadedDesign
+
+    schematic = _non_layered_benes_4x4()
+    layout = layout_from_schematic(schematic)
+    with pytest.raises(RuntimeError) as info:
+        _preplaced_crossing_grids_stage(
+            design=LoadedDesign(schematic, layout),
+            analysis=analyze_placement(schematic, layout),
+            analysis_seconds=0.0,
+            total_steps=5,
+            stats=None,
+            config=RoutingConfig(),
+        )
+    assert str(info.value) == (
+        "pre-placed crossing grids need a band-layered design: 2 net(s) outside the "
+        "band model (non_adjacent_walls: probe_skip; same_wall: probe_same_wall); "
+        "route with --crossing-mode lidar-pure or lidar-guided"
+    )
+    assert isinstance(info.value.__cause__, ValueError)
+
+
+_PLACEMENT_SCRIPT = """
+import importlib, json
+from photonic_router.crossings import preplaced_crossing_grids as pcg
+from photonic_router.crossings.crossing_demand import build_crossing_demand
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
+from tests.fixtures.sessions import session_options
+
+schematic = importlib.import_module("benchmarks.multiportmmi_8x8").build_schematic()
+layout = layout_from_schematic(schematic)
+derived = pcg.derive_preplaced_crossing_layout(
+    schematic,
+    layout,
+    build_crossing_demand(schematic, layout).stage_schedule(),
+    router_probe_options=session_options(
+        fanout_access_mode="static-stubs",
+        bend_radius_um=5.0,
+        obstacle_config=StaticObstacleMapConfig(grid_size_um=2.0),
+    ),
+)
+print("PLACED " + json.dumps(derived.schematic.model_dump(mode="json"), sort_keys=True))
+"""
+
+
+@pytest.mark.e2e
+def test_the_column_grid_is_placed_the_same_under_every_hash_seed() -> None:
+    """The derived schematic does not depend on the order a set of net names iterates in.
+
+    Python orders a set of strings by a hash that is seeded per process;
+    until 2026-11-24 the nets between a lane's tiles and the numbers of
+    the static links of the ADEPT designs followed that order.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    placed = []
+    for seed in ("1", "2"):
+        environment = dict(os.environ, PYTHONHASHSEED=seed)
+        environment["PYTHONPATH"] = os.pathsep.join(
+            [str(repo_root), str(repo_root / "python"), environment.get("PYTHONPATH", "")]
+        )
+        output = subprocess.run(
+            [sys.executable, "-c", _PLACEMENT_SCRIPT],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=repo_root,
+            env=environment,
+        ).stdout
+        placed.append(next(line for line in output.splitlines() if line.startswith("PLACED ")))
+    assert placed[0] == placed[1]

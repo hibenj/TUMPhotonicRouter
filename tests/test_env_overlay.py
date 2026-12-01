@@ -7,7 +7,6 @@ round-trip, and the environment-driven examples the milestone calls out."""
 from __future__ import annotations
 
 import pytest
-
 from photonic_router.config import ALL_NETS, RouterConfig, RoutingConfig
 from photonic_router.env_overlay import (
     ENV_OVERLAY,
@@ -45,6 +44,8 @@ from photonic_router.env_overlay import (
     usize_positive,
     zero_one_crossing_budget,
 )
+
+from tests.fixtures.sessions import session_options
 
 # --- one test per parser rule -------------------------------------------
 
@@ -195,7 +196,7 @@ def test_plain_float_raises_the_builtin_value_error():
 
 
 def test_float_or_unset_maps_blank_to_none_and_raises_on_bad_value():
-    parse = float_or_unset("PHOTONIC_ROUTER_CROSSING_GRID_LANE_PITCH_UM")
+    parse = float_or_unset("PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM")
     assert parse("20") == pytest.approx(20.0)
     assert parse("  ") is None
     assert parse("") is None
@@ -292,16 +293,19 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_NEGOTIATED_BRAID_ESCALATION",
         "PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED",
         "PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR",
-        "PHOTONIC_ROUTER_PENDING_STRAIGHT_RIPUP_THRESHOLD",
+        "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING",
+        "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE",
+        "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE",
+        "PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT",
         # Search overrides (src/py_router.rs)
         "PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS",
         "PHOTONIC_ROUTER_ASTAR_TIMEOUT_S",
+        "PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS",
+        "PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID",
         "PHOTONIC_ROUTER_MAX_DENSE_STATES",
         "PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT",
         "PHOTONIC_ROUTER_SEARCH_ENGINE",
         # Crossing engine (src/py_router.rs)
-        "PHOTONIC_ROUTER_ENABLE_GUIDED_COLLISION_CROSSING",
-        "PHOTONIC_ROUTER_DISABLE_GUIDED_COLLISION_CROSSING",
         "PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION",
         # Diagnostics (src/py_router.rs)
         "PHOTONIC_ROUTER_NATIVE_PROGRESS",
@@ -334,38 +338,27 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
 
 
 # Python-side names (Milestone 1 Slice 2 of the same ExecPlan): every
-# PHOTONIC_ROUTER_* variable `translation/`, `routing_flow*.py` and
-# `python/photonic_router/` read outside `env_overlay.py` itself, one entry
+# PHOTONIC_ROUTER_* variable `python/photonic_router/` reads outside `env_overlay.py` itself, one entry
 # per distinct name. `PHOTONIC_ROUTER_SYNTH` (benchmarks/permutation_synthetic.py,
 # a benchmark generator parameter, not a routing knob) and the dead
 # `LAYER_ORDER` comment mention are deliberately excluded -- out of scope
 # for both slices.
 PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
     {
-        # Crossing plan (translation/route_rust_crossing_plan.py)
+        # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
         "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM",
         "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM",
         "PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET",
-        # Crossing grid (translation/preplaced_crossing_grids.py, crossing_structures.py)
+        # Crossing grid (python/photonic_router/crossings/preplaced_crossing_grids.py, crossing_structures.py)
         "PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_BEND_RADIUS_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_ENTRY_STRAIGHT_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_FAN_COLUMN_PITCH_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_LANE_PITCH_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_PORT_PAIR_SPREAD_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_SLOT_SPREAD_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_STUB_STAGGER_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_TILE_MIN_SPACING_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_UNROUTED_SIBLING_CLEARANCE_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_FAN_MODE",
-        "PHOTONIC_ROUTER_CROSSING_GRID_TILE_PLACEMENT",
         "PHOTONIC_ROUTER_CROSSING_GRID_CORNERS",
         "PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS",
         "PHOTONIC_ROUTER_TRACE_COLUMN_GRID",
-        # Fan-out access (translation/route_rust.py)
+        # Fan-out access (python/photonic_router/routing/)
         "PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES",
         "PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS",
         "PHOTONIC_ROUTER_FANOUT_ACCESS_MODE",
@@ -377,12 +370,11 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS",
         "PHOTONIC_ROUTER_STUB_PORT_LANE_HALF_WIDTH_CELLS",
         "PHOTONIC_ROUTER_STUB_PORT_LANE_LENGTH_CELLS",
-        # Search tuning (translation/route_rust.py)
+        # Search tuning (python/photonic_router/routing/)
         "PHOTONIC_ROUTER_MIN_BEND_WEIGHT",
-        "PHOTONIC_ROUTER_MIN_HEURISTIC_WEIGHT",
         "PHOTONIC_ROUTER_HEAP_TIE_BREAKER",
         "PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT",
-        # Flow diagnostics (translation/route_rust.py, route_rust_endpoint_correction.py)
+        # Flow diagnostics (python/photonic_router/routing/, route_rust_endpoint_correction.py)
         "PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT",
         "PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_INSTANCE",
         "PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_NETS",
@@ -391,7 +383,7 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_TRACE_GRID",
         "PHOTONIC_ROUTER_TRACE_RUNWAY_INSTANCE",
         "PHOTONIC_ROUTER_TRACE_TERMINAL_BUMP_DISTANCE_CHECKS",
-        # Debug artifact (routing_flow_verification.py)
+        # Debug artifact (python/photonic_router/flow_verification.py)
         "PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE",
     }
 )
@@ -418,13 +410,15 @@ def test_router_config_default_to_rust_round_trips_defaults():
     assert rust_cfg.negotiation_budget_first_retry == cfg.negotiation.budget_first_retry
     assert rust_cfg.negotiation_budget_retry == cfg.negotiation.budget_retry
     assert rust_cfg.negotiation_braid_escalation == cfg.negotiation.braid_escalation
-    assert (
-        rust_cfg.negotiation_crossing_free_unplanned == cfg.negotiation.crossing_free_unplanned
-    )
+    assert rust_cfg.negotiation_crossing_free_unplanned == cfg.negotiation.crossing_free_unplanned
     assert rust_cfg.negotiation_disable_braid_repair == cfg.negotiation.disable_braid_repair
     assert (
-        rust_cfg.negotiation_pending_straight_ripup_threshold
-        == cfg.negotiation.pending_straight_ripup_threshold
+        rust_cfg.negotiation_disable_source_column_widening
+        == cfg.negotiation.disable_source_column_widening
+    )
+    assert (
+        rust_cfg.negotiation_disable_post_ripup_guidance
+        == cfg.negotiation.disable_post_ripup_guidance
     )
     assert rust_cfg.search_astar_timeout_ms == cfg.search.astar_timeout_ms
     assert rust_cfg.search_max_dense_states == cfg.search.max_dense_states
@@ -434,19 +428,13 @@ def test_router_config_default_to_rust_round_trips_defaults():
     )
     assert rust_cfg.search_engine == cfg.search.engine == "astar"
     assert (
-        rust_cfg.crossing_enable_guided_collision_crossing
-        == cfg.crossing.enable_guided_collision_crossing
-    )
-    assert (
-        rust_cfg.crossing_disable_guided_collision_crossing
-        == cfg.crossing.disable_guided_collision_crossing
-    )
-    assert (
         rust_cfg.crossing_disable_rust_crossing_validation
         == cfg.crossing.disable_rust_crossing_validation
     )
     assert rust_cfg.diag_native_progress == cfg.diagnostics.native_progress
-    assert rust_cfg.diag_trace_crossing_candidate_max == cfg.diagnostics.trace_crossing_candidate_max
+    assert (
+        rust_cfg.diag_trace_crossing_candidate_max == cfg.diagnostics.trace_crossing_candidate_max
+    )
     assert rust_cfg.diag_trace_endpoint_bump_nets is None
     assert rust_cfg.diag_trace_endpoint_bump_all_nets is False
 
@@ -599,18 +587,16 @@ def test_long_straight_congestion_weight_applies_a_valid_value():
 def test_routing_config_from_environment_applies_the_whole_table():
     cfg = RoutingConfig.from_environment(
         {
-            "PHOTONIC_ROUTER_CROSSING_GRID_LANE_PITCH_UM": "20",
+            "PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM": "20",
             "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST": "123",
         }
     )
-    assert cfg.crossing_grid.lane_pitch_um == pytest.approx(20.0)
+    assert cfg.crossing_grid.band_margin_um == pytest.approx(20.0)
     assert cfg.router.negotiation.budget_first == 123
     # Everything else stays at its default.
     assert cfg == RoutingConfig(
-        crossing_grid=RoutingConfig().crossing_grid.__class__(lane_pitch_um=20.0),
-        router=RouterConfig(
-            negotiation=RouterConfig().negotiation.__class__(budget_first=123)
-        ),
+        crossing_grid=RoutingConfig().crossing_grid.__class__(band_margin_um=20.0),
+        router=RouterConfig(negotiation=RouterConfig().negotiation.__class__(budget_first=123)),
     )
 
 
@@ -653,7 +639,7 @@ def test_long_straight_exempt_dense_fanout_optional_bool_semantics():
 
 def test_fanout_access_mode_env_override_beats_the_constructor_argument(monkeypatch):
     """`PHOTONIC_ROUTER_FANOUT_ACCESS_MODE` overrides the `fanout_access_mode`
-    constructor argument of `_RouteNetsRustSession` when set; unset lets the
+    constructor argument of `RouteNetsRustSession` when set; unset lets the
     constructor argument (or its own default) through."""
     import sys
     from pathlib import Path
@@ -665,9 +651,8 @@ def test_fanout_access_mode_env_override_beats_the_constructor_argument(monkeypa
 
     from gdsfactory.component import Component
     from gdsfactory.gpdk import get_generic_pdk
-
-    from translation import route_rust
-    from translation.routing import session as routing_session
+    from photonic_router.routing import session as routing_session
+    from photonic_router.routing.session import RouteNetsRustSession
 
     get_generic_pdk().activate()
 
@@ -684,16 +669,15 @@ def test_fanout_access_mode_env_override_beats_the_constructor_argument(monkeypa
     class _DummySchematic:
         netlist: _DummyNetlist = field(default_factory=_DummyNetlist)
 
-    monkeypatch.setattr(routing_session, "_load_rust_backend", lambda: SimpleNamespace())
+    monkeypatch.setattr(routing_session, "load_rust_backend", lambda: SimpleNamespace())
 
     from uuid import uuid4
 
     def _session(fanout_access_mode, config=None):
-        return route_rust._RouteNetsRustSession(
-            unrouted_layout=Component(f"dummy_unrouted_{uuid4().hex}"),
-            schematic=_DummySchematic(),
-            fanout_access_mode=fanout_access_mode,
-            config=config,
+        return RouteNetsRustSession(
+            Component(f"dummy_unrouted_{uuid4().hex}"),
+            _DummySchematic(),
+            session_options(fanout_access_mode=fanout_access_mode, config=config),
         )
 
     # No env override: the constructor argument wins.

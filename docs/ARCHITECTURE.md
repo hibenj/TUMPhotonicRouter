@@ -1,571 +1,489 @@
 # Architecture
 
-TUMPhotonicRouter routes photonic integrated circuits: given a schematic
-(instances of couplers, MMIs, heaters, and the nets between their ports) and a
-placement, it produces a GDS layout in which every net is a waveguide path that
-satisfies the geometric design rules (bend radius, clearance) and in which
-waveguide crossings are realized by crossing cells.
+This document describes the router as the tree is now. It was rewritten from
+scratch in phase 8 slice D of the 2026-10 do-over; the previous version, with
+its milestone narrative and the removal lists, stays reachable in git history
+(`git show cdecf9a:docs/ARCHITECTURE.md`). What changed when, and why, is in
+[`CHANGELOG.md`](../CHANGELOG.md); the state that produced the paper's numbers
+is the tag `date2027-results` (section 11).
 
-Rust owns the grid database and the search; Python owns gdsfactory, the
-benchmarks, the stage sequence and every artifact. Both sides are organised the
-same way: one declared interface per replaceable concern (a Rust `trait`, a
-Python `typing.Protocol`), one implementation file per concern, and a top-level
-flow that can be read as a sequence of calls.
-
-This document is the map. The knobs themselves are in
-[`docs/CONFIGURATION.md`](CONFIGURATION.md) (generated from the dataclasses by
-`scripts/generate_config_reference.py`); the paper's numbers and their
-provenance are in [`docs/DATE2027_REPRODUCTION.md`](DATE2027_REPRODUCTION.md);
-the restructuring that produced this layout is
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`; the
-electrical heater-metal pipeline (section 2's `translation/electrical/`
-subsection) was named as stages by
-`.agent/execplans/2026-09-25-electrical-routing-quality-and-cleanup.md`'s
-Milestone 4.
-
-**How to read it.** Every claim below names the file it can be checked in.
-Line counts are `wc -l` on the branch `restructure/modular-engine` at
-2026-09-24 (Milestone 6 complete, commit `18530b8`) for sections 1 and 3-10,
-and at 2026-09-28 (Electrical Milestone 4 slice 4 complete, commit `c71c6a5`)
-for the `translation/electrical/` subsection of section 2; they are orders of
-magnitude, not contracts. Historical file names appear only where a paragraph
-says explicitly that they are historical.
+Line counts are `wc -l` at the commit that introduced this document, rounded;
+they are orders of magnitude, not contracts. Rust paths without a crate
+prefix (`src/...`) are relative to `crates/router-core/`.
 
 Contents:
 
-1. [The Rust crate, module by module](#1-the-rust-crate-module-by-module)
-2. [The Python side, module by module](#2-the-python-side-module-by-module)
-3. [The flow: the literal sequence of stage calls](#3-the-flow-the-literal-sequence-of-stage-calls)
+1. [What the router does](#1-what-the-router-does)
+2. [The pipeline, stage by stage](#2-the-pipeline-stage-by-stage)
+3. [The data model](#3-the-data-model)
 4. [The search interface, and how to add an engine](#4-the-search-interface-and-how-to-add-an-engine)
 5. [The negotiation loop, its policies, and how to add a policy](#5-the-negotiation-loop-its-policies-and-how-to-add-a-policy)
-6. [Configuration objects and precedence](#6-configuration-objects-and-precedence)
-7. [The three paper configurations](#7-the-three-paper-configurations)
-8. [Build and test commands](#8-build-and-test-commands)
-9. [Removal candidates (Milestone 8)](#9-removal-candidates-milestone-8)
-10. [Shared state between stages](#10-shared-state-between-stages)
+6. [The configuration surface](#6-the-configuration-surface)
+7. [Code layout: the Rust crates and the Python package](#7-code-layout-the-rust-crates-and-the-python-package)
+8. [Build, tests and oracles; how to add a benchmark](#8-build-tests-and-oracles-how-to-add-a-benchmark)
+9. [Switches for experiments](#9-switches-for-experiments)
+10. [Invariants](#10-invariants)
+11. [History and provenance](#11-history-and-provenance)
 
 
-## 1. The Rust crate, module by module
+## 1. What the router does
 
-`src/lib.rs` (80 lines) is the crate root: it declares the modules and
-re-exports the public names other crates and the tests use. It contains no
-logic. Below it are three module trees -- `search/` (one net), `engine/` (many
-nets) and `bindings/` (the PyO3 surface) -- plus the grid and geometry modules
-the first two are built on.
+Input: a gdsfactory `Schematic` (instances, their placements, and the nets
+between their ports), built by a benchmark module's `build_schematic()`.
+Output: a routed gdsfactory `Component`, written as
+`build/routed_<benchmark>.gds`, in which
 
-### `src/search/` -- one net, one path
+* every net is one waveguide polygon on the routing layer, built from
+  straights and circular bends of one bend radius;
+* two waveguides overlap only at a crossing, which is a placed crossing
+  component, perpendicular, with straight run-outs on both sides;
+* nothing overlaps a component or another waveguide's clearance;
+* optionally, groups of paths have equal optical length (meanders inserted),
+  and heater terminals are wired to pads on a metal layer.
 
-`src/search/mod.rs` (128 lines) owns the search *interface* and nothing else:
-`SearchEnvironment` (the obstacle map and primitive library a search runs
-against), `SearchRequest` (source, target, port-open cells, and the two
-optional shapes `DynamicExpansion` and `CrossingSearch`), `SearchOutcome`
-(route plus counters), the `NetSearch` trait with its single `search` method,
-and `anchor_open_cells`, the one helper both engines use to build their anchor
-set. It must not know how any engine works, must not touch Python, and must not
-know that a multi-net loop exists.
+The work is split by cost. Rust (`crates/router-core`) owns the grid
+database, the single-net search, the multi-net negotiation, crossing
+legality, endpoint correction geometry, polygon realization and the meander
+planner: everything that runs per cell or per state. Python
+(`python/photonic_router/`) owns gdsfactory, the benchmarks, the stage
+sequence, the crossing plan, the path-length analysis, verification against
+the realized polygons, the electrical router and every report and debug
+artifact. The two meet in the PyO3 extension `photonic_router._rust`, built
+from `crates/router-py`, whose only job is to convert at the boundary.
 
-`src/search/state.rs` (269 lines) owns the state and result types shared by
-every engine: `State` (grid position plus heading, with angle normalisation),
-`RouteResult`, `RouteSearchStats`. `src/search/geometry.rs` (272 lines) owns the
-grid-polyline geometry the engines and the reconstruction step share (waypoint
-compression, orientation and segment-intersection primitives). Neither knows
-about costs, heuristics or obstacle ownership.
-
-`src/search/grid_dijkstra.rs` (474 lines) is the second `NetSearch`
-implementation, `GridDijkstraSearch`: uniform cost (f = g), the full grid, no
-routing window and no crossing hook, built by calling the A* kernel's own
-building blocks. It exists to prove the seam is real and to serve as an
-optimality oracle in tests; it refuses a crossing request with an
-`unsupported_request` stat. It must not acquire crossing support -- that is what
-makes it a useful oracle.
-
-`src/search/test_support.rs` (417 lines, `#[cfg(test)]`) owns the search-side
-fixtures; production code must not reach into it.
-
-### `src/search/astar/` -- the production engine
-
-The A* engine is one module tree so that each concern of the kernel can be read
-on its own. `mod.rs` (1,033 lines) owns `AStarSearch`, the two stable
-free-function conveniences (`route_single_net`, `route_single_net_with_config`)
-and `run_search`, the single body every request shape flows through.
-`kernel.rs` (1,479 lines) owns the loop itself (`run`), generic over a
-`CrossingLegalityHook`: build grid, seed, pop, goal test, candidate moves,
-legality, cost, push-or-improve. `config.rs` (169 lines) owns `AStarConfig` and
-the small enums that parameterise a search. `cost.rs` (546 lines) owns every
-g-cost term as a named function (`length_cost`, `bend_cost`,
-`heuristic_estimate`, `step_cost`) -- no cost arithmetic belongs anywhere else.
-`heuristic.rs` (439 lines) owns the plain, diagonal and heading-aware
-estimates. `expansion.rs` (2,459 lines) owns move generation
-(`candidate_moves`), the reject rules (`move_is_legal` returning a
-`MoveVerdict`) and the push-or-improve steps. `window.rs` (664 lines) owns
-routing-window bookkeeping and the progressively-larger-window driver.
-`dense.rs` (2,147 lines) owns the dense per-search storage (`DenseRoutingGrid`,
-bitsets, owner grids) and the JPS4 shortcut. `crossing_rules.rs` (2,254 lines,
-plus `crossing_rules/tests.rs` 3,368) owns crossing legality and the
-`CrossingLegalityHook` trait with its `NoCrossingHook` / `LiveCrossingHook`
-implementations. `simple.rs` (915 lines) owns the straight/L/Z shortcut tried
-before full A*. `diagnostics.rs` (833 lines) owns the tracing and report
-printers (which take a `&mut dyn Write`, stderr in production, so tests can
-read them). `svg.rs` (116 lines) owns debug SVG export. None of these modules
-may read configuration from the environment or commit anything to the obstacle
-map: a search reads the map, the engine writes it.
-
-### `src/engine/` -- many nets, commitment, repair
-
-`src/engine/mod.rs` (294 lines) owns the `PyPhotonicRouter` struct -- the
-router's per-run state: the obstacle map, the primitive library, the crossing
-context, the committed routes and opened cells, the history/congestion
-bookkeeping, the typed `RouterConfig`, and `search_engine: Box<dyn NetSearch +
-Send + Sync>`, chosen once at construction by `search_engine_for`. It declares
-the submodules and owns no algorithm.
-
-`jobs.rs` (331 lines) owns the per-net job and batch types (`NativeRouteJob`,
-the repair batch state and its defaults). `cells.rs` (632 lines) owns the cell
-arithmetic: footprint inflation, port footprint cells, clearance-exempt cells,
-commit and core cells. `commit.rs` (805 lines) owns committing a route to the
-obstacle map and everything that accumulates on a successful commit (history,
-long-straight congestion, crossing spacing, post-commit guidance).
-`search_calls.rs` (3,132 lines) owns the bridge from a job to a
-`SearchRequest`: it builds `AStarConfig` and the crossing search configuration
-and calls `self.search_engine.search(...)`. `crossing_reservation.rs` (3,218
-lines) owns crossing reservations, partner sets and the realized-crossing
-validation. `crossing_geometry.rs` (579 lines) owns the pure geometry used
-there (segment intersection, point-segment distance, parallel overlap,
-collinearity, centerline compression). `endpoint_correction.rs` (2,677 lines)
-owns the checked grid-to-port correction pass. `diagnostics.rs` (248 lines)
-owns the trace records and the batch timers. `test_support.rs` (750 lines,
-`#[cfg(test)]`) owns the engine-side fixtures. No module here implements a search; each one calls the interface of
-section 4.
-
-### `src/engine/negotiation/` -- the loop and its policies
-
-`mod.rs` (15 lines) is the module list. `loop_.rs` (1,302 lines) owns the loop
-itself: `run_negotiated_batch(jobs, params) -> (RepairBatchState,
-NegotiationCounters)` is the loop without PyO3, and
-`route_many_with_negotiated_repair_and_commit_impl` is the thin converter above
-it. Each *rule* the loop applies lives in its own module and can be replaced
-without touching the loop: `budget.rs` (293 lines, `AttemptKind`,
-`BudgetSchedule`, `LadderBudgets`), `crossing_free.rs` (102 lines,
-`CrossingFreePolicy`, `PlannedPairsOnly`, `Never`), `ripup.rs` (409 lines,
-`RipUpPolicy`, `LidarStyleRipUp`, `NoRipUp`), `queue.rs` (213 lines,
-`NetQueue` and the three tables the rules read), `attempt.rs` (469 lines, one
-attempt and its trace line), `probe.rs` (536 lines, "who is blocking this
-net"), `braid.rs` (957 lines, the local swap of two crossing routes). Section 5
-reads the loop in full.
-
-### `src/bindings/` -- the PyO3 surface
-
-`mod.rs` (3,290 lines) owns the single `#[pymethods]` block of
-`PyPhotonicRouter`: every method Python can call, and nothing else.
-`types.rs` (938 lines) owns the `#[pyclass]` configuration and result types
-(including `PyRouterConfig`, which validates the search engine name at
-construction). `convert.rs` (578 lines) owns the conversions in both directions
-(route results, batch timing dictionaries, primitive descriptions).
-`meander_py.rs` (600 lines) owns the meander-planning bindings. The rule that
-makes this tree readable: bindings convert and delegate, they do not decide.
-Anything that decides belongs in `engine/` or `search/`.
-
-### The grid and geometry modules
-
-`src/obstacle_map.rs` (1,725 lines) owns the routing database: the single
-source of truth for blocked cells, static rectangles, dynamic per-net
-ownership, packed `u64` cell keys, clearance metrics, congestion and history.
-Everything above it queries it; it knows nothing about nets' names, search or
-Python. `src/static_obstacle_builder.rs` (1,778 lines) owns building that map
-from rasterized geometry (Python extracts the polygons and ports).
-`src/primitives.rs` (427 lines) owns the movement primitives and their
-footprint metadata. `src/crossings.rs` (374 lines) owns the crossing
-constraints and the expected-pair context, deliberately independent of the A*
-hot path. `src/geometry_realization.rs` (6,817 lines) owns centerline-to-polygon
-realization and port access. `src/simple_routes.rs` (2,510 lines) owns the
-straight/L/Z candidate representation and validation (no search).
-`src/meander.rs` (988) and `src/auto_meander.rs` (1,895) own analytic and
-obstacle-aware meander planning; `src/plm.rs` (2,435) owns the path-length
-matching planner. `src/config.rs` (302 lines) owns the typed configuration tree
-(`RouterConfig` and its four groups) -- since Milestone 1, `grep -rn
-"env::var\|var_os" src/` is empty, so no algorithm in the crate reads the
-environment.
+Both sides are organised the same way: one declared interface per
+replaceable concern (a Rust `trait`, a Python `typing.Protocol`), one module
+per concern, and a top-level function that reads as the sequence of stage
+calls (`photonic_router.flow.route_schematic`,
+`photonic_router.routing.session.run`, `Router::run_negotiated_batch`,
+`photonic_router.electrical.route_electrical.route_electrical_heaters`).
 
 
-## 2. The Python side, module by module
+## 2. The pipeline, stage by stage
 
-### `python/photonic_router/` -- the package a human drives
+```text
+benchmark module ──build_schematic()──> Schematic
+  └─ layout_from_schematic ─────────────> unrouted Component
+       ├─ [contributions 1, 2] placement analysis -> PlacementAnalysis
+       ├─ [contribution 2] its crossing demand -> pre-placed crossing tiles
+       └─ routing session (routing/session.py::run, nine phases)
+            1 static obstacle map (Python extraction, Rust rasterization)
+            2 router setup (PyPhotonicRouter, primitive library, A* config)
+            3 route jobs (ports -> grid states, port access, fan-out runways)
+            4 crossing plan (placement demand -> events, port footprints)
+            5 static handoff (final jobs, net order)
+            6 dispatch -> Rust: negotiated loop -> search calls -> A* kernel
+            7 finalize: route records, endpoint correction
+           7b [optional] detour pass
+            8 final repair and verification of the realized crossings
+            9 realization, crossing components, debug artifacts
+       ├─ path-length matching (analysis, Rust meander planner, re-realization)
+       ├─ photonic verification (realized polygons) -> build/verification/
+       ├─ [optional] heater electrical routing (twelve stages)
+       └─ GDS write, SUMMARY line
+```
 
-`flow.py` (809 lines) owns the flow: `route_benchmark(config, options)` and
-`route_schematic(schematic, config, options)`, the two entry points, plus the
-`run_routing_flow` keyword wrapper kept for existing callers. It reads neither
-the environment nor a command line. `flow_options.py` (200 lines) owns
-`FlowOptions`: the flow-level choices as eleven frozen groups, one group per
-consuming stage. `cli.py` (811 lines) owns the command line: the parser, the
-benchmark stable block, `--configuration`, and `_flow_options`, which turns the
-parsed arguments into `FlowOptions`; `__main__.py` (51 lines) makes it `python
--m photonic_router route <benchmark>`. `config.py` (412 lines) owns
-`RoutingConfig` and `RouterConfig` -- the typed configuration trees;
-`env_overlay.py` (839 lines) owns the one `PHOTONIC_ROUTER_*` overlay table
-(`ENV_OVERLAY`) and is the only place in the repository that parses those
-strings; `config_loading.py` (37 lines) owns `build_config(stable_env)`, the
-precedence of section 6. `static_obstacle_builder.py` (1,162 lines) owns
-obstacle extraction and the `ObstacleMapBuilder` Protocol;
-`primitive_library.py` (179) owns the 1:1 map from Rust primitive ids to
-gdsfactory components; `topology_analysis.py` (322) and `crossing_plan.py`
-(242) own depth/rank analysis and the crossing events derived from it;
-`path_length_graph.py` (323), `graph_analysis.py` (85),
-`benchmark_extractor.py` (177) and `routing_layers.py` (133) own their named
-analyses. Nothing in this package may import `translation.routing`'s stage
-internals; it goes through the routing API (`translation/routing/api.py`).
+### 2.1 Entry points
 
-### `translation/routing/` -- the routing session as stages
+`python -m photonic_router route <benchmark> [flags]` (`__main__.py`) and
+`python routing_flow.py <benchmark> [flags]` (a five-line shim at the
+repository root, which the reproduction scripts call) both run
+`photonic_router.cli.main`. It reads the benchmark's defaults from
+`benchmarks/<name>.toml`, builds a `RoutingConfig` (`config_loading.build_config`)
+and a `FlowOptions` (`cli._flow_options`), and calls
+`photonic_router.flow.route_benchmark(config, options)`, which loads
+`benchmarks.<name>` and calls `route_schematic(schematic, config, options)`.
+Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
+reads the environment.
 
-`session.py` (372 lines) owns the session shell and nothing else: it validates
-the keywords into `SessionSettings`, builds `SessionState`, and calls the nine
-phases (section 3). `settings.py` (295 lines) owns `SessionSettings`, the
-frozen inputs of one run (49 fields grouped by consumer) with the
-constructor's validation rules. `state.py` (339 lines) owns `SessionState`,
-everything one run computes: one documented field per value, grouped by first
-writing phase, with writer and reader phases named (section 10).
-`stages.py` (207 lines) owns the nine `Protocol`s and the small frozen
-dataclasses a phase returns -- the declared contract each phase answers to.
-`crossing_plan_info.py` (316 lines) owns `CrossingPlanInfo`, the typed crossing
-plan (66 fields grouped by writer phase) with `to_dict`/`from_dict` at the
-report boundaries. `timing.py` (38 lines) owns the pipeline timers.
+### 2.2 Layout from schematic
 
-The nine stage modules own one phase each and are named for it:
-`obstacle_context.py` (94), `router_setup.py` (280), `route_jobs.py` (1,664),
-`crossing_plan_stage.py` (669), `handoff.py` (766), `dispatch.py` (1,949),
-`finalize.py` (1,161), `verify_repair.py` (1,112), `realize.py` (123). A stage
-takes `(settings, state, <its input>)` and returns its product; it calls its
-own helpers by name and another stage's helper through an explicit import. A
-stage must not know the command line, must not read the environment, and must
-not reach back into the session object -- since Milestone 5 there is no
-session object to reach into. `api.py` (516 lines) owns the module-level
-routing API (`route_match_and_realize` and the fan-out anchor query): the
-boundary the flow's optical stage helper (`routing_flow_optical.py`) calls,
-reaching it through the `translation.route_rust` re-export.
+`records/layout_from_schematic.py` turns the `Schematic` into an unrouted
+`Component`: every instance placed, no route. Its bounding box sizes the
+grid.
 
-### The remaining `translation/*.py`
+### 2.3 The placement analysis and the pre-placed crossing grids
 
-`route_rust.py` (445 lines) is a re-export shim over `translation.routing`,
-kept because the reproduction scripts, the benchmark stable blocks and many
-tests import names from that path; no behaviour lives in it. The modules with
-real content are `route_rust_types.py` (1,380, the shared record and job
-types), `route_rust_records.py` (477, the route bookkeeping),
-`route_rust_geometry.py` (686), `route_rust_realization.py` (437),
-`route_rust_endpoint_correction.py` (905), `route_rust_meanders.py` (3,117),
-`route_rust_crossing_plan.py` (689), `route_rust_crossing_components.py` (461),
-`route_rust_crossing_verification.py` (918), `route_rust_debug_artifacts.py`
-(342), `route_rust_analysis.py` (59) and `route_rust_obstacle_config.py` (164).
-Beside them: `preplaced_crossing_grids.py` (2,640, contribution 2's
-crossing-structure placement), `crossing_structures.py` (248),
-`crossing_modes.py` (57, the mode vocabulary), `crossing_verification_report.py`
-(803), `photonic_verification.py` (1,155, the authoritative geometry
-verifier), the three `path_length_*.py` modules (1,068 together),
-`route_order.py` (203, the net orders), `layout_from_schematic.py` (93),
-`route_gds.py` (179, the gdsfactory reference router) and
-`gds_write_options.py` (18).
+`placement_analysis.analyze_placement(schematic, unrouted_layout)` is the
+stage between the layout and everything that plans or routes
+(`flow._placement_analysis_stage`, step 2a of the flow's output). Its result,
+a `PlacementAnalysis`, holds the region graph and the crossing demand
+described below. The flow runs it once per placed design and only for a
+stage that reads it:
 
-### `translation/electrical/` -- the heater-metal pipeline as stages
+| configuration | analysed design | reader |
+| --- | --- | --- |
+| baseline (`lidar-pure`) | none | none: the search discovers its crossings and must not be informed by a plan |
+| contribution 1 (`lidar-guided`) | the placed design | the routing session's crossing plan (phase 4), through `SessionSettings.placement_analysis` |
+| contribution 2 | the placed design | `flow._preplaced_crossing_grids_stage` |
+| contribution 2 with a router fallback | also the derived design (tiles as instances, nets as stubs) | the session's crossing plan, for the fallback nets |
 
-`translation/electrical/` (28 modules, 9,440 lines) owns the heater-metal
-routing stack: terminal extraction, the common bus, pad planning, detailed
-pad-wire routing, metal realization and its own verification and debug SVGs.
-It shares the grid vocabulary with the optical side but has its own router;
-the optical stages must not import it. `__init__.py` (61 lines) is the public
-re-export surface every caller outside the package imports through. Below,
-in the pipeline order of `route_electrical.py::route_electrical_heaters`:
+A routing session entered without the flow (`route_match_and_realize`
+called directly) analyses its own design with the same function. The
+reported tile build time (`preplaced_build_s`) includes the analysis the
+tiles are placed from, as it always did.
 
-`route_electrical.py` (214 lines) owns `route_electrical_heaters`, the
-literal twelve-stage sequence, after the pattern of
-`translation/routing/session.py::run` -- one call per stage, each returning
-the frozen product its `stages.py` Protocol names. It decides nothing itself
-beyond the guard that skips a stage when its inputs are not ready (the next
-subsection).
+With `--preplaced-crossing-grids true`, `flow._preplaced_crossing_grids_stage`
+reads the analysis's `CrossingDemand` (`crossings/crossing_demand.py`): the
+chip is cut into vertical *bands* between *columns* of components (a column
+is a maximal set of instances whose placed x-extents overlap or touch); a net
+whose two terminals point into one band from its two walls is *confined* to
+it; two confined nets must cross iff their top-to-bottom order differs
+between the two walls. `CrossingDemand.require_band_layered()` refuses a
+design with nets outside that model (same wall, non-adjacent walls, a
+vertical port, a port pointing off the chip). The flow does not hand such a
+design to the stage: it routes it with the standard router, as
+`--configuration baseline` does, and logs one warning
+(`flow._standard_router_fallback`; owner, 2026-11-22: the crossing
+contributions are meant for the Benes and ADEPT designs, the
+path-length-matching benchmarks belong to the standard router).
+`stage_schedule()` lists the bands with crossing events, left
+to right; `crossings/preplaced_crossing_grids.py`
+(`derive_preplaced_crossing_layout`) places a tile of crossing components
+per band from it, and the session then routes the stubs between ports and
+tiles crossing-free. No paper benchmark has a net outside the band model.
 
-`stages.py` (234 lines) owns the twelve `typing.Protocol` declarations
-(`TerminalExtractor` through `DebugArtifactWriter`), one per stage, after the
-pattern of `translation/routing/stages.py`; its module docstring records
-every place an implementation's real parameter names or defaults differ from
-the stage table below, so the Protocol and the function it types never
-silently drift apart.
+The columns, the bands and the free *passages* inside the columns (the
+y-intervals of a column that none of its instances occupies) are the
+placement's `RegionGraph` (`crossings/routing_regions.py`,
+`CrossingDemand.regions`); a *portal* joins a passage to each band beside
+its column. A confined net is the path of length one through its band
+(`CrossingDemand.paths`), and a band's invariant pairs are the nets whose
+ends alternate on its boundary (`crossing_chords`). A net that passes
+columns has its way through their passages in
+`CrossingDemand.passage_paths` (`crossings/region_paths.py`), as a report:
+it stays outside the band model and gets no events yet. On the non-paper
+benchmarks (cascades, Clements, the heater circuits) 10 to 35 % of the
+nets pass a column and are the reason the graph exists.
 
-`types.py` (486 lines) owns every dataclass the pipeline passes between
-stages: `ElectricalRoutingConfig` (the typed configuration, with its own
-`validate()`), the terminal and port-access types
-(`ElectricalTerminal`, `TerminalPairGroup`, `ElectricalPortAccess`), one
-result type per stage (`ElectricalObstacleMap`, `CommonBusRoutingResult`,
-`PadPlan`, `PadSideReconciliation`, `CommonBusEscapeResult`,
-`IndividualEscapeTopologyResult`, `DetailedBundleRoutingResult`,
-`ElectricalVerificationResult`), and the top-level `ElectricalRoutingResult`.
-No algorithm lives here.
+### 2.4 Phase 1: the static obstacle map
 
-`terminal_extraction.py` (208 lines), stage 1: `extract_heater_terminal_pairs`
-finds heater instances by component-name pattern and instance prefix
-(`config.heater_component_patterns`, `heater_instance_prefixes`) and groups
-each heater's electrical ports into its two interchangeable
-`ElectricalTerminal`s (`TerminalPairGroup`). Must not touch the grid or the
-obstacle map.
+`routing/obstacle_context.py` calls `static_obstacle_builder.build_static_obstacle_map`:
+`benchmark_extractor.py` extracts the component polygons and ports from the
+layout (layer selection in `routing_layers.py`), and the Rust builder
+(`src/static_obstacle_builder.rs`, through `build_static_obstacle_map_rs` in
+`crates/router-py/src/static_obstacle.rs`) does the grid work: grid spec,
+bounding boxes (`bounding_boxes`, the default) or rasterized polygons
+(`rasterized_polygons`), clearance inflation, port openings, and a
+`StaticCellSet` handle that stays in Rust. A chip-boundary keep-out band is
+added outside the routable box. The product is an `ObstacleContext`
+(`routing/products.py`: the obstacle map, the grid, the resolved obstacle
+configuration and crossing footprint, the debug directory and the obstacle
+SVG path). The phase does not take the session state.
 
-`obstacle_extraction.py` (187 lines), stage 2: `build_electrical_obstacle_map`
-builds the layer-filtered electrical grid (reusing
-`photonic_router.static_obstacle_builder`), the die and layout bounding
-boxes, the fixed `BusStripe`, and, through `port_access`, every terminal's
-grid-anchored port access. Must decide obstacles and anchors, never a route.
+### 2.5 Phase 2: router setup
 
-`port_access.py` (286 lines) owns the terminal-to-grid anchor selection every
-later phase reuses: `build_electrical_port_accesses` /
-`build_terminal_port_access` (one `ElectricalPortAccess` per terminal per
-purpose), `choose_route_start_cell` / `ordered_route_start_cells`
-(`RouteStartChoice`). Knows grid cells and physical points, not routing
-algorithms.
+`routing/router_setup.py` builds the `PyPhotonicRouter` (`GridSpec`,
+`PrimitiveLibraryConfig`, `AStarConfig`, the flat `RouterConfig` from
+`RoutingConfig.router.to_rust`) and reads the raw static cells and
+rectangles out of the obstacle map. The product is a `KernelSetup`
+(`routing/products.py`): the router and its two configuration objects, the
+grid frame, the clearance radii, the port lane sizes and the raw static
+geometry. The bend radius is rounded up to whole grid cells. Like phase 1
+it does not take the session state; the session builds the state from the
+two products (`SessionState.after_setup`), and the later phases read them as
+`state.obstacles` and `state.kernel`.
 
-`terminal_contacts.py` (365 lines) owns the physical contact geometry of one
-terminal: `terminal_access_path` (`TerminalAccessPath`, the continuous
-adapter before the gridded route tail), `select_terminal_port_for_side` /
-`select_terminal_contact`, `terminal_contact_bboxes`,
-`terminal_access_keepout_bbox`, `port_contact_bbox`. Pure geometry, no grid
-search.
+### 2.6 Phase 3: route jobs
 
-`common_bus_router.py` (539 lines), stages 3 and 4: `route_common_bus`
-dispatches the column-trunk phase (`column_trunks.py`), then a local-trunk
-phase, then a greedy per-terminal BFS through `bus_search.py`, selecting
-exactly one terminal per heater; `trim_common_bus_to_connections` is the
-public `CommonBusTrimmer`, limiting the realized stripe to its used span. It
-owns the phase order and terminal-selection policy, not cell-level search.
+`routing/route_jobs.py` turns every net into a `RouteJob`: source and target
+grid `State`s (cell plus heading, from the port position and orientation),
+the cells opened for each port's access, clearance-exempt cells, and for
+dense multi-port instances the fan-out access (`--fanout-access-mode`:
+runways, static stubs, virtual anchor ports). It runs in three steps, each
+returning one frozen record of `routing/products.py` that the phase stores in
+its slot of the state before the next step reads it there: `EndpointIndex`
+(`state.endpoints`), `FanoutStubs` (`state.fanout`) and `DenseRunways`
+(`state.runways`). Phase 3b
+(`apply_long_straight_fanout_exemption`) marks the nets that contribution 2
+searches without the long-straight congestion penalty.
 
-`column_trunks.py` (442 lines) owns the straight column-trunk construction
-(Milestone 3): `route_column_trunks` groups selected bus terminals by column
-and drops one straight vertical trunk with a stub per member beside the
-heater bodies; `straight_drop_to_bus` serves a single swapped terminal
-directly. Falls back to `bus_search`'s BFS when a column is obstructed.
+### 2.7 Phase 4: the crossing plan
 
-`bus_search.py` (191 lines) owns the grid-search primitives every common-bus
-phase shares: `all_terminal_cells`, `forbidden_terminal_cells`,
-`nearest_terminal_cell`, `axis_path`, `path_hits_blockers`,
-`shortest_path_to_tree` (the BFS to the growing tree). No phase ordering or
-terminal-selection policy lives here.
+`routing/crossing_plan_stage.py` builds the crossing plan when crossings are
+enabled: the `CrossingDemand` of the placement analysis (2.3), and per band the bubble-sort
+sequencing of the two wall orders (`crossings/crossing_plan.py`,
+`build_crossing_plan` over `LaneRank`s) into ordered `CrossingEvent`s. Under
+`--crossing-mode lidar-guided` (contribution 1) the planned pairs guide the
+search (costs, the crossing-free policy, net order); under `lidar-pure`
+(baseline) crossings are discovered during search and the plan is reported
+only. The phase runs in five steps: the crossing plan, one footprint per
+port and what the port's own net may open of it, the foreign-port keep-outs,
+the lateral windows of dense port groups, and the lane offsets of endpoints
+that share a grid state. The plan's typed record is `CrossingPlanInfo`
+(`records/crossing_plan_info.py`), which later phases extend with the
+realized crossings; everything about the ports is one frozen
+`PortFootprints` (`routing/products.py`, `state.ports`). `tests/fixtures/topology_analysis.py` (graph depth and port
+rank) is the older plan, kept as the test oracle
+(`tests/e2e/test_crossing_demand_equality.py` holds both equal on the 17
+paper benchmarks); the flow does not read it.
 
-`individual_topology.py` (609 lines), stage 5:
-`compute_individual_escape_topology` routes every individual (non-bus)
-terminal coarsely toward the pad side, groups them into `EscapeBundle`s
-ordered outward and downward for river routing, and records
-`terminal_order` and `cell_usage`. Feeds `pad_slots`' nesting order and
-`bundle_detail_router`'s river construction.
+### 2.8 Phase 5: the static handoff
 
-`pad_slots.py` (503 lines), stage 6: `plan_pad_slots` lays out the one-sided
-pad-pitch grid (one `PadSlot` per index) and assigns every selected bus or
-individual net to a slot (`PadAssignment`), nesting individual assignments
-by the escape-topology bundle order so a lower wire's vertical run never
-crosses an upper wire's horizontal run.
+`routing/handoff.py` produces the jobs exactly as the kernel will see them
+(snapped endpoints, foreign keep-outs) in their routing order
+(`records/route_order.py`, `--net-order`; topological layers by default,
+`topological-span` under contribution 2), hands the static cells to the
+kernel (the obstacle map, the port reservations, the die keep-out) and
+precomputes each net's endpoint states and opened cells. Its two frozen
+records are `StaticHandoffCells` (`state.static_cells`) and `RunPlan`
+(`state.run`).
 
-`pad_side_reconciliation.py` (243 lines), stage 7: `reconcile_pad_sides` /
-`_apply_pad_side_consistency_swap` swap a lone heater's bus and individual
-terminal roles when its individual exit points away from its own pad, then
-re-run stages 4 through 6 (trim, topology, pad-slot planning) from the swap;
-a heater with no such mismatch leaves every object unchanged.
+### 2.9 Phase 6: dispatch to the kernel
 
-`escape_router.py` (246 lines), stage 8: `route_common_bus_escape` is the
-path from the common-bus tree to its assigned pad slot, trying the endpoint
-dogleg first and a BFS to the target cells as the fallback.
+`routing/dispatch.py` hands the jobs to
+`PyPhotonicRouter.route_many_with_negotiated_repair_and_commit`. The binding
+converts the `RouteJob` objects to `NativeRouteJob`s once
+(`convert.rs::native_jobs_from_py`) and calls
+`Router::run_negotiated_batch` (`src/engine/negotiation/loop_.rs`, section
+5). Every search the loop makes is a `SearchCall` value
+(`src/engine/search_call.rs`: the job, the radii, `Plain` or `Repair`, the
+budget, the history weight, the long-straight override, the crossing-free
+flag, the probe-guided partners). One body,
+`route_and_commit` (`src/engine/search_calls.rs`), turns a call into a
+`SearchRequest`: first the simple-route candidates
+(`src/search/astar/simple_route.rs`: straight, L, Z, turnaround, checked cell
+by cell), then the engine's `NetSearch::search` (section 4), with a
+`LiveCrossingHook` when the request carries a `CrossingSearch` (crossings
+enabled) and `NoCrossingHook` otherwise. A found route is committed to
+the obstacle map (`src/engine/commit.rs`: footprint, clearance halo,
+history, congestion, crossing events and reservations in
+`src/engine/crossing_reservation.rs`). The loop's result comes back as a
+dictionary; the per-attempt records and trace lines land in the session
+state (`routing/diagnostics.py` writes them up under the debug options).
 
-`bundle_detail_router.py` (473 lines), stage 9, the dispatcher:
-`route_detailed_bundles` tries the whole-bundle river construction
-(`river_routing.try_river_route_bundle`) for every escape bundle and falls
-back, wire by wire, to the full-grid search
-(`pad_wire_search.route_full_grid_pad_wire`) when the river refuses. Owns
-commit/fail bookkeeping and route ordering, not the geometry of either
-construction.
+### 2.10 Phase 7: route records and endpoint correction
 
-`river_routing.py` (243 lines) owns `try_river_route_bundle`: routes a whole
-escape bundle at once as nested corridor and channel lanes, each wire a
-monotone L or 3-bend Z (`count_direction_changes`), committed only if every
-wire in the bundle is collision-free.
+`routing/finalize.py` builds one `RoutedNetRecord` per net from the kernel's
+results and the native crossing events. A grid route starts and ends on cell
+centres; endpoint correction splices its centerline onto the exact physical
+port (`verify/route_rust_endpoint_correction.py` for the crossing-aware
+splice, the Rust pass `src/engine/endpoint_correction.rs` for the checked
+grid-to-port correction and commit). `EndpointCorrectionCategory`
+(`records/route_rust_types.py`) names which pass treats which net (fan-out
+stubs, crossing nets, plain nets).
 
-`pad_wire_search.py` (345 lines) owns the per-wire fallback:
-`route_full_grid_pad_wire` (a reachability check plus the A* stub search
-`search_pad_wire`) routes one pad wire against obstacles, other terminals,
-and already-committed wires.
+Phase 7b, only with `--detour-pass-factor F > 0` (`routing/detour_pass.py`):
+every net whose recorded length exceeds `F` times its free lower bound
+(Manhattan distance of its port centres plus two bends) is ripped up and the
+set is routed again in one negotiated batch, shortest first, up to three
+passes while the set shrinks (SUMMARY `detours=`).
 
-`wire_geometry.py` (242 lines) owns the grid and wire geometry both pad-wire
-modules share: `wire_reservation_radius_cells` / `wire_spacing_radius_cells`
-(the clearance-versus-spacing distinction Milestone 2's verification fix
-introduced), `dilate_cells`, `cells_from_point_path`, `centerline_points`,
-and the plain grid-segment and cell-center helpers.
+### 2.11 Phase 8: final repair and verification of the crossings
 
-`metal_realization.py` (405 lines), stage 10: `realize_electrical_metal`
-turns every routed path (bus, escape, pad wires) plus pads and terminal
-contacts into klayout-merged metal rectangles on `config.metal_layer` (and
-pad markers on `pad_marker_layer`), using `rect_geometry`'s clipping helpers
-and `terminal_contacts.terminal_access_path`.
+`routing/verify_repair.py` checks the realized crossings of the records
+(`crossings/route_rust_crossing_verification.py`). Illegal ones go to two
+repair passes (final crossing repair, issue-group repair), which call the
+same negotiated loop; no paper cell reaches them. What stays illegal is
+handed to phase 9 and reported.
 
-`rect_geometry.py` (396 lines) owns the rectangle primitives both
-realization and verification use: `wire_rects_for_points` (Manhattan wire
-rectangles, with the `trim_start` end-cap option Milestone 1 added),
-`clip_manhattan_path_at_first_bbox_entry` / `clip_manhattan_path_start_at_bbox`,
-`disjoint_union_rects`, `union_rect_area`, `rect_intersects` /
-`rect_intersection`. No net or realization logic.
+### 2.12 Phase 9: realization
 
-`pitch_grid.py` (69 lines) owns the small grid-cell helpers used across the
-package: `bbox_to_grid_cells`, `grid_cell_center_um` (the one copy Milestone
-4 slice 1 folded four private copies into), `disk_cells`, `cells_bbox`.
+`routing/realize.py` turns every record into polygons
+(`records/route_rust_realization.py` over the Rust realization in
+`src/geometry_realization.rs`: centerline to one closed waveguide polygon),
+places a PDK crossing component at every realized crossing
+(`crossings/route_rust_crossing_components.py`) and assembles the
+`RustRouteDebugArtifacts` (route SVGs, failure diagnostics, crossing JSON
+and text reports under `build/`). `session.run` returns the routed layout
+and the debug artifacts.
 
-`net_geometry.py` (595 lines) owns `build_net_geometries`: one
-`NetGeometry` (rectangles tagged with their source, allowed cells and boxes,
-centerlines) per net, shared by `verification.py`'s contracts and
-`metrics.py`'s quality numbers so neither module re-derives geometry from
-the route objects.
+### 2.13 Path-length matching (PLM)
 
-`verification.py` (409 lines), stage 11 (the contracts): `verify_electrical_routing`
-and every issue-producing check -- terminal contacts, common-bus
-connectivity and pad contact, cross-net overlap and spacing, raw-obstacle
-overlap, blocked-cell clearance -- as `ElectricalVerificationIssue`s;
-delegates the geometry to `net_geometry` and the numeric summary to
-`metrics.quality_metrics`.
+`routing/api.py::route_match_and_realize` (the boundary the flow's optical
+stage, `flow_optical.py`, calls) continues after the session when
+`--path-length-matching true`:
 
-`metrics.py` (545 lines), stage 11 (the metrics): `quality_metrics` is the
-reported numbers that are not pass/fail contracts -- `pad_wire_detour_total_um`,
-`bus_length_um` / `bus_bend_count`, `wire_metal_area_um2`, cross-net
-spacing, the per-wire `pad_wires` table -- plus `min_rect_spacing` and the
-same-net overlap classification the module's docstring says are not the
-verifier's business.
+1. `plm/path_length_graph.py` builds the directed graph of the schematic,
+   oriented along the light from the benchmark's `input` nodes
+   (`port_roles.py` names each generic component's input-side ports; a
+   benchmark extends it with `INPUT_PORTS_BY_COMPONENT`), and turns the
+   routed lengths into arrivals and the missing length per edge.
+2. `plm/path_length_requirements.py` computes the requirements (which edge
+   needs how much, per matching group and, with `--path-length-match-outputs
+   true`, at the outputs) and the delay-insertion candidates upstream of a
+   requiring edge, found by structure.
+3. `plm/route_rust_meanders.py` turns that into request vectors for one
+   `MeanderPlanner` (`crates/router-py/src/meander_py.rs`): `register` /
+   `register_geometries` once per pass, `plan_requests` per requirement,
+   `plan_final` once, `reserve_rect` per committed plan. Rust
+   (`src/meander/plan.rs`) decides every plan: which candidate bundle, the
+   per-edge direct plan, or the same-edge split; `src/meander/geometry.rs` is
+   the analytic comb, `src/meander/search.rs` the obstacle-aware placement.
+4. The meanders are spliced into the records and realized; the report is a
+   `MeanderInsertionReport` of `MeanderEdgeReport`s, stored in the GDS meta
+   info as `meander_insertion_report`. `plm/path_length_diagnostics.py` and
+   `flow_plm.py` check acceptance (a 1 nm tolerance on a group's realized
+   spread). Groups a benchmark declares unmatched on purpose
+   (`--path-length-declared-unmatched-groups`, decision 11 of 2026-11-05) are
+   reported (`plm_over_tolerance` in the SUMMARY) instead of failing the run;
+   a residual in any other group fails it. Path-length matching with the
+   crossing-aware search on is not a supported combination (decision 10):
+   every stable configuration runs crossings off, and the flow warns when
+   both are requested.
 
-`debug.py` (78 lines), stage 12, the dispatcher: `write_debug_artifacts`
-decides which SVGs to write and returns their paths, delegating the actual
-export to `debug_grid_svg` and `metal_snapshot_svg` -- the contract
-`route_electrical_heaters` used to build inline before Milestone 4 slice 4.
+The timers and per-candidate attempts (`MeanderPlanningProfile`) exist only
+under `--debug-meanders`; no SUMMARY token or acceptance decision depends on
+that flag.
 
-`debug_grid_svg.py` (441 lines) owns `export_electrical_debug_svg` /
-`electrical_debug_svg`: the grid-coordinate debug view (obstacles, terminal
-openings, the bus, the routes).
+### 2.14 Photonic verification
 
-`metal_snapshot_svg.py` (365 lines) owns
-`export_electrical_metal_snapshot_svg` / `electrical_metal_snapshot_svg`:
-the physical-coordinate snapshot of the realized metal read back off the
-routed layout.
+`flow_verification.py` runs the verifiers on the realized geometry:
+`verify/photonic_verification.py` (on the realized polygons, with klayout
+and shapely: cross-net waveguide overlaps, waveguide-obstacle overlaps,
+crossing-component overlaps, routes outside the chip, self-intersections,
+missing, extra or duplicate route records, endpoint-correction errors) and
+the crossing report (`crossings/crossing_verification_report.py`). The JSON
+reports go to `build/verification/<benchmark>_{photonic,crossing}_verification.json`;
+their error count is the SUMMARY's `verifier_errors`. A failing verification
+does not write the GDS unless
+`PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set.
 
-`svg_support.py` (20 lines) owns `_all_port_accesses`, the one helper both
-SVG exporters share.
+### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
-### The `routing_flow*.py` modules
+With `--electrical-routing true` (on by default for `heater_s_mod`),
+`flow_electrical.py::run_electrical_routing_step` calls
+`electrical/route_electrical.py::route_electrical_heaters`, a literal
+sequence of twelve stages, each
+returning a frozen product from `electrical/types.py`:
 
-`routing_flow.py` (130 lines) is a shim over `photonic_router.cli`, so
-`python routing_flow.py <benchmark> [flags]` keeps working for the reproduction
-scripts and the benchmark stable blocks. The siblings are the flow's stage
-helpers, still at the repository root and imported by `photonic_router.flow`:
-`routing_flow_config.py` (269, the `SCRIPT_*` defaults and option resolution),
-`routing_flow_optical.py` (176, the call into `route_match_and_realize`),
-`routing_flow_verification.py` (391), `routing_flow_plm.py` (332),
-`routing_flow_electrical.py` (200), `routing_flow_reporting.py` (551, console
-output and timing formatting), `routing_flow_stats.py` (227, the legacy stats
-collector) and `routing_flow_component_info.py` (24).
-
-### The electrical flow: the twelve stage calls
-
-`route_electrical_heaters` (`translation/electrical/route_electrical.py`) is
-the literal sequence; the types are the Protocols of
-`translation/electrical/stages.py`:
-
-| # | call in `route_electrical.py::route_electrical_heaters` | input | product |
+| # | stage | module | product |
 | --- | --- | --- | --- |
-| 1 | `TerminalExtractor` -- `extract_heater_terminal_pairs(component, schematic, config)` | `(Component, Schematic \| None, ElectricalRoutingConfig \| None)` | `tuple[TerminalPairGroup, ...]` |
-| 2 | `ObstacleMapBuilder` -- `build_electrical_obstacle_map(component, terminal_groups, config)` | `+ terminal_groups` | `ElectricalObstacleMap` |
-| 3 | `CommonBusRouter` -- `route_common_bus(terminal_groups, obstacle_map, config)` | `+ obstacle_map` | `CommonBusRoutingResult` |
-| 4 | `CommonBusTrimmer` -- `trim_common_bus_to_connections(obstacle_map, common_bus, config)` | `+ common_bus` | `(ElectricalObstacleMap, CommonBusRoutingResult)` |
-| 5 | `EscapeTopologyPlanner` -- `compute_individual_escape_topology(obstacle_map, common_bus, config)` | `+ trimmed obstacle_map, common_bus` | `IndividualEscapeTopologyResult` |
-| 6 | `PadPlanner` -- `plan_pad_slots(common_bus, obstacle_map, config, escape_topology)` | `+ escape_topology` | `PadPlan` |
-| 7 | `PadSideReconciler` -- `reconcile_pad_sides(obstacle_map, common_bus, individual_topology, pad_plan, config)` | `+ individual_topology, pad_plan` | `PadSideReconciliation` (re-runs stages 4-6 when it swaps a heater) |
-| 8 | `BusEscapeRouter` -- `route_common_bus_escape(obstacle_map, common_bus, pad_plan, config)` | `+ reconciled pad_plan` | `CommonBusEscapeResult` |
-| 9 | `PadWireRouter` -- `route_detailed_bundles(obstacle_map, common_bus, common_bus_escape, topology, pad_plan, config)` | `+ common_bus_escape` | `DetailedBundleRoutingResult` |
-| 10 | `MetalRealizer` -- `realize_electrical_metal(component, obstacle_map, common_bus, common_bus_escape, detailed_bundle_routes, pad_plan, config)` | `+ detailed_bundle_routes` | `Component` |
-| 11 | `ElectricalVerifier` -- `verify_electrical_routing(obstacle_map, common_bus, common_bus_escape, detailed_bundle_routes, pad_plan, config)` | `+ routed Component` | `ElectricalVerificationResult` |
-| 12 | `DebugArtifactWriter` -- `write_debug_artifacts(debug_dir, debug_prefix, *, obstacle_map=..., ...)` | `+ every object above` | `dict[str, str]` |
+| 1 | terminal extraction | `terminal_extraction.py` | heater terminal pairs |
+| 2 | electrical obstacle map | `obstacle_extraction.py`, `port_access.py` | `ElectricalObstacleMap` |
+| 3 | common bus | `common_bus_router.py`, `column_trunks.py`, `bus_search.py` | `CommonBusRoutingResult` |
+| 4 | bus trim | `common_bus_router.py` | trimmed bus |
+| 5 | escape topology | `individual_topology.py` | `IndividualEscapeTopologyResult` |
+| 6 | pad slots | `pad_slots.py` | `PadPlan` (6b trims the bus again to the pad plan) |
+| 7 | pad-side reconciliation | `pad_side_reconciliation.py` | `PadSideReconciliation` |
+| 8 | bus escape | `escape_router.py` | `CommonBusEscapeResult` |
+| 9 | pad wires | `bundle_detail_router.py`, `river_routing.py`, `pad_wire_search.py` | `DetailedBundleRoutingResult` |
+| 10 | metal realization | `metal_realization.py`, `rect_geometry.py` | routed `Component` |
+| 11 | verification and metrics | `verification.py`, `net_geometry.py`, `metrics.py` | `ElectricalVerificationResult` |
+| 12 | debug artifacts | `debug.py`, `debug_grid_svg.py`, `metal_snapshot_svg.py` | SVG paths |
 
-Guards: if stage 1 finds
-no heaters, the pipeline returns right after stage 2 with an empty
-`CommonBusRoutingResult` and a plain component copy -- stages 3-12 never run.
-Stages 5 and 6 (`EscapeTopologyPlanner`, `PadPlanner`) run only when
-`common_bus.success` (no `failed_heaters`). Stage 7
-(`PadSideReconciler`) always runs, even with `individual_topology` or
-`pad_plan` still `None`; it returns its four inputs unchanged when no heater
-needs its roles swapped. Stage 8 (`BusEscapeRouter`) runs only once a pad
-plan exists. Stage 9 (`PadWireRouter`) needs a pad plan, a topology and a
-*successful* bus escape. Stage 10 (`MetalRealizer`) runs whenever the common
-bus itself succeeded, independent of the escape or the pad wires. Stage 11
-(`ElectricalVerifier`) runs only once stage 10 produced a component. Stage
-12 (`DebugArtifactWriter`) always runs and accepts a `None` for every object
-a skipped stage never produced.
+A stage whose inputs are not ready is skipped (no heaters: return after
+stage 2; no successful bus: no pad planning; no pad plan: no escape or pad
+wires); stage 12 always runs. The electrical router shares the grid
+vocabulary with the optical side but not its kernel; the optical stages do
+not import `photonic_router.electrical`. Its parameters are
+`ElectricalRoutingConfig` (seven `--electrical-*` flags reach it).
 
-The entry point is `run_electrical_routing_step`
-(`routing_flow_electrical.py` at the repository root), called from `photonic_router.flow.route_schematic` after path-length
-matching, guarded by `options.electrical.enable_electrical_routing`. That
-flag, and the `ElectricalRoutingConfig` it passes down, are set by
-`--electrical-routing true` on the command line or
-`FlowOptions.electrical.enable_electrical_routing` when calling
-`route_benchmark` directly; `benchmarks/heater_s_mod.py`'s stable block sets
-`--include-heater-obstacles true --electrical-routing true`, so that
-benchmark routes electrically by default. No paper configuration (section 7)
-enables it.
+### 2.16 GDS and the SUMMARY line
 
-### Checking the electrical result
+`flow_reporting.write_or_show_routed_layout` writes
+`build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`), and
+every run, a failed one too, ends with one line from
+`flow_stats.format_flow_summary_line`:
 
-`scripts/benchmark_electrical.py --suite --check --compare-baseline` runs
-the four deterministic electrical cases --
-`heater_single`, `heater_lanes_20`, `heater_lanes_ripup`, `heater_s_mod` --
-and checks each one's `quality_metrics` (`translation/electrical/metrics.py`)
-against `BENCHMARK_GUARDRAILS`. The guardrail idea (`--check`'s module
-docstring, Decision Log of
-`.agent/execplans/2026-09-25-electrical-routing-quality-and-cleanup.md`):
-two zero-tolerance geometry contracts stay pinned at zero
-(`same_net_redundant_overlap_pair_count`, `metal_redundant_area_overcount_um2`)
-plus the unconditional cross-net clearance check
-(`cross_net_min_spacing_um`), and four routing-quality quantities are
-limited instead of the old pad-inventory sizes -- total and per-wire pad-wire
-detour and bend count (`pad_wire_detour_total_um`,
-`pad_wire_max_bend_count`), the common bus's own bend count
-(`bus_bend_count`), and the union area of wire-only metal
-(`wire_metal_area_um2`, bus stripe/branches/escape, individual routes,
-adapters and contacts, deliberately excluding pad markers). `--compare-baseline`
-reports every metric that drifted from the pinned
-`tests/baselines/electrical_suite_metrics.json`; the pin is rewritten with
-`--suite --output tests/baselines/electrical_suite_metrics.json` when a
-milestone changes the numbers on purpose.
+```text
+SUMMARY benchmark=... nets=... failed_attempts=... detours=... verifier_errors=...
+verifier_warnings=... plm_groups=... plm_over_tolerance=... meander_inserted_um=...
+electrical_heaters=... electrical_pads=... electrical_failed_wires=... electrical_ok=... total_s=...
+```
+
+(one line in the output). A stage that did not run prints `-`, never a
+guessed zero.
 
 
-## 3. The flow: the literal sequence of stage calls
+## 3. The data model
 
-The outer flow is `photonic_router/flow.py`: `route_benchmark` loads the
-benchmark module named in `options.loading` and calls `route_schematic`, whose
-body is the stage outline -- layout from schematic, optionally the pre-placed
-crossing grid stage (contribution 2), `run_photonic_routing_stage` (the routing
-session below), `verify_and_attach_photonic_reports`,
-`attach_and_report_path_length_matching`, optionally
-`run_electrical_routing_step`, then `write_or_show_routed_layout`.
+**Grid and cells.** One single-layer grid per run: `GridSpec { width,
+height, grid_size_um, origin_x_um, origin_y_um }` (`src/config.rs`; 2 um per
+cell by default, `--grid-size-um`). A cell is `(x, y)` with `0 <= x < width`;
+sets of cells use the packed key `CellKey = u64`, `pack_xy(x, y) = (x as u32)
+<< 32 | (y as u32)` (`src/obstacle_map.rs`), reversible by `unpack_xy`.
 
-The routing session itself is `translation/routing/session.py::run`. The nine
-calls below are that function; the types are the Protocols of
-`translation/routing/stages.py`:
+**Headings and states.** Eight headings in 45-degree steps, `angle` 0 = east,
+counter-clockwise (`DIRECTIONS` in `src/primitives.rs`: 1 = north-east, 2 =
+north, ..., 7 = south-east). A search state is `State { x, y, angle }`
+(`src/search/state.rs`), angle taken modulo 8.
 
-| # | call in `session.py::run` | input | product |
-| --- | --- | --- | --- |
-| 1 | `obstacle_context.build_static_obstacle_context(settings, state)` | `(SessionSettings, SessionState)` | `ObstacleContext` (obstacle map, crossing device info, obstacle SVG) |
-| 2 | `router_setup.configure_router_and_grid(settings, state, context.obstacle_map)` | `+ obstacle_map` | `None` -- writes `state.router`, `primitive_cfg`, `astar_cfg`, the grid origin and the clearance radii |
-| 3 | `route_jobs_stage.build_route_jobs_and_fanout_clustering(settings, state, settings.schematic.netlist.routes)` | `+ nets` | `RouteJobsResult` (route jobs, endpoint port specs by instance, dense runway lengths by spec) |
-| 3b | `route_jobs_stage.apply_long_straight_fanout_exemption(settings, state)` | `(settings, state)` | `None` -- contribution 2's long-straight exemption |
-| 4 | `crossing_plan_stage.build_crossing_plan_and_port_footprints(settings, state, jobs.route_jobs, jobs.endpoint_port_specs_by_instance, jobs.dense_port_runway_length_by_spec, context.obstacle_map, context.crossing_device_info)` | `+ jobs, port specs, runway lengths, obstacle map, device info` | `PlannedJobs` (jobs after planning, foreign keepouts by instance) |
-| 5 | `handoff.finalize_route_jobs_and_static_handoff(settings, state, planned.route_jobs, planned.foreign_port_keepout_cells_by_instance, context.obstacle_map)` | `+ planned jobs, keepouts, obstacle map` | `FinalJobs` (jobs as handed to the kernel, `astar_start_s`) |
-| 6 | `dispatch.dispatch_native_routing(settings, state, final.route_jobs)` | `+ final jobs` | `None` -- runs the kernel's negotiated loop; results land in `state.route_bookkeeping` with the loop's counters |
-| 7 | `finalize.finalize_routing_results(settings, state, final.route_jobs, final.astar_start_s)` | `+ final jobs, t0` | `RoutedRecords` (one `RoutedNetRecord` per net, `astar_elapsed_s`) |
-| 8 | `verify_repair.repair_and_verify_final_geometry(settings, state, routed.routed_net_records)` | `+ records` | `VerifiedRecords` (records after final repair, the crossings still illegal) |
-| 9 | `realize.realize_and_assemble_debug_artifacts(settings, state, final.route_jobs, verified.routed_net_records, verified.illegal_realized_crossings, context.obstacle_map, context.obstacle_svg, routed.astar_elapsed_s)` | `+ records, illegal crossings, obstacle map, SVG, elapsed` | `RustRouteDebugArtifacts` |
+**Primitives.** `create_photonic_primitive_library` builds, per start
+heading, a short and a long straight, the two 90-degree bends and, when
+`allow_45_degree_turns` (the CLI default; `--allow-45-degree-turns false`
+turns it off), the two 45-degree bends. Every `Primitive` carries its id
+(`u16`), start and end heading, grid displacement, the conservative
+`footprint` cells the search checks, its length, its bend cost and a
+`PrimitiveGeometry` (`Straight { length_um }` or `Bend { radius_um,
+angle_delta }`) that realization draws. All bends share the one bend radius
+in cells.
 
-`run` returns `(state.routed_layout, debug_artifacts)`. Phases 2 and 6 are the
-two that return `None`: their whole effect is on `state` and on the kernel, and
-`stages.py` says so in the Protocol docstring. Which fields they write is
-documented per field in `state.py` (section 10).
+**The obstacle map** (`ObstacleMap`, `src/obstacle_map.rs`) is the routing
+database: one dense record per in-bounds cell, stored column-wise as planes
+-- `flags: u8` (static, static-rectangle, dynamic, dynamic-core bits, always
+allocated), static and dynamic reference counts, the dynamic `owner`
+(`NetId`), `history_cost` and `congestion_cost` (allocated on first write,
+shared copy-on-write between clones) -- plus the static rectangles as given,
+an overflow map of second and later owners, and per-net cell lists
+(`net_routes`, `net_core_routes`). "Is this cell free" is the flags byte
+alone. Static obstacles and committed nets are separate, so a net can be
+ripped up and rerouted without rebuilding the layout geometry.
+
+**Route jobs.** Python's `RouteJob` (`records/route_rust_types.py`) is the
+per-net input; the binding's `#[pyclass] RouteJob`
+(`crates/router-py/src/types.rs`, keyword-only, read-only) carries the net
+id, source and target `State`, the opened, clearance-exempt and foreign
+keep-out cells and the two port centres in um, and becomes the engine's
+`NativeRouteJob` (`src/engine/jobs.rs`).
+
+**Route results.** `RouteResult` (`src/search/state.rs`): the `states`, the
+`primitives` (ids), the grid `cells`, the `compressed_waypoints`, total
+length and cost, the requested and reached target, and `RouteSearchStats`
+(window attempts, full-grid fallback, expanded states, heap traffic,
+crossing candidate and reject counters, timings). On the Python side one
+`RoutedNetRecord` per net holds the route, its centerline in um, the
+correction and crossing metadata that realization and verification read.
+
+**Crossing events and verdicts.** A committed crossing is a `CrossingEvent`
+(`src/engine/crossing_reservation.rs`: the two net ids, the point, the two
+grid segments and headings, the reserved cells). Every realized intersection
+also gets a `CrossingVerdictRecord` with the `CrossingCandidate` (the two directions,
+the four straight runs, the point, the nearest other crossings), the
+`CrossingLegalityRule` (`half_size_cells`, `bend_runout_cells`) and the
+`CrossingVerdict`: `Legal`, `NotPerpendicular`, `MarginShort { side }`,
+`TooClose { other }`, `FootprintBlocked` or `MissingEvent`, spelled in
+reports as `legal`, `not_perpendicular`, `margin_short_{route_before,
+route_after,partner}`, `too_close_{same_route,registered}`,
+`footprint_blocked`, `missing_event`. `PyPhotonicRouter.crossing_verdicts()`
+reports them. The planning side's `CrossingEvent` (`crossings/crossing_plan.py`)
+is a different record: a planned pair of edges, its band (`source_depth`,
+`target_depth`: the two wall-column indices), level and order.
+
+**Meander plans.** A requirement's request vector (candidate bundles in
+order, one requested extra length per edge, the requiring edge as the split
+fallback) goes to `MeanderPlanner.plan_requests`; the answer names which
+candidate planned, or the split, or nothing, with the analytic comb
+geometry per edge (`src/meander/geometry.rs`: boxes, U-turn count, exact
+inserted length and footprint). The report side is `MeanderEdgeReport`
+(edge, requested, credited and physical inserted length, planned edges,
+status, reason) inside a `MeanderInsertionReport`.
+
+**Session options, settings and state.** A caller hands a session one
+`SessionOptions` (`routing/options.py`): five frozen groups by reader
+(`search`, `crossings`, `port_access`, `debug`, `realization`) and five
+values of the session itself; `route_match_and_realize` also takes a
+`MatchingOptions` and the benchmark's `CircuitMetadata`. The flow builds them
+in `flow_optical.build_optical_routing_stage_config` from its `FlowOptions`
+and from what the earlier stages decided (`OpticalStageInputs`: the
+negotiated crossing setup with the placement analysis, the net order, the
+obstacle configuration). `SessionSettings` (`routing/settings.py`,
+`from_options`) validates the options and holds the resolved,
+frozen inputs of the session. Phases 1 and 2 return frozen products
+(`routing/products.py`: `ObstacleContext`, `KernelSetup`), phase 3 stores
+three frozen step records, phase 4 one and phase 5 two. `SessionState`
+(`routing/state.py`, 13 fields) holds the layout, the kernel module, those
+eight records, and the three things that are still mutated after their
+phase: the crossing plan (phases 7 to 9 add the realized crossings), the
+search's log (`SearchLog`: bookkeeping, attempt records, counters, timing
+buckets; phase 5 starts it, phases 6 to 8 write to it) and the pipeline's
+timing buckets. Every field
+names its writing, mutating and reading phases (`w:`, `m:`, `r:`).
 
 
 ## 4. The search interface, and how to add an engine
 
-Every single-net search in the crate goes through one trait, declared in
-`src/search/mod.rs`:
+Every single-net search goes through one trait (`src/search/mod.rs`):
 
 ```rust
 pub trait NetSearch {
@@ -573,322 +491,604 @@ pub trait NetSearch {
 }
 ```
 
-* `SearchEnvironment { obstacle_map, primitives }` -- what the search runs
-  against. It switches on nothing: every request against the same environment
-  sees the same map and the same primitive set.
+* `SearchEnvironment { obstacle_map, primitives }`: what the search runs
+  against. Every request against the same environment sees the same map
+  and primitive set.
 * `SearchRequest { source, target, port_open_cells, dynamic_expansion,
-  crossing, config }` -- one net's question. The two optional members are the
-  request *shape*: `DynamicExpansion { radius_cells, clearance_exempt_cells }`
-  widens the clearance halo (used by repair to let a route brush past a net it
-  is about to rip up) and, being present, forgoes the JPS4 and simple-route
-  shortcuts; `CrossingSearch { config, reservation_open_cells }` asks for a
-  route that crosses named partner nets, with `Some(_)` selecting the
-  collision-crossing reservation anchor set and `None` reusing
-  `port_open_cells` for it.
-* `SearchOutcome { route, stats }` -- `route` is `None` on failure whatever the
-  cause (infeasible, timed out, budget exhausted), and `stats` carries the real
+  crossing, config }`: one net's question. The optional
+  `DynamicExpansion { radius_cells, clearance_exempt_cells }` widens the
+  clearance halo (repair uses it to let a route brush past a net it is
+  about to rip up); the optional `CrossingSearch { config,
+  reservation_open_cells }` asks for a route that may cross partner nets.
+* `SearchOutcome { route, stats }`: `route` is `None` on any failure
+  (infeasible, timed out, budget exhausted); `stats` carries the real
   counters on every path.
 
-Two implementations exist: `AStarSearch` (`src/search/astar/mod.rs`), the
-production engine, whose `search` is a straight call into one `run_search`
-body; and `GridDijkstraSearch` (`src/search/grid_dijkstra.rs`), the
-uniform-cost oracle. The router holds one of them as `search_engine: Box<dyn
-NetSearch + Send + Sync>` (`src/engine/mod.rs`), chosen once at construction by
-`search_engine_for(&RouterConfig)` from `RouterConfig::search.engine`
-(`src/config.rs`: `SEARCH_ENGINE_ASTAR = "astar"`,
-`SEARCH_ENGINE_GRID_DIJKSTRA = "grid-dijkstra"`).
+Two implementations exist. `AStarSearch` (`src/search/astar/`) is the
+production engine: `search` calls `run_search`, which sets up the routing
+window driver (`window.rs`: a source-target window, progressively larger,
+then the full grid) around the kernel loop `kernel::run`, generic over a
+`CrossingLegalityHook` (`NoCrossingHook` or `LiveCrossingHook`,
+`crossing_rules.rs`): seed, pop, goal test, candidate moves
+(`expansion.rs`), legality (`move_is_legal` returning a `MoveVerdict`),
+cost (`cost.rs`: length, bend, history, long-straight and proactive
+congestion terms), heuristic (`heuristic.rs`: plain, diagonal and
+heading-aware estimates), push-or-improve on dense per-search storage
+(`dense.rs`). `GridDijkstraSearch` (`src/search/grid_dijkstra.rs`) is the
+uniform-cost oracle: f = g, full grid, no window, no crossing hook, built
+from the kernel's own building blocks; it refuses a crossing request with
+the `unsupported_request` stat.
 
-**To add an engine.** (1) Write it as its own module under `src/search/`,
-implementing `NetSearch`; reuse the kernel's building blocks
-(`build_search_grid`, `candidate_moves`, `move_is_legal`,
-`push_or_improve_dense`, `goal_reached`) rather than re-deriving them, as
+The router holds one engine as `search_engine: Box<dyn NetSearch + Send +
+Sync>` (`src/engine/mod.rs`), chosen once at construction by
+`search_engine_for(&RouterConfig)` from `RouterConfig::search.engine`
+(`SEARCH_ENGINE_ASTAR = "astar"`, `SEARCH_ENGINE_GRID_DIJKSTRA =
+"grid-dijkstra"`; overlay variable `PHOTONIC_ROUTER_SEARCH_ENGINE`).
+
+**To add an engine.** (1) Write it as a module under `src/search/`
+implementing `NetSearch`; reuse the kernel's building blocks (grid setup,
+`candidate_moves`, `move_is_legal`, push-or-improve, goal test) as
 `grid_dijkstra.rs` does. (2) Decide what it does with a request shape it does
-not support and report it in the stats instead of failing silently
-(`unsupported_request`). (3) Add a name constant in `src/config.rs` and a branch
-in `search_engine_for` (`src/engine/mod.rs`). (4) Accept the name in
-`PyRouterConfig::new` (`src/bindings/types.rs`), which is what rejects unknown
-values, and in `SearchOverrides.engine` (`python/photonic_router/config.py`),
-whose overlay name is `PHOTONIC_ROUTER_SEARCH_ENGINE`
-(`python/photonic_router/env_overlay.py`). (5) Test it against the interface,
-not against A*'s internals: the Dijkstra engine's tests (cost equal to A* on
-the plain fixtures, crossing request refused, the negotiated loop runs on it,
-`benes_4x4_flat` routes end to end under contribution 2) are the pattern.
+not support and report it in the stats (`unsupported_request`) instead of
+failing silently. (3) Add a name constant in `src/config.rs` and a branch in
+`search_engine_for`. (4) Accept the name in `PyRouterConfig::new`
+(`crates/router-py/src/types.rs`), which rejects unknown values, and in
+`SearchOverrides.engine` (`python/photonic_router/config.py`). (5) Test it
+against the interface, not against A*'s internals: the Dijkstra tests (cost
+equal to A* on the plain fixtures, crossing request refused, the negotiated
+loop runs on it, `tests/e2e/test_search_engine.py` routes a benchmark end to
+end) are the pattern.
 
 
 ## 5. The negotiation loop, its policies, and how to add a policy
 
-`run_negotiated_batch` in `src/engine/negotiation/loop_.rs` is the loop every
-paper row runs. Read as a sentence: route the nets in the order given; when one
-fails, ask the probe who is blocking it; try the two crossing-accepting
-repairs; rip up what the rip-up policy names and search once more; requeue
-whoever did not resolve, and iterate until every net is routed or `max_rounds`
-is exhausted. Around it: history and congestion are cleared at entry, a braid
-pass follows every committed route, a round with no progress twice in a row
-resets the epoch (`RESET_AFTER_ROUNDS_WITHOUT_PROGRESS = 2`), and a probe that
-finds no path at all aborts the batch naming the failed net.
+`Router::run_negotiated_batch(jobs, params)` (`src/engine/negotiation/loop_.rs`)
+is the loop every paper row runs, and the repository's only batch routing
+entry point. Read as a sentence: route the nets in the order given; when one
+fails, ask the probe who is blocking it; rip up what the local rip-up rule
+names and search once more (guided by the probe's legal crossing partners
+when it reported both legal and illegal ones); requeue whoever did not
+resolve, rip up at round end what the probes blamed for the nets still
+failing, and iterate until every net routes or `max_rounds` is exhausted.
 
-The rules are values, one module each, chosen before the first round:
+The code has the same shape. `run_negotiated_batch` is the rounds;
+`route_net_this_round` is one net's turn and returns `Routed`, `Failed` or
+`ProbeAborted`; `global_ripup_round` is the round end (LiDAR's
+`ripupfailedNets`). Around it:
 
-| policy | trait and implementations | what it decides |
+* the batch starts by clearing history and congestion
+  (`begin_negotiated_batch`);
+* a net that has not failed yet gets one retry at the larger first-retry
+  budget before the probe runs, except in the last round;
+* the probe is diagnostic only; a probe that finds no path at all aborts the
+  batch naming the failed net (the loop's only early exit);
+* a braid pass (`braid.rs`, the local swap of two crossing routes) follows
+  every committed route;
+* two epoch resets, both as in the paper's runs: the global rip-up clears
+  the history map and the once-per-epoch set exactly once per batch, on its
+  second call; and after `RESET_AFTER_ROUNDS_WITHOUT_PROGRESS = 2` rounds
+  without a committed route the loop clears the history and the failure
+  counts;
+* a batch that does not converge is returned with whatever routed and a
+  `failed_net_id` / `failed_error` (the soft failure).
+
+The rules are values, one module each, chosen once in `batch_context`
+before the first round:
+
+| policy | types (`src/engine/negotiation/`) | what it decides |
 | --- | --- | --- |
-| Budget | `BudgetSchedule`, `LadderBudgets` (`negotiation/budget.rs`) | the expansion budget of one attempt, given its `AttemptKind` (`First`, `FirstRetry`, `PostRipUp`, `ProbeGuided`, `DirectCrossing`, `Braid`), the net's failure count and the round; `None` means unbounded |
-| Crossing-free | `CrossingFreePolicy`, `PlannedPairsOnly`, `Never` (`negotiation/crossing_free.rs`) | whether this net's searches this round run crossing-free (contribution 1's rule for nets the plan gives no crossing; `Never` without guidance) |
-| Rip-up | `RipUpPolicy`, `LidarStyleRipUp`, `NoRipUp` (`negotiation/ripup.rs`) | which committed nets a blocked net displaces -- and it does the ripping, because rip-up mutates the obstacle map and `batch.final_routes`; it returns the ids it ripped, in the order it found them. `NoRipUp` rips nothing: the binding's `no_ripup=True` with `max_rounds = 1` is the no-repair mode (`RipupRerouteConfig(enabled=False)`) |
-| Queue | `NetQueue` (`negotiation/queue.rs`) | the work order plus the three tables the other rules read: failure counts, the nets already ripped this epoch, and each net's most recent probe blockers |
+| Budget | `BudgetSchedule`, `LadderBudgets` (`budget.rs`) | the expansion budget of one attempt from its `AttemptKind` (`First`, `FirstRetry`, `PostRipUp`), the net's failure count and the round (`NegotiationConfig.budget_first`, `budget_first_retry`, `budget_retry`); the braid passes use the constant `NEGOTIATED_BUDGET_BRAID` (`src/engine/jobs.rs`) |
+| Crossing-free | `CrossingFreePolicy`, `PlannedPairsOnly`, `Never` (`crossing_free.rs`) | whether this net's searches run crossing-free this round (contribution 1: nets the plan gives no crossing; `Never` without guidance) |
+| Rip-up | `ripup_illegal_crossing_partners` (`ripup.rs`), behind `if no_ripup` in the loop | which committed nets a blocked net displaces; it does the ripping and returns the ids. `no_ripup` with `max_rounds = 1` is the no-repair mode (`RipupRerouteConfig(enabled=False)`) |
+| Queue | `NetQueue` (`queue.rs`) | the work order plus the tables the other rules read: failure counts, the nets already ripped this epoch, each net's most recent probe blockers |
 
-`negotiation/attempt.rs` turns one attempt into its `native_negotiated_search`
-trace line; `negotiation/probe.rs` answers "who blocks this net";
-`negotiation/braid.rs` swaps two crossing routes locally.
+`attempt.rs` builds each attempt's `SearchCall` from the batch's
+`SearchArgs` (radii and flags, plus the two weights chosen per net: the
+history weight once a net has failed, the long-straight override for the
+exempt fan-out nets) and writes its `native_negotiated_search` trace line;
+`probe.rs` answers "who blocks this net"; `trace.rs` holds the other
+`PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` lines.
+
+The loop accepts any legal path, however long, and never revisits a routed
+net unless a later net rips it up. Two opt-in measures outside the loop
+address the detours that leaves: `--net-order span` (nearest ports first
+across the depth layers) and the detour pass (2.10). Both leave the defaults
+unchanged.
 
 **To add a policy.** (1) Declare the decision as a trait in its own module
 under `src/engine/negotiation/`, with today's behaviour as the first
-implementation, and keep the trait's method signature to what the decision
-needs. (2) Construct it once in `run_negotiated_batch`, before the round loop,
-next to `budgets`, `crossing_free_policy` and `ripup_policy`; the loop body
-must ask the policy, never re-derive the decision. (3) If a configuration field
-selects it, add the field to `NegotiationConfig` on both sides (`src/config.rs`
-and `python/photonic_router/config.py`) and an `ENV_OVERLAY` entry
-(`python/photonic_router/env_overlay.py`); `docs/CONFIGURATION.md` then picks it
-up on the next regeneration. (4) Test the policy directly (the trace text per
-`AttemptKind` in `negotiation/attempt.rs`'s tests) and the loop through
-`run_negotiated_batch`, which needs no Python.
+implementation and a method signature limited to what the decision needs.
+(2) Construct it once in `batch_context`; the loop body asks the policy and
+never re-derives the decision. A decision with two outcomes and no state is
+an `if` on a `NegotiationParams` field, not a trait (the rip-up switch is the
+example). (3) If a configuration field selects it, add the field to
+`NegotiationConfig` on both sides (`src/config.rs`,
+`python/photonic_router/config.py`), to `RouterConfig.to_rust` and
+`PyRouterConfig`, and an `ENV_OVERLAY` entry
+(`python/photonic_router/env_overlay.py`); regenerate
+`docs/CONFIGURATION.md` and the stub (section 8). (4) Test the policy
+directly and the loop through `run_negotiated_batch`, which needs no Python
+(`cargo test -p router-core`).
 
 
-## 6. Configuration objects and precedence
-
-Five objects, each with one job:
+## 6. The configuration surface
 
 | object | file | what it carries |
 | --- | --- | --- |
-| `RouterConfig` (Rust) | `src/config.rs` | the kernel's own parameters: `negotiation`, `search`, `crossing`, `diagnostics`. Plain data with today's defaults; no algorithm in `src/` reads the environment |
-| `RouterConfig` (Python) | `python/photonic_router/config.py` | the frozen mirror of the above, field for field and default for default; `to_rust` builds the flat-keyword `rust_backend.RouterConfig` |
-| `RoutingConfig` | `python/photonic_router/config.py` | the whole Python-side tree: `router` plus `crossing_plan`, `crossing_grid`, `fanout`, `engine`, `search`, `diagnostics` and `write_gds_on_photonic_verification_failure` |
-| `FlowOptions` | `python/photonic_router/flow_options.py` | the flow-level choices in eleven groups, one per consuming stage (`loading`, `layout`, `obstacles`, `preplaced_grids`, `optical`, `verification`, `path_length`, `electrical`, `debug`, `output`, `stats`) |
-| `SessionSettings` / `SessionState` | `translation/routing/settings.py`, `state.py` | one routing session's frozen inputs, and everything it computes |
+| `RouterConfig` (Rust) | `src/config.rs` | the kernel's parameters in four groups: `negotiation` (`NegotiationConfig`), `search` (`SearchOverrides`), `crossing` (`CrossingEngineConfig`), `diagnostics` (`KernelDiagnostics`); plain data, no algorithm reads the environment |
+| `RouterConfig` (Python) | `python/photonic_router/config.py` | the frozen mirror, field for field and default for default; `to_rust` builds the binding's flat-keyword `RouterConfig` |
+| `RoutingConfig` | `python/photonic_router/config.py` | the Python-side tree: `router`, `crossing_plan`, `crossing_grid`, `fanout`, `search` (`SearchTuning`), `diagnostics` (`FlowDiagnostics`) and `write_gds_on_photonic_verification_failure` |
+| `FlowOptions` | `python/photonic_router/flow_options.py` | the flow-level choices in eleven frozen groups, one per consuming stage: `loading`, `layout`, `obstacles`, `preplaced_grids`, `optical`, `verification`, `path_length`, `electrical`, `debug`, `output`, `stats` |
+| `ElectricalRoutingConfig` | `python/photonic_router/electrical/types.py` | the electrical pipeline's parameters, inside `FlowOptions.electrical` |
+| `SessionOptions`, `MatchingOptions`, `CircuitMetadata` | `python/photonic_router/routing/options.py` | what a caller chooses for one routing session, in frozen groups by reader; the arguments of `route_nets_rust` and `route_match_and_realize` |
+| `SessionSettings` | `python/photonic_router/routing/settings.py` | one routing session's validated, resolved inputs, built from its `SessionOptions` |
 
-Precedence, lowest to highest, as `photonic_router/config_loading.py::build_config`
-and `photonic_router/cli.py::main` apply it:
+Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
 
-1. **Defaults** -- the dataclass defaults in `config.py` and `flow_options.py`.
-2. **The benchmark's stable block** -- `STABLE_ROUTING_ENV` (and its stable
-   flags) from the benchmark module, read by `cli.py::_benchmark_stable_defaults`
-   and passed to `build_config` as `stable_env`.
-3. **The process environment** -- `PHOTONIC_ROUTER_*`, applied through the one
-   overlay table `ENV_OVERLAY` in `python/photonic_router/env_overlay.py`. It
-   wins over the stable block, exactly as `os.environ.setdefault` did before
-   Milestone 1. A variable absent from the environment is never applied, so
-   "unset" keeps the dataclass default rather than parsing an empty value.
-4. **The command line** -- the parsed arguments, turned into `FlowOptions` by
-   `cli.py::_flow_options`. `--configuration`'s flags are inserted *before* the
-   user's own flags, so an explicit flag always wins (section 7).
+1. the dataclass defaults (`config.py`, `flow_options.py`, the `SCRIPT_*`
+   constants of `flow_config.py` that the parser uses as defaults);
+2. the benchmark's file `benchmarks/<name>.toml`: its `[flags]` table
+   (flag names without `--`, in file order) is prepended to the command
+   line, its `[config]` table (`PHOTONIC_ROUTER_*` names without the prefix,
+   string values) is applied through the overlay; under
+   `--preplaced-crossing-grids true` the `--crossings` / `--crossing-mode`
+   flags of the file are dropped (`stable_flags_for_configuration`);
+3. the process environment, `PHOTONIC_ROUTER_*`, through the same overlay
+   table `ENV_OVERLAY` (`env_overlay.py`, the only module that parses those
+   strings); it wins over the benchmark's `[config]`; an absent variable is
+   never applied;
+4. the command line: `--configuration`'s flags are inserted after the
+   benchmark's flags and before the user's own, so an explicit flag wins.
 
-`docs/CONFIGURATION.md` lists every field of `RoutingConfig` and `FlowOptions`
-with its type, default, overlay variable and command-line flag; it is generated
-by `scripts/generate_config_reference.py` and asserted by
-`tests/test_config_reference.py`, so it cannot drift from the code.
+The three paper configurations are pinned in `cli.py`'s
+`_CONFIGURATION_FLAGS` (`baseline` = `--crossing-mode lidar-pure`,
+`contribution1` = `--crossing-mode lidar-guided`, `contribution2` =
+`--preplaced-crossing-grids true --verbose-routes`), exactly the flags
+`scripts/results/reproduce_paper.sh` passes; changing one changes what the
+paper's numbers mean. Exactly one runs at a time. The crossing modes are
+`CROSSING_MODES = ("lidar-pure", "lidar-guided")`
+(`crossings/crossing_modes.py`); contribution 2 is a flow flag, not a mode.
+
+[`docs/CONFIGURATION.md`](CONFIGURATION.md) lists every field of
+`RoutingConfig`, `FlowOptions` and `ElectricalRoutingConfig` with its type,
+default, overlay variable and flag. It is generated by
+`scripts/generate_config_reference.py` from the dataclasses, the overlay
+table and the parser, and `tests/test_config_reference.py` fails when the
+checked-in file differs from a fresh generation.
 
 
-## 7. The three paper configurations
+## 7. Code layout: the Rust crates and the Python package
 
-Exactly one of the three runs at a time (repository rule; the flags are pinned
-in `python/photonic_router/cli.py`'s `_CONFIGURATION_FLAGS`, which says in a
-comment that changing one changes what the paper's numbers mean):
+### 7.1 The Cargo workspace
 
-| `--configuration` | expands to | what it does |
+The root `Cargo.toml` is the workspace: members `crates/router-core` and
+`crates/router-py`, shared package fields and dependency versions
+(`pyo3 0.22` with `abi3-py38`, `rustc-hash 2`), and two workspace-wide clippy
+allows (`too_many_arguments`, `type_complexity`) that name the debt they
+stand for. `rust-toolchain.toml` selects `stable`.
+
+### 7.2 `crates/router-core` (about 50,000 lines, tests included)
+
+Pure Rust, depends on `rustc-hash` only, so `cargo test -p router-core` runs
+without a Python interpreter. `src/lib.rs` declares the modules and
+re-exports the public names; it contains no logic.
+
+| module | lines | responsibility |
+| --- | ---: | --- |
+| `config.rs` | 360 | `RouterConfig` and its four groups, `GridSpec`, the search-engine names |
+| `error.rs` | 30 | `RouterError` (`Config`, a Python `ValueError` at the binding) |
+| `obstacle_map.rs` | 2,100 | the routing database (section 3); `tests/obstacle_map_tests.rs` (180) is its integration test |
+| `static_obstacle_builder.rs` | 1,740 | grid spec, rasterization, clearance inflation, port openings, `StaticCellSet` |
+| `primitives.rs` | 390 | headings, primitives, the primitive library |
+| `crossings.rs` | 200 | `CrossingConfig`, `CrossingContext`, `CrossingPair`: crossing settings and expected pairs, independent of the A* hot path |
+| `geometry_realization.rs` | 5,460 | route to centerline to polygon, waypoint compression, endpoint snapping |
+| `search/mod.rs` | 130 | the `NetSearch` interface (section 4) |
+| `search/state.rs`, `geometry.rs` | 250, 270 | `State`, `RouteResult`, `RouteSearchStats`; grid-polyline geometry |
+| `search/grid_dijkstra.rs` | 450 | the uniform-cost oracle engine |
+| `search/astar/` | 15,000 + 3,100 tests | the A* engine: `mod.rs` (940, `AStarSearch`, `run_search`), `kernel.rs` (1,470), `expansion.rs` (2,440), `crossing_rules.rs` (2,240, plus `crossing_rules/tests.rs`), `simple_route.rs` (3,340), `dense.rs` (1,560), `window.rs` (660), `cost.rs` (550), `heuristic.rs` (440), `config.rs` (390, `AStarConfig`, `AStarParams`), `diagnostics.rs` (830, trace printers over `&mut dyn Write`), `svg.rs` (120) |
+| `engine/mod.rs` | 300 | `Router`: the obstacle map, primitive library, crossing context, committed routes, history bookkeeping, `RouterConfig`, the search engine, the generation counters the meander planner syncs on |
+| `engine/api.rs` | 210 | the plain-data operations the binding forwards to (static cells and rectangles, port openings, net cells, raw views, rip-up) |
+| `engine/jobs.rs`, `cells.rs`, `commit.rs` | 320, 640, 470 | job and batch types; footprint and port cell arithmetic; committing a route |
+| `engine/search_call.rs`, `search_calls.rs` | 260, 1,870 | the `SearchCall` value and the one `route_and_commit` body |
+| `engine/crossing_reservation.rs` | 3,130 | crossing events, reservations, partner sets, realized-crossing validation, verdict records |
+| `engine/crossing_geometry.rs` | 1,250 | segment geometry and the crossing-legality predicate |
+| `engine/endpoint_correction.rs` | 1,060 | the checked grid-to-port correction pass |
+| `engine/diagnostics.rs` | 250 | trace records and batch timers |
+| `engine/negotiation/` | 4,120 | the loop (`loop_.rs`, 1,200 with its tests) and its rules: `budget.rs`, `crossing_free.rs`, `ripup.rs`, `queue.rs`, `attempt.rs`, `probe.rs`, `braid.rs` (930), `trace.rs` |
+| `meander/` | 4,880 | `geometry.rs` (990, analytic comb), `search.rs` (1,640, obstacle-aware placement and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision); `mod.rs` re-exports |
+
+Test fixtures live in `search/test_support.rs` and `engine/test_support.rs`
+(`#[cfg(test)]`); production code does not use them.
+
+### 7.3 `crates/router-py` (about 4,600 lines)
+
+The PyO3 surface, built by maturin into `photonic_router._rust`
+(`pyproject.toml`: `manifest-path = "crates/router-py/Cargo.toml"`,
+`module-name = "photonic_router._rust"`, `python-source = "python"`).
+
+| module | lines | responsibility |
+| --- | ---: | --- |
+| `lib.rs` | 1,150 | `PyPhotonicRouter { inner: Router }` and its `#[pymethods]` (about forty methods), the `#[pymodule]`, `py_err` (`RouterError` to Python) |
+| `types.rs` | 940 | the `#[pyclass]` configuration, job and result types (`RouterConfig`, `AStarConfig`, `GridSpec`, `State`, `RouteJob`, `RouteResult`, ...) and their conversion into the core's structs |
+| `convert.rs` | 590 | conversions in both directions (route results, timing dictionaries, `native_jobs_from_py`) |
+| `meander_py.rs` | 1,490 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`, static `realize`) and `auto_meander_search_config_rs` |
+| `static_obstacle.rs` | 200 | `build_static_obstacle_map_rs`, `PyStaticCellSet` |
+| `tests.rs` | 240 | binding tests that read a Python result (need `PYO3_PYTHON`) |
+
+The rule: bindings convert and delegate, they do not decide. The planner
+holds a router's path-length-matching state and syncs on the router's
+`obstacle_generation` (bumped wherever the obstacle map changes) and
+`static_reset_generation` counters, so a commit after registration drops its
+occupancy prefix and a static reset drops the registration.
+`python/photonic_router/_rust.pyi` (760 lines) is the generated type stub.
+
+### 7.4 The Python package `python/photonic_router/` (about 48,300 lines)
+
+Top-level modules (25 files, 7,550 lines):
+
+| module | lines | responsibility |
+| --- | ---: | --- |
+| `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
+| `flow.py` | 800 | `route_benchmark`, `route_schematic` (the stage outline) |
+| `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
+| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
+| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
+| `config.py`, `config_loading.py`, `env_overlay.py` | 400, 40, 840 | the configuration trees, their precedence, the overlay table |
+| `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
+| `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
+| `placement_analysis.py` | 80 | the placement analysis stage: `analyze_placement` -> `PlacementAnalysis` (region graph, crossing demand), section 2.3 |
+| `port_roles.py`, `benchmark_metadata.py` | 150, 220 | input-side ports; benchmark metadata (`NODE_TYPES`, `INTERNAL_DELAYS_UM`, `INPUT_PORTS_BY_COMPONENT`) |
+
+Sub-packages:
+
+| package | files, lines | responsibility |
 | --- | --- | --- |
-| `baseline` | `--crossing-mode lidar-pure` | crossings are discovered during search |
-| `contribution1` | `--crossing-mode lidar-guided` | a precomputed crossing plan guides costs and order |
-| `contribution2` | `--preplaced-crossing-grids true --verbose-routes` | crossing structures are placed before routing, the rest is routed crossing-free |
+| `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, contribution 2's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan, components and verification (`route_rust_crossing_*`, 560 for verification), `crossing_verification_report.py` |
+| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `route_rust_meanders.py` (1,910) |
+| `verify/` | 3, 2,140 | `photonic_verification.py` (1,310, the geometry verifier), `route_rust_endpoint_correction.py` (830) |
+| `records/` | 11, 3,820 | `route_rust_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_rust_records.py`, `route_rust_geometry.py`, `route_rust_realization.py`, `route_rust_obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `gds/` | 8, 2,600 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
+| `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 
-They are exactly the flags `scripts/results/reproduce_date2027.sh` passes for
-each row. So
+A stage module takes `(settings, state, <its input>)` and returns its
+product; it does not see the command line, the environment or a session
+object. Code outside `routing/` reaches the session through `routing/api.py`
+or the `photonic_router.routing` re-exports.
+
+### 7.5 Around the package
+
+| path | contents |
+| --- | --- |
+| `benchmarks/` | one module per benchmark (`build_schematic()`), `benchmarks/<name>.toml` defaults, shared builders (`benes.py`, `cascade.py`), `data/` (mesh YAML), `private/` (git-ignored) |
+| `scripts/` | `check.sh` (the one entry to every check), `hooks/pre-commit`, `lint.sh`, `test_baseline.sh`, `quality_ratchet.py`, `logic_check.py` (the logic harness on benchmarks), the generators (`generate_config_reference.py`, `generate_rust_stubs.py`), `benchmark_photonic.py`, `benchmark_electrical.py`, `profile_astar.py`, `extract_private_benchmark.py`, `make_mesh_slice_benchmark.py`, `crossing_benchmark_report.py`, `lidar_bridge/`, `path_investigation/` (an exploratory harness kept as written) |
+| `scripts/results/` | the oracles and the archive tooling (section 8) |
+| `tests/` | unit tests by module, `e2e/` (full runs, marker `e2e`), `electrical/` (one module per electrical stage), `fixtures/` (synthetic layouts, sessions, PLM fixtures), `baselines/` (pinned numbers) |
+| `docs/` | this document, the generated configuration reference, the reproduction documents and their pinned tables, `history/` (earlier states) |
+
+
+## 8. Build, tests and oracles; how to add a benchmark
+
+The commands, with the lint and commit conventions, are in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md). In short:
 
 ```bash
-.venv/bin/python -m photonic_router route benes_8x8_flat --configuration contribution2
-```
-
-is the paper's contribution 2 row of `benes_8x8_flat`. Overrides are ordinary
-flags after it: `--configuration contribution1 --crossing-mode lidar-pure` is
-contribution 1 with the crossing mode overridden
-(`cli.py::configuration_flags`).
-
-
-## 8. Build and test commands
-
-From the repository root, with `.venv` present. `rust-toolchain.toml` pins a
-Windows channel, so the Linux host overrides the toolchain, and `cargo test`
-additionally needs `PYO3_PYTHON`:
-
-```bash
-# Build the kernel into python/photonic_router/_rust.abi3.so
-RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu PYO3_PYTHON="$PWD/.venv/bin/python3" \
-  .venv/bin/maturin develop --release
-
-# Rust unit tests
-RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu PYO3_PYTHON="$PWD/.venv/bin/python" \
-  cargo test --release --lib
-cargo fmt            # before testing; cargo fmt --check in review
-
-# Python tests: the whole suite, and the fast part (markers in pyproject.toml)
-.venv/bin/python -m pytest -q tests
+.venv/bin/pip install -e ".[dev]" pytest        # first build
+.venv/bin/maturin develop --release             # after a change under crates/
+cargo test --release -p router-core             # the engine, no Python
+PYO3_PYTHON="$PWD/.venv/bin/python" cargo test --release -p router-py
 .venv/bin/python -m pytest -q -m "not e2e" tests
-
-# The electrical pipeline's own tests, one module per stage of stages.py
-.venv/bin/python -m pytest -q tests/electrical
-
-# Both suites against the pinned baseline (tests/baselines/test_baseline.txt)
-scripts/test_baseline.sh
-
-# The electrical benchmark suite: four deterministic cases against their
-# guardrails and the pinned baseline (docs/ARCHITECTURE.md section 2,
-# "Checking the electrical result")
-.venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline
-
-# The reproduction gate: the nine smallest paper cells, about two minutes
-scripts/results/gate_short.sh
-
-# The full 27-cell reproduction (about 2.5 h; RESULTS_ROOT is never results/)
-scripts/results/reproduce_date2027.sh
-.venv/bin/python scripts/results/compare_date2027.py results_date2027 \
-  <path>/EXPERIMENTS_TABLE_SOURCES.json
-# Byte-compare every verification report between two reproduction roots
-scripts/results/compare_verification_reports.sh <root_a> <root_b>
-
-# The configuration reference
-.venv/bin/python scripts/generate_config_reference.py            # regenerate
-.venv/bin/python scripts/generate_config_reference.py --check    # verify
+.venv/bin/python -m pytest -q tests             # with the end-to-end runs
+scripts/test_baseline.sh                        # both suites against tests/baselines/test_baseline.txt
+scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy
+scripts/check.sh --full                         # all of the above and the two gates, in one command
 ```
 
-`scripts/test_baseline.sh` passes only when the Rust suite has no failures, the
-Python failure list equals the pinned one (empty), neither pass count has
-dropped below the pin, and the not-e2e run is under 60 s.
-`scripts/results/gate_short.sh` prints nine `ok` rows and `all reproduced cells
-match`; it compares crossing count and GDS length exactly and requires zero
-verifier errors (`docs/date2027_table_sources.json`,
-`scripts/results/compare_date2027.py`). `docs/DATE2027_REPRODUCTION.md` records
-which commit last reproduced all 27 cells.
-`scripts/results/compare_verification_reports.sh` pairs the newest run of each
-cell in two roots and byte-compares their photonic and crossing verification
-reports; the reports carry no timing, so identical bytes mean identical
-verdicts and issue lists (the acceptance of the 2026-09-24 verifier plan, which
-took the verifier's share of the full run from 5,207 s to 140 s).
-`tests/electrical/` holds the electrical pipeline's own tests, one module per
-stage of `translation/electrical/stages.py` (Milestone 4 slice 5 of
-`.agent/execplans/2026-09-25-electrical-routing-quality-and-cleanup.md`),
-with fixtures in `tests/fixtures/` after the pattern the optical side already
-follows; it replaces the single `tests/test_electrical_routing.py`.
-`scripts/benchmark_electrical.py --suite --check --compare-baseline` is the
-electrical equivalent of `scripts/results/gate_short.sh`: it is not part of
-`scripts/test_baseline.sh` and has no paper-cell dependency, since no paper
-configuration routes electrically (section 7).
+### 8.1 The oracles
 
+Two pinned reproductions guard behaviour; a change that may move a routed
+result runs them.
 
-## 9. Removal candidates (Milestone 8)
+* **The paper gate**, `scripts/results/gate_short.sh` (about two minutes):
+  routes the nine smallest paper cells (Benes 4x4 and 8x8 flat, ADEPT 8x8;
+  baseline, contribution 1, contribution 2) through
+  `reproduce_paper.sh short` into a temporary root and compares them with
+  `compare_paper.py` against `docs/paper_table_sources.json`: crossing
+  count and GDS length exact (to 0.01 um), zero verifier errors. It prints
+  one `ok` row per cell and `all reproduced cells match`, and exits non-zero
+  otherwise. The full 27 cells are `reproduce_paper.sh` (about 2.5 h, into
+  `results_paper/`, never `results/`) followed by `compare_paper.py
+  results_paper docs/paper_table_sources.json`; `--with-bounds` adds
+  the placement lower bound (`docs/paper_crossing_bounds.json`) and the
+  excess per cell. [`docs/PAPER_REPRODUCTION.md`](PAPER_REPRODUCTION.md)
+  records the provenance and every full re-verification.
+* **The PLM gate**, `scripts/results/plm_gate.sh` (two to three minutes):
+  routes `heater_s_mod` and `cascade_8_compact` and compares GDS length,
+  meander length, group count, groups over tolerance, realized spreads, nets,
+  rc and verifier errors against `docs/plm_baseline.json` (`plm_table.py
+  --compare`), ending with `all PLM cells match`. The full thirteen cells are
+  `plm_baseline.sh`; see [`docs/PLM_REPRODUCTION.md`](PLM_REPRODUCTION.md).
 
-The repository owner decided every candidate on 2026-09-24 (all removals as
-recommended, under the constraint that the working benchmarks stay exact), and
-Milestone 8 carries them out one slice at a time. The label was the string
-`candidate for removal, see Milestone 8`; after Slice C
-`grep -rn "candidate for removal" src/ translation/ python/` is empty, so what
-is left below is the one item still named in the ExecPlan's Milestone 8 section.
+Beside them: `scripts/test_baseline.sh` (pass counts and the failure list of
+both suites, and the fast suite under 60 s),
+`scripts/benchmark_electrical.py --suite --check --compare-baseline` (the four
+heater cases against their guardrails and
+`tests/baselines/electrical_suite_metrics.json`; no paper configuration
+routes electrically), and `scripts/results/compare_verification_reports.sh
+<root_a> <root_b>` (byte-compares the verification reports of two roots;
+they carry no timing). Routing-loop times are printed as ratios and never
+compared: they depend on the machine.
 
-Already removed, Slice A, the legacy engine (2026-09-24): the legacy repair
-loop with its ~25-helper chain (the whole `src/engine/legacy_repair.rs`, 3,739
-lines) and its binding, the clean-probe commit, the orthogonal repair fallback
-(its config field `enable_orthogonal_repair_fallback` removed with it), the
-non-repair batch binding (the negotiated loop with `max_rounds = 1` and
-`NoRipUp` replaces it),
-the negotiated-displacement trio and `ripup_repair_set_victims`, the
-engine-selection fields and their two environment variables, and every helper
-those left unreachable. Two decisions came with the slice: the two
-mid-pipeline repair passes of `translation/routing/verify_repair.py` now call
-the negotiated loop (D8), and the probe-guided and direct-crossing budgets
-follow `NegotiationConfig` instead of the constants, whose values are those
-fields' defaults (D9).
+A change that moves a pinned number on purpose re-pins it in the same
+commit and says why in the message (CONTRIBUTING.md).
 
-Already removed, Slice B, the window and collision crossing modes (D2,
-2026-09-24): `expected_pairs_partner_set`, `crossing_allowed_partner_set` and
-`try_route_through_expected_crossing_partner` with every branch keyed on
-`allow_only_expected_pairs == true` or `use_collision_crossing_routing ==
-false`, the field `use_collision_crossing_routing` and its pymethod
-`set_collision_crossing_routing`, the two mode names (`CROSSING_MODES` is now
-`("lidar-pure", "lidar-guided")`, `is_collision_mode` folded into
-`is_lidar_mode`, the flow default became `lidar-pure`), the hard-constraint
-branch of `_build_crossing_plan_info` and the window-only Weighted-A*
-iteration cap. `CrossingConfig::allow_only_expected_pairs` stays: it is what
-`CrossingContext::allows_pair` reads, and Python passes `False` for both
-remaining modes.
+**The logic harness** (`python/photonic_router/logic_checks/`) sits between
+the lint stage, which checks form, and the gates, which check end numbers:
+after a stage it tests the stage's product against statements that have to
+hold for the next stage to mean anything. A finding is an *error* (the
+product contradicts itself) or a *note* (legal, but a later stage has to
+handle it). One module per stage, its statements listed in the module
+docstring:
 
-Already removed, Slice C, the small leftovers (2026-09-24): the five Python
-helpers no stage reached (`record_elapsed` in `translation/routing/timing.py`
-and `_append_grid_step`, `_fanout_stub_centerline_um`,
-`_append_circular_stub_bend`, `_cross2` in `translation/routing/route_jobs.py`),
-the 22-line demo wrapper module of `python/photonic_router/`, the two
-`RipupRerouteConfig` budgets the deleted repair chain owned with their two
-command-line flags and the two unused `routing_flow_config.py` constants
-behind them, the dead negotiated-engine environment field `run.txt` recorded
-(`scripts/results/run_and_archive.sh`), and the unused crossing-mode keyword
-of `_effective_crossing_search_loss`. Two things came
-with the slice: D7's doc comment now describes the code (the epoch reset fires
-once per batch, when the global rip-up counter reaches 2 -- the behaviour the
-paper's runs used -- pinned by a new
-`third_global_ripup_does_not_clear_history_again` test), and the Weighted-A*
-iteration cap Slice B removed with the window mode is back in
-`translation/routing/router_setup.py`, its condition folded to
-`not settings.enable_crossings`.
+* `reading.py`, the schematic and the placed layout: every instance placed,
+  every link end a port that exists, on its instance, axis-aligned, optical,
+  matching its partner in width and layer; noted are overlapping instance
+  boxes, links within one instance and ports recessed from the face they
+  point at.
+* `crossing_plan.py`, the crossing demand of the placement analysis: every
+  link is confined to one band or listed as outside the band model; a
+  confined net has an end on each wall of its band and the wall orders run
+  top to bottom; the invariant pairs are the inversions between the two
+  wall orders, recounted pair by pair; the events are those pairs, each
+  once, and as swaps of neighbours they sort the left order into the right
+  one. And what phase 4 takes of it: in `lidar-pure` mode the plan info
+  holds nothing of a plan; in `lidar-guided` mode the pairs handed to the
+  router are the invariant pairs, as net ids of the jobs.
+* `obstacle_map.py`, phase 1's map: the grid holds the die and the die the
+  design; every blocked cell, opened cell and rectangle is on the grid;
+  every cell under an obstacle's bounding box is blocked (the blocked area
+  is `blocked_cells` and the `blocked_static_rects` together); the keep-out
+  band stays outside the routable box; the cell in front of every linked
+  port is free or opened; `build_stats` counts what the map holds.
+* `route_jobs.py`, the jobs and openings after phase 5: the jobs are
+  exactly the links, with net ids 1..n and an order that holds each once;
+  both grid states of every job are on the grid, on a cell that is free or
+  opened for the net, and head the way the port points (the target the
+  opposite way); and the target is reachable from the source through cells
+  that are free or opened for the net, static cells alone (free areas are
+  labelled once with `scipy.ndimage`, every net then walks over its opened
+  cells and the areas they touch).
+* `routing.py`, the routes after phase 6: the routed nets are the jobs;
+  every route starts and ends in the cell and heading of its job's two
+  states; its segments are chained, a straight one as long as the distance
+  of its two cells and a bend not shorter; the route's length is the sum
+  of its segments and the recorded length; its cells are a path of
+  neighbour steps through cells that are free or opened for the net; two
+  nets' cell paths meet exactly where the kernel recorded a crossing of
+  the two, and every recorded crossing is legal.
+* `records.py`, the records after phase 7: the records are the links; no
+  endpoint correction failed; every corrected centerline runs from the
+  centre of its source port to the centre of its target port (to 1 nm),
+  without a repeated point, leaving and arriving along the ports'
+  directions; the recorded length is the centerline's and the base length
+  the kernel route's.
+* `realized.py`, phase 8's product and the polygons of the routed layout:
+  no realized crossing is left illegal; every polygon on the route layer
+  is simple and belongs to a net, every net has polygons, one more than it
+  has crossing components; a net's port centres lie in its polygons; its
+  centerline lies in its polygons and the footprints of its crossing
+  components; the polygons' length (area over width) is the centerline's,
+  or for a net with a meander the recorded length plus the extra length
+  its plan asked for; polygons of two nets do not overlap.
+* `matching.py`, what path-length matching hands on once the meanders are
+  planned (only a run that matches lengths reports the stage `matched`):
+  the nets of the graph along the light are the records; no plan makes a
+  net shorter, and a plan's extra length is what the meander report
+  booked; the arrivals over the nets into one node, recomputed from the
+  records' final lengths and the lengths inside the instances, are equal
+  to 1 nm unless the benchmark declared the group unmatched, and so are
+  the arrivals at the outputs when they are matched. At `realized` the
+  same two statements are made on the layout itself, with each net's
+  length measured as polygon area over route width (to 0.5 um; a net
+  follows its record to a few hundredths). The orientation of the nets
+  along the light is taken from the analysis and not checked.
+* `electrical.py`, the result of the flow's electrical step: every heater has one terminal on the common bus and
+  the other wired to a pad of its own, by exactly one wire; no pad slot
+  holds two nets; a wire is a path of neighbouring grid cells that ends on
+  its pad, and two wires share no cell. An error of the electrical
+  router's own verification is a finding as well.
 
-Still open:
+The stages are read from a real run: `routing/stage_observer.py` is the
+seam (`observe_stages(observer)`; the flow and the session call `notify`
+after a stage, and an observer can end the run with `StopAfterStage`).
+`logic_checks/stages.py` says which checks read which stage
+(`stage_findings`) and has the two readers' common part:
 
-Nothing. The list is empty since Slice D (2026-09-24) deleted the four toy
-benchmark modules (`TOY`, `mmi_heater`, `mmi_heater_8x4`,
-`mmi_heater_8x4_ripup_reroute`) together with the unused `generate_toy.py`:
-`scripts/benchmark_electrical.py` now runs its three cases on the real
-heater-only benchmarks `heater_single`, `heater_lanes_20` and
-`heater_lanes_ripup`, built from the synthetic fixtures of Milestone 6. The
-electrical guardrail finding those cases exposed (seven guardrails red on every
-case since the 2026-06 changes to `translation/electrical`, owner decision
-pending) is item 3 of `.agent/REPOSITORY_STATE.md`'s Current Findings.
+* `--verify-stages` (`verify_stages()` around `route_schematic`) checks
+  every stage of a normal run as it is handed on, prints one line per
+  stage and ends the run with `StageVerificationError` at the first stage
+  with an error. Off by default; a run without it pays one lookup per
+  stage.
+* `scripts/logic_check.py` runs the flow with the benchmark's stable
+  defaults once per router configuration (`--configuration baseline`, the
+  standard router; `contribution1`, crossings planned ahead and the search
+  guided; `contribution2`, pre-placed crossing structures) and collects
+  the findings: until every stage has run (stage `done`: the flow's own
+  final check of the routed layout has passed, a layout it refuses is the
+  error `flow.run_failed`, and the heaters are wired where the benchmark
+  asks for it), or, from 16 x 16 on where
+  the search takes over a minute, up to the hand-off (`last_stage`;
+  `--route-wide` routes those too, on request and outside the pin;
+  `--paper` routes the 27 cells of the paper's results table, the designs
+  the router has to route, each with the configurations it has there, so
+  the 128 x 128 designs only with contribution 2; `--plm` routes the 13
+  path-length-matching benchmarks with the standard router, the
+  configuration they are made for; together `REQUIRED_CELLS`). A run
+  the flow ends with an exception is a finding: the error
+  `routing.net_not_routed` when the kernel gives up on a net, the error
+  `flow.run_failed` for anything else. A run of contribution 2 on a design
+  that is not band-layered is routed with the standard router and gets the
+  note `fallback.flow.standard_router`.
 
-Each removal is one slice and one commit with the short gate after it, so any
-single one can be reverted; the full 27-cell reproduction runs at the end.
+`scripts/logic_check.py <benchmark>|--all [--configuration NAME] [--list N]`
+prints the findings; `tests/baselines/logic_findings.json` pins their
+counts per public benchmark and configuration and
+`tests/logic/test_logic_findings.py` compares, as part of the test baseline
+(the 64 x 64 and 128 x 128 designs without the session stages, unless
+`LOGIC_CHECK_LARGE=1`: their session stages take over a minute each;
+`--all --update` always runs everything, about thirteen minutes with
+`--jobs 6`); the errors a run may have are named there, per benchmark and
+configuration (`KNOWN_ERRORS`), until they are fixed. A new stage is a new module, a
+`notify` in the session if the product is not reported yet, its checks in
+the script, unit tests that each statement finds what it names, and a
+re-pin.
 
+### 8.2 How to add a benchmark
 
-## 10. Shared state between stages
+1. Write `benchmarks/<name>.py` with `build_schematic() -> Schematic`
+   (gdsfactory's `Schematic`: instances, placements, nets). Reuse a builder
+   where one exists (`benes.py`, `cascade.py`); `heater_single.py` is a small
+   example. Optional module attributes the analyses read:
+   `INPUT_PORTS_BY_COMPONENT` (input-side ports of custom cells, for PLM),
+   `NODE_TYPES` and `INTERNAL_DELAYS_UM` (benchmark metadata).
+2. If it needs non-default flags or overlay settings, add
+   `benchmarks/<name>.toml` with a `[flags]` table (flag names without `--`;
+   booleans as `true`/`false`) and a `[config]` table (`PHOTONIC_ROUTER_*`
+   names without the prefix, string values). A comment block at the top
+   says why. `tests/test_benchmark_defaults.py` loads every TOML through the
+   CLI helper.
+3. Run it: `.venv/bin/python -m photonic_router route <name>` and read the
+   SUMMARY line (`verifier_errors=0`).
+4. If it is to be pinned, add it to `scripts/results/plm_baseline.sh` (PLM)
+   or a results script, and re-pin the table in the same commit.
 
-`SessionState` (`translation/routing/state.py`) is one mutable record the nine
-phases share, grouped by the phase that *first* writes each field, with the
-writing (`w:`), mutating (`m:`) and reading (`r:`) phases named per field.
-Nineteen fields are written by more than one phase and carry a `# shared
-writer` marker. That is real coupling between phases, not an accident of the
-old attribute soup, and it is the concrete list Milestone 8 negotiates; a
-later plan may split the state phase by phase. The phase numbers are the nine
-`run()` steps of section 3, with `0` for the session constructor.
+A benchmark built from a foundry GDS goes through
+`scripts/extract_private_benchmark.py <name>` into the git-ignored
+`benchmarks/private/` and runs as `route private.<name>`; nothing in the
+repository names a foundry cell.
 
-| field | writer phases | also read by |
+### 8.3 Generated files
+
+| file | generator | checked by |
 | --- | --- | --- |
-| `route_nets_timings_s` | 0, mutated by 6 | 1, 6, 9 |
-| `route_svgs` | 1, mutated by 6 | 6, 9 |
-| `raw_static_cells_by_y` | 2, 4 (built on demand) | 4 |
-| `raw_static_rect_ranges_by_y` | 2, 4 (built on demand) | 4 |
-| `heater_opening_rect_ranges_by_y` | 2, 4 (built on demand) | 4 |
-| `static_blocked_cells_before_port_reservations` | 2, 5 (mutated by 5) | 5, 6 |
-| `port_access_cells_by_spec` | 3, mutated by 4 | 4, 5 |
-| `port_access_candidate_cells_by_spec` | 3, mutated by 4 | 4, 5 |
-| `port_access_rule_by_spec` | 3, mutated by 4 | 4, 6 |
-| `port_runway_cells_by_spec` | 3, mutated by 4 | 4, 5, 6 |
-| `crossing_plan_info` | 4, mutated by 4, 7, 8, 9 | 4, 5, 7, 8, 9 |
-| `route_bookkeeping` | 5 (its phase-7 writes go through its own attributes) | 6, 7, 8 |
-| `route_timing_buckets` | 5, mutated by 6 | 6, 7, 9 |
-| `route_attempt_records` | 5, mutated by 6 | 6, 9 |
-| `deferred_count` | 5, 6 | 7, 9 |
-| `repair_count` | 5, 6 | 7, 9 |
-| `simple_route_count` | 5, 6 | 7, 9 |
-| `total_expanded_states` | 5, 6 | 7 |
-| `native_repair_trace_records` | 5, 6 | 6 |
+| `docs/CONFIGURATION.md` | `scripts/generate_config_reference.py` | `--check`, `tests/test_config_reference.py` |
+| `python/photonic_router/_rust.pyi` | `scripts/generate_rust_stubs.py` (reads the built module) | `--check`, `tests/test_rust_stub.py` |
+| `docs/paper_crossing_bounds.json` | `scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | `compare_paper.py --with-bounds` reads it |
+| `docs/plm_baseline.json` | `scripts/results/plm_table.py results_plm --json docs/plm_baseline.json` | `plm_gate.sh` |
+| `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | `scripts/test_baseline.sh` |
+| `tests/baselines/electrical_suite_metrics.json` | `scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | `--compare-baseline` |
+| `benchmarks/<slice>.py` + `.toml` | `scripts/make_mesh_slice_benchmark.py` | the slice's own tests |
 
-Read as a shape: the crossing plan is written by four phases (4, 7, 8, 9); the
-port-access tables by 3 and 4; the static row indexes by 2 and 4; the search
-counters, the timing buckets, the attempt records and the trace records by 5 and
-6; the route bookkeeping and the SVG registry span the dispatch boundary. Every
-other field of `SessionState` has exactly one writing phase, and `state.py`
-names it.
+`docs/paper_table_sources.json` is the paper's `EXPERIMENTS_TABLE_SOURCES.json`
+(written by `scripts/results/paper_table.py` next to the paper's sources); it
+is the reference, not regenerated here.
+
+
+## 9. Switches for experiments
+
+These exist to measure alternatives; all are off (or neutral) by default, so
+the defaults route the paper's numbers.
+
+* **Crossing legality has no switch.** Since 2026-11-05 (owner decision
+  after the 27-cell ablation) the search hook (`crossing_rules.rs`), the
+  commit check and the post-commit validation all decide a crossing with the
+  one predicate `crossing_geometry::crossing_legality(&CrossingCandidate,
+  &CrossingLegalityRule) -> CrossingVerdict`: one perpendicularity test
+  (normalised dot product within 1e-6); one margin, `required_margin_cells =
+  half_size + bend_runout`, on the grid route (where a bend contributes its
+  arms as straight cells) for the route's run before the crossing and both
+  sides of the partner; `half_size` cells of pure straight after it; spacing,
+  i.e. the candidate's reservation window (every cell within `half_size` of
+  its centre on both axes) disjoint from the nearest other crossing of the
+  same route and of the registered crossings of other nets; then the
+  footprint (no third net's dynamic cell in the window) and, post-commit,
+  the registered event. The verdict records are committed state: a rip-up
+  drops them and the braid rollback restores them with the events. Python
+  (`route_rust_crossing_verification.py`) classifies realized crossings from
+  the verdicts and never re-decides them. The paper's three legacy paths
+  live on at the tag `date2027-results`; the cells whose numbers moved carry
+  a `current` block in `docs/paper_table_sources.json`.
+* **Negotiation switches** (`NegotiationConfig`, overlay
+  `PHOTONIC_ROUTER_NEGOTIATED_*` and `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`):
+  `disable_braid_repair`, `braid_escalation`, `crossing_free_unplanned`
+  (default on), and the ablation switches `disable_source_column_widening`,
+  `disable_post_ripup_guidance`, `disable_simple_route_probe`,
+  `history_on_first_attempt`; plus the three budgets.
+* **Search** (`SearchOverrides`): `engine` (`astar` / `grid-dijkstra`),
+  `astar_timeout_ms`, `max_dense_states`, `long_straight_congestion_weight`;
+  and on the command line `--heuristic-mode`, `--primitive-ordering`,
+  `--heap-tie-breaker`, `--use-indexed-heap`, `--enable-simple-routes`,
+  `--routing-window-scale`, `--max-iterations`.
+* **Order and detours**: `--net-order` (`NET_ORDERS` in
+  `records/route_order.py`), `--detour-pass-factor`.
+* **Diagnostics**: `--debug-timing true` (stage and per-route timing),
+  `--debug-meanders` (the PLM planning profile and per-candidate log),
+  `--debug-svgs <selector>`, `--attempt-diagnostics`, `--verbose-routes`;
+  the kernel traces of `KernelDiagnostics` (`PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`,
+  `PHOTONIC_ROUTER_TRACE_CROSSING*`, ...), which `reproduce_paper.sh` turns
+  on for the archived runs. `--debug-stop-after-route N` is the exception
+  that does change the result: it routes only the first `N` nets.
+
+`scripts/results/ablation.sh` and `ablation_table.py` run and tabulate the
+27-cell ablation over these switches.
+
+
+## 10. Invariants
+
+Each of these is true of the current code and checked as named.
+
+1. **No algorithm reads the environment.** `grep -rn "env::var\|var_os"
+   crates/` is empty; on the Python side `PHOTONIC_ROUTER_*` strings are
+   parsed only in `env_overlay.py`, and only `config_loading.py` and the
+   `from_environment` constructors in `config.py` read `os.environ` for them.
+2. **Python and Rust configuration mirror each other.** Every
+   `RouterConfig` field exists on both sides with the same default; a field
+   is added on both sides together and `docs/CONFIGURATION.md` is
+   regenerated (`tests/test_config_reference.py`).
+3. **A search reads the map, the engine writes it.** No module under
+   `src/search/` commits to or rips up the obstacle map outside its tests;
+   commitment is `src/engine/commit.rs`, rip-up the negotiation rules.
+4. **One batch entry point.** Every multi-net routing, the first routing,
+   the detour pass and the two verify-repair passes alike, goes through
+   `run_negotiated_batch`; `routing/dispatch.py::native_route_jobs` is the
+   one place that packs the kernel's jobs.
+5. **One search interface.** Every single-net search goes through
+   `NetSearch::search`; the oracle engine refuses what it cannot do
+   (`unsupported_request`) rather than approximating it.
+6. **The obstacle map's flags agree with its counts.** `STATIC_BIT` iff a
+   static reference exists, `DYNAMIC_BIT` iff a dynamic one does,
+   `STATIC_RECT_BIT` iff a static rectangle covers the cell; a cell's owner
+   list mirrors `net_routes` exactly (module documentation of
+   `src/obstacle_map.rs` and its tests).
+7. **The search never produces a crossing the commit rejects** when unified
+   legality is on: the hook, the commit check and the post-commit validation
+   call the same predicate with the router's one `crossing_legality_rule()`.
+8. **Bindings convert and delegate.** `crates/router-py` holds no routing
+   decision; `cargo tree -p router-core` contains no `pyo3`.
+9. **Stages are pure of the outside.** No routing stage reads the command
+   line or the environment; the optical stages do not import
+   `photonic_router.electrical`.
+10. **Pre-placed grids refuse what they cannot model.** A design with a net
+    outside the band model is rejected before any tile is placed.
+11. **Tracing does not change results.** `--debug-meanders` changes what
+    is printed, not a plan, a SUMMARY token or the acceptance decision; the
+    kernel traces change output and time, not routes (the reproduction runs
+    use `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and match the archives;
+    `--verbose-routes` is part of the contribution 2 configuration).
+12. **Generated files cannot drift.** `docs/CONFIGURATION.md` and
+    `_rust.pyi` are compared with a fresh generation in the tests and in CI.
+
+
+## 11. History and provenance
+
+The release history is [`CHANGELOG.md`](../CHANGELOG.md): the do-over of
+2026-10 (phases 0 to 8, which produced this layout) is its Unreleased
+section, one bullet per slice with the evidence that it kept the numbers.
+The paper's numbers were produced by the engine at the tag
+`date2027-results` (commit `960d0ee`, 2026-09-22; branch `DATE2027-results`);
+the archived runs are attached to that tag's GitHub release, and
+[`docs/PAPER_REPRODUCTION.md`](PAPER_REPRODUCTION.md) traces every row
+to its commit. Other tags mark earlier states: `baseline-2026-09-03`,
+`paper-base-2026-09-07`, `pre-do-over-2026-10-27`. Documents that describe
+earlier states of the repository are kept in [`docs/history/`](history/README.md);
+they are not descriptions of the current code.

@@ -1,4 +1,4 @@
-"""Tests for translation/electrical/common_bus_router.py, column_trunks.py and
+"""Tests for python/photonic_router/electrical/common_bus_router.py, column_trunks.py and
 pad_side_reconciliation.py.
 
 Stages 3 (``CommonBusRouter``), 4 (``CommonBusTrimmer``) and 7
@@ -9,6 +9,21 @@ bus, its column-trunk sharing, and the pad-side consistency swap.
 from __future__ import annotations
 
 from dataclasses import replace
+
+import pytest
+from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
+from photonic_router.electrical.bus_search import (
+    common_bus_terminal_open_cells as _terminal_open_cells,
+)
+from photonic_router.electrical.common_bus_router import route_common_bus
+from photonic_router.electrical.net_geometry import _common_bus_tagged_rects
+from photonic_router.electrical.types import (
+    CommonBusEscapeResult,
+    CommonBusRoutingResult,
+    TerminalBusRoute,
+)
+from photonic_router.electrical.verification import verify_electrical_routing
+from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 from tests.electrical.support import (
     _column_trunk_vertical_cells,
@@ -22,17 +37,9 @@ from tests.electrical.support import (
 from tests.fixtures.synthetic_layouts import (
     multi_heater_schematic as build_multi_heater_schematic,
 )
-from translation.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from translation.electrical.bus_search import terminal_open_cells as _terminal_open_cells
-from translation.electrical.common_bus_router import route_common_bus
-from translation.electrical.net_geometry import _common_bus_tagged_rects
-from translation.electrical.types import (
-    CommonBusEscapeResult,
-    CommonBusRoutingResult,
-    TerminalBusRoute,
+from tests.fixtures.synthetic_layouts import (
+    single_heater_schematic as build_single_heater_schematic,
 )
-from translation.electrical.verification import verify_electrical_routing
-from translation.layout_from_schematic import layout_from_schematic
 
 
 def test_common_bus_router_selects_exactly_one_terminal_per_heater(tmp_path):
@@ -335,3 +342,185 @@ def test_pad_side_reconciliation_swaps_a_lone_heater_and_drops_its_branch_straig
     route = next(route for route in result.common_bus.routes if route.heater_id == "heater_extra_0")
     assert len({cell[0] for cell in route.path}) == 1
     assert route.path[-1] in result.common_bus.bus.cells
+
+
+# Also marked e2e (routes a full 12-mode cascade benchmark end to end,
+# ~6 s): keeps the fast "-m not e2e" suite under its enforced 60 s budget
+# (scripts/test_baseline.sh).
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_swap_skips_a_heater_whose_branch_carries_others(electrical_benchmark_result):
+    """Rule C (eight-row-bundles plan): a heater is skipped by the pad-side
+    consistency swap when another heater's bus branch has joined it (its
+    path's tree-connection cell, ``path[-1]``, lies on the candidate's own
+    path) -- swapping would discard that branch and strand the one that
+    joined it (the ``common_bus_route_disconnected`` bug the eight-row-
+    bundles plan's Fact 3 recorded on ``cascade_16_diagonal``'s
+    ``heater_extra_3``/``heater_extra_4``).
+
+    Since the straight-drop phase of 2026-10-05 (compact-diagonal plan) no
+    benchmark produces such a greedy join any more -- every lone cascade
+    heater drops straight to the stripe -- so the rule is exercised on the
+    real ``cascade_12_diagonal`` objects with two edits: ``heater_extra_4``'s
+    individual pad is moved to the far side of its terminal (a pad-side
+    mismatch, so the heater is a swap candidate: without a carry the swap
+    happens), and ``heater_extra_3``'s branch is made to join
+    ``heater_extra_4``'s path (with the carry the swap is refused).
+    """
+
+    from dataclasses import replace
+
+    from photonic_router.electrical.pad_side_reconciliation import (
+        _apply_pad_side_consistency_swap,
+    )
+
+    result = electrical_benchmark_result("cascade_12_diagonal")
+    config = ElectricalRoutingConfig()
+    common_bus = result.common_bus
+    obstacle_map = result.obstacle_map
+    heater_id = "heater_extra_4"
+    individual = common_bus.unselected_terminals[heater_id]
+    exit_dx = 1 if individual.side_key == "r" else -1
+
+    assignments = []
+    for assignment in result.pad_plan.assignments:
+        if assignment.kind == "individual" and assignment.terminal.id == individual.id:
+            slot = assignment.slot
+            far_x = individual.center[0] - exit_dx * 500.0
+            half_width = (slot.bbox[2] - slot.bbox[0]) / 2.0
+            slot = replace(
+                slot,
+                center=(far_x, slot.center[1]),
+                bbox=(far_x - half_width, slot.bbox[1], far_x + half_width, slot.bbox[3]),
+            )
+            assignment = replace(assignment, slot=slot)
+        assignments.append(assignment)
+    mismatched_plan = replace(result.pad_plan, assignments=tuple(assignments))
+
+    # without a carry: the mismatch is real and the heater is swapped
+    swapped = _apply_pad_side_consistency_swap(obstacle_map, common_bus, mismatched_plan, config)
+    assert swapped is not None and heater_id in swapped[1]
+
+    # with a carry: heater_extra_3's branch joins heater_extra_4's path, so
+    # heater_extra_4 keeps its bus terminal
+    routes_by_heater_id = {route.heater_id: route for route in common_bus.routes}
+    route_4 = routes_by_heater_id[heater_id]
+    route_3 = routes_by_heater_id["heater_extra_3"]
+    join_cell = route_4.path[len(route_4.path) // 2]
+    carried = replace(route_3, path=(*route_3.path[:-1], join_cell))
+    carrying_bus = replace(
+        common_bus,
+        routes=tuple(
+            carried if route.heater_id == "heater_extra_3" else route for route in common_bus.routes
+        ),
+    )
+    swapped = _apply_pad_side_consistency_swap(obstacle_map, carrying_bus, mismatched_plan, config)
+    assert swapped is None or heater_id not in swapped[1]
+
+
+def test_trim_keeps_the_stripe_under_the_bus_pad(electrical_benchmark_result):
+    """Milestone 1 part 2 (eight-row bundles plan): ``route_electrical_heaters``
+    re-runs ``trim_common_bus_to_connections`` once the pad plan exists, with
+    ``keep_span_to_x_um`` set to the outer edge of the escape's band under
+    the common-bus pad slot (``pad_slots.common_bus_stripe_reach_x_um``,
+    2026-10-05: the pad centre left half the 400 um band hanging past the
+    stripe's end, a step in the outer corner), so the trimmed stripe reaches
+    under that pad instead of stopping at the last branch -- the escape then
+    rises out of the stripe flush with its end instead of doglegging in from
+    further away.
+
+    The escape still lands one grid cell (routing_grid_pitch_um, 10 um) off
+    dead-straight here: ``_choose_dogleg_target`` picks the horizontal
+    midpoint of the pad's target-cell column range, and the stripe's
+    half-overlap widening (also one grid cell in this configuration) can
+    land the stripe's own endpoint on the adjacent cell instead of that
+    exact midpoint column. That is a residual quantization gap in
+    ``escape_router``, not a corridor conflict: the corner sits right next
+    to the bus, and the rest of the run to the pad is a straight vertical.
+    """
+
+    result = electrical_benchmark_result("heater_s_mod")
+
+    pad_plan = result.pad_plan
+    assert pad_plan is not None
+    common_bus_assignment = pad_plan.common_bus_assignment
+    assert common_bus_assignment is not None
+    bus_pad_slot_x_um = common_bus_assignment.slot.center[0]
+
+    bus_min_x_um, _, bus_max_x_um, _ = result.common_bus.bus.bbox
+    assert bus_min_x_um <= bus_pad_slot_x_um <= bus_max_x_um
+
+    escape = result.common_bus_escape
+    assert escape is not None
+    assert escape.success
+    # the escape's realized band ends flush with the stripe's end: no step
+    # in the outer corner (bus pad on the right by default)
+    from photonic_router.electrical.metal_realization import common_bus_escape_rects
+
+    config = ElectricalRoutingConfig()
+    escape_rects = common_bus_escape_rects(result.common_bus, escape, result.obstacle_map, config)
+    assert escape_rects
+    assert max(rect[2] for rect in escape_rects) == pytest.approx(bus_max_x_um)
+    assert _path_direction_changes(escape.path) <= 1
+
+
+def test_trim_reaches_the_escape_band_on_the_left_when_the_bus_pad_is_on_the_left():
+    """``common_bus_stripe_reach_x_um`` mirrors for ``common_bus_pad_position="left"``:
+    the stripe reaches the band's outer (left) edge and the escape rises flush
+    from the stripe's start (merge review 2026-10-05: the left branch had no test).
+    """
+
+    from photonic_router.electrical.metal_realization import common_bus_escape_rects
+    from photonic_router.electrical.pad_slots import common_bus_stripe_reach_x_um
+
+    schematic = build_single_heater_schematic()
+    component = layout_from_schematic(schematic)
+    config = ElectricalRoutingConfig(pad_side="top", common_bus_pad_position="left")
+
+    result = route_electrical_heaters(component, schematic, config)
+
+    assert result.verification is not None
+    assert result.verification.success, result.verification.issues
+    pad_plan = result.pad_plan
+    assert pad_plan is not None and pad_plan.common_bus_assignment is not None
+    reach_x_um = common_bus_stripe_reach_x_um(pad_plan, config)
+    centre_x_um = pad_plan.common_bus_assignment.slot.center[0]
+    assert reach_x_um == pytest.approx(centre_x_um - config.bus_width_um / 2.0)
+    bus_min_x_um, _, _, _ = result.common_bus.bus.bbox
+    assert bus_min_x_um == pytest.approx(reach_x_um)
+    escape_rects = common_bus_escape_rects(
+        result.common_bus, result.common_bus_escape, result.obstacle_map, config
+    )
+    assert escape_rects
+    assert min(rect[0] for rect in escape_rects) == pytest.approx(bus_min_x_um)
+
+
+# Also marked e2e (routes a full 8-mode cascade benchmark end to end).
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_lone_heaters_drop_straight_to_the_stripe_before_the_greedy_phase(
+    electrical_benchmark_result,
+):
+    """Phase 2b of ``route_common_bus`` (``_route_lone_straight_drops``,
+    compact-diagonal plan 2026-10-05): on the compact 8-mode diagonal every
+    cascade MZI heater stands alone in its column and row, so neither trunk
+    phase serves it; its bus branch is a straight drop -- a stub and one
+    vertical run ending on the stripe, never a sideways join onto another
+    heater's branch (which the greedy phase produced at a 900 um pitch).
+    """
+
+    result = electrical_benchmark_result("cascade_8_compact")
+
+    assert result.verification is not None
+    assert result.verification.success, result.verification.issues
+    stripe_cells = set(result.common_bus.bus.cells)
+    lone = [
+        route
+        for route in result.common_bus.routes
+        if route.heater_id.startswith("heater_extra_")
+        and int(route.heater_id.removeprefix("heater_extra_")) < 5  # the five cascade MZIs
+    ]
+    assert len(lone) == 5
+    for route in lone:
+        assert route.path[-1] in stripe_cells, route.heater_id
+        assert _path_direction_changes(route.path) <= 1, route.heater_id

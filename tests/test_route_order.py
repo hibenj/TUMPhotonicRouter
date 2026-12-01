@@ -1,17 +1,18 @@
 """Net routing order (contribution 1, S3): pure ordering rules on synthetic jobs."""
 
+from __future__ import annotations
+
 from typing import cast
 
 import pytest
-
-from translation.route_order import (
+from photonic_router.records.route_order import (
     NET_ORDERS,
     default_net_order,
     depth_by_node_from_jobs,
     normalize_net_order,
     order_route_jobs,
 )
-from translation.route_rust_types import RouteJob
+from photonic_router.records.route_rust_types import RouteJob
 
 
 def _job(net_id: int, inst1: str, inst2: str) -> RouteJob:
@@ -85,6 +86,28 @@ def test_topological_span_order_routes_shortest_nets_first_within_a_layer():
     assert _ids(ordered) == [5, 4, 2, 3, 1]
 
 
+def test_span_order_routes_shortest_nets_first_across_the_layers():
+    # the depth-1 net 1 has the shortest span and goes first; within a span
+    # the declaration order decides (nets 2 and 4)
+    span = {1: 10, 2: 40, 3: 90, 4: 40, 5: 70}
+    ordered = order_route_jobs(
+        JOBS,
+        net_order="span",
+        depth_by_node=depth_by_node_from_jobs(JOBS),
+        span_by_net_id=span,
+    )
+    assert _ids(ordered) == [1, 2, 4, 5, 3]
+    layered = order_route_jobs(
+        JOBS,
+        net_order="topological-span",
+        depth_by_node=depth_by_node_from_jobs(JOBS),
+        span_by_net_id=span,
+    )
+    assert _ids(layered) == [4, 5, 1, 2, 3]
+    with pytest.raises(ValueError, match="needs span_by_net_id"):
+        order_route_jobs(JOBS, net_order="span", depth_by_node=depth_by_node_from_jobs(JOBS))
+
+
 def test_plan_crossing_orders_use_planned_crossing_counts_within_a_layer():
     planned = {1: 2, 2: 0, 3: 1}  # depth-1 nets; depth-0 nets have none
     depths = depth_by_node_from_jobs(JOBS)
@@ -125,6 +148,7 @@ def test_orders_require_their_inputs_and_reject_unknown_names():
         "topological-reverse",
         "topological-stub",
         "topological-span",
+        "span",
         "plan-crossings-asc",
         "plan-crossings-desc",
         "plan-crossings-hybrid",
@@ -145,7 +169,7 @@ def test_default_net_order_is_span_only_for_preplaced_crossing_grids() -> None:
 def test_hybrid_order_is_desc_in_small_layers_and_declaration_in_large_ones() -> None:
     """plan-crossings-hybrid: desc where the layer has at most
     HYBRID_DESC_MAX_LAYER_NETS nets, declaration order otherwise."""
-    from translation.route_order import HYBRID_DESC_MAX_LAYER_NETS
+    from photonic_router.records.route_order import HYBRID_DESC_MAX_LAYER_NETS
 
     big = [_job(100 + i, f"a{i}", f"b{i}") for i in range(HYBRID_DESC_MAX_LAYER_NETS + 1)]
     small = [_job(200 + i, f"c{i}", f"d{i}") for i in range(3)]
