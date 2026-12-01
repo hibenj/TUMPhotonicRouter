@@ -420,13 +420,14 @@ Known gaps, as of 2026-12-01:
 
 * Router setup and the detour pass have no statements.
 * A branch that is a second way without a name is not in this table and
-  nothing finds it. One is known: `realized_crossing_events_for_route`
-  (`src/engine/crossing_reservation.rs`) returns crossing events with points
-  in grid coordinates when the route's centerline cannot be realized, and
-  its readers take a point as micrometres.
-* Whether phase 8's repair is wanted as a step, or hides an illegal
-  crossing the kernel should not have produced (invariant 10.7), is open
-  (`PURPOSE.md`, O3).
+  nothing finds it. Known ones are in the kernel, around a route whose
+  centerline cannot be replayed from its primitives
+  (`realized_centerline_for_route` in `src/engine/crossing_reservation.rs`
+  falls back to the grid path, and three of its callers go on without a
+  centerline). No required cell and no private circuit reaches them.
+* Phase 8's repair is a step of the pipeline
+  ([decision 0003](adr/0003-final-crossing-repair.md)) and has no test that
+  forces it yet.
 
 
 ## 3. The data model

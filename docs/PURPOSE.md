@@ -1,11 +1,11 @@
 # Purpose
 
-Status: **draft of 2026-12-01, not yet adopted by the repository owner.**
-Sections 1 to 3 restate what the repository already says and name the
-place; section 4 is a proposal; every statement marked **Open** is
-undecided. Nobody, a contributor or an agent, acts on an open statement as
-if it were decided: the question goes to the owner, and the answer becomes a
-decision record (section 7).
+Status: **adopted by the repository owner on 2026-12-01.** Sections 1 to 3
+restate what the repository already says and name the place; sections 4 to
+6 rest on the decision records of [`adr/`](adr/README.md). Where this file
+and the other documents are silent, the question goes to the owner and the
+answer becomes a record; nobody, a contributor or an agent, decides it
+alone.
 
 This file says what the router is for and how to judge whether a piece of
 code makes sense in it. How the code is built is
@@ -60,7 +60,7 @@ verifier checks the realized polygons, not the router's own bookkeeping
 A pinned number moves only on purpose: the commit that moves it re-pins it
 and gives the reason.
 
-## 4. Goals, in the order they win a conflict (proposal)
+## 4. Goals, in the order they win a conflict
 
 1. **A result is correct or the run says it is not.** Zero verifier errors,
    or a reported failure. A result that looks routed and is wrong is the
@@ -70,29 +70,29 @@ and gives the reason.
 4. **Run time.**
 5. **Code a second person can read and change**: the coding standards.
 
-**Open (O1):** is this the order? In particular, may a change that improves
-3 or 4 move a pinned number of 2 (as the two engine decisions of 2026-11-05
-did), and who decides each time?
+The order is decision [0001](adr/0001-order-of-goals.md). A change that
+would move a pinned number of the routed results for the sake of goal 3 or
+4 is not made alone: the work stops and the owner decides.
 
 ## 5. Non-goals
 
-Stated by the repository:
+Decision [0002](adr/0002-non-goals.md):
 
 - **Placement.** The schematic arrives placed; the router does not move an
   instance.
 - **A stable API or a versioned release** (`README.md`, "Status").
 - **Routing off the grid**: eight headings, one bend radius, rounded up to
   whole cells.
-
-**Open (O2):** which of these are non-goals too? Routing optical nets on
-more than one layer; a general design-rule check beyond the router's own
-verifier; support for a layout framework other than gdsfactory.
+- **Optical routing on more than one layer.**
+- **A general design-rule check** beyond the router's own verifier.
+- **A layout framework other than gdsfactory.**
 
 ## 6. How to judge whether code makes sense
 
 These are the questions to ask of a rework or of new code. Rules 1 and 2
-are the owner's statement of 2026-12-01; rule 3 is
-`CODING_STANDARDS.md` rule 3.8; rule 4 is rule 3.3.
+are decision [0005](adr/0005-unused-paths-and-dead-code.md); rule 3 is
+`CODING_STANDARDS.md` rule 3.8; rule 4 is rule 3.3; rule 5 follows the
+Rust API guidelines (C-NEWTYPE).
 
 1. **A path that no benchmark takes is not dead for that reason.** It stays
    when it has a role in the pipeline of `ARCHITECTURE.md` section 2, and it
@@ -106,7 +106,7 @@ are the owner's statement of 2026-12-01; rule 3 is
    geometry) is a defect: it becomes a named fallback or an error.
 4. **One implementation per concern, one representation per fact.** A
    second copy of a fact that has to be kept in step by hand is a finding.
-5. **Proposed: a value carries one unit.** Micrometres and grid cells do
+5. **A value carries one unit.** Micrometres and grid cells do
    not share a field.
 
 Where each kind of statement is checked:
@@ -126,20 +126,9 @@ fallbacks.
 
 ## 7. Decisions
 
-A decision of the owner is recorded as one file under `docs/adr/` (proposed;
-the directory does not exist yet): context, decision, consequences. An
-accepted record is not rewritten; a later record supersedes it.
-
-Open questions that need a record:
-
-- **O1**, **O2**: above.
-- **O3: is the final crossing repair a step or a mask?** After routing,
-  `routing/verify_repair.py` rips up and reroutes nets whose realized
-  crossings are illegal (`ARCHITECTURE.md` section 2.11); no paper cell
-  reaches it. Either it is a wanted repair step and gets a test, or the
-  kernel is meant to guarantee legal crossings (`ARCHITECTURE.md` invariant
-  10.7) and an illegal one after routing is a kernel bug the run reports.
-- **O4: are the statistics a run reports an interface?** Keys of the
-  search statistics and of the batch timings that no code ever writes are
-  always 0. Removing them changes what a run prints and what scripts outside
-  the repository may read.
+A decision of the owner is one file under [`adr/`](adr/README.md): context,
+decision, consequences. An accepted record is not rewritten; a later record
+supersedes it. The records so far: the order of the goals (0001), the
+non-goals (0002), the final crossing repair as a step of the pipeline
+(0003), the statistics of a run are not an interface (0004), and unused
+paths and dead code (0005).

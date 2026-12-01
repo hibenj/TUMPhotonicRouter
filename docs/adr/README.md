@@ -1,0 +1,15 @@
+# Decision records
+
+One file per decision of the repository owner: the context, the decision
+and what follows from it. A record that is accepted is not rewritten; a
+later record supersedes it and says so. Decisions made before 2026-12-01
+are in [`CHANGELOG.md`](../../CHANGELOG.md), with their date and number
+where they had one.
+
+| # | Decision | Date |
+| --- | --- | --- |
+| [0001](0001-order-of-goals.md) | The order in which the goals win a conflict | 2026-12-01 |
+| [0002](0002-non-goals.md) | What the router is not for | 2026-12-01 |
+| [0003](0003-final-crossing-repair.md) | The final crossing repair is a step of the pipeline | 2026-12-01 |
+| [0004](0004-statistics-are-not-an-interface.md) | The statistics a run reports are not an interface | 2026-12-01 |
+| [0005](0005-unused-paths-and-dead-code.md) | A path without a benchmark stays; code without a use goes | 2026-12-01 |
