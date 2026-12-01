@@ -10,8 +10,19 @@
 /// discrete representation used for A* collision checks.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PrimitiveGeometry {
-    Straight { length_um: f64 },
-    Bend { radius_um: f64, angle_delta: i8 },
+    /// A straight segment.
+    Straight {
+        /// Its length in micrometers.
+        length_um: f64,
+    },
+    /// A bend.
+    Bend {
+        /// Its radius in micrometers.
+        radius_um: f64,
+        /// The heading change in 45-degree steps (positive turns
+        /// counter-clockwise).
+        angle_delta: i8,
+    },
 }
 
 /// Eight grid headings in 45-degree increments.
@@ -32,14 +43,24 @@ pub const DIRECTIONS: [(i32, i32); 8] = [
 /// A precomputed photonic movement primitive.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Primitive {
+    /// Identifier, unique within a library; numbered from 0 in creation
+    /// order.
     pub id: u16,
+    /// Heading index (0..=7) a state must have to take this move.
     pub start_angle: u8,
+    /// Heading index after the move.
     pub end_angle: u8,
+    /// Displacement of the move along x, in cells.
     pub dx: i32,
+    /// Displacement of the move along y, in cells.
     pub dy: i32,
     /// Conservative discrete occupancy used for search and collision checks.
     pub footprint: Vec<(i32, i32)>,
+    /// Path length of the move in micrometers.
     pub length_um: f64,
+    /// Unweighted bend penalty: the size of the heading change in 45-degree
+    /// steps, 0 for a straight. The search multiplies it by its bend
+    /// weight.
     pub bend_cost: f64,
     /// Physical realization descriptor used after route selection.
     pub geometry: PrimitiveGeometry,
@@ -48,14 +69,26 @@ pub struct Primitive {
 /// Configuration used to create the first photonic primitive library.
 #[derive(Clone, Debug)]
 pub struct PrimitiveLibraryConfig {
+    /// Edge length of one grid cell in micrometers; must be positive.
     pub grid_size_um: f64,
+    /// Length of the short straight in grid steps along the heading (a
+    /// diagonal step is one cell in x and one in y); must be positive.
     pub straight_short_cells: i32,
+    /// Length of the long straight in grid steps along the heading; must be
+    /// positive.
     pub straight_long_cells: i32,
+    /// Bend radius in cells; must be positive. A bend runs this many grid
+    /// steps along the start heading and then as many along the end
+    /// heading.
     pub bend_radius_cells: i32,
+    /// Whether the library also gets the 45-degree left and right bends
+    /// besides the 90-degree ones.
     pub allow_45_degree_turns: bool,
 }
 
 impl PrimitiveLibraryConfig {
+    /// Build a configuration from its five values. Nothing is checked here;
+    /// `create_photonic_primitive_library` asserts the positive ones.
     pub fn new(
         grid_size_um: f64,
         straight_short_cells: i32,
@@ -93,6 +126,9 @@ pub struct PrimitiveLibrary {
 }
 
 impl PrimitiveLibrary {
+    /// Build a library from one primitive list per start heading (index =
+    /// heading index) and the grid cell size in micrometers. Panics unless
+    /// there are exactly 8 lists.
     pub fn new(primitives_per_angle: Vec<Vec<Primitive>>, grid_size_um: f64) -> Self {
         assert_eq!(
             primitives_per_angle.len(),

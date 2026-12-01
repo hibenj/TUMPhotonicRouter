@@ -11,6 +11,8 @@ use crate::static_obstacle_builder::StaticGridSpec;
 use crate::engine::*;
 
 impl Router {
+    /// Sets the physical waveguide width in um the crossing validation's
+    /// parallel-overlap check uses. Errors unless it is finite and > 0.
     pub fn set_route_width_um(&mut self, width_um: f64) -> Result<(), RouterError> {
         if !width_um.is_finite() || width_um <= 0.0 {
             return Err(RouterError::Config(
@@ -21,10 +23,14 @@ impl Router {
         Ok(())
     }
 
+    /// Replaces the set of nets the negotiated loop searches without the
+    /// long-straight congestion penalty.
     pub fn set_long_straight_exempt_net_ids(&mut self, net_ids: Vec<u64>) {
         self.long_straight_exempt_net_ids = net_ids.into_iter().collect();
     }
 
+    /// Marks the cells as static obstacles and records them in
+    /// `static_cells`.
     pub fn add_static_cells(&mut self, cells: Vec<(i32, i32)>) {
         self.invalidate_meander_base_prefix();
         for (x, y) in &cells {
@@ -33,11 +39,15 @@ impl Router {
         self.obstacle_map.add_static_cells(&cells);
     }
 
+    /// Clears the router (`clear_static_cells`) and adds the cells as its
+    /// static obstacles.
     pub fn set_static_cells(&mut self, cells: Vec<(i32, i32)>) {
         self.clear_static_cells();
         self.add_static_cells(cells);
     }
 
+    /// Adds static obstacle rectangles, each `(x_min, y_min, x_max, y_max)`
+    /// in cells.
     pub fn add_static_rects(&mut self, rects: Vec<(i32, i32, i32, i32)>) {
         self.invalidate_meander_base_prefix();
         let obstacle_rects: Vec<GridRect> = rects
@@ -52,6 +62,9 @@ impl Router {
         self.obstacle_map.add_static_rects(&obstacle_rects);
     }
 
+    /// Clears the router (`clear_static_cells`) and sets the rectangles,
+    /// each `(x_min, y_min, x_max, y_max)` in cells, as its static
+    /// obstacles.
     pub fn set_static_rects(&mut self, rects: Vec<(i32, i32, i32, i32)>) {
         self.clear_static_cells();
         let obstacle_rects: Vec<GridRect> = rects
@@ -67,6 +80,11 @@ impl Router {
         self.invalidate_meander_base_prefix();
     }
 
+    /// The footprint cells of each port `(label, x_um, y_um, orientation in
+    /// degrees, length_cells, half_width_cells)`, sorted: a band of that
+    /// length and half width along the orientation, starting at the cell
+    /// one grid step in front of the port. `None` as orientation counts as
+    /// 0.
     pub fn build_port_footprint_cells(
         &self,
         ports: Vec<(String, f64, f64, Option<f64>, i32, i32)>,
@@ -97,6 +115,10 @@ impl Router {
             .collect()
     }
 
+    /// For each job `(net_id, source, target, opened_cells)` the sorted
+    /// cells where other nets' clearance halos are ignored for that net: a
+    /// box of `commit_radius_cells` around each endpoint and a run-in
+    /// corridor of at least `min_run_in_length_cells` along the port axis.
     pub fn build_dynamic_clearance_exempt_cells_for_routes(
         &self,
         jobs: Vec<(u64, State, State, Vec<(i32, i32)>)>,
@@ -120,10 +142,14 @@ impl Router {
             .collect()
     }
 
+    /// Adds the cells to the router's port openings (`port_open_cells`).
     pub fn add_port_open_cells(&mut self, cells: Vec<(i32, i32)>) {
         self.port_open_cells.extend(pack_cells(&cells));
     }
 
+    /// Takes the committed route of `net_id` off the map, with its crossing
+    /// events, centerline and opened cells. Returns false when the net had
+    /// no route on the map.
     pub fn ripup_route(&mut self, net_id: u64) -> bool {
         self.remove_crossing_events_for_net(net_id);
         let removed = self.obstacle_map.ripup_route(net_id);
@@ -136,6 +162,8 @@ impl Router {
         removed
     }
 
+    /// The cells the committed route of `net_id` owns on the map; empty
+    /// when the net has no committed route.
     pub fn get_net_cells(&self, net_id: u64) -> Vec<(i32, i32)> {
         self.obstacle_map
             .get_net_cells(net_id)
@@ -143,6 +171,8 @@ impl Router {
             .unwrap_or_default()
     }
 
+    /// The core cells of the committed route of `net_id`; empty when the
+    /// net has no committed route.
     pub fn get_net_core_cells(&self, net_id: u64) -> Vec<(i32, i32)> {
         self.obstacle_map
             .get_net_core_cells(net_id)
@@ -150,6 +180,8 @@ impl Router {
             .unwrap_or_default()
     }
 
+    /// Every cell committed routes block, as `(x, y, reference count)`,
+    /// sorted.
     pub fn raw_dynamic_obstacle_cells(&self) -> Vec<(i32, i32, u16)> {
         let mut cells: Vec<(i32, i32, u16)> = self
             .obstacle_map
@@ -163,6 +195,8 @@ impl Router {
         cells
     }
 
+    /// Every cell with an explicit static obstacle, sorted. Cells covered
+    /// only by a static rectangle are not listed.
     pub fn raw_static_obstacle_cells(&self) -> Vec<(i32, i32)> {
         let mut cells: Vec<(i32, i32)> = self
             .obstacle_map
@@ -173,6 +207,8 @@ impl Router {
         cells
     }
 
+    /// Every core cell of the committed routes, as `(x, y, reference
+    /// count)`, sorted.
     pub fn raw_dynamic_core_cells(&self) -> Vec<(i32, i32, u16)> {
         let mut cells: Vec<(i32, i32, u16)> = self
             .obstacle_map
@@ -186,6 +222,7 @@ impl Router {
         cells
     }
 
+    /// The cells of every committed route, sorted by net id.
     pub fn all_net_route_cells(&self) -> Vec<(u64, Vec<(i32, i32)>)> {
         let mut routes: Vec<(u64, Vec<(i32, i32)>)> = self
             .obstacle_map
@@ -201,6 +238,9 @@ impl Router {
         routes
     }
 
+    /// Commits the cells as the route of `net_id` on the obstacle map,
+    /// replacing a route the net already has. Returns false and changes
+    /// nothing when a cell is off the grid.
     pub fn commit_route_cells(&mut self, net_id: u64, cells: Vec<(i32, i32)>) -> bool {
         let committed = self.obstacle_map.commit_route(net_id, &cells);
         if committed {

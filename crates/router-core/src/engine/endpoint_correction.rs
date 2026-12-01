@@ -748,6 +748,11 @@ impl Router {
         ))
     }
 
+    /// The endpoint correction of a route, tested but not committed: its
+    /// centerline moved onto the port positions (um) and checked against
+    /// the static cells and the other nets; the obstacle map stays as it
+    /// is. `allow_unchecked_fallback` reaches the geometry as
+    /// `allow_unchecked_bumps` for a route without offset-bump candidates.
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -778,6 +783,10 @@ impl Router {
         )
     }
 
+    /// The endpoint correction of a centerline segment (um) instead of a
+    /// whole route, tested but not committed: the plain correction when it
+    /// is free, otherwise the first free offset-bump or tilt-and-scale
+    /// candidate. Errors when none is free.
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -1148,6 +1157,9 @@ impl Router {
         ))
     }
 
+    /// As `route_port_corrected_centerline_checked_native`, but the
+    /// corrected cells are committed and the router's records of the net
+    /// (centerline, crossing events, opened cells) are updated.
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"

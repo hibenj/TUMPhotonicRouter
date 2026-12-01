@@ -1,3 +1,7 @@
+//! The values a batch hands through the engine: the route job of one net,
+//! the attempt and trace records, the batch timings, the committed batch
+//! state and the result of an endpoint correction.
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::obstacle_map::CellKey;
@@ -6,21 +10,43 @@ use crate::search::state::RouteResult;
 use crate::engine::*;
 use crate::search::state::State;
 
+/// One net to route: its two grid states, the cells opened and exempted for
+/// it and its two port positions. The negotiated loop takes a list of
+/// these, in routing order.
 #[derive(Clone)]
 pub struct NativeRouteJob {
+    /// The net's id, the key of its committed route.
     pub net_id: u64,
+    /// The grid cell and heading the route starts from.
     pub source: State,
+    /// The grid cell the route ends in; the angle is the arrival heading.
     pub target: State,
+    /// The cells opened for this net, typically its two port footprints:
+    /// its searches may enter them although they are static obstacles.
     pub opened_cells: Vec<(i32, i32)>,
+    /// `opened_cells` as packed cell keys.
     pub opened_cell_keys: FxHashSet<CellKey>,
+    /// The cells where other nets' clearance halos are ignored for this net
+    /// (its port approaches, see `route_dynamic_clearance_exempt_cells`).
+    /// Empty: no exemption.
     pub clearance_exempt_cells: Vec<(i32, i32)>,
+    /// `clearance_exempt_cells` as packed cell keys.
     pub clearance_exempt_cell_keys: FxHashSet<CellKey>,
+    /// Static cells taken off the obstacle map once this net is routed and
+    /// committed, as packed keys (the `foreign_keepout_cleanup_cells` of
+    /// the Python `RouteJob`). Empty: nothing is removed.
     pub static_cleanup_cell_keys: FxHashSet<CellKey>,
+    /// Position of the source routing endpoint in um, `None` when the
+    /// caller supplies none.
     pub source_port_um: Option<(f64, f64)>,
+    /// Position of the target routing endpoint in um, `None` when the
+    /// caller supplies none.
     pub target_port_um: Option<(f64, f64)>,
 }
 
 impl NativeRouteJob {
+    /// A job from its parts. The three cell lists are also packed into
+    /// their key sets; `static_cleanup_cells` is kept as keys only.
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -53,57 +79,129 @@ impl NativeRouteJob {
     }
 }
 
+/// The record of one search of a batch, found or failed. The batch result
+/// lists them in the order the searches ran.
 #[derive(Clone)]
 pub struct NativeRouteAttempt {
+    /// The kind of search, which is also the timing bucket it counts in:
+    /// `normal_route`, `probe_route` or `braid_ripup`.
     pub bucket_name: &'static str,
+    /// The net that was searched.
     pub net_id: u64,
+    /// The route found, `None` when the attempt failed.
     pub route: Option<RouteResult>,
+    /// True when the attempt produced no committed route.
     pub failed: bool,
+    /// The failure message, `None` on success.
     pub error: Option<String>,
+    /// `Some(0)` for the searches of a braid rip-up, `None` for every other
+    /// attempt.
     pub repair_round: Option<u32>,
+    /// The victim of the braid rip-up this search belongs to; empty for
+    /// every other attempt.
     pub candidate_blockers: Vec<u64>,
+    /// The net ripped up for this search (the braid rip-up's victim); empty
+    /// for every other attempt.
     pub ripup_ids: Vec<u64>,
 }
 
+/// One step of a batch's rip-up bookkeeping (a local or global rip-up, a
+/// history clear). The batch result returns them as `repair_trace`.
 #[derive(Clone, Debug)]
 pub struct NativeRepairTraceEvent {
+    /// What happened: `local_ripup`, `global_ripup` or `history_clear`. The
+    /// `event` key of the Python dictionary.
     pub event_name: &'static str,
+    /// The engine that emitted the event; `Some("negotiated")` on every
+    /// event of the current engine.
     pub route_order: Option<&'static str>,
+    /// The rule that ran: `ripup_illegal_partners`,
+    /// `ripup_failed_and_blockers` or `epoch_boundary`.
     pub action: Option<&'static str>,
+    /// The blocked net of a local rip-up; for a global rip-up and a history
+    /// clear the first net that ended the round unrouted.
     pub net_id: u64,
+    /// The round of the negotiated loop, counted from 1.
     pub repair_round: Option<u32>,
+    /// Not set by the current engine; always `None`.
     pub repair_set_index: Option<u64>,
+    /// Local rip-up: the nets ripped up for the blocked net. Global rip-up:
+    /// the nets that ended the round unrouted. Empty for a history clear.
     pub candidate_blockers: Vec<u64>,
+    /// Not filled by the current engine; always empty.
     pub ripup_ids: Vec<u64>,
+    /// Global rip-up: the blockers ripped up, in rip order. Empty for the
+    /// other events.
     pub victim_order: Vec<u64>,
+    /// Not set by the current engine; always `None`.
     pub victim_first: Option<bool>,
+    /// Not set by the current engine; always `None`.
     pub reverse_victim_order: Option<bool>,
+    /// Not set by the current engine; always `None`.
     pub success: Option<bool>,
+    /// Not set by the current engine; always `None`.
     pub error: Option<String>,
 }
 
+/// Where the time of one batch went, in microseconds. Every field stays 0
+/// unless detailed timing is collected (`collect_detailed_timing` of the A*
+/// parameters). The binding reports them in seconds as `timings_s`.
 #[derive(Default)]
 pub struct NativeBatchTimings {
+    /// Never written by the current engine; always 0.
     pub route_job_unpack_us: u128,
+    /// Sum of `obstacle_map_prepare_time_us` over the routes found: setting
+    /// up a search's view of the obstacle map.
     pub obstacle_map_prepare_us: u128,
+    /// Sum of `route_search_total_time_us` over the routes found: the whole
+    /// search call.
     pub route_search_total_us: u128,
+    /// Sum of `simple_route_time_us` over the routes found: the
+    /// simple-route candidates tried before the kernel search.
     pub simple_route_candidate_us: u128,
+    /// Sum of `search_loop_time_us` over the routes found: the kernel's
+    /// search loop.
     pub dense_astar_us: u128,
+    /// Sum of `commit_prepare_time_us` over the routes found: building the
+    /// cells a commit registers.
     pub commit_cell_build_us: u128,
+    /// Sum of `commit_time_us` over the routes found: the commit on the
+    /// obstacle map.
     pub commit_update_dynamic_map_us: u128,
+    /// Wall time of the loop's plain route-and-commit calls (the
+    /// `normal_route` attempts), failed ones included.
     pub normal_route_wall_us: u128,
+    /// Wall time of the probe searches (a net routed as if no other net
+    /// were there), failed ones included.
     pub probe_route_wall_us: u128,
+    /// Wall time of routing a net while its braid partner is ripped up,
+    /// failed calls included.
     pub repair_failed_net_wall_us: u128,
+    /// Wall time of rerouting ripped-up braid partners: the plain search
+    /// and, when it fails, the repair search.
     pub reroute_victims_wall_us: u128,
+    /// The part of `normal_route_wall_us` spent in calls that failed.
     pub normal_route_failed_wall_us: u128,
+    /// The part of `probe_route_wall_us` spent in probes that found no
+    /// path.
     pub probe_route_failed_wall_us: u128,
+    /// The part of `repair_failed_net_wall_us` spent in calls that failed.
     pub repair_failed_net_failed_wall_us: u128,
+    /// The part of `reroute_victims_wall_us` spent in searches that failed.
     pub reroute_victims_failed_wall_us: u128,
+    /// Time a probe spent after its search: finding the probe route's
+    /// crossings and ordering the candidate blockers.
     pub repair_probe_victim_selection_us: u128,
+    /// Never written by the current engine; always 0.
     pub repair_state_reset_us: u128,
+    /// Time spent taking braid victims' routes off the map.
     pub ripup_us: u128,
+    /// Never written by the current engine; always 0.
     pub history_update_us: u128,
+    /// Time the Python binding spent converting routes to `RouteResult`
+    /// objects.
     pub route_result_construction_us: u128,
+    /// Time the Python binding spent filling the result dictionary.
     pub python_return_dict_us: u128,
 }
 
@@ -124,14 +222,28 @@ impl NativeBatchTimings {
     }
 }
 
+/// What a batch has committed and recorded so far. The negotiated loop
+/// returns it; the binding turns it into the Python result dictionary.
 #[derive(Default)]
 pub struct RepairBatchState {
+    /// The committed route of every net currently routed, by net id; a
+    /// ripped-up net is removed.
     pub final_routes: FxHashMap<u64, RouteResult>,
+    /// Every search of the batch, in the order they ran.
     pub attempts: Vec<NativeRouteAttempt>,
+    /// The rip-ups and history clears of the batch, in order.
     pub repair_trace: Vec<NativeRepairTraceEvent>,
+    /// Number of braid rip-ups in which the net was rerouted and its
+    /// partner either rerouted too or left ripped. A pass that is rolled
+    /// back afterwards still counts.
     pub repair_count: u32,
+    /// The net the batch failed on: the net whose probe found no path, or
+    /// the first net still queued when the rounds ran out. `None`: every
+    /// net routed.
     pub failed_net_id: Option<u64>,
+    /// The message of that failure, `None` when every net routed.
     pub failed_error: Option<String>,
+    /// Where the time went, see `NativeBatchTimings`.
     pub timings: NativeBatchTimings,
 }
 
@@ -179,10 +291,21 @@ pub(crate) enum BraidRepairOutcome {
     VictimRipped(u64),
 }
 
+/// The result of an endpoint correction: the centerline that meets the port
+/// positions and the candidate that produced it.
 pub struct NativeEndpointCorrection {
+    /// The corrected centerline in um.
     pub centerline: Vec<(f64, f64)>,
+    /// True when an offset-bump candidate was accepted and committed to the
+    /// router; false for a correction without a bump and for a call that
+    /// only tests.
     pub committed_bump: bool,
+    /// Index of the accepted candidate in the list of candidates tried,
+    /// `None` when the correction needed no candidate.
     pub candidate_index: Option<usize>,
+    /// Label of the accepted candidate; `normal_segment` for the plain
+    /// correction of a centerline segment, `None` for the correction of a
+    /// route without bump candidates.
     pub candidate_label: Option<String>,
 }
 

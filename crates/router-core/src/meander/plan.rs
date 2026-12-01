@@ -11,34 +11,60 @@ use crate::meander::search::{
 };
 use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
 
+/// One route centerline registered for meander planning.
 #[derive(Clone)]
 pub struct RegisteredMeanderGeometry {
+    /// The route's centerline as (x, y) points in um.
     pub centerline: Vec<(f64, f64)>,
+    /// Index into the context's `open_cells` and `open_indices`: the
+    /// registered route whose own cells count as free for this geometry.
     pub registered_open_index: usize,
+    /// Largest number of U-turns one meander on this geometry may have.
     pub max_bumps: usize,
 }
 
+/// What the path-length-matching planner keeps between calls: the
+/// registered routes and geometries, the cells reserved by planned
+/// meanders, and the two caches over the occupancy.
 #[derive(Default)]
 pub struct RegisteredPlmContext {
+    /// Occupancy of the whole grid, the registered routes included as
+    /// blocked. `None` until it is built and after it was invalidated.
     pub base_prefix: Option<DenseOccupancyPrefix>,
+    /// Per registered route, the cells that count as free while a meander
+    /// is planned on it: the cells only this route occupies, without the
+    /// static obstacle cells.
     pub open_cells: Vec<FxHashSet<CellKey>>,
+    /// The cells of `open_cells` as one sparse index per route, for
+    /// counting them in a rectangle.
     pub open_indices: Vec<SparseCellIndex>,
+    /// The registered centerlines; the planning calls name them by index.
     pub geometries: Vec<RegisteredMeanderGeometry>,
+    /// Cells reserved for meanders already planned; blocked for every later
+    /// plan.
     pub reserved_cells: FxHashSet<CellKey>,
+    /// `reserved_cells` as a sparse index. `None` when it has to be rebuilt
+    /// from the set.
     pub reserved_index: Option<SparseCellIndex>,
 }
 
 impl RegisteredPlmContext {
+    /// Drop the occupancy prefix; the next
+    /// `ensure_base_prefix_from_obstacle_map` rebuilds it.
     pub fn invalidate_base_prefix(&mut self) {
         self.base_prefix = None;
     }
 
+    /// Build the occupancy prefix from the obstacle map, unless one is
+    /// present.
     pub fn ensure_base_prefix_from_obstacle_map(&mut self, obstacle_map: &ObstacleMap) {
         if self.base_prefix.is_none() {
             self.base_prefix = Some(DenseOccupancyPrefix::from_obstacle_map(obstacle_map, None));
         }
     }
 
+    /// Replace the occupancy prefix with that of a `width` x `height` grid
+    /// (in cells) in which exactly `keys` are blocked.
     pub fn set_base_prefix_from_keys(
         &mut self,
         width: i32,
@@ -48,26 +74,35 @@ impl RegisteredPlmContext {
         self.base_prefix = Some(DenseOccupancyPrefix::from_blocked_keys(width, height, keys));
     }
 
+    /// Forget the registered routes and geometries. The reserved cells and
+    /// the occupancy prefix stay.
     pub fn clear_registered_routes(&mut self) {
         self.open_cells.clear();
         self.open_indices.clear();
         self.geometries.clear();
     }
 
+    /// Forget the reserved cells and leave an empty index for a grid of
+    /// `grid_height` rows.
     pub fn clear_reserved_cells(&mut self, grid_height: i32) {
         self.reserved_cells.clear();
         self.reserved_index = Some(SparseCellIndex::empty(grid_height));
     }
 
+    /// Forget the reserved cells and drop their index;
+    /// `ensure_reserved_index` rebuilds it.
     pub fn clear_reserved_cells_and_invalidate_index(&mut self) {
         self.reserved_cells.clear();
         self.reserved_index = None;
     }
 
+    /// Drop the index of the reserved cells; the cells stay.
     pub fn invalidate_reserved_index(&mut self) {
         self.reserved_index = None;
     }
 
+    /// Build the index of the reserved cells for a `width` x `height` grid,
+    /// unless one is present.
     pub fn ensure_reserved_index(&mut self, width: i32, height: i32) {
         if self.reserved_index.is_none() {
             self.reserved_index = Some(SparseCellIndex::from_cells(
@@ -78,6 +113,9 @@ impl RegisteredPlmContext {
         }
     }
 
+    /// Reserve the given (x, y) cells and add them to the index when one is
+    /// present (`width` is the grid width in cells). Returns the number of
+    /// cells that were not reserved before.
     pub fn add_reserved_cells(&mut self, cells: &[(i32, i32)], width: i32) -> usize {
         let before = self.reserved_cells.len();
         let packed_cells: Vec<CellKey> = cells.iter().map(|(x, y)| pack_xy(*x, *y)).collect();
@@ -89,6 +127,9 @@ impl RegisteredPlmContext {
         added
     }
 
+    /// Reserve every cell of the inclusive rectangle and add it to the
+    /// index when one is present (`width` is the grid width in cells).
+    /// Returns the number of cells that were not reserved before.
     pub fn add_reserved_grid_rect(
         &mut self,
         min_x: i32,
@@ -111,23 +152,38 @@ impl RegisteredPlmContext {
     }
 }
 
+/// The timings and counters of `AutoMeanderPlanningProfile`, summed over
+/// depth sweeps. Times are in seconds.
 #[derive(Clone, Default)]
 pub struct MeanderPlanningProfileTotals {
+    /// Time of the whole sweeps.
     pub total_s: f64,
+    /// Time extracting the straight runs from the centerlines.
     pub run_extraction_s: f64,
+    /// Time computing the meander footprint for each box depth.
     pub footprint_s: f64,
+    /// Time finding the free stretches beside the runs.
     pub free_interval_s: f64,
+    /// Time checking that the candidate boxes are free.
     pub box_check_s: f64,
+    /// Time in the analytic planner.
     pub analytic_plan_s: f64,
+    /// Time re-checking the box of a candidate that planned.
     pub replacement_check_s: f64,
+    /// Number of box depths tried.
     pub depth_count: usize,
+    /// Number of (run, side) pairs searched for free stretches.
     pub run_side_checks: usize,
+    /// Number of candidate boxes checked against the occupancy.
     pub box_checks: usize,
+    /// Number of calls of the analytic planner.
     pub analytic_plan_calls: usize,
+    /// Number of sweep profiles summed here.
     pub plan_calls: usize,
 }
 
 impl MeanderPlanningProfileTotals {
+    /// Add the profile of one depth sweep and count it as one plan call.
     pub fn add(&mut self, profile: &AutoMeanderPlanningProfile) {
         self.total_s += profile.total_s;
         self.run_extraction_s += profile.run_extraction_s;
@@ -143,6 +199,7 @@ impl MeanderPlanningProfileTotals {
         self.plan_calls += 1;
     }
 
+    /// Add another sum, its plan calls included.
     pub fn add_totals(&mut self, other: &MeanderPlanningProfileTotals) {
         self.total_s += other.total_s;
         self.run_extraction_s += other.run_extraction_s;
@@ -159,23 +216,47 @@ impl MeanderPlanningProfileTotals {
     }
 }
 
+/// Timings and counters of the work around the depth sweeps: the registered
+/// planner's bookkeeping and the conversion of its results for Python.
+/// Times are in seconds.
 #[derive(Clone, Default)]
 pub struct MeanderWrapperProfileTotals {
+    /// Time between the start of an endpoint-inset attempt and its first
+    /// planning step. No work is done there, so it stays near 0.
     pub reserved_snapshot_s: f64,
+    /// Time in the depth sweep calls, the failed ones included.
     pub planner_call_s: f64,
+    /// Time counting the cells of the selected grid rectangles.
     pub selected_rect_cells_s: f64,
+    /// Time adding each planned meander's rectangle to the cells blocked
+    /// for the following edges of the same candidate.
     pub candidate_reserved_update_s: f64,
+    /// Time converting plans to Python objects; filled by the Python
+    /// binding.
     pub py_plan_conversion_s: f64,
+    /// Time appending the converted plans to their list; filled by the
+    /// Python binding.
     pub py_plan_append_s: f64,
+    /// Time building the Python result of each candidate; filled by the
+    /// Python binding.
     pub py_candidate_result_build_s: f64,
+    /// Time building the Python result of the whole call; filled by the
+    /// Python binding.
     pub py_result_build_s: f64,
+    /// Number of depth sweep calls set up: one per edge tried.
     pub extra_blocked_prepare_calls: usize,
+    /// Number of cells in the selected grid rectangles, summed.
     pub selected_rect_cell_count: usize,
+    /// Number of plans converted to Python objects; filled by the Python
+    /// binding.
     pub py_plan_count: usize,
+    /// Number of candidate results built for Python; filled by the Python
+    /// binding.
     pub candidate_result_count: usize,
 }
 
 impl MeanderWrapperProfileTotals {
+    /// Add another sum, field by field.
     pub fn add(&mut self, other: &MeanderWrapperProfileTotals) {
         self.reserved_snapshot_s += other.reserved_snapshot_s;
         self.planner_call_s += other.planner_call_s;
@@ -192,27 +273,52 @@ impl MeanderWrapperProfileTotals {
     }
 }
 
+/// The meander planned for one edge of a candidate.
 pub struct RegisteredRequirementEdgePlan {
+    /// The meander the depth sweep placed on the edge's centerline.
     pub plan: AutoRouteAnalyticMeanderPlan,
+    /// The endpoint inset in um the plan was found with.
     pub endpoint_inset_um: f64,
 }
 
+/// What became of one candidate: its edges planned one after another, each
+/// planned meander's rectangle blocked for the edges after it.
 pub struct RegisteredRequirementCandidateResult {
+    /// The candidate's position among the candidates of the call. An
+    /// attempt of a same-edge split carries its number of parts (2 and up)
+    /// here until it is re-indexed behind the candidates.
     pub candidate_index: usize,
+    /// One plan per edge, in edge order, up to the edge that failed.
     pub plans: Vec<RegisteredRequirementEdgePlan>,
+    /// Straight runs considered, summed over the planned edges.
     pub candidate_runs: usize,
+    /// Free stretches of run considered, summed over the planned edges.
     pub candidate_intervals: usize,
+    /// Attempts rejected because the strip or the box was occupied, summed
+    /// over the planned edges.
     pub rejected_box_blocked: usize,
+    /// Attempts rejected because the footprint, the strip or the analytic
+    /// plan failed, summed over the planned edges.
     pub rejected_planning_failed: usize,
+    /// Plans rejected because their length missed the request by more than
+    /// 1e-6 um, summed over the planned edges.
     pub rejected_exact_length_mismatch: usize,
+    /// Free stretches rejected as shorter than the meander is wide, summed
+    /// over the planned edges.
     pub rejected_too_short: usize,
+    /// The depth sweep profiles of the planned edges, summed.
     pub planner_profile_total: MeanderPlanningProfileTotals,
+    /// The bookkeeping profile of this candidate.
     pub wrapper_profile_total: MeanderWrapperProfileTotals,
+    /// The error text for the edge that did not plan; `None` when every
+    /// edge planned.
     pub failed_reason: Option<String>,
+    /// Index of the edge that did not plan; `None` when every edge planned.
     pub failed_edge_index: Option<usize>,
 }
 
 impl RegisteredRequirementCandidateResult {
+    /// `"planned"` when every edge planned, else `"no_candidate"`.
     pub fn status(&self) -> &'static str {
         if self.failed_reason.is_some() {
             "no_candidate"
@@ -222,19 +328,38 @@ impl RegisteredRequirementCandidateResult {
     }
 }
 
+/// The outcome of planning one requirement: the candidates tried and which
+/// of them planned.
 pub struct RegisteredRequirementResult {
+    /// The `candidate_index` of the candidate that planned; `None` when
+    /// none did.
     pub selected_candidate_index: Option<usize>,
+    /// The candidates tried at the reported endpoint inset, in order;
+    /// trying stops at the first one that plans.
     pub candidate_results: Vec<RegisteredRequirementCandidateResult>,
+    /// The depth sweep profiles of those candidates, summed.
     pub planner_profile_total: MeanderPlanningProfileTotals,
+    /// The bookkeeping profiles of those candidates, summed.
     pub wrapper_profile_total: MeanderWrapperProfileTotals,
+    /// The endpoint inset in um the reported candidates were tried at: the
+    /// one that planned, else the last one tried. A result put together
+    /// from several calls carries the first inset of `endpoint_insets_um`.
     pub endpoint_inset_um: f64,
+    /// The endpoint insets in um tried, in order.
     pub attempted_endpoint_insets_um: Vec<f64>,
+    /// The box depths in um every depth sweep was given, in the order
+    /// tried.
     pub box_depths_um: Vec<f64>,
+    /// The endpoint insets in um the call was given, in the order to try.
     pub endpoint_insets_um: Vec<f64>,
+    /// Whether the caller fixed the endpoint inset instead of leaving the
+    /// choice to the default list. Passed through for the report; planning
+    /// does not read it.
     pub fixed_endpoint_inset: bool,
 }
 
 impl RegisteredRequirementResult {
+    /// `"planned"` when a candidate was selected, else `"no_candidate"`.
     pub fn status(&self) -> &'static str {
         if self.selected_candidate_index.is_some() {
             "planned"
@@ -244,9 +369,18 @@ impl RegisteredRequirementResult {
     }
 }
 
+/// The result of `plan_registered_geometry_final_requests`.
 pub struct RegisteredFinalPlanningResult {
+    /// The requirement result with a single candidate (index 0) that holds
+    /// the plans of all edges.
     pub result: RegisteredRequirementResult,
+    /// `"rust_registered_sequence"` when all edges planned as one sequence,
+    /// `"rust_registered_per_edge_fallback"` when they were tried edge by
+    /// edge, `"rust_registered_split_route_runs"` when an edge then needed
+    /// a same-edge split, `"none"` for an empty input.
     pub planning_mode: &'static str,
+    /// For each plan of the candidate, the index of the input edge it
+    /// belongs to; a split edge appears once per chunk.
     pub plan_input_indices: Vec<usize>,
 }
 
@@ -397,9 +531,13 @@ fn plan_registered_geometry_sequence_at_endpoint(
 /// selection-pass twin of the final pass's direct -> split cascade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SplitFallbackRequest {
+    /// The registered geometry of the requiring edge.
     pub geometry_index: usize,
+    /// The whole extra length in um to split into equal chunks.
     pub requested_extra_length_um: f64,
+    /// The smallest extra length in um a single chunk may have.
     pub min_insertable_extra_um: f64,
+    /// The largest number of chunks to try; below 2 the split is not tried.
     pub max_parts: usize,
 }
 
@@ -407,6 +545,8 @@ pub struct SplitFallbackRequest {
 /// candidate results (the split's part-count attempts appended after the
 /// candidates, re-indexed from `candidate_count`) and which branch planned.
 pub struct RegisteredRequirementRequestsResult {
+    /// The candidates' result, with the attempts of the split appended when
+    /// the split was tried.
     pub result: RegisteredRequirementResult,
     /// `"rust_registered_candidate"` when a candidate planned,
     /// `"rust_registered_split_route_runs"` when the same-edge split did,
@@ -999,6 +1139,11 @@ pub fn plan_registered_geometry_requirement_candidates(
     .map(|requests_result| requests_result.result)
 }
 
+/// Plan one meander per entry as a single sequence: the entries in order,
+/// each planned meander's rectangle blocked for the entries after it. The
+/// endpoint insets are tried in order; the first at which every entry plans
+/// is selected (candidate index 0), else the last attempt is returned
+/// without a selection.
 #[expect(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -1117,6 +1262,11 @@ pub fn plan_registered_geometry_request_sequence(
     last_result.ok_or_else(|| "endpoint inset sweep produced no result".to_string())
 }
 
+/// Plan `requested_extra_length_um` on one geometry as equal chunks, each
+/// at least `min_insertable_extra_um`: 2 up to `max_parts` parts, fewest
+/// first, at each endpoint inset in order. The candidate index of an
+/// attempt is its number of parts. An error when not even two legal chunks
+/// are possible.
 #[expect(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -1263,6 +1413,11 @@ pub fn plan_registered_geometry_split_request(
     last_result.ok_or_else(|| "split request produced no candidate result".to_string())
 }
 
+/// Plan the final meanders of all edges: first all of them as one sequence;
+/// when that fails, edge by edge, each directly and, failing that, as a
+/// same-edge split of at most `max_split_parts` chunks. Planning stops at
+/// the first edge that plans neither way; that edge is reported as the
+/// failure.
 #[expect(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"

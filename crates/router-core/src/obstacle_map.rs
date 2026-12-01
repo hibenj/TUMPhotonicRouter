@@ -94,17 +94,25 @@ pub enum ClearanceMetric {
 /// excludes the core cells, which is useful for diagnostics or visualization.
 #[derive(Clone, Debug, Default)]
 pub struct WaveguideFootprint {
+    /// The in-bounds cells of the waveguide's core path.
     pub core_cells: FxHashSet<CellKey>,
+    /// Cells within the clearance radius of the core path that are not core
+    /// cells.
     pub clearance_cells: FxHashSet<CellKey>,
+    /// Everything the waveguide blocks: core and clearance cells together.
     pub blocked_cells: FxHashSet<CellKey>,
 }
 
 /// Inclusive integer-grid rectangle for compact obstacle storage.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct GridRect {
+    /// Smallest x covered, in cells (inclusive).
     pub x_min: i32,
+    /// Smallest y covered, in cells (inclusive).
     pub y_min: i32,
+    /// Largest x covered, in cells (inclusive).
     pub x_max: i32,
+    /// Largest y covered, in cells (inclusive).
     pub y_max: i32,
 }
 
@@ -741,6 +749,13 @@ impl ObstacleMap {
         .is_some()
     }
 
+    /// Commit a route like
+    /// [`Self::commit_route_with_clearance_and_allowed_core_overlaps`],
+    /// with core overlaps of the allowed nets further limited to
+    /// `allowed_core_overlap_cells` (`None`: no such limit). Replaces the
+    /// net's previous route. Returns false and leaves the map unchanged
+    /// when a cell is out of bounds or a core cell is occupied in a way the
+    /// rule does not admit.
     pub fn commit_route_with_clearance_and_allowed_core_overlap_cells(
         &mut self,
         net_id: NetId,
@@ -1060,6 +1075,11 @@ impl ObstacleMap {
         cleared
     }
 
+    /// Clear dynamic blocking in the given cells where every net covering
+    /// the cell is one of the selected nets; cells out of bounds, uncovered
+    /// or covered by another net are skipped. Returns the number of cells
+    /// cleared. Like [`Self::clear_dynamic_blocking_for_nets`] it leaves
+    /// the per-net route records untouched.
     pub fn clear_dynamic_blocking_in_cells_for_nets(
         &mut self,
         cells: &FxHashSet<CellKey>,

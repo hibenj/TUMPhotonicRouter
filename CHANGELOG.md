@@ -760,6 +760,15 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   30 cells, the 13 PLM cells or the Python tests. The routed records, the
   meander plans and both gates are unchanged (`rust_missing_docs` 794 to
   793).
+- Every public item of `router-core` has a doc comment
+  (`rust_missing_docs` 793 to 0): what the item means, its unit and what
+  a special value means, taken from where it is written and read. Only
+  comment lines are added; the two variants of `PrimitiveGeometry` are
+  written over several lines to carry a comment per field. Four counters
+  of `RouteSearchStats` that no code increments are documented as always
+  0 (`crossing_reject_wrong_order`, `crossing_reject_unmatched_owner`,
+  `crossing_reject_unmatched_route_centerline`,
+  `crossing_reject_unmatched_route_footprint`); whether they go is open.
 - The router is checked with the newest packages its bounds allow
   (2026-12-01): gdsfactory 9.51.0, kfactory 3.0.4 (from 2.5.3, a major
   version), klayout 0.30.14, numpy 2.5.5, scipy 1.18.1, shapely 2.2.0,

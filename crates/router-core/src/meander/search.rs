@@ -24,14 +24,21 @@ use crate::static_obstacle_builder::floor_snap_to_grid;
 #[cfg(test)]
 use crate::static_obstacle_builder::{rasterize_polygon, StaticGridSpec};
 
+/// An inclusive rectangle of grid cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MeanderGridRect {
+    /// Lowest cell column, inclusive.
     pub min_x: i32,
+    /// Highest cell column, inclusive.
     pub max_x: i32,
+    /// Lowest cell row, inclusive.
     pub min_y: i32,
+    /// Highest cell row, inclusive.
     pub max_y: i32,
 }
 
+/// A two-dimensional prefix sum over the blocked cells of the grid: it
+/// gives the number of blocked cells in any rectangle in constant time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DenseOccupancyPrefix {
     width: i32,
@@ -40,6 +47,8 @@ pub struct DenseOccupancyPrefix {
 }
 
 impl DenseOccupancyPrefix {
+    /// The prefix of a `width` x `height` grid (in cells) in which exactly
+    /// the given cells are blocked. Cells outside the grid are ignored.
     pub fn from_blocked_keys(width: i32, height: i32, blocked_keys: &FxHashSet<CellKey>) -> Self {
         let w = usize::try_from(width).unwrap_or(0);
         let h = usize::try_from(height).unwrap_or(0);
@@ -57,6 +66,8 @@ impl DenseOccupancyPrefix {
         Self::from_occupancy(width, height, &occupancy)
     }
 
+    /// The prefix of the obstacle map's blocked cells, with `opened_cells`
+    /// counted as free.
     pub fn from_obstacle_map(
         obstacle_map: &ObstacleMap,
         opened_cells: Option<&FxHashSet<CellKey>>,
@@ -64,6 +75,9 @@ impl DenseOccupancyPrefix {
         Self::from_obstacle_map_with_overrides(obstacle_map, opened_cells, None)
     }
 
+    /// The prefix of the obstacle map's blocked cells, with `opened_cells`
+    /// counted as free and `extra_blocked_cells` as blocked; a cell in both
+    /// is blocked.
     pub fn from_obstacle_map_with_overrides(
         obstacle_map: &ObstacleMap,
         opened_cells: Option<&FxHashSet<CellKey>>,
@@ -133,6 +147,8 @@ impl DenseOccupancyPrefix {
         }
     }
 
+    /// Number of blocked cells in the inclusive rectangle; `None` when it
+    /// is empty or reaches outside the grid.
     pub fn blocked_count_in_rect(
         &self,
         min_x: i32,
@@ -188,6 +204,9 @@ impl RectOccupancyQuery for DenseOccupancyPrefix {
     }
 }
 
+/// A set of cells kept per row as sorted columns, to count the cells in a
+/// rectangle. It holds the small overlays (opened and reserved cells) on
+/// top of the dense prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SparseCellIndex {
     rows: Vec<Vec<i32>>,
@@ -410,6 +429,9 @@ impl RectOccupancyQuery for OverlayOccupancyQuery<'_> {
         Some(base.saturating_sub(opened).saturating_add(extra))
     }
 }
+/// The grid cells a box in um touches, grown by `clearance_radius_cells` on
+/// every side; it may reach outside the grid. An error for a non-finite or
+/// inverted box and for a negative clearance.
 pub fn meander_box_to_grid_rect(
     box_um: MeanderBox,
     grid: &GeometryGridSpec,
@@ -446,6 +468,9 @@ pub fn meander_box_to_grid_rect(
     Ok(rect)
 }
 
+/// The box's grid rectangle, grown by the clearance, when none of its cells
+/// is blocked. An error when a cell is blocked or the rectangle reaches
+/// outside the grid.
 pub fn check_meander_box_free_with_prefix(
     box_um: MeanderBox,
     grid: &GeometryGridSpec,
@@ -529,6 +554,8 @@ fn replacement_box_clearance_radius_cells(
     configured_clearance_radius_cells
 }
 
+/// All cells of the rectangle as (x, y), row by row; empty for an inverted
+/// rectangle.
 pub fn cells_in_grid_rect(rect: MeanderGridRect) -> Vec<(i32, i32)> {
     if rect.min_x > rect.max_x || rect.min_y > rect.max_y {
         return Vec::new();
@@ -542,6 +569,7 @@ pub fn cells_in_grid_rect(rect: MeanderGridRect) -> Vec<(i32, i32)> {
     out
 }
 
+/// Number of cells in the rectangle; 0 for an inverted one.
 pub fn cell_count_in_grid_rect(rect: MeanderGridRect) -> usize {
     if rect.min_x > rect.max_x || rect.min_y > rect.max_y {
         return 0;
@@ -550,92 +578,188 @@ pub fn cell_count_in_grid_rect(rect: MeanderGridRect) -> usize {
     let height = i64::from(rect.max_y) - i64::from(rect.min_y) + 1;
     usize::try_from(width.saturating_mul(height)).unwrap_or(usize::MAX)
 }
+/// Which sides of a straight run the search may put a meander on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutoMeanderSidePolicy {
+    /// Only the left side of the run's direction.
     Left,
+    /// Only the right side of the run's direction.
     Right,
+    /// Either side; left is tried first.
     Both,
 }
 
+/// What the obstacle-aware search has to place on a centerline and the
+/// rules for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutoMeanderConfig {
+    /// Length in um the meander has to add; must be > 0.
     pub requested_extra_length_um: f64,
+    /// Radius in um every arc of the meander is drawn with; must be > 0.
     pub min_bend_radius_um: f64,
+    /// Shortest straight part in um a leg of the comb keeps between its two
+    /// arcs; must be >= 0.
     pub min_straight_um: f64,
+    /// Upper bound on the number of U-turns; must be > 0.
     pub max_bumps: usize,
+    /// Largest amplitude in um; each box depth of the sweep is capped by
+    /// it. Must be > 0.
     pub max_meander_height_um: f64,
+    /// A box depth in um; must be > 0. The depth sweep only validates it
+    /// and takes the depths to try from its `box_depths_um` argument.
     pub box_depth_um: f64,
+    /// Shortest straight run in um, and shortest free stretch of one, the
+    /// search considers; must be > 0.
     pub min_segment_length_um: f64,
+    /// Distance in um kept free of meanders at both ends of a run; must be
+    /// >= 0.
     pub endpoint_inset_um: f64,
+    /// Number of cells the meander's box is grown by on every side for the
+    /// occupancy check; must be >= 0.
     pub clearance_radius_cells: i32,
+    /// The sides of a run the search may use.
     pub side_policy: AutoMeanderSidePolicy,
+    /// The shape of meander to plan.
     pub mode: MeanderPlanningMode,
 }
 
+/// A meander the search placed on a route centerline, with what the search
+/// counted on the way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutoRouteAnalyticMeanderPlan {
+    /// The same value as `selected_run_start_index`.
     pub selected_segment_index: usize,
+    /// Index of the centerline point at which the selected run starts.
     pub selected_run_start_index: usize,
+    /// Index of the centerline point at which the selected run ends.
     pub selected_run_end_index: usize,
+    /// The piece of the run the comb replaces, directed like the run: as
+    /// long as the comb is wide and centred in a free stretch.
     pub selected_segment: StraightSegment,
+    /// The points in um that replace the run: the run's start, the
+    /// meander's centerline, the run's end.
     pub replacement_centerline: Vec<PhysicalPoint>,
+    /// Length in um of the selected run.
     pub selected_run_length_um: f64,
+    /// Depth in um of the selected box: the meander's amplitude.
     pub selected_box_depth_um: f64,
+    /// Length in um of `selected_segment`.
     pub selected_interval_length_um: f64,
+    /// Number of straight runs of the centerline that are long enough to be
+    /// considered.
     pub candidate_runs: usize,
+    /// Number of free stretches found, summed over the depths, runs and
+    /// sides tried.
     pub candidate_intervals: usize,
+    /// Attempts rejected because the strip beside the run had no free
+    /// stretch that was long enough, or the candidate's box was occupied.
     pub rejected_box_blocked: usize,
+    /// Attempts rejected because the footprint, the strip, the box or the
+    /// analytic plan could not be built.
     pub rejected_planning_failed: usize,
+    /// Plans rejected because their length missed the request by more than
+    /// 1e-6 um.
     pub rejected_exact_length_mismatch: usize,
+    /// Free stretches rejected as shorter than the meander is wide.
     pub rejected_too_short: usize,
+    /// The box in um the meander lies in.
     pub selected_box: MeanderBox,
+    /// The grid cells of that box, grown by the clearance.
     pub selected_grid_rect: MeanderGridRect,
+    /// The analytic plan of the meander on `selected_segment`.
     pub plan: AnalyticMeanderPlan,
+    /// Timings and counters of this search.
     pub profile: AutoMeanderPlanningProfile,
 }
 
+/// The first candidate a search rejected, kept for the error message of a
+/// search that finds nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutoMeanderRejectionDetail {
+    /// `"projected_strip_blocked_or_too_short"`, `"candidate_box_blocked"`,
+    /// `"analytic_planning_failed"` or `"replacement_box_blocked"`.
     pub reason: &'static str,
+    /// The side of the run that was tried.
     pub side: MeanderSide,
+    /// Depth in um of the strip that was tried: the footprint's amplitude.
     pub depth_um: f64,
+    /// Index of the centerline point at which the run starts.
     pub run_start_index: usize,
+    /// Index of the centerline point at which the run ends.
     pub run_end_index: usize,
+    /// The run's first point, (x, y) in um.
     pub run_start: (f64, f64),
+    /// The run's last point, (x, y) in um.
     pub run_end: (f64, f64),
+    /// Length in um of the run.
     pub run_length_um: f64,
+    /// Length in um of the run that is left when the endpoint inset is
+    /// taken off both ends.
     pub allowed_interval_length_um: f64,
+    /// Length in um a free stretch had to have: the larger of the comb's
+    /// width and the minimum segment length.
     pub required_interval_length_um: f64,
+    /// The grid cells of the strip beside the allowed part of the run;
+    /// `None` when that part is too short or the rectangle could not be
+    /// built.
     pub strip_grid_rect: Option<MeanderGridRect>,
+    /// Number of blocked cells in that strip; `None` without a rectangle
+    /// and when the rectangle reaches outside the grid.
     pub strip_blocked_count: Option<u32>,
+    /// The error text when the strip's grid rectangle could not be built,
+    /// else `None`.
     pub strip_grid_error: Option<String>,
+    /// The analytic planner's error in debug form; set for
+    /// `"analytic_planning_failed"` only.
     pub planning_error: Option<String>,
 }
 
+/// Timings and counters of one depth sweep. Times are in seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AutoMeanderPlanningProfile {
+    /// Time of the whole sweep.
     pub total_s: f64,
+    /// Time extracting the straight runs from the centerline.
     pub run_extraction_s: f64,
+    /// Time computing the meander footprint for each box depth.
     pub footprint_s: f64,
+    /// Time finding the free stretches beside the runs.
     pub free_interval_s: f64,
+    /// Time checking that the candidate boxes are free.
     pub box_check_s: f64,
+    /// Time in the analytic planner.
     pub analytic_plan_s: f64,
+    /// Time re-checking the box of a candidate that planned.
     pub replacement_check_s: f64,
+    /// Number of box depths tried.
     pub depth_count: usize,
+    /// Number of (run, side) pairs searched for free stretches.
     pub run_side_checks: usize,
+    /// Number of candidate boxes checked against the occupancy.
     pub box_checks: usize,
+    /// Number of calls of the analytic planner.
     pub analytic_plan_calls: usize,
 }
 
+/// A straight, axis-aligned stretch of a centerline: consecutive segments
+/// on one line in one direction, taken as long as they continue.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CenterlineStraightRun {
+    /// Index of the centerline point at which the run starts.
     pub start_index: usize,
+    /// Index of the centerline point at which the run ends.
     pub end_index: usize,
+    /// The run's first point, (x, y) in um.
     pub start: (f64, f64),
+    /// The run's last point, (x, y) in um.
     pub end: (f64, f64),
+    /// Length in um of the run.
     pub length_um: f64,
 }
 
+/// The box in um between a horizontal or vertical segment and its copy
+/// shifted by `box_depth_um` to the given side. An error for a depth that
+/// is not finite and positive and for a segment that is not axis-aligned.
 pub fn build_meander_box_for_segment(
     segment: StraightSegment,
     side: MeanderSide,
@@ -1034,6 +1158,13 @@ fn build_run_replacement_centerline(
         .map(|(x_um, y_um)| PhysicalPoint { x_um, y_um })
         .collect()
 }
+/// Place one meander on a centerline (points in um). For each box depth in
+/// order, the straight runs are tried longest first on the sides the policy
+/// allows; the first free stretch in which the comb plans with exactly the
+/// requested length is taken. A cell is blocked when `base_prefix` blocks
+/// it and it is not opened, or when the extra blocked cells or the overlay
+/// index hold it; where an index is given it is used in place of its cell
+/// set.
 pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     centerline: &[(f64, f64)],
     grid: &GeometryGridSpec,

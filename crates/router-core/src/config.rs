@@ -115,6 +115,9 @@ impl Default for SearchOverrides {
 /// Crossing-engine switches (`PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CrossingEngineConfig {
+    /// `PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION`: when true, a
+    /// crossing route is not checked on the grid for intersections with
+    /// its partner routes that are not legal crossings. Off by default.
     pub disable_rust_crossing_validation: bool,
 }
 
@@ -123,9 +126,13 @@ pub struct CrossingEngineConfig {
 /// comma-separated list of net names.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum NetNameTrace {
+    /// No net is traced (the variable is unset).
     #[default]
     None,
+    /// Every net is traced (`*`).
     All,
+    /// Only the listed nets are traced. An entry is compared with the
+    /// net's id written as a decimal number.
     Names(Vec<String>),
 }
 
@@ -236,9 +243,13 @@ impl Default for KernelDiagnostics {
 /// `src/astar.rs` and `src/py_router.rs`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RouterConfig {
+    /// Parameters of the negotiated-repair engine.
     pub negotiation: NegotiationConfig,
+    /// Overrides of the single-net search and the choice of search engine.
     pub search: SearchOverrides,
+    /// Switches of the crossing engine.
     pub crossing: CrossingEngineConfig,
+    /// Diagnostic and trace switches; all off or unset by default.
     pub diagnostics: KernelDiagnostics,
 }
 
@@ -247,10 +258,18 @@ pub struct RouterConfig {
 /// rejects `grid_size_um <= 0` before one reaches the router.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridSpec {
+    /// Number of cells along x.
     pub width: u32,
+    /// Number of cells along y.
     pub height: u32,
+    /// Cell pitch in micrometers; `GridSpec::new` rejects a value that is
+    /// not positive.
     pub grid_size_um: f64,
+    /// X coordinate, in micrometers, of the lower-left corner of cell
+    /// (0, 0).
     pub origin_x_um: f64,
+    /// Y coordinate, in micrometers, of the lower-left corner of cell
+    /// (0, 0).
     pub origin_y_um: f64,
 }
 

@@ -1,3 +1,8 @@
+//! Crossing events and their reservation windows: finding where a route
+//! meets the committed nets, judging each intersection with the
+//! crossing-legality predicate and registering the legal ones on the
+//! router.
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::geometry_realization::{
@@ -15,15 +20,30 @@ use crate::engine::*;
 #[cfg(test)]
 use crate::search::state::RouteSearchStats;
 
+/// One crossing of a net with a committed partner: where it is, the two
+/// grid segments that cross and the cells its crossing element reserves.
+/// The router keeps those of the committed nets (`crossing_events`).
 #[derive(Clone, Debug)]
 pub struct CrossingEvent {
+    /// The net whose route produced the event.
     pub net_id: u64,
+    /// The committed net it crosses.
     pub partner_net_id: u64,
+    /// The crossing point: in um for an event found on the realized
+    /// centerlines (every event the router registers), in grid coordinates
+    /// for one built from grid waypoints (`crossing_events_for_partner`).
     pub point: (f64, f64),
+    /// The waypoint segment of the net's grid route at the crossing, start
+    /// and end cell.
     pub route_segment: ((i32, i32), (i32, i32)),
+    /// The waypoint segment of the partner's grid route at the crossing.
     pub partner_segment: ((i32, i32), (i32, i32)),
+    /// Grid heading of `route_segment` (0..8, see `DIRECTIONS`).
     pub route_angle: u8,
+    /// Grid heading of `partner_segment` (0..8, see `DIRECTIONS`).
     pub partner_angle: u8,
+    /// The reservation window of the crossing element: every in-grid cell
+    /// within the crossing half size of the centre on both axes.
     pub reservation_keys: FxHashSet<CellKey>,
 }
 
@@ -43,13 +63,23 @@ pub(crate) struct InvalidCrossingIntersection {
 /// (`crossing_verdicts`) for the `crossing_verdicts()` binding.
 #[derive(Clone, Debug)]
 pub struct CrossingVerdictRecord {
+    /// The net whose route was assessed.
     pub net_id: u64,
+    /// The committed net it intersects.
     pub partner_net_id: u64,
+    /// The intersection point in um.
     pub point: (f64, f64),
+    /// The grid waypoint segment of the net at the point, `None` when its
+    /// grid route has no segment there.
     pub route_segment: Option<((i32, i32), (i32, i32))>,
+    /// The grid waypoint segment of the partner at the point, `None` when
+    /// its grid route has no segment there.
     pub partner_segment: Option<((i32, i32), (i32, i32))>,
+    /// The candidate the predicate judged.
     pub candidate: CrossingCandidate,
+    /// The rule it was judged against.
     pub rule: CrossingLegalityRule,
+    /// The verdict of the predicate.
     pub verdict: CrossingVerdict,
     /// False when `grid_crossing_near` found no grid intersection within 1.5
     /// cells of the point and the realized straights were measured instead.
@@ -238,6 +268,10 @@ pub(crate) fn crossing_event_svg_overlay(events: &[CrossingEvent], height: i32) 
     out
 }
 
+/// `svg` with the overlay of the crossing events (one group per event: a
+/// title and its reservation cells) inserted before the closing `</svg>`,
+/// or appended when there is none. `height` is the grid height in cells,
+/// used to flip y. Without events `svg` is returned as is.
 pub fn append_crossing_event_svg_overlay(
     mut svg: String,
     events: &[CrossingEvent],
@@ -986,6 +1020,9 @@ impl Router {
         invalid
     }
 
+    /// The centerline of a route in um, replayed from its primitives with
+    /// collinear points removed; when the primitives cannot be replayed,
+    /// the centerline of its grid path.
     pub fn realized_centerline_for_route(
         &self,
         route: &RouteResult,

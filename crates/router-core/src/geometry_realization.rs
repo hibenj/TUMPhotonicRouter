@@ -104,10 +104,19 @@ enum OffsetBumpPlacement {
     End,
 }
 
+/// One way to connect two ports that are offset across a straight run:
+/// a compact four-bend offset bump at one end of the run, to one side.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OffsetBumpCandidate {
+    /// Placement and side, e.g. `start/top`: `start` or `end`, then `top`
+    /// or `bottom` for a horizontal run, `right` or `left` for a vertical
+    /// one.
     pub label: String,
+    /// The whole corrected centerline from source to target, in
+    /// micrometers.
     pub centerline: Vec<(f64, f64)>,
+    /// Whether the bump sits at the start of the run (source side) rather
+    /// than at its end.
     pub placement_is_start: bool,
 }
 
@@ -122,12 +131,20 @@ struct PrimitiveCenterlineReplay {
 /// Minimal grid information required to convert grid cells to physical points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeometryGridSpec {
+    /// Cell pitch in micrometers; `new` rejects a value that is not finite
+    /// and positive.
     pub grid_size_um: f64,
+    /// X coordinate, in micrometers, of the lower-left corner of cell
+    /// (0, 0).
     pub origin_x_um: f64,
+    /// Y coordinate, in micrometers, of the lower-left corner of cell
+    /// (0, 0).
     pub origin_y_um: f64,
 }
 
 impl GeometryGridSpec {
+    /// The grid spec, or an error for a cell pitch that is not finite and
+    /// positive or for a non-finite origin.
     pub fn new(
         grid_size_um: f64,
         origin_x_um: f64,
@@ -147,6 +164,7 @@ impl GeometryGridSpec {
         })
     }
 
+    /// Physical center of cell `(x, y)` in micrometers.
     pub fn cell_center(&self, x: i32, y: i32) -> (f64, f64) {
         (
             cell_center_coordinate(x, self.origin_x_um, self.grid_size_um),
@@ -155,44 +173,97 @@ impl GeometryGridSpec {
     }
 }
 
+/// Why a route could not be turned into a centerline, a polygon or a
+/// meander.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryError {
+    /// The cell pitch (carried, in micrometers) is not finite and positive.
     InvalidGridSize(f64),
+    /// The waveguide width (carried, in micrometers) is not finite and
+    /// positive.
     InvalidWidth(f64),
+    /// The route has no states.
     EmptyRoute,
+    /// The route or centerline has fewer than two distinct points.
     DegenerateRoute,
+    /// The route does not have exactly one state more than primitives.
     InvalidRouteTopology {
+        /// Number of states in the route.
         states: usize,
+        /// Number of primitives in the route.
         primitives: usize,
     },
+    /// The route names a primitive that the library does not have for the
+    /// heading of the state it starts from.
     MissingPrimitive {
+        /// The primitive id that was not found.
         id: u16,
+        /// Heading of the state the primitive starts from, in 45-degree steps.
         start_angle: u8,
     },
+    /// Two consecutive centerline points coincide.
     ZeroLengthSegment,
+    /// A coordinate of the geometry or of a port is NaN or infinite.
     NonFiniteCoordinate,
+    /// Replaying a primitive's geometry did not end at the center of the
+    /// next state's cell.
     PrimitiveEndpointMismatch {
+        /// The primitive whose replay ended elsewhere.
         primitive_id: u16,
+        /// Where the primitive had to end, in micrometers.
         expected: (f64, f64),
+        /// Where the replayed geometry ended, in micrometers.
         actual: (f64, f64),
     },
+    /// A meander box or a parameter of the meander search is invalid: a
+    /// non-finite or inverted box, a depth, length or inset out of range,
+    /// or a negative clearance radius.
     InvalidMeanderBox,
+    /// The meander box, as the carried grid rectangle including its
+    /// clearance, does not lie inside the grid.
     MeanderBoxOutOfBounds(MeanderGridRect),
+    /// The meander box, or the meander placed in it, lies over blocked
+    /// cells.
     MeanderBoxBlocked {
+        /// The grid rectangle that was tested, or the single blocked cell
+        /// found under the meander.
         rect: MeanderGridRect,
+        /// Number of blocked cells in `rect`.
         blocked_count: u32,
     },
+    /// The automatic meander search tried every straight run, side and box
+    /// depth and found no legal meander. The counters say where the
+    /// candidates were lost.
     NoAutoMeanderCandidate {
+        /// Number of axis-aligned straight runs of the centerline that were
+        /// long enough to be considered.
         candidate_runs: usize,
+        /// Number of free stretches found beside the runs, summed over all
+        /// runs, sides and depths.
         candidate_intervals: usize,
+        /// Number of rejections because the strip beside a run or the meander
+        /// box was blocked.
         rejected_box_blocked: usize,
+        /// Number of rejections because the footprint, the box or the analytic
+        /// meander could not be planned.
         rejected_planning_failed: usize,
+        /// Number of planned meanders whose extra length missed the requested
+        /// one by more than 1e-6 um.
         rejected_exact_length_mismatch: usize,
+        /// Number of free stretches shorter than the meander's insertion width.
         rejected_too_short: usize,
+        /// Detail of the first rejection that recorded one; `None` when no
+        /// rejection did.
         first_rejection: Option<Box<AutoMeanderRejectionDetail>>,
     },
+    /// The centerline has no straight run that can take a meander. The
+    /// endpoint correction also returns this when no run can take up a
+    /// port offset.
     NoMeanderCandidateSegment,
+    /// The corrected centerline does not end on the port, or does not
+    /// leave or reach it along the route's heading there.
     PortEndpointCorrectionRequiresUnsupportedStub,
+    /// The analytic meander planner failed with the carried error.
     MeanderPlanningFailed(MeanderPlanningError),
 }
 
@@ -629,6 +700,11 @@ pub fn route_to_port_corrected_centerline(
     )
 }
 
+/// Like `route_to_port_corrected_centerline`, with the choice of the
+/// last resort: with `allow_unchecked_bumps` a port offset that no
+/// existing straight run can take up may be bridged by newly inserted
+/// geometry (an offset bump or a dogleg); without it that case is an
+/// error.
 pub fn route_to_port_corrected_centerline_with_options(
     route: &RouteResult,
     primitives: &PrimitiveLibrary,
@@ -748,6 +824,10 @@ fn dedupe_centerline(centerline: &[(f64, f64)]) -> Vec<(f64, f64)> {
     deduped
 }
 
+/// The endpoint correction of
+/// `route_to_port_corrected_centerline_with_options` for a centerline
+/// given directly (in micrometers) instead of a route; the headings at
+/// the ends are taken from its first and last segment.
 pub fn centerline_to_port_corrected_centerline_with_options(
     centerline: &[(f64, f64)],
     primitives: &PrimitiveLibrary,
@@ -895,6 +975,10 @@ pub fn route_to_grid_locked_port_centerline(
     Ok(deduped)
 }
 
+/// The compact four-bend offset bumps for a route that is one
+/// horizontal or vertical straight whose ports are offset across it:
+/// at the start and at the end, to either side. Empty when a port is
+/// `None` or the route is not such a straight.
 pub fn full_straight_offset_bump_candidates(
     route: &RouteResult,
     primitives: &PrimitiveLibrary,
@@ -968,6 +1052,10 @@ pub fn full_straight_offset_bump_candidates(
     Ok(candidates)
 }
 
+/// Like `full_straight_offset_bump_candidates` for a centerline given
+/// directly. A centerline that is not one straight gets the bumps on
+/// its first or last axis-aligned run, at the end that is not yet on
+/// its port.
 pub fn full_straight_offset_bump_candidates_for_centerline(
     centerline: &[(f64, f64)],
     primitives: &PrimitiveLibrary,
@@ -3190,6 +3278,9 @@ pub fn realize_route_polygon_with_endpoint_correction(
     generate_waveguide_polygon(&centerline, width_um)
 }
 
+/// The waveguide polygon of a centerline, `width_um` wide, after
+/// checking that an enabled end leaves or reaches its endpoint along
+/// the route's first or last heading; an error when it does not.
 pub fn realize_centerline_polygon_with_terminal_tangents(
     centerline: &[(f64, f64)],
     route: &RouteResult,
@@ -3208,6 +3299,8 @@ pub fn realize_centerline_polygon_with_terminal_tangents(
     generate_waveguide_polygon(&adjusted, width_um)
 }
 
+/// Length of the centerline polyline in micrometers; an error for
+/// fewer than two points, a non-finite point or a zero-length segment.
 pub fn centerline_length_um(centerline: &[(f64, f64)]) -> Result<f64, GeometryError> {
     if centerline.len() < 2 {
         return Err(GeometryError::DegenerateRoute);
@@ -3226,6 +3319,8 @@ pub fn centerline_length_um(centerline: &[(f64, f64)]) -> Result<f64, GeometryEr
     Ok(total)
 }
 
+/// The centerline with the points `start_index..=end_index` replaced
+/// by the meander's points; consecutive duplicates are dropped.
 pub fn splice_meander_into_centerline_range(
     centerline: &[(f64, f64)],
     start_index: usize,
@@ -3248,6 +3343,8 @@ pub fn splice_meander_into_centerline_range(
     Ok(out)
 }
 
+/// The waveguide polygon of a route whose primitive-replay centerline
+/// has the plan's selected run replaced by the planned meander.
 pub fn realize_route_polygon_from_auto_plan(
     route: &RouteResult,
     primitives: &PrimitiveLibrary,

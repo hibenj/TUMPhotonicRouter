@@ -28,20 +28,32 @@ pub type GridCell = (i32, i32);
 /// Router-facing port data extracted by Python.
 #[derive(Clone, Debug)]
 pub struct PortInput {
+    /// Port name as extracted by Python.
     pub name: String,
+    /// X position in micrometers.
     pub x: f64,
+    /// Y position in micrometers.
     pub y: f64,
+    /// Port orientation as extracted by Python, `None` when the port has
+    /// none. Carried along only; the obstacle build does not read it.
     pub orientation: Option<f64>,
 }
 
+/// How a polygon becomes a static obstacle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 pub enum StaticObstacleBuildMode {
+    /// Block the cells whose center lies in the polygon, inflated by the
+    /// clearance.
     RasterizedPolygons,
+    /// Block the polygon's bounding box, expanded by the clearance. The
+    /// default.
     #[default]
     BoundingBoxes,
 }
 
 impl PortInput {
+    /// A port from its name, its position in micrometers and its
+    /// orientation.
     pub fn new(name: String, x: f64, y: f64, orientation: Option<f64>) -> Self {
         Self {
             name,
@@ -55,15 +67,35 @@ impl PortInput {
 /// Configuration for static obstacle-map construction.
 #[derive(Clone, Debug)]
 pub struct StaticObstacleBuildConfig {
+    /// Cell pitch in micrometers; must be positive.
     pub grid_size_um: f64,
+    /// Margin in micrometers added on every side of the layout's bounding
+    /// box to get the die box. Not used when `die_bbox` is given.
     pub security_margin_um: f64,
+    /// Distance in micrometers by which obstacles are inflated, rounded up
+    /// to whole cells. Must not be negative; 0 means no inflation.
     pub clearance_um: f64,
+    /// Shape of the clearance inflation (diamond or square).
     pub clearance_metric: ClearanceMetric,
+    /// Half side, in micrometers and rounded up to whole cells, of the
+    /// square of port-open cells around each port. Must not be negative; 0
+    /// opens the port's own cell only.
     pub port_open_radius_um: f64,
+    /// Whether polygons are rasterized or blocked as bounding boxes.
     pub obstacle_mode: StaticObstacleBuildMode,
+    /// Whether the port-open cells are taken out of the blocked cells. In
+    /// bounding-box mode this only affects the listed cells and
+    /// `blocked_cells_after_port_opening`; the rectangles in the map still
+    /// cover them.
     pub clear_port_open_cells_from_static: bool,
+    /// Bounding-box mode only: whether the cells of the boxes are listed in
+    /// `raw_blocked_cells` and `blocked_cells`. When false both stay empty.
     pub materialize_bbox_cells: bool,
+    /// Whether the blocked cells or rectangles are written into the
+    /// returned map. When false the map comes back empty.
     pub populate_obstacle_map: bool,
+    /// The area the grid covers, in micrometers. `None` = the bounding box
+    /// of all polygons and ports, expanded by `security_margin_um`.
     pub die_bbox: Option<BBox>,
 }
 
@@ -87,43 +119,93 @@ impl Default for StaticObstacleBuildConfig {
 /// Rectangular grid definition used by the Rust router.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StaticGridSpec {
+    /// Number of cells along x.
     pub width: i32,
+    /// Number of cells along y.
     pub height: i32,
+    /// Cell pitch in micrometers.
     pub grid_size_um: f64,
+    /// Lower-left corner of cell (0, 0) in micrometers: the die box's
+    /// `(xmin, ymin)`.
     pub origin: Point,
+    /// The die box the grid was made for, in micrometers.
     pub die_bbox: BBox,
 }
 
 /// Timing and size data for one static obstacle build.
 #[derive(Clone, Debug, Default)]
 pub struct StaticObstacleBuildStats {
+    /// Seconds spent on the layout bounding box and the grid spec.
     pub bbox_time_s: f64,
+    /// Seconds from creating the empty map to the end of the polygon
+    /// rasterization (or of the bounding-box pass); includes computing the
+    /// port-open cells.
     pub rasterization_time_s: f64,
+    /// Seconds spent inflating the obstacles by the clearance.
     pub clearance_time_s: f64,
+    /// Seconds spent removing the port-open cells from the blocked cells;
+    /// 0 in bounding-box mode.
     pub port_opening_time_s: f64,
+    /// Seconds spent writing the obstacles into the map.
     pub obstacle_map_time_s: f64,
+    /// Seconds for the whole build.
     pub total_time_s: f64,
+    /// Number of input polygons.
     pub polygon_count: usize,
+    /// Number of input ports.
     pub port_count: usize,
+    /// Number of cells under the polygons (or under their bounding boxes)
+    /// before the clearance; a cell under several counts once.
     pub raw_blocked_cell_count: usize,
+    /// Number of blocked cells after the clearance; a cell counts once. In
+    /// bounding-box mode the port-open cells are never subtracted here.
     pub blocked_cell_count: usize,
+    /// Number of port-open cells around all ports.
     pub port_open_cell_count: usize,
+    /// Number of polygon bounding boxes; 0 in rasterized mode.
     pub static_box_count: usize,
+    /// Bounding-box mode: sum of the areas of the boxes before the
+    /// clearance, in cells, overlaps counted once per box. Rasterized
+    /// mode: the same as `raw_blocked_cell_count`.
     pub raw_box_area_cells: usize,
+    /// Number of blocked cells without the port-open cells when
+    /// `clear_port_open_cells_from_static` is set; otherwise the same as
+    /// `blocked_cell_count`.
     pub blocked_cells_after_port_opening: usize,
+    /// The configuration's flag of the same name, copied for the reader
+    /// of the statistics.
     pub clear_port_open_cells_from_static: bool,
 }
 
 /// Static obstacle build result.
 #[derive(Clone, Debug)]
 pub struct StaticObstacleBuildResult {
+    /// The grid the build laid over the die box.
     pub grid: StaticGridSpec,
+    /// Bounding-box mode: the polygons' bounding boxes in cells, before
+    /// the clearance. Empty in rasterized mode.
     pub raw_static_rects: Vec<GridRect>,
+    /// Bounding-box mode: the rectangles the clearance expansion of the
+    /// raw boxes gives; these are what the map blocks. Empty in
+    /// rasterized mode.
     pub blocked_static_rects: Vec<GridRect>,
+    /// The cells under the polygons before the clearance, sorted. In
+    /// bounding-box mode the cells of the raw boxes (one entry per box
+    /// over a cell), or empty without `materialize_bbox_cells`.
     pub raw_blocked_cells: Vec<GridCell>,
+    /// The blocked cells after the clearance, sorted; without the
+    /// port-open cells when `clear_port_open_cells_from_static` is set. In
+    /// bounding-box mode the cells of the blocked rectangles (one entry
+    /// per rectangle over a cell), or empty without
+    /// `materialize_bbox_cells`.
     pub blocked_cells: Vec<GridCell>,
+    /// The cells within the port-open radius of a port, sorted and clipped
+    /// to the grid.
     pub port_open_cells: Vec<GridCell>,
+    /// The map of the grid's size with the static obstacles; empty when
+    /// `populate_obstacle_map` is false.
     pub obstacle_map: ObstacleMap,
+    /// Timings and counts of this build.
     pub stats: StaticObstacleBuildStats,
 }
 
@@ -136,20 +218,24 @@ pub struct StaticCellSet {
 }
 
 impl StaticCellSet {
+    /// The set of the given cells; duplicates collapse.
     pub fn from_cells(cells: &[GridCell]) -> Self {
         Self {
             keys: cells.iter().map(|&(x, y)| pack_xy(x, y)).collect(),
         }
     }
 
+    /// The cells as packed keys.
     pub fn keys(&self) -> &FxHashSet<CellKey> {
         &self.keys
     }
 
+    /// Number of cells in the set.
     pub fn len(&self) -> usize {
         self.keys.len()
     }
 
+    /// Whether the set has no cell.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
@@ -161,12 +247,14 @@ impl StaticCellSet {
         cells
     }
 
+    /// The union of this set and `other`.
     pub fn merged_with(&self, other: &StaticCellSet) -> Self {
         let mut keys = self.keys.clone();
         keys.extend(other.keys.iter().copied());
         Self { keys }
     }
 
+    /// The set plus the given cells.
     pub fn merged_with_cells(&self, cells: Vec<GridCell>) -> Self {
         let mut keys = self.keys.clone();
         keys.extend(cells.into_iter().map(|(x, y)| pack_xy(x, y)));

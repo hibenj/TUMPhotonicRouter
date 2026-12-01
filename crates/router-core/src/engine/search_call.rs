@@ -21,6 +21,8 @@ pub struct SearchRadii {
 }
 
 impl SearchRadii {
+    /// The three radii in cells; `None` as commit or core radius falls back
+    /// to the block radius.
     pub fn new(
         block_radius_cells: i32,
         commit_radius_cells: Option<i32>,
