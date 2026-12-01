@@ -1,3 +1,3 @@
-rust_passed=511
+rust_passed=512
 python_passed=988
 python_failures:

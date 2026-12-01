@@ -804,6 +804,17 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   silent rejection. The test of the rejected correction raises what the
   kernel raises and asserts that the fallback is counted
   (`fallbacks_never_taken` 5 to 4).
+- Fixed: meanders planned edge by edge keep clear of each other. When the
+  final meander sequence does not plan as a whole,
+  `plan_registered_geometry_final_requests` (`meander/plan.rs`) plans each
+  edge alone (the fallback `plm.meander_per_edge`), and each edge was
+  planned without the boxes of the edges before it: two short edges one
+  cell apart got the same box, reported as a success. The boxes are
+  carried along as reserved cells now, as inside a sequence, and such a
+  request fails. No required cell and no private circuit takes this path;
+  the routed records, the meander plans of the 13 PLM cells, both gates
+  and the five private circuits are unchanged. One Rust test added (511 to
+  512).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
