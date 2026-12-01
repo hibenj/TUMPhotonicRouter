@@ -780,6 +780,20 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   field is gone.
 - The error variant `GeometryError::MeanderPlanningFailed` is gone: no
   code constructed it.
+- The statistics the kernel never wrote are gone (decision 0004 of
+  2026-12-01: the statistics of a run are not an interface). Four counters
+  of the search statistics that no code incremented
+  (`crossing_reject_wrong_order`, `crossing_reject_unmatched_owner`,
+  `crossing_reject_unmatched_route_centerline`,
+  `crossing_reject_unmatched_route_footprint`), three batch timings that
+  no code measured (`route_job_unpack`, `repair_state_reset`,
+  `history_update`) and six fields of a repair trace event that every call
+  site left empty (`repair_set_index`, `ripup_ids`, `victim_first`,
+  `reverse_victim_order`, `success`, `error`) leave the kernel, the
+  binding, the Python records and `scripts/benchmark_photonic.py`: its
+  timing table loses the column "Unpack s" and the repair profile line its
+  `reset=`. The routed records, the meander plans and both gates are
+  unchanged.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

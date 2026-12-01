@@ -56,39 +56,35 @@ def test_failed_route_log_omits_root_cause_line_without_illegal_crossing() -> No
 
 
 def test_failed_route_log_formats_native_repair_trace_tail() -> None:
+    """The three events the kernel emits, in the keys it emits them with."""
     lines = format_native_repair_trace_lines(
         [
             {
-                "event": "repair_mode_start",
-                "route_order": "current_first",
+                "event": "local_ripup",
+                "route_order": "negotiated",
+                "action": "ripup_illegal_partners",
                 "net_id": 33,
                 "repair_round": 2,
-                "repair_set_index": 4,
-                "ripup_ids": [36, 31, 30],
-                "victim_order": [36, 31, 30],
-                "victim_first": False,
-                "reverse_victim_order": False,
+                "candidate_blockers": [36, 31],
+                "victim_order": [],
             },
             {
-                "event": "victim_reroute",
-                "route_order": "current_first",
-                "action": "normal_route",
-                "net_id": 36,
-                "repair_round": 2,
-                "repair_set_index": 4,
-                "ripup_ids": [36, 31, 30],
-                "victim_order": [36, 31, 30],
-                "success": True,
-            },
-            {
-                "event": "repair_mode_result",
-                "route_order": "current_first",
+                "event": "global_ripup",
+                "route_order": "negotiated",
+                "action": "ripup_failed_and_blockers",
                 "net_id": 33,
                 "repair_round": 2,
-                "repair_set_index": 4,
-                "ripup_ids": [36, 31, 30],
-                "success": False,
-                "error": "mode_failed",
+                "candidate_blockers": [33],
+                "victim_order": [36, 31, 30],
+            },
+            {
+                "event": "history_clear",
+                "route_order": "negotiated",
+                "action": "epoch_boundary",
+                "net_id": 33,
+                "repair_round": 2,
+                "candidate_blockers": [],
+                "victim_order": [],
             },
         ],
         tail=2,
@@ -98,10 +94,7 @@ def test_failed_route_log_formats_native_repair_trace_tail() -> None:
     key, raw_payload = lines[1].split("=", 1)
     assert key == "native_repair_trace_tail"
     trace_tail = json.loads(raw_payload)
-    assert [event["event"] for event in trace_tail] == [
-        "victim_reroute",
-        "repair_mode_result",
-    ]
-    assert trace_tail[0]["route_order"] == "current_first"
-    assert trace_tail[0]["ripup_ids"] == [36, 31, 30]
-    assert trace_tail[1]["success"] is False
+    assert [event["event"] for event in trace_tail] == ["global_ripup", "history_clear"]
+    assert trace_tail[0]["route_order"] == "negotiated"
+    assert trace_tail[0]["victim_order"] == [36, 31, 30]
+    assert trace_tail[1]["action"] == "epoch_boundary"

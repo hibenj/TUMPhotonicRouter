@@ -645,11 +645,6 @@ fn trace_hook_rejection(
             stats.crossing_reject_pending_straight,
         ),
         (
-            "wrong_order",
-            before.crossing_reject_wrong_order,
-            stats.crossing_reject_wrong_order,
-        ),
-        (
             "static",
             before.crossing_hotpath_static_rejects,
             stats.crossing_hotpath_static_rejects,

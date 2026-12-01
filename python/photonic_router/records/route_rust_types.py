@@ -464,13 +464,9 @@ _BUCKET_SUMMED_STATS: tuple[tuple[str, str], ...] = (
     ("crossing_reject_non_straight", "crossing_reject_non_straight"),
     ("crossing_reject_not_perpendicular", "crossing_reject_not_perpendicular"),
     ("crossing_reject_margin", "crossing_reject_margin"),
-    ("crossing_reject_wrong_order", "crossing_reject_wrong_order"),
     ("crossing_reject_unexpected_owner", "crossing_reject_unexpected_owner"),
-    ("crossing_reject_unmatched_owner", "crossing_reject_unmatched_owner"),
     ("crossing_reject_unmatched_centerline", "crossing_reject_unmatched_centerline"),
     ("crossing_reject_unmatched_footprint", "crossing_reject_unmatched_footprint"),
-    ("crossing_reject_unmatched_route_centerline", "crossing_reject_unmatched_route_centerline"),
-    ("crossing_reject_unmatched_route_footprint", "crossing_reject_unmatched_route_footprint"),
     ("crossing_reject_pending_straight", "crossing_reject_pending_straight"),
     ("dense_grid_build_failures", "dense_grid_build_failures"),
     ("dense_grid_cells", "dense_grid_cells"),
@@ -585,13 +581,9 @@ class RouteTimingBucket:
     crossing_reject_non_straight: int = 0
     crossing_reject_not_perpendicular: int = 0
     crossing_reject_margin: int = 0
-    crossing_reject_wrong_order: int = 0
     crossing_reject_unexpected_owner: int = 0
-    crossing_reject_unmatched_owner: int = 0
     crossing_reject_unmatched_centerline: int = 0
     crossing_reject_unmatched_footprint: int = 0
-    crossing_reject_unmatched_route_centerline: int = 0
-    crossing_reject_unmatched_route_footprint: int = 0
     crossing_reject_pending_straight: int = 0
     dense_grid_build_failures: int = 0
     dense_grid_cells: int = 0
@@ -743,13 +735,9 @@ class RouteAttemptRecord:
     crossing_reject_non_straight: int = 0
     crossing_reject_not_perpendicular: int = 0
     crossing_reject_margin: int = 0
-    crossing_reject_wrong_order: int = 0
     crossing_reject_unexpected_owner: int = 0
-    crossing_reject_unmatched_owner: int = 0
     crossing_reject_unmatched_centerline: int = 0
     crossing_reject_unmatched_footprint: int = 0
-    crossing_reject_unmatched_route_centerline: int = 0
-    crossing_reject_unmatched_route_footprint: int = 0
     crossing_reject_pending_straight: int = 0
     route_search_total_time_us: int = 0
     dense_grid_build_time_us: int = 0
@@ -846,17 +834,9 @@ class RouteAttemptRecord:
             "crossing_reject_non_straight": self.crossing_reject_non_straight,
             "crossing_reject_not_perpendicular": (self.crossing_reject_not_perpendicular),
             "crossing_reject_margin": self.crossing_reject_margin,
-            "crossing_reject_wrong_order": self.crossing_reject_wrong_order,
             "crossing_reject_unexpected_owner": (self.crossing_reject_unexpected_owner),
-            "crossing_reject_unmatched_owner": self.crossing_reject_unmatched_owner,
             "crossing_reject_unmatched_centerline": (self.crossing_reject_unmatched_centerline),
             "crossing_reject_unmatched_footprint": (self.crossing_reject_unmatched_footprint),
-            "crossing_reject_unmatched_route_centerline": (
-                self.crossing_reject_unmatched_route_centerline
-            ),
-            "crossing_reject_unmatched_route_footprint": (
-                self.crossing_reject_unmatched_route_footprint
-            ),
             "crossing_reject_pending_straight": (self.crossing_reject_pending_straight),
             "route_search_total_time_s": (self.route_search_total_time_us / 1_000_000.0),
             "dense_grid_build_time_s": self.dense_grid_build_time_us / 1_000_000.0,
@@ -1044,24 +1024,14 @@ def route_attempt_record_from_route(
             route_obj, "crossing_reject_not_perpendicular"
         ),
         crossing_reject_margin=_get_route_int_stat(route_obj, "crossing_reject_margin"),
-        crossing_reject_wrong_order=_get_route_int_stat(route_obj, "crossing_reject_wrong_order"),
         crossing_reject_unexpected_owner=_get_route_int_stat(
             route_obj, "crossing_reject_unexpected_owner"
-        ),
-        crossing_reject_unmatched_owner=_get_route_int_stat(
-            route_obj, "crossing_reject_unmatched_owner"
         ),
         crossing_reject_unmatched_centerline=_get_route_int_stat(
             route_obj, "crossing_reject_unmatched_centerline"
         ),
         crossing_reject_unmatched_footprint=_get_route_int_stat(
             route_obj, "crossing_reject_unmatched_footprint"
-        ),
-        crossing_reject_unmatched_route_centerline=_get_route_int_stat(
-            route_obj, "crossing_reject_unmatched_route_centerline"
-        ),
-        crossing_reject_unmatched_route_footprint=_get_route_int_stat(
-            route_obj, "crossing_reject_unmatched_route_footprint"
         ),
         crossing_reject_pending_straight=_get_route_int_stat(
             route_obj, "crossing_reject_pending_straight"
@@ -1200,13 +1170,9 @@ class RouteSearchSummary:
     crossing_reject_non_straight: int = 0
     crossing_reject_not_perpendicular: int = 0
     crossing_reject_margin: int = 0
-    crossing_reject_wrong_order: int = 0
     crossing_reject_unexpected_owner: int = 0
-    crossing_reject_unmatched_owner: int = 0
     crossing_reject_unmatched_centerline: int = 0
     crossing_reject_unmatched_footprint: int = 0
-    crossing_reject_unmatched_route_centerline: int = 0
-    crossing_reject_unmatched_route_footprint: int = 0
     crossing_reject_pending_straight: int = 0
     route_search_total_time_us: int = 0
     dense_grid_build_time_us: int = 0
@@ -1348,24 +1314,14 @@ def summarize_route_search(
             bucket.crossing_reject_not_perpendicular for bucket in buckets
         ),
         crossing_reject_margin=sum(bucket.crossing_reject_margin for bucket in buckets),
-        crossing_reject_wrong_order=sum(bucket.crossing_reject_wrong_order for bucket in buckets),
         crossing_reject_unexpected_owner=sum(
             bucket.crossing_reject_unexpected_owner for bucket in buckets
-        ),
-        crossing_reject_unmatched_owner=sum(
-            bucket.crossing_reject_unmatched_owner for bucket in buckets
         ),
         crossing_reject_unmatched_centerline=sum(
             bucket.crossing_reject_unmatched_centerline for bucket in buckets
         ),
         crossing_reject_unmatched_footprint=sum(
             bucket.crossing_reject_unmatched_footprint for bucket in buckets
-        ),
-        crossing_reject_unmatched_route_centerline=sum(
-            bucket.crossing_reject_unmatched_route_centerline for bucket in buckets
-        ),
-        crossing_reject_unmatched_route_footprint=sum(
-            bucket.crossing_reject_unmatched_route_footprint for bucket in buckets
         ),
         crossing_reject_pending_straight=sum(
             bucket.crossing_reject_pending_straight for bucket in buckets

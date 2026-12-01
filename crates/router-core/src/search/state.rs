@@ -206,8 +206,6 @@ pub struct RouteSearchStats {
     /// `crossing_reject_pending_straight`) or a terminal bump guard is not
     /// met.
     pub crossing_reject_margin: usize,
-    /// No code increments this counter; it is always 0.
-    pub crossing_reject_wrong_order: usize,
     /// Moves rejected because they touch the core of a net that is not one
     /// of the search's crossing partners.
     pub crossing_reject_unexpected_owner: usize,
@@ -217,8 +215,6 @@ pub struct RouteSearchStats {
     /// Accepted crossings with a budgeted planned partner that was already
     /// crossed on the path (priced at the full `crossing_loss`).
     pub crossing_accepted_over_budget: usize,
-    /// No code increments this counter; it is always 0.
-    pub crossing_reject_unmatched_owner: usize,
     /// Contacts with a partner that no legal intersection explains, where a
     /// partner segment was found at the contact and none of them was
     /// non-perpendicular.
@@ -228,10 +224,6 @@ pub struct RouteSearchStats {
     /// crossing too close to a registered crossing element, a missing
     /// crossing event, or a contact with no partner segment.
     pub crossing_reject_unmatched_footprint: usize,
-    /// No code increments this counter; it is always 0.
-    pub crossing_reject_unmatched_route_centerline: usize,
-    /// No code increments this counter; it is always 0.
-    pub crossing_reject_unmatched_route_footprint: usize,
     /// Moves rejected over the straight run required after a crossing: a
     /// move other than that straight while the run is still owed, or a
     /// crossing whose run after it would be too short.

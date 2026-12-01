@@ -654,14 +654,8 @@ impl Router {
             Some("ripup_failed_and_blockers"),
             round_failed[0],
             Some(round),
-            None,
             round_failed,
-            &[],
             &ripped_blocker_ids,
-            None,
-            None,
-            None,
-            None,
         );
         if trace {
             self.trace_global_ripup(round, round_failed, &ripped_blocker_ids);
@@ -683,14 +677,8 @@ impl Router {
                 Some("epoch_boundary"),
                 round_failed[0],
                 Some(round),
-                None,
                 &[],
                 &[],
-                &[],
-                None,
-                None,
-                None,
-                None,
             );
             if trace {
                 self.trace_history_clear(round, *global_ripups);

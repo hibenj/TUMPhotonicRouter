@@ -55,13 +55,9 @@ class RoutingFlowStats:
     crossing_reject_non_straight: int = 0
     crossing_reject_not_perpendicular: int = 0
     crossing_reject_margin: int = 0
-    crossing_reject_wrong_order: int = 0
     crossing_reject_unexpected_owner: int = 0
-    crossing_reject_unmatched_owner: int = 0
     crossing_reject_unmatched_centerline: int = 0
     crossing_reject_unmatched_footprint: int = 0
-    crossing_reject_unmatched_route_centerline: int = 0
-    crossing_reject_unmatched_route_footprint: int = 0
     crossing_reject_pending_straight: int = 0
     full_grid_fallbacks: int = 0
     search_loop_time_s: float = 0.0
@@ -131,17 +127,9 @@ class RoutingFlowStats:
             "crossing_reject_non_straight": self.crossing_reject_non_straight,
             "crossing_reject_not_perpendicular": self.crossing_reject_not_perpendicular,
             "crossing_reject_margin": self.crossing_reject_margin,
-            "crossing_reject_wrong_order": self.crossing_reject_wrong_order,
             "crossing_reject_unexpected_owner": self.crossing_reject_unexpected_owner,
-            "crossing_reject_unmatched_owner": self.crossing_reject_unmatched_owner,
             "crossing_reject_unmatched_centerline": (self.crossing_reject_unmatched_centerline),
             "crossing_reject_unmatched_footprint": (self.crossing_reject_unmatched_footprint),
-            "crossing_reject_unmatched_route_centerline": (
-                self.crossing_reject_unmatched_route_centerline
-            ),
-            "crossing_reject_unmatched_route_footprint": (
-                self.crossing_reject_unmatched_route_footprint
-            ),
             "crossing_reject_pending_straight": self.crossing_reject_pending_straight,
             "full_grid_fallbacks": self.full_grid_fallbacks,
             "search_loop_time_s": self.search_loop_time_s,
@@ -201,13 +189,9 @@ _SUMMARY_COUNTERS = (
     "crossing_reject_non_straight",
     "crossing_reject_not_perpendicular",
     "crossing_reject_margin",
-    "crossing_reject_wrong_order",
     "crossing_reject_unexpected_owner",
-    "crossing_reject_unmatched_owner",
     "crossing_reject_unmatched_centerline",
     "crossing_reject_unmatched_footprint",
-    "crossing_reject_unmatched_route_centerline",
-    "crossing_reject_unmatched_route_footprint",
     "crossing_reject_pending_straight",
     "full_grid_fallbacks",
 )

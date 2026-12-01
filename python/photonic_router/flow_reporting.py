@@ -414,7 +414,6 @@ def _report_native_repair_timings(route_nets_subtimings: dict[str, float]) -> No
         "repair_failed_net_wall",
         "reroute_victims_wall",
         "repair_probe_victim_selection",
-        "repair_state_reset",
     )
     native_repair_timings = {
         name: float(route_nets_subtimings.get(f"native_batch_{name}", 0.0))
@@ -431,7 +430,6 @@ def _report_native_repair_timings(route_nets_subtimings: dict[str, float]) -> No
         f"current={native_repair_timings['repair_failed_net_wall']:.4f}s, "
         f"victims={native_repair_timings['reroute_victims_wall']:.4f}s, "
         f"selection={native_repair_timings['repair_probe_victim_selection']:.4f}s, "
-        f"reset={native_repair_timings['repair_state_reset']:.4f}s, "
         f"repair_total={native_repair_total_s:.4f}s, "
         f"native_search={native_search_s:.4f}s, "
         f"dense_astar={native_dense_astar_s:.4f}s"

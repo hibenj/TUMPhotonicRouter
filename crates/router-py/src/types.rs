@@ -578,23 +578,15 @@ pub struct PyRouteResult {
     #[pyo3(get)]
     pub crossing_reject_margin: usize,
     #[pyo3(get)]
-    pub crossing_reject_wrong_order: usize,
-    #[pyo3(get)]
     pub crossing_reject_unexpected_owner: usize,
     #[pyo3(get)]
     pub crossing_accepted_planned: usize,
     #[pyo3(get)]
     pub crossing_accepted_over_budget: usize,
     #[pyo3(get)]
-    pub crossing_reject_unmatched_owner: usize,
-    #[pyo3(get)]
     pub crossing_reject_unmatched_centerline: usize,
     #[pyo3(get)]
     pub crossing_reject_unmatched_footprint: usize,
-    #[pyo3(get)]
-    pub crossing_reject_unmatched_route_centerline: usize,
-    #[pyo3(get)]
-    pub crossing_reject_unmatched_route_footprint: usize,
     #[pyo3(get)]
     pub crossing_reject_pending_straight: usize,
     #[pyo3(get)]

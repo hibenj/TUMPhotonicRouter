@@ -93,7 +93,7 @@ def test_every_search_counter_and_time_reaches_the_stats():
 
     counters = flow_stats._SUMMARY_COUNTERS
     times = flow_stats._SUMMARY_TIMES
-    assert len(counters) == 31 and len(set(counters)) == 31
+    assert len(counters) == 27 and len(set(counters)) == 27
     assert len(times) == 9 and len(set(times)) == 9
     stats_fields = {field.name for field in dataclasses.fields(RoutingFlowStats)}
     summary_fields = {field.name for field in dataclasses.fields(RouteSearchSummary)}

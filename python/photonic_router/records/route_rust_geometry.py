@@ -103,12 +103,12 @@ def _repair_trace_entry(record: Mapping[str, object]) -> dict[str, object]:
     A number or a list of numbers that cannot be read is left out.
     """
     entry: dict[str, object] = {}
-    for key in ("event", "route_order", "action", "error"):
+    for key in ("event", "route_order", "action"):
         if record.get(key) is not None:
             entry[key] = str(record[key])
     numbers: tuple[tuple[tuple[str, ...], Callable[[object], object]], ...] = (
-        (("net_id", "repair_round", "repair_set_index"), int_of),
-        (("candidate_blockers", "ripup_ids", "victim_order"), _int_list_of),
+        (("net_id", "repair_round"), int_of),
+        (("candidate_blockers", "victim_order"), _int_list_of),
     )
     for keys, read in numbers:
         for key in keys:
@@ -116,9 +116,6 @@ def _repair_trace_entry(record: Mapping[str, object]) -> dict[str, object]:
                 continue
             with contextlib.suppress(TypeError, ValueError):
                 entry[key] = read(record[key])
-    for key in ("victim_first", "reverse_victim_order", "success"):
-        if record.get(key) is not None:
-            entry[key] = bool(record[key])
     return entry
 
 

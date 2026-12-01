@@ -63,7 +63,6 @@ ROUTE_NETS_TIMING_KEYS = (
     "clearance_exempt_batch",
     "batch_job_pack",
     "native_route_batch",
-    "native_batch_route_job_unpack",
     "native_batch_obstacle_map_prepare",
     "native_batch_route_search_total",
     "native_batch_simple_route_candidate",
@@ -79,9 +78,7 @@ ROUTE_NETS_TIMING_KEYS = (
     "native_batch_repair_failed_net_failed_wall",
     "native_batch_reroute_victims_failed_wall",
     "native_batch_repair_probe_victim_selection",
-    "native_batch_repair_state_reset",
     "native_batch_ripup",
-    "native_batch_history_update",
     "native_batch_route_result_construction",
     "native_batch_python_return_dict",
     "batch_result_processing",
@@ -137,13 +134,9 @@ AttemptColumn: TypeAlias = Literal[
     "crossing_reject_non_straight",
     "crossing_reject_not_perpendicular",
     "crossing_reject_margin",
-    "crossing_reject_wrong_order",
     "crossing_reject_unexpected_owner",
-    "crossing_reject_unmatched_owner",
     "crossing_reject_unmatched_centerline",
     "crossing_reject_unmatched_footprint",
-    "crossing_reject_unmatched_route_centerline",
-    "crossing_reject_unmatched_route_footprint",
     "crossing_reject_pending_straight",
     "dense_grid_build_time_s",
     "dense_grid_cells",
@@ -196,13 +189,9 @@ ATTEMPT_COLUMNS: tuple[AttemptColumn, ...] = (
     "crossing_reject_non_straight",
     "crossing_reject_not_perpendicular",
     "crossing_reject_margin",
-    "crossing_reject_wrong_order",
     "crossing_reject_unexpected_owner",
-    "crossing_reject_unmatched_owner",
     "crossing_reject_unmatched_centerline",
     "crossing_reject_unmatched_footprint",
-    "crossing_reject_unmatched_route_centerline",
-    "crossing_reject_unmatched_route_footprint",
     "crossing_reject_pending_straight",
     "dense_grid_build_time_s",
     "dense_grid_cells",
@@ -777,17 +766,9 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
         "crossing_reject_non_straight": stats.crossing_reject_non_straight,
         "crossing_reject_not_perpendicular": stats.crossing_reject_not_perpendicular,
         "crossing_reject_margin": stats.crossing_reject_margin,
-        "crossing_reject_wrong_order": stats.crossing_reject_wrong_order,
         "crossing_reject_unexpected_owner": stats.crossing_reject_unexpected_owner,
-        "crossing_reject_unmatched_owner": stats.crossing_reject_unmatched_owner,
         "crossing_reject_unmatched_centerline": (stats.crossing_reject_unmatched_centerline),
         "crossing_reject_unmatched_footprint": (stats.crossing_reject_unmatched_footprint),
-        "crossing_reject_unmatched_route_centerline": (
-            stats.crossing_reject_unmatched_route_centerline
-        ),
-        "crossing_reject_unmatched_route_footprint": (
-            stats.crossing_reject_unmatched_route_footprint
-        ),
         "crossing_reject_pending_straight": stats.crossing_reject_pending_straight,
         "full_grid_fallbacks": stats.full_grid_fallbacks,
         "neighbor_generation_s": stats.neighbor_generation_time_s,
@@ -1038,20 +1019,12 @@ def _perf_baseline_payload(
             "crossing_reject_non_straight": row.get("crossing_reject_non_straight", 0),
             "crossing_reject_not_perpendicular": row.get("crossing_reject_not_perpendicular", 0),
             "crossing_reject_margin": row.get("crossing_reject_margin", 0),
-            "crossing_reject_wrong_order": row.get("crossing_reject_wrong_order", 0),
             "crossing_reject_unexpected_owner": row.get("crossing_reject_unexpected_owner", 0),
-            "crossing_reject_unmatched_owner": row.get("crossing_reject_unmatched_owner", 0),
             "crossing_reject_unmatched_centerline": row.get(
                 "crossing_reject_unmatched_centerline", 0
             ),
             "crossing_reject_unmatched_footprint": row.get(
                 "crossing_reject_unmatched_footprint", 0
-            ),
-            "crossing_reject_unmatched_route_centerline": row.get(
-                "crossing_reject_unmatched_route_centerline", 0
-            ),
-            "crossing_reject_unmatched_route_footprint": row.get(
-                "crossing_reject_unmatched_route_footprint", 0
             ),
             "crossing_reject_pending_straight": row.get("crossing_reject_pending_straight", 0),
             "repeat_runs": row.get("repeat_runs", 1),
@@ -1221,9 +1194,7 @@ _CROSSING_REJECT_KEYS = (
     "crossing_reject_non_straight",
     "crossing_reject_not_perpendicular",
     "crossing_reject_margin",
-    "crossing_reject_wrong_order",
     "crossing_reject_unexpected_owner",
-    "crossing_reject_unmatched_owner",
     "crossing_reject_pending_straight",
 )
 
@@ -1246,13 +1217,9 @@ def _format_crossing_rejects(values: Mapping[str, object]) -> str:
         ("nonstraight", "crossing_reject_non_straight"),
         ("angle", "crossing_reject_not_perpendicular"),
         ("margin", "crossing_reject_margin"),
-        ("order", "crossing_reject_wrong_order"),
         ("unexpected", "crossing_reject_unexpected_owner"),
-        ("unmatched", "crossing_reject_unmatched_owner"),
         ("center", "crossing_reject_unmatched_centerline"),
         ("footprint", "crossing_reject_unmatched_footprint"),
-        ("route_center", "crossing_reject_unmatched_route_centerline"),
-        ("route_footprint", "crossing_reject_unmatched_route_footprint"),
         ("pending", "crossing_reject_pending_straight"),
     )
     parts = [
@@ -1410,7 +1377,6 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
         if any(
             as_float(row.get(f"route_nets_native_batch_{key}_s")) is not None
             for key in (
-                "route_job_unpack",
                 "route_search_total",
                 "simple_route_candidate",
                 "dense_astar",
@@ -1430,8 +1396,8 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
                 "",
                 "## Native Batch Timing Split",
                 "",
-                "| Benchmark | Unpack s | Route wall s | Failed route wall s | Search total s | Simple in route s | Dense A* in route s | Commit build in route s | Commit/map in route s | Repair book s | Result obj s | Py return s | Other native s |",
-                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| Benchmark | Route wall s | Failed route wall s | Search total s | Simple in route s | Dense A* in route s | Commit build in route s | Commit/map in route s | Repair book s | Result obj s | Py return s | Other native s |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
 
@@ -1440,9 +1406,7 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
 
         repair_bookkeeping_keys = (
             "repair_probe_victim_selection",
-            "repair_state_reset",
             "ripup",
-            "history_update",
         )
         route_wall_keys = (
             "normal_route_wall",
@@ -1457,7 +1421,6 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
             "reroute_victims_failed_wall",
         )
         for row in native_split_rows:
-            unpack_s = native_batch_time(row, "route_job_unpack")
             route_wall_s = sum(native_batch_time(row, key) for key in route_wall_keys)
             failed_route_wall_s = sum(native_batch_time(row, key) for key in failed_route_wall_keys)
             search_total_s = native_batch_time(row, "route_search_total")
@@ -1468,13 +1431,12 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
             repair_book_s = sum(native_batch_time(row, key) for key in repair_bookkeeping_keys)
             result_obj_s = native_batch_time(row, "route_result_construction")
             py_return_s = native_batch_time(row, "python_return_dict")
-            known_s = unpack_s + route_wall_s + repair_book_s + result_obj_s + py_return_s
+            known_s = route_wall_s + repair_book_s + result_obj_s + py_return_s
             native_total_s = _numeric_float(row.get("route_nets_native_route_batch_s"))
             other_native_s = max(0.0, native_total_s - known_s)
             lines.append(
-                "| {benchmark} | {unpack_s} | {route_wall_s} | {failed_route_wall_s} | {search_total_s} | {simple_s} | {dense_s} | {commit_build_s} | {commit_s} | {repair_book_s} | {result_obj_s} | {py_return_s} | {other_native_s} |".format(
+                "| {benchmark} | {route_wall_s} | {failed_route_wall_s} | {search_total_s} | {simple_s} | {dense_s} | {commit_build_s} | {commit_s} | {repair_book_s} | {result_obj_s} | {py_return_s} | {other_native_s} |".format(
                     benchmark=row.get("benchmark", ""),
-                    unpack_s=_format_seconds(unpack_s),
                     route_wall_s=_format_seconds(route_wall_s),
                     failed_route_wall_s=_format_seconds(failed_route_wall_s),
                     search_total_s=_format_seconds(search_total_s),
