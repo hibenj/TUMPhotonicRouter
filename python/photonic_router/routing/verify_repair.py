@@ -508,6 +508,9 @@ def _repair_final_illegal_crossings(
         attempts.append(attempt)
         return False
 
+    # Counted where nets are ripped up: a round that is skipped (crossings or
+    # the repair off, no net to repair, no keep-out) took no second way.
+    fallbacks.take("routing.final_crossing_repair")
     if not _reroute_for_crossing_repair(settings, state, repair_net_ids, keepout_cells, attempt):
         attempt["status"] = "failed"
         attempts.append(attempt)
@@ -601,7 +604,6 @@ def repair_and_verify_final_geometry(
     for _final_repair_round in range(final_crossing_repair_round_limit):
         if not illegal_realized_crossings:
             break
-        fallbacks.take("routing.final_crossing_repair")
         if not _repair_final_illegal_crossings(settings, state, illegal_realized_crossings):
             break
         routed_net_records = state.search.bookkeeping.ordered_records()

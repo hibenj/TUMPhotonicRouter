@@ -404,7 +404,7 @@ way; a case that is in neither column is a defect
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made |
 | 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on: `No route found`, with the diagnostics and the failed log written first |
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
-| 7b detour pass (2.10) | none of its own | none | not traced |
+| 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left |
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge; `plm.meander_per_edge`: each edge planned alone when the sequence does not plan as a whole | a residual over the tolerance in a group the benchmark did not declare unmatched |
@@ -418,7 +418,8 @@ photonic verification at the end.
 
 Known gaps, as of 2026-12-01:
 
-* The detour pass has no statements.
+* The detour pass has no statement of its own: nothing says that a net it
+  re-routed is not longer than before.
 * A branch that is a second way without a name is not in this table and
   nothing finds it. Known ones are in the kernel, around a route whose
   centerline cannot be replayed from its primitives

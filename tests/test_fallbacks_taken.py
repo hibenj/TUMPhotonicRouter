@@ -158,3 +158,23 @@ def test_the_final_crossing_repair_rips_up_and_reroutes_the_nets_of_an_illegal_c
     assert attempts[0]["status"] == "routed"
     assert attempts[0]["repair_net_ids"] == [records[1].net_id, records[0].net_id]
     assert attempts[0]["routed_net_ids"] == attempts[0]["repair_net_ids"]
+
+
+def test_a_repair_round_that_rips_up_nothing_is_not_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With crossings off the repair has nothing to do; the illegal crossing is handed on."""
+    pipeline = pipeline_for_test(monkeypatch)
+    records = pipeline.through(7).routed_net_records
+    made_up = [{"net_id_a": 1, "net_id_b": 2, "reason": "not_perpendicular", "grid_cell": (15, 16)}]
+    monkeypatch.setattr(
+        verify_repair, "_refresh_realized_crossing_verification", lambda _settings, _state: made_up
+    )
+    fallbacks.reset()
+
+    verified = verify_repair.repair_and_verify_final_geometry(
+        pipeline.settings, pipeline.state, records
+    )
+
+    assert fallbacks.taken() == {}
+    assert verified.illegal_realized_crossings == made_up

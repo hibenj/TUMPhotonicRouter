@@ -834,6 +834,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   grid. No benchmark has a finding (`logic_check.py --all`, pin
   unchanged); `tests/logic/test_router_setup_checks.py` shows that each
   statement finds what it names (Python tests 991 to 997).
+- The fallback `routing.final_crossing_repair` is counted where a repair
+  round rips up nets (`routing/verify_repair.py`), not at the start of the
+  round: a round that is skipped because crossings or the repair are off,
+  or because it finds no net or no keep-out, took no second way and was
+  counted as one. A test holds the skipped round (Python tests 997 to
+  998).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
