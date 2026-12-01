@@ -80,20 +80,16 @@ pub struct DynamicExpansion<'a> {
 }
 
 /// Present on a `SearchRequest` to search for a route that crosses one or
-/// more named partner nets, per `config`. `reservation_open_cells`
-/// distinguishes the two crossing search variants that exist today:
-/// `Some(_)` selects the collision-crossing path (an explicit reservation
-/// anchor set, independent of `SearchRequest::port_open_cells`); `None`
-/// selects the crossing-config path, which reuses the `port_open_cells`
-/// anchor set as the reservation anchor set too -- behaviourally the same
-/// thing `Some(port_open_cells)` produces on the collision path (see
-/// `run_search`'s doc comment and
-/// `crossing_reservation_none_matches_an_equal_reservation_anchor_set`).
+/// more named partner nets, per `config`. `reservation_open_cells` are
+/// the cells a crossing reservation may cover although they are occupied
+/// (with the source and the target cell, which the search adds); the set
+/// is independent of `SearchRequest::port_open_cells`, and a caller that
+/// wants the two equal passes the same set twice.
 /// Absent (`SearchRequest::crossing == None`) means no crossing support at
 /// all: `NoCrossingHook` rather than `LiveCrossingHook`.
 pub struct CrossingSearch<'a> {
     pub config: &'a CrossingSearchConfig,
-    pub reservation_open_cells: Option<&'a FxHashSet<CellKey>>,
+    pub reservation_open_cells: &'a FxHashSet<CellKey>,
 }
 
 /// One single-net search request. `port_open_cells` are the cells the

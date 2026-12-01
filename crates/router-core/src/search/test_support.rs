@@ -90,53 +90,6 @@ pub(crate) fn primitive_library_no45_bend1() -> PrimitiveLibrary {
     })
 }
 
-pub(crate) fn assert_route_results_equivalent(
-    actual: &Option<RouteResult>,
-    expected: &Option<RouteResult>,
-) {
-    assert_eq!(actual.is_some(), expected.is_some());
-    if let (Some(actual), Some(expected)) = (actual, expected) {
-        assert_eq!(actual.states, expected.states);
-        assert_eq!(actual.primitives, expected.primitives);
-        assert_eq!(actual.cells, expected.cells);
-        assert_eq!(actual.compressed_waypoints, expected.compressed_waypoints);
-        assert_eq!(actual.total_length_um, expected.total_length_um);
-        assert_eq!(actual.total_cost, expected.total_cost);
-        assert_eq!(actual.requested_target, expected.requested_target);
-        assert_eq!(actual.reached_target, expected.reached_target);
-        assert_route_search_stats_equivalent(&actual.stats, &expected.stats);
-    }
-}
-
-pub(crate) fn assert_route_search_stats_equivalent(
-    actual: &RouteSearchStats,
-    expected: &RouteSearchStats,
-) {
-    let mut actual = actual.clone();
-    let mut expected = expected.clone();
-    zero_route_search_timing_stats(&mut actual);
-    zero_route_search_timing_stats(&mut expected);
-    assert_eq!(format!("{:?}", actual), format!("{:?}", expected));
-}
-
-pub(crate) fn zero_route_search_timing_stats(stats: &mut RouteSearchStats) {
-    stats.crossing_hotpath_total_time_us = 0;
-    stats.crossing_hotpath_owner_scan_time_us = 0;
-    stats.crossing_hotpath_segment_time_us = 0;
-    stats.crossing_hotpath_reservation_time_us = 0;
-    stats.route_search_total_time_us = 0;
-    stats.dense_grid_build_time_us = 0;
-    stats.search_loop_time_us = 0;
-    stats.obstacle_map_prepare_time_us = 0;
-    stats.simple_route_time_us = 0;
-    stats.commit_prepare_time_us = 0;
-    stats.commit_time_us = 0;
-    stats.neighbor_generation_time_us = 0;
-    stats.heap_operation_time_us = 0;
-    stats.legality_check_time_us = 0;
-    stats.reconstruction_time_us = 0;
-}
-
 pub(crate) fn pack_cells_for_test(cells: &[(i32, i32)]) -> FxHashSet<CellKey> {
     cells.iter().map(|&(x, y)| pack_xy(x, y)).collect()
 }
@@ -390,17 +343,9 @@ pub(crate) fn test_route_single_net_with_collision_crossing_config_with_stats(
         obstacle_map,
         primitives,
     };
-    // The deleted free function this replaces always ran the collision
-    // wrapper, which reports real stats (a tuple, not an out-param)
-    // even on a failed search -- unlike the crossing-config wrapper
-    // `AStarSearch::search` reaches for `reservation_open_cells: None`
-    // (see its doc comment), whose signature cannot report stats at
-    // all. So this helper forces the collision-wrapper dispatch branch
-    // by never handing `AStarSearch::search` a `None` reservation set,
-    // precomputing the exact same `.or(port_open_cells)` fallback the
-    // collision wrapper itself applies -- same anchor cells, same
-    // route, and (unlike going through the crossing-config path) real
-    // stats even on failure, matching the deleted function exactly.
+    // A test that names no reservation set means the port set, and one
+    // that names neither means the empty set; the request itself always
+    // carries one.
     let empty_reservation_fallback: FxHashSet<CellKey> = FxHashSet::default();
     let reservation_open_cells = reservation_open_cells
         .or(port_open_cells)
@@ -415,7 +360,7 @@ pub(crate) fn test_route_single_net_with_collision_crossing_config_with_stats(
         }),
         crossing: Some(search::CrossingSearch {
             config: crossing,
-            reservation_open_cells: Some(reservation_open_cells),
+            reservation_open_cells,
         }),
         config,
     };
@@ -442,6 +387,8 @@ pub(crate) fn test_route_single_net_with_crossing_config(
         obstacle_map,
         primitives,
     };
+    // The reservation set of this helper is the port set.
+    let no_port_open_cells: FxHashSet<CellKey> = FxHashSet::default();
     let request = search::SearchRequest {
         source,
         target,
@@ -452,7 +399,7 @@ pub(crate) fn test_route_single_net_with_crossing_config(
         }),
         crossing: Some(search::CrossingSearch {
             config: crossing,
-            reservation_open_cells: None,
+            reservation_open_cells: port_open_cells.unwrap_or(&no_port_open_cells),
         }),
         config,
     };

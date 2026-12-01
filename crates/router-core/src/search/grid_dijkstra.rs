@@ -431,28 +431,6 @@ mod tests {
             obstacle_map: &map,
             primitives: &library,
         };
-        for reservation in [None, Some(&reservation_open_cells)] {
-            let request = search::SearchRequest {
-                source,
-                target,
-                port_open_cells: None,
-                dynamic_expansion: None,
-                crossing: Some(search::CrossingSearch {
-                    config: &crossing,
-                    reservation_open_cells: reservation,
-                }),
-                config: &config,
-            };
-            let outcome = GridDijkstraSearch.search(&env, &request);
-            assert!(outcome.route.is_none(), "no route for a crossing request");
-            assert_eq!(outcome.stats.unsupported_request, 1);
-            assert_eq!(
-                outcome.stats.expanded_states, 0,
-                "the request must not have been searched at all"
-            );
-        }
-        // The A* engine does route this same fixture, so the refusal is
-        // this engine's own limit, not the fixture's.
         let request = search::SearchRequest {
             source,
             target,
@@ -460,10 +438,19 @@ mod tests {
             dynamic_expansion: None,
             crossing: Some(search::CrossingSearch {
                 config: &crossing,
-                reservation_open_cells: None,
+                reservation_open_cells: &reservation_open_cells,
             }),
             config: &config,
         };
+        let outcome = GridDijkstraSearch.search(&env, &request);
+        assert!(outcome.route.is_none(), "no route for a crossing request");
+        assert_eq!(outcome.stats.unsupported_request, 1);
+        assert_eq!(
+            outcome.stats.expanded_states, 0,
+            "the request must not have been searched at all"
+        );
+        // The A* engine does route this same fixture, so the refusal is
+        // this engine's own limit, not the fixture's.
         let astar = search::AStarSearch.search(&env, &request);
         assert!(astar.route.is_some());
         assert_eq!(astar.stats.unsupported_request, 0);

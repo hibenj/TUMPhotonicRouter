@@ -736,6 +736,17 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
     reservation an intersection needs and its booking into a
     `CrossingTally`. No Rust function is over 120 lines any more
     (`rust_too_many_lines` 1 to 0).
+- A crossing search always names its reservation set:
+  `CrossingSearch::reservation_open_cells` is a set, no longer an
+  optional one that fell back to the port set when absent (inventory item
+  `search.hook.reservation_open_cells`). The engine always passed one, so
+  only tests took the fallback; the routed records of 30 cells, the
+  meander plans of the 13 PLM cells and both gates are unchanged. The
+  live crossing hook loses its unused port slot. Two tests that compared
+  the absent set with an equal present one and one block of the
+  determinism pin that repeated the present case are removed with the
+  three comparison helpers only they used; the pinned Rust test count
+  falls with them, 515 to 513 (`tests/baselines/test_baseline.txt`).
 - The router is checked with the newest packages its bounds allow
   (2026-12-01): gdsfactory 9.51.0, kfactory 3.0.4 (from 2.5.3, a major
   version), klayout 0.30.14, numpy 2.5.5, scipy 1.18.1, shapely 2.2.0,

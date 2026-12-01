@@ -2965,7 +2965,7 @@ mod tests {
                 &partner_ids,
                 None,
                 None,
-                None,
+                &opened,
                 None,
                 false,
             )
@@ -2989,7 +2989,7 @@ mod tests {
                 &partner_ids,
                 None,
                 None,
-                None,
+                &opened,
                 None,
                 true,
             )

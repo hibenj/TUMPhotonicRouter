@@ -281,7 +281,7 @@ impl Router {
         partner_ids: &FxHashSet<u64>,
         source_port_um: Option<(f64, f64)>,
         target_port_um: Option<(f64, f64)>,
-        opened_cell_keys: Option<&FxHashSet<CellKey>>,
+        opened_cell_keys: &FxHashSet<CellKey>,
         crossing_loss_override: Option<f64>,
         accept_clean_zero_event: bool,
     ) -> Result<Option<(RouteResult, Vec<CrossingEvent>)>, String> {
@@ -384,7 +384,7 @@ impl Router {
             &search_partner_ids,
             &crossing_events,
             (source_port_um, target_port_um),
-            opened_cell_keys,
+            Some(opened_cell_keys),
             trace_crossing,
         );
         if satisfies && realized_violations.is_empty() {
@@ -845,7 +845,7 @@ impl Router {
             partner_ids,
             job.source_port_um,
             job.target_port_um,
-            Some(&setup.validation_opened_cell_keys),
+            &setup.validation_opened_cell_keys,
             None,
             true,
         )
