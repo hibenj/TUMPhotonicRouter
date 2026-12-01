@@ -254,6 +254,11 @@ like the violation counts: a commit that adds one says why in its message.
    (`#![warn(missing_docs)]`). *Tool, proposed.*
 5. A function body stays under 120 lines (`clippy::too_many_lines`).
    *Tool, proposed.*
+6. A public field of a `router-core` struct has a writer and a reader: a
+   field no code reads is a second copy nobody uses, a field no code writes
+   is a report that is always empty. *Tool, in force: the ratchet holds the
+   count at zero (`rust_fields_without_use`); it counts by field name and
+   can miss a field that shares its name with another.*
 
 ## 6. Tests
 
@@ -329,6 +334,7 @@ table when their counts reached zero and the lint sets took them over.
 | 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2 |
 | 5.4 | public items of `router-core` without a doc comment (`rust_missing_docs`) | 796 | 796 |
 | 5.5 | functions of `router-core` over 120 lines (`rust_too_many_lines`) | 23 | 23 |
+| 5.6 | public fields of `router-core` no code reads or no code writes (`rust_fields_without_use`) | 8 (`main` of 2026-12-01) | see the pin |
 | 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39 |
 | 7.3 | user guide, developer guide (not measured) | none | none |
 

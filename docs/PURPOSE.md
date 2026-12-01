@@ -120,8 +120,10 @@ Where each kind of statement is checked:
 | invariants of the code | `ARCHITECTURE.md` section 10, each with its check |
 | how the code is written | `scripts/check.sh`: lint and the quality ratchet |
 
-Not checked by anything yet: rule 2 (a field without writer or reader) and
-rule 5 (units). A branch no run reaches is seen only by the count of named
+Rule 2 is checked for the public fields of the kernel, by name
+(`rust_fields_without_use` of the quality ratchet,
+`CODING_STANDARDS.md` rule 5.6). Not checked by anything yet: rule 5
+(units). A branch no run reaches is seen only by the count of named
 fallbacks.
 
 ## 7. Decisions

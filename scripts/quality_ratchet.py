@@ -294,6 +294,52 @@ def rust_exceptions(source_root: Path = RUST_CORE / "src") -> int:
     return count
 
 
+#: methods that change the collection they are called on: `.field.push(..)` writes the field
+_RUST_MUTATORS = (
+    "insert|insert_rect|extend|remove|clear|push|push_str|retain|truncate|drain|append|pop"
+    "|sort|sort_unstable|dedup|entry|get_mut|iter_mut|values_mut|as_mut|take|add|add_totals"
+    "|reserve|resize|fill|swap_remove"
+)
+_RUST_STRUCT = re.compile(r"\bstruct\s+\w+[^{;]*\{(.*?)\n\}", re.DOTALL)
+_RUST_PUB_FIELD = re.compile(r"^\s*pub(?:\(crate\))?\s+([a-z_][a-z0-9_]*)\s*:", re.MULTILINE)
+
+
+def rust_fields_without_use(
+    declared_in: Path = RUST_CORE / "src",
+    used_in: Sequence[Path] = (RUST_CORE / "src", REPO_ROOT / "crates" / "router-py" / "src"),
+) -> int:
+    """Count the public struct fields of `router-core` no code reads or no code writes (rule 5.6).
+
+    By field name, over the text of both crates without line comments: a
+    write is a struct literal (`name: value`, or the shorthand `name,` on its
+    own line), an assignment (`.name = `, `.name += `) or a mutating method
+    (`.name.push(..)`); a read is every other `.name`. Fields of different
+    structs that share a name are counted as one, so the count can miss a
+    field; it does not report one that is used both ways.
+    """
+    comment = re.compile(r"//[^\n]*")
+    names: set[str] = set()
+    for path in sorted(declared_in.rglob("*.rs")):
+        for body in _RUST_STRUCT.findall(comment.sub("", path.read_text(encoding="utf-8"))):
+            names.update(_RUST_PUB_FIELD.findall(body))
+    text = "\n".join(
+        comment.sub("", path.read_text(encoding="utf-8"))
+        for root in used_in
+        for path in sorted(root.rglob("*.rs"))
+    )
+    count = 0
+    for name in sorted(names):
+        assigned = len(re.findall(rf"\.{name}\s*[-+*/|&]?=(?!=)", text))
+        mutated = len(re.findall(rf"\.{name}\s*\.\s*(?:{_RUST_MUTATORS})\s*\(", text))
+        declared = len(re.findall(rf"pub(?:\(crate\))?\s+{name}\s*:", text))
+        in_literals = len(re.findall(rf"(?<![.\w]){name}\s*:(?!:)", text)) - declared
+        shorthand = len(re.findall(rf"(?<![.\w:]){name}\s*,\s*\n", text))
+        reads = len(re.findall(rf"\.{name}\b(?!\s*\()", text)) - assigned - mutated
+        if reads <= 0 or assigned + mutated + in_literals + shorthand <= 0:
+            count += 1
+    return count
+
+
 def workspace_debt_allows(cargo_toml: Path = REPO_ROOT / "Cargo.toml") -> int:
     """Count the workspace-level clippy allows that rule 5.2 calls debt."""
     text = cargo_toml.read_text(encoding="utf-8")
@@ -318,6 +364,7 @@ def measure() -> dict[str, int]:
     counts["fallbacks_never_taken"] = fallbacks_never_taken()
     counts.update(rust_lint_counts())
     counts["rust_exceptions"] = rust_exceptions()
+    counts["rust_fields_without_use"] = rust_fields_without_use()
     counts["rust_workspace_debt_allows"] = workspace_debt_allows()
     return dict(sorted(counts.items()))
 

@@ -5,6 +5,7 @@
   "python_exceptions": 1,
   "ruff_C901": 25,
   "rust_exceptions": 32,
+  "rust_fields_without_use": 0,
   "rust_missing_docs": 0,
   "rust_too_many_lines": 0,
   "rust_workspace_debt_allows": 2,

@@ -137,6 +137,34 @@ def test_rust_exceptions_counts_allow_and_expect(tmp_path: Path) -> None:
     assert ratchet.rust_exceptions(tmp_path) == 2
 
 
+def test_rust_fields_without_use_counts_write_only_and_read_only_fields(tmp_path: Path) -> None:
+    (tmp_path / "lib.rs").write_text(
+        "pub struct Router {\n"
+        "    /// read and written\n"
+        "    pub cells: Vec<u32>,\n"
+        "    pub shadow: Vec<u32>,\n"
+        "    pub never_set: u32,\n"
+        "    pub total: u32,\n"
+        "}\n"
+        "impl Router {\n"
+        "    fn new() -> Self {\n"
+        "        Self { cells: Vec::new(), shadow: Vec::new(), ..Default::default() }\n"
+        "    }\n"
+        "    fn add(&mut self, cell: u32) {\n"
+        "        self.cells.push(cell);\n"
+        "        self.shadow.push(cell); // self.shadow.len() in a comment is no read\n"
+        "        self.total += 1;\n"
+        "    }\n"
+        "    fn report(&self) -> (usize, u32, u32) {\n"
+        "        (self.cells.len(), self.never_set, self.total)\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    # `shadow` is only written, `never_set` only read
+    assert _load_ratchet().rust_fields_without_use(tmp_path, (tmp_path,)) == 2
+
+
 def test_python_exceptions_counts_only_the_limit_rules(tmp_path: Path) -> None:
     ratchet = _load_ratchet()
     source = tmp_path / "module.py"

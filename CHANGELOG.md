@@ -848,6 +848,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   orientation of `PortInput`, which the obstacle build never read: Python
   hands the kernel the port positions alone
   (`build_static_obstacle_map_rs` takes `(x, y)` pairs).
+- Quality ratchet, new measure `rust_fields_without_use` (rule 5.6 of
+  `docs/CODING_STANDARDS.md`, in force at zero): the public struct fields
+  of `router-core` that no code reads or no code writes, counted by field
+  name over both crates. On `main` of 2026-12-01 it counts eight, among
+  them `Router::static_cells` and the three batch timings removed above;
+  it misses a field that shares its name with a used one.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only
