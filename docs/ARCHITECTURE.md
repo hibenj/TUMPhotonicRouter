@@ -432,7 +432,11 @@ Known gaps, as of 2026-12-01:
   ([decision 0003](adr/0003-final-crossing-repair.md)). The fourth,
   `plm.meander_per_edge`, is taken by nothing: since the edges planned one
   by one keep clear of each other, no case is known in which they all plan
-  after the sequence failed.
+  after the sequence failed. A random search of 120,000 requests (two or
+  three edges, random static cells, one to three endpoint insets, 2026-12-01)
+  found none; the same loop's same-edge split (`plm.meander_split`) planned
+  22,000 of them. Whether the name stays in the register is the owner's
+  decision.
 
 
 ## 3. The data model
