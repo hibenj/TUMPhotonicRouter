@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Iterable as IterableABC
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from photonic_router.crossings.route_rust_crossing_plan import (
     augment_insertion_loss_report,
@@ -186,73 +186,120 @@ def _final_crossing_repair_keepout_cells(
     return keepout_cells
 
 
+#: an illegal crossing as the verification reports it; the helpers only read it
+_Crossing = TypeVar("_Crossing", bound=Mapping[str, object])
+
+
+def _job_net_ids(
+    state: SessionState,
+    item: Mapping[str, object],
+    keys: tuple[str, ...] = ("net_id_a", "net_id_b"),
+) -> list[int]:
+    """The net ids `item` holds under `keys` that have a route job, in the order of `keys`."""
+    found: list[int] = []
+    for key in keys:
+        net_id = int_or_none(item.get(key))
+        if net_id is not None and net_id in state.run.route_jobs_by_id:
+            found.append(net_id)
+    return found
+
+
+def _footprint_blocker_net_ids(state: SessionState, item: Mapping[str, object]) -> list[int]:
+    """The nets with a route job among the blockers of the crossing's footprint."""
+    blockers = item.get("crossing_footprint_blockers")
+    if not isinstance(blockers, IterableABC) or isinstance(blockers, (str, bytes, bytearray)):
+        return []
+    found: list[int] = []
+    for blocker in blockers:
+        if isinstance(blocker, Mapping):
+            found.extend(_job_net_ids(state, blocker, ("net_id",)))
+    return found
+
+
+def _add_repair_net_ids(state: SessionState, item: Mapping[str, object], net_ids: set[int]) -> None:
+    """Add the nets to rip up for one illegal crossing to `net_ids`, by its repair reason."""
+    pair_ids = _job_net_ids(state, item)
+    reason = _repair_reason(item)
+    if reason == "not_perpendicular":
+        net_ids.update(pair_ids)
+        net_ids.update(_footprint_blocker_net_ids(state, item))
+    elif reason in {"crossing_footprint_contains_bend", "insufficient_straight_margin"}:
+        if pair_ids:
+            net_ids.add(max(pair_ids))
+        net_ids.update(_footprint_blocker_net_ids(state, item))
+    elif reason == "crossing_footprint_overlap":
+        peer = item.get("overlapping_crossing")
+        net_ids.update(pair_ids)
+        if isinstance(peer, Mapping):
+            net_ids.update(_job_net_ids(state, peer))
+    elif reason == "crossing_footprint_contains_route_geometry":
+        # The blockers are ripped up; the pair only when the blockers add no net.
+        before = len(net_ids)
+        net_ids.update(_footprint_blocker_net_ids(state, item))
+        if len(net_ids) == before:
+            net_ids.update(pair_ids)
+    else:
+        net_ids.update(pair_ids)
+
+
 def _final_crossing_repair_net_ids(
     state: SessionState,
     illegal_crossings: Iterable[Mapping[str, object]],
 ) -> list[int]:
+    """The nets to rip up for the illegal crossings, in routing order."""
     net_ids: set[int] = set()
-
-    def _add_footprint_blocker_net_ids(item: Mapping[str, object]) -> None:
-        blockers = item.get("crossing_footprint_blockers")
-        if not isinstance(blockers, IterableABC) or isinstance(
-            blockers,
-            (str, bytes, bytearray),
-        ):
-            return
-        for blocker in blockers:
-            if not isinstance(blocker, Mapping):
-                continue
-            blocker_net_id = int_or_none(blocker.get("net_id"))
-            if blocker_net_id is None:
-                continue
-            if blocker_net_id in state.run.route_jobs_by_id:
-                net_ids.add(blocker_net_id)
-
     for item in illegal_crossings:
-        item_pair_ids: list[int] = []
-        for key in ("net_id_a", "net_id_b"):
-            net_id = int_or_none(item.get(key))
-            if net_id is None:
-                continue
-            if net_id in state.run.route_jobs_by_id:
-                item_pair_ids.append(net_id)
-        reason = _repair_reason(item)
-        if reason == "not_perpendicular":
-            net_ids.update(item_pair_ids)
-            _add_footprint_blocker_net_ids(item)
-            continue
-        if reason in {
-            "crossing_footprint_contains_bend",
-            "insufficient_straight_margin",
-        }:
-            if item_pair_ids:
-                net_ids.add(max(item_pair_ids))
-            _add_footprint_blocker_net_ids(item)
-            continue
-        if reason == "collinear_route_overlap":
-            net_ids.update(item_pair_ids)
-            continue
-        if reason == "crossing_footprint_overlap":
-            peer_pair_ids: set[int] = set()
-            peer = item.get("overlapping_crossing")
-            if isinstance(peer, Mapping):
-                for key in ("net_id_a", "net_id_b"):
-                    peer_net_id = int_or_none(peer.get(key))
-                    if peer_net_id is None:
-                        continue
-                    if peer_net_id in state.run.route_jobs_by_id:
-                        peer_pair_ids.add(peer_net_id)
-            net_ids.update(item_pair_ids)
-            net_ids.update(peer_pair_ids)
-            continue
-        if reason == "crossing_footprint_contains_route_geometry":
-            before_blocker_net_ids = set(net_ids)
-            _add_footprint_blocker_net_ids(item)
-            if net_ids == before_blocker_net_ids:
-                net_ids.update(item_pair_ids)
-            continue
-        net_ids.update(item_pair_ids)
+        _add_repair_net_ids(state, item, net_ids)
     return [net_id for net_id in state.run.route_order if net_id in net_ids]
+
+
+def _crossings_grouped_by_shared_nets(
+    state: SessionState, illegal_crossings: Sequence[_Crossing]
+) -> list[list[_Crossing]]:
+    """The illegal crossings in groups whose repair nets overlap; one without nets is alone."""
+    components: list[tuple[list[_Crossing], set[int]]] = []
+    for item in illegal_crossings:
+        item_net_ids = set(_final_crossing_repair_net_ids(state, [item]))
+        matching_indices = [
+            index
+            for index, (_items, component_net_ids) in enumerate(components)
+            if component_net_ids.intersection(item_net_ids)
+        ]
+        if not matching_indices:
+            components.append(([item], item_net_ids))
+            continue
+        target_items, target_net_ids = components[matching_indices[0]]
+        target_items.append(item)
+        target_net_ids.update(item_net_ids)
+        for merge_index in reversed(matching_indices[1:]):
+            merge_items, merge_net_ids = components.pop(merge_index)
+            target_items.extend(merge_items)
+            target_net_ids.update(merge_net_ids)
+    return [items for items, _net_ids in components]
+
+
+def _crossings_in_batches_of(
+    state: SessionState, illegal_crossings: Sequence[_Crossing], max_net_ids: int
+) -> list[list[_Crossing]]:
+    """The crossings in their order, cut where a batch would repair more than `max_net_ids` nets."""
+    batches: list[list[_Crossing]] = []
+    current_batch: list[_Crossing] = []
+    current_net_ids: set[int] = set()
+    for item in illegal_crossings:
+        item_net_ids = set(_final_crossing_repair_net_ids(state, [item]))
+        if (
+            current_batch
+            and item_net_ids
+            and len(current_net_ids.union(item_net_ids)) > max_net_ids
+        ):
+            batches.append(current_batch)
+            current_batch = []
+            current_net_ids = set()
+        current_batch.append(item)
+        current_net_ids.update(item_net_ids)
+    if current_batch:
+        batches.append(current_batch)
+    return batches
 
 
 def _final_crossing_repair_batches(
@@ -261,57 +308,23 @@ def _final_crossing_repair_batches(
     *,
     max_net_ids: int,
 ) -> list[list[dict[str, object]]]:
+    """The illegal crossings in batches of at most `max_net_ids` repair nets, first routed first.
+
+    Crossings whose repair nets overlap stay together when the group fits;
+    the crossings of the groups that do not fit (or have no repair net) are
+    cut into batches in their order.
+    """
     if not illegal_crossings or max_net_ids <= 0:
         return []
-    components: list[tuple[list[dict[str, object]], set[int]]] = []
-    for item in illegal_crossings:
-        item_net_ids = set(_final_crossing_repair_net_ids(state, [item]))
-        if not item_net_ids:
-            components.append(([item], set()))
-            continue
-        matching_indices = [
-            index
-            for index, (_items, component_net_ids) in enumerate(components)
-            if component_net_ids.intersection(item_net_ids)
-        ]
-        if not matching_indices:
-            components.append(([item], set(item_net_ids)))
-            continue
-        target_index = matching_indices[0]
-        target_items, target_net_ids = components[target_index]
-        target_items.append(item)
-        target_net_ids.update(item_net_ids)
-        for merge_index in reversed(matching_indices[1:]):
-            merge_items, merge_net_ids = components.pop(merge_index)
-            target_items.extend(merge_items)
-            target_net_ids.update(merge_net_ids)
-
     capped_batches: list[list[dict[str, object]]] = []
     oversized: list[dict[str, object]] = []
-    for component_items, _component_net_ids in components:
+    for component_items in _crossings_grouped_by_shared_nets(state, illegal_crossings):
         component_repair_ids = _final_crossing_repair_net_ids(state, component_items)
         if component_repair_ids and len(component_repair_ids) <= max_net_ids:
             capped_batches.append(component_items)
         else:
             oversized.extend(component_items)
-
-    if oversized:
-        current_batch: list[dict[str, object]] = []
-        current_net_ids: set[int] = set()
-        for item in oversized:
-            item_net_ids = set(_final_crossing_repair_net_ids(state, [item]))
-            if (
-                current_batch
-                and item_net_ids
-                and len(current_net_ids.union(item_net_ids)) > max_net_ids
-            ):
-                capped_batches.append(current_batch)
-                current_batch = []
-                current_net_ids = set()
-            current_batch.append(item)
-            current_net_ids.update(item_net_ids)
-        if current_batch:
-            capped_batches.append(current_batch)
+    capped_batches.extend(_crossings_in_batches_of(state, oversized, max_net_ids))
 
     route_index = {int(net_id): index for index, net_id in enumerate(state.run.route_order)}
 
@@ -338,26 +351,12 @@ def _not_perpendicular_repair_priority(
 
     priority: list[int] = []
     for item in illegal_crossings:
-        for key in ("net_id_b", "net_id_a"):
-            net_id = int_or_none(item.get(key))
-            if net_id is None:
-                continue
-            if net_id in state.run.route_jobs_by_id and net_id not in priority:
-                priority.append(net_id)
-        blockers = item.get("crossing_footprint_blockers")
-        if not isinstance(blockers, IterableABC) or isinstance(
-            blockers,
-            (str, bytes, bytearray),
+        for net_id in (
+            *_job_net_ids(state, item, ("net_id_b", "net_id_a")),
+            *_footprint_blocker_net_ids(state, item),
         ):
-            continue
-        for blocker in blockers:
-            if not isinstance(blocker, Mapping):
-                continue
-            blocker_net_id = int_or_none(blocker.get("net_id"))
-            if blocker_net_id is None:
-                continue
-            if blocker_net_id in state.run.route_jobs_by_id and blocker_net_id not in priority:
-                priority.append(blocker_net_id)
+            if net_id not in priority:
+                priority.append(net_id)
     return priority
 
 

@@ -342,6 +342,38 @@ def crossing_footprint_polygon(
     ]
 
 
+def _segment_parameters_inside_square(
+    start: tuple[float, float], delta: tuple[float, float], half: float, eps: float
+) -> tuple[float, float] | None:
+    """The parameter range of `start + t * delta`, t in [0, 1], inside the square of half side `half`.
+
+    Liang-Barsky clipping against the four sides, each with tolerance
+    ``eps``; None when the segment misses the square.
+    """
+    t0 = 0.0
+    t1 = 1.0
+    for p, q in (
+        (-delta[0], start[0] + half),
+        (delta[0], half - start[0]),
+        (-delta[1], start[1] + half),
+        (delta[1], half - start[1]),
+    ):
+        if abs(p) <= eps:
+            if q < -eps:
+                return None
+            continue
+        r = q / p
+        if p < 0.0:
+            if r > t1 + eps:
+                return None
+            t0 = max(t0, r)
+        else:
+            if r < t0 - eps:
+                return None
+            t1 = min(t1, r)
+    return t0, t1
+
+
 def segment_intersects_crossing_footprint_interior(
     segment: tuple[tuple[float, float], tuple[float, float]],
     *,
@@ -375,27 +407,10 @@ def segment_intersects_crossing_footprint_interior(
 
     dx = p1[0] - p0[0]
     dy = p1[1] - p0[1]
-    t0 = 0.0
-    t1 = 1.0
-    for p, q in (
-        (-dx, p0[0] + half),
-        (dx, half - p0[0]),
-        (-dy, p0[1] + half),
-        (dy, half - p0[1]),
-    ):
-        if abs(p) <= eps:
-            if q < -eps:
-                return False
-            continue
-        r = q / p
-        if p < 0.0:
-            if r > t1 + eps:
-                return False
-            t0 = max(t0, r)
-        else:
-            if r < t0 - eps:
-                return False
-            t1 = min(t1, r)
+    clipped = _segment_parameters_inside_square(p0, (dx, dy), half, eps)
+    if clipped is None:
+        return False
+    t0, t1 = clipped
     if t1 <= t0 + eps:
         return False
     mid_t = 0.5 * (max(0.0, t0) + min(1.0, t1))

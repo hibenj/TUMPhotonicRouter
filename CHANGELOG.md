@@ -854,6 +854,18 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   name over both crates. On `main` of 2026-12-01 it counts eight, among
   them `Router::static_cells` and the three batch timings removed above;
   it misses a field that shares its name with a used one.
+- Eight Python functions are under the complexity limit (`ruff_C901` 25 to
+  17), each split into named steps without a change of behaviour: the nets
+  and the batches of the final crossing repair
+  (`routing/verify_repair.py`, 22 and 13; the footprint blockers are read
+  by one helper where two loops read them), the net order
+  (`records/route_order.py`, 14), the detour pass, the segment against a
+  crossing footprint (`records/route_rust_geometry.py`), the cells of a
+  rectangle in a set (`plm/route_rust_meanders.py`), the pad reachability
+  (`electrical/pad_wire_search.py`) and the clusters of shared crossing
+  components. Six of them were compared with their previous version on
+  20,000 to 200,000 random inputs each; the new helpers are typed
+  generically (`untyped_dict_annotations` 192 to 190).
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

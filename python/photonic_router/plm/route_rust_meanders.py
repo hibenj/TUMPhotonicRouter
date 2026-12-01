@@ -831,27 +831,23 @@ def _grid_rect_cell_set_overlap_count(
     *,
     stop_after_first: bool = False,
 ) -> int:
+    """How many cells of `cells` lie in the rectangle; with `stop_after_first` 1 if any does.
+
+    Walks whichever is smaller, the rectangle or the set.
+    """
     if not cells:
         return 0
     min_x, max_x, min_y, max_y = parsed_grid_rect
     if max_x < min_x or max_y < min_y:
         return 0
-    rect_area = _grid_rect_area(parsed_grid_rect)
-    count = 0
-    if rect_area <= len(cells):
-        for x in range(min_x, max_x + 1):
-            for y in range(min_y, max_y + 1):
-                if (x, y) in cells:
-                    count += 1
-                    if stop_after_first:
-                        return count
-    else:
-        for x, y in cells:
-            if min_x <= x <= max_x and min_y <= y <= max_y:
-                count += 1
-                if stop_after_first:
-                    return count
-    return count
+    hits = (
+        ((x, y) in cells for x in range(min_x, max_x + 1) for y in range(min_y, max_y + 1))
+        if _grid_rect_area(parsed_grid_rect) <= len(cells)
+        else (min_x <= x <= max_x and min_y <= y <= max_y for x, y in cells)
+    )
+    if stop_after_first:
+        return 1 if any(hits) else 0
+    return sum(hits)
 
 
 def _parse_grid_rect(grid_rect: object) -> tuple[int, int, int, int] | None:
