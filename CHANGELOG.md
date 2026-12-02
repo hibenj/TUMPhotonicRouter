@@ -538,6 +538,18 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Fixed
 
+- The photonic verification sees the meanders of the path-length matching
+  (2026-12-02). `routing/api.py` kept the matched records in a local and
+  returned the artifacts with the records from before the matching; the
+  verification rebuilds every waveguide from the records it is handed, so
+  on a matched benchmark the meanders were drawn and never checked (on
+  `heater_s_mod` and `cascade_8_compact` 25 of 81 nets each). The matched
+  records are now the ones in the artifacts.
+  `tests/e2e/test_matched_records_verified.py` holds it: the records
+  verified are the records drawn, and an obstacle planted on a meander is
+  a `waveguide_obstacle_overlap`, while the same obstacle is none for the
+  net without its meander. Both tests fail without the change (python 999
+  to 1001).
 - The CI of the pull request into `main` (2026-11-30) failed on two
   things the workstation's older tools accept. rustc 1.100 reports three
   glob imports of `crates/router-py` as unused (`convert.rs`, `tests.rs`;
