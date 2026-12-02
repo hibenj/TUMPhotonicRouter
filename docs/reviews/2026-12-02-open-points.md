@@ -71,6 +71,14 @@ stage works gets a design note first
       anywhere; that comes first, as a question to the owner, before a
       fix or a removal.
 - [ ] The setting `--foreign-port-keepout-cells` (`B4-04`).
+      Not removed on 2026-12-02: the setting reaches the kernel (the
+      job carries `foreign_keepout_cleanup_cells`), and five tests of
+      `tests/test_route_rust_opened_cells.py` state an effect on made-up
+      layouts (a foreign net is kept out; the keep-out is released after
+      the port is routed). `B4-04` showed that nine runs of three
+      benchmarks do not change with the value. Both can be true; which
+      one describes the setting has to be measured before it is removed
+      or kept, and removing a flag is the owner's decision.
 - [ ] The unreachable branches of the final repair (`B4-10`).
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
       `B6-03`, the fields without a reader (`B5-01` to `B5-03`, `B4-03`).
