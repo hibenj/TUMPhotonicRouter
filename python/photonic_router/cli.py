@@ -26,6 +26,7 @@ import importlib
 import importlib.util
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -35,7 +36,7 @@ from gdsfactory.component import Component
 from photonic_router.config_loading import build_config
 from photonic_router.crossings.crossing_modes import CROSSING_MODES
 from photonic_router.electrical import ElectricalRoutingConfig
-from photonic_router.flow import route_benchmark
+from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
     SCRIPT_ATTEMPT_DIAGNOSTICS,
@@ -931,5 +932,21 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
     )
 
 
+def run_as_program(entry: Callable[[], object] = main) -> None:
+    """Run `entry` as the program: the verdict of the run becomes the exit code.
+
+    A run that finishes and is `ok=no` raises `RunNotInOrderError`; the
+    program then ends with exit code 1 and one line on standard error, not
+    with the traceback of an error that is none of the program. The three
+    entry points (`routing_flow.py`, `python -m photonic_router`,
+    `python -m photonic_router.cli`) all go through here.
+    """
+    try:
+        entry()
+    except RunNotInOrderError as not_in_order:
+        sys.stderr.write(f"error: {not_in_order}\n")
+        raise SystemExit(1) from None
+
+
 if __name__ == "__main__":
-    main()
+    run_as_program()

@@ -142,7 +142,8 @@ two end-to-end tests), and `README.md` shows a line.
 3. The exit code follows `ok`. Done 2026-12-02: `route_benchmark` ends
    with `RunNotInOrderError` when a run finishes without an error and is
    `ok=no`; `flow_stats.parts_not_in_order` names the parts, and
-   `run_is_ok` is its negation. Two synthetic tests of the path-length
-   flow opt out of the verification and say so.
+   `run_is_ok` is its negation. Five tests whose fake routing leaves out
+   the verification name that part and leave it out of their verdict
+   (`tests.fixtures.flows.leave_out_of_the_verdict`).
 4. `PURPOSE.md` section 2, `README.md` and `ARCHITECTURE.md` 2.16 say what
    the verdict is. Done 2026-12-02.

@@ -28,15 +28,25 @@ def run_flow(
     )
 
 
-def leave_the_verdict_out(monkeypatch: Any) -> None:
-    """For a test whose fake routing leaves out the photonic verification.
+#: what a run with nets says when its routing ran no photonic verification
+NOT_VERIFIED = "the photonic verification did not run"
+#: what a run says when electrical routing was asked for and a fake stood in for it
+NOT_WIRED = "electrical routing was asked for and its verification did not pass"
 
-    Such a run has nets and verified nothing, so its verdict is `ok=no`
+
+def leave_out_of_the_verdict(monkeypatch: Any, *parts: str) -> None:
+    """For a test whose fake routing leaves a part of the run out.
+
+    A run with nets whose routing ran no photonic verification is `ok=no`,
     and `route_benchmark` ends with `RunNotInOrderError` (decision record
-    0006). A test that is about something else calls this first; the
-    verdict itself is tested in `tests/test_flow_summary_line.py` and
-    `tests/test_run_exit_code.py`.
+    0006). A test that is about something else names the parts its fake
+    leaves out (`NOT_VERIFIED`, `NOT_WIRED`); every other part still
+    decides the verdict of its run. The verdict itself is tested in
+    `tests/test_flow_summary_line.py` and `tests/test_run_exit_code.py`.
     """
     from photonic_router import flow
 
-    monkeypatch.setattr(flow, "parts_not_in_order", lambda _stats: [])
+    judge = flow.parts_not_in_order
+    monkeypatch.setattr(
+        flow, "parts_not_in_order", lambda stats: [p for p in judge(stats) if p not in parts]
+    )

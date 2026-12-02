@@ -61,6 +61,7 @@ def test_a_run_that_is_not_in_order_ends_with_the_error_after_its_summary_line(m
 
     assert isinstance(result, routing_flow.RunNotInOrderError)
     assert str(result) == "x: the run is not in order: the photonic verification did not run"
+    assert isinstance(result.routed_layout, FakeLayout)  # the layout of the run, for the caller
     assert " ok=no " in _summary(output)
 
 
@@ -74,21 +75,24 @@ def test_a_run_that_ends_by_another_error_keeps_that_error(monkeypatch, capsys):
     assert " ok=no " in _summary(output)
 
 
-@pytest.mark.parametrize("entry", ["routing_flow.py", "-m"])
-def test_the_entry_points_exit_with_1_and_one_line(entry: str) -> None:
-    """Both entry points, with `cli.main` replaced by one that raises the error."""
-    run_entry = (
-        "runpy.run_path('routing_flow.py', run_name='__main__')"
-        if entry == "routing_flow.py"
-        else "runpy.run_module('photonic_router', run_name='__main__')"
-    )
+@pytest.mark.parametrize(
+    ("run_entry", "arguments"),
+    [
+        ("runpy.run_path('routing_flow.py', run_name='__main__')", ["benes_4x4_flat"]),
+        ("runpy.run_module('photonic_router', run_name='__main__')", ["route", "benes_4x4_flat"]),
+        ("runpy.run_module('photonic_router.cli', run_name='__main__')", ["benes_4x4_flat"]),
+    ],
+)
+def test_the_entry_points_exit_with_1_and_one_line(run_entry: str, arguments: list[str]) -> None:
+    """The three entry points with their real chain down to the routing, which is
+    replaced by one that is not in order."""
     driver = (
         "import runpy, sys\n"
-        "from photonic_router import cli, flow\n"
-        "def main(*_):\n"
-        "    raise flow.RunNotInOrderError('x: the run is not in order: y')\n"
-        "cli.main = main\n"
-        "sys.argv = ['entry', 'route', 'x']\n"
+        "from photonic_router import flow\n"
+        "def route_benchmark(*_):\n"
+        "    raise flow.RunNotInOrderError('x: the run is not in order: y', routed_layout=None)\n"
+        "flow.route_benchmark = route_benchmark\n"  # before `cli` imports it
+        f"sys.argv = ['entry', *{arguments!r}]\n"
         f"{run_entry}\n"
     )
 

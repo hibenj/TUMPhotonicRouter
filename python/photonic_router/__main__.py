@@ -17,7 +17,6 @@ import sys
 from gdsfactory.component import Component
 
 from photonic_router import cli
-from photonic_router.flow import RunNotInOrderError
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -51,9 +50,4 @@ def main(argv: list[str] | None = None) -> Component:
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except RunNotInOrderError as not_in_order:
-        # as in `routing_flow.py`: the verdict of the run as the exit code
-        sys.stderr.write(f"error: {not_in_order}\n")
-        raise SystemExit(1) from None
+    cli.run_as_program(main)
