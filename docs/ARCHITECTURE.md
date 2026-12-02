@@ -389,8 +389,15 @@ by an error, when the photonic verification counted an error or did not
 run although the run has nets, when path-length matching was asked for and
 did not finish, or when
 electrical routing was asked for and its own verification did not pass. A
-group declared unmatched does not enter. The exit code does not follow the
-field yet.
+group declared unmatched does not enter. The exit code follows the
+field: a run that finishes without an error and is `ok=no` ends with
+`flow.RunNotInOrderError`, raised after the line is printed and the GDS is
+written, and the two entry points (`routing_flow.py`, `python -m
+photonic_router`, `python -m photonic_router.cli`) turn it into exit code
+1 with one line on standard error (`cli.run_as_program`). A run that ends
+by another error keeps that error. A caller of `route_benchmark` from
+Python gets the same: the error in place of a returned layout, with the
+layout as its `routed_layout`.
 
 
 ### 2.17 What a stage does when it cannot do its work
@@ -417,7 +424,7 @@ way; a case that is in neither column is a defect
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge; `plm.meander_per_edge`: each edge planned alone when the sequence does not plan as a whole | a residual over the tolerance in a group the benchmark did not declare unmatched |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
-| GDS, SUMMARY (2.16) | none | none | never: a failed run ends with its SUMMARY line too |
+| GDS, SUMMARY (2.16) | none | none | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
 
 The statements of 8.1 are tested by the harness and under
 `--verify-stages`; a normal run does not test them and relies on the

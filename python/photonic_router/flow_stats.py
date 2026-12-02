@@ -259,28 +259,34 @@ def populate_route_stats(
     stats.route_attempt_records = route_attempt_records
 
 
-def run_is_ok(stats: RoutingFlowStats) -> bool:
-    """The verdict of a run: every part it was asked for is in order.
+def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
+    """What keeps a run from being in order, one phrase per part; empty when it is.
 
     Decision record 0006 and `docs/design/0001-the-verdict-of-a-run.md`. A
     group of paths the benchmark declares as left unmatched does not enter:
     such a run passed the acceptance, and `plm_over_tolerance` shows it.
     """
+    parts: list[str] = []
     if stats.run_failed:
-        return False
+        parts.append("the run ended by an error")
     if stats.verification_error_count is None:
         # The verification did not run. With nets that is a run in which
         # nothing was verified; without a net there was nothing to verify
         # (owner, 2026-12-02).
         if stats.net_count > 0:
-            return False
+            parts.append("the photonic verification did not run")
     elif stats.verification_error_count != 0:
-        return False
+        parts.append(f"the photonic verification counted {stats.verification_error_count} error(s)")
     if stats.path_length_matching_requested and stats.path_length_groups is None:
-        return False
-    return not (
-        stats.electrical_routing_requested and stats.electrical_verification_success is not True
-    )
+        parts.append("path-length matching was asked for and did not finish")
+    if stats.electrical_routing_requested and stats.electrical_verification_success is not True:
+        parts.append("electrical routing was asked for and its verification did not pass")
+    return parts
+
+
+def run_is_ok(stats: RoutingFlowStats) -> bool:
+    """The verdict of a run: every part it was asked for is in order."""
+    return not parts_not_in_order(stats)
 
 
 def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:

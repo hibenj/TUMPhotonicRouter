@@ -540,6 +540,31 @@ def test_continue_on_failure_records_failed_worker_row(monkeypatch):
     assert "synthetic route failure" in row["error"]
 
 
+def test_a_run_not_in_order_is_a_failed_row_that_says_why(monkeypatch):
+    module = _load_benchmark_photonic_module()
+    monkeypatch.setattr(sys, "argv", ["benchmark_photonic.py", "--preset", "crossing-smoke"])
+    args = module._parse_args()
+
+    class Layout:
+        info = {"meander_insertion_report": {"results": [{"status": "inserted"}]}}
+
+    def route_not_in_order(*_args, **_kwargs):
+        raise module.RunNotInOrderError(
+            "benes_16x16: the run is not in order: the photonic verification counted 2 error(s)",
+            routed_layout=Layout(),
+        )
+
+    monkeypatch.setattr(module, "route_benchmark", route_not_in_order)
+
+    row = module._run_single_benchmark("benes_16x16", args)
+
+    assert row["failed"] is True
+    assert row["error"].startswith("RunNotInOrderError: ")
+    assert "the photonic verification counted 2 error(s)" in row["error"]
+    # The layout of the run is kept for the diagnostics of the row.
+    assert row["meander_status_counts"] == {"inserted": 1}
+
+
 def test_perf_smoke_worker_command_enables_plm_for_heater(monkeypatch):
     module = _load_benchmark_photonic_module()
     monkeypatch.setattr(sys, "argv", ["benchmark_photonic.py", "--preset", "perf-smoke"])

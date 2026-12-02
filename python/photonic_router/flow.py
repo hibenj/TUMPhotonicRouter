@@ -59,6 +59,7 @@ from photonic_router.flow_stats import (
     FlowRun,
     RoutingFlowStats,
     format_flow_summary_line,
+    parts_not_in_order,
     populate_route_stats,
     record_initial_route_stats,
 )
@@ -245,6 +246,21 @@ _LOGGER = logging.getLogger(__name__)
 STANDARD_ROUTER_FALLBACK = "fallback to the standard router"
 
 
+class RunNotInOrderError(RuntimeError):
+    """A run finished without an error and its verdict is `ok=no`.
+
+    Raised by `route_benchmark` after the SUMMARY line is printed and the
+    GDS is written, so that the exit code of a run says what the line says
+    (decision record 0006). A run that ends by another error does not get
+    this one on top. `routed_layout` is the layout of the run, for a caller
+    that wants to look at it all the same.
+    """
+
+    def __init__(self, message: str, *, routed_layout: Component) -> None:
+        super().__init__(message)
+        self.routed_layout = routed_layout
+
+
 def _standard_router_fallback(analysis: PlacementAnalysis) -> bool:
     """Whether a run with pre-placed crossing grids routes with the standard router instead.
 
@@ -362,6 +378,11 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
     This is the human entry point underneath the command line (D6): the flow
     header, the benchmark load, the flow timer and the footer, with every
     routing stage in `route_schematic`.
+
+    Raises:
+        RunNotInOrderError: the run finished without an error and its
+            verdict is `ok=no`; raised after the SUMMARY line and the GDS,
+            and it carries the layout.
     """
     benchmark_name = options.loading.benchmark_name
     if options.stats.stats is None:
@@ -414,6 +435,13 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
             stats.total_time_s = float(time.perf_counter() - t_flow_start)
         _print_flow_footer(stats)
 
+    if stats is not None:
+        not_in_order = parts_not_in_order(stats)
+        if not_in_order:
+            raise RunNotInOrderError(
+                f"{benchmark_name}: the run is not in order: " + "; ".join(not_in_order),
+                routed_layout=routed_layout,
+            )
     return routed_layout
 
 

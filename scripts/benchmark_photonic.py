@@ -20,7 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from photonic_router.config import RoutingConfig
-from photonic_router.flow import load_benchmark, route_benchmark
+from photonic_router.flow import RunNotInOrderError, load_benchmark, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
@@ -596,6 +596,14 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
                 stats=stats,
             ),
         )
+    except RunNotInOrderError as not_in_order:
+        # The run routed and its verdict is `ok=no`: a failed benchmark, but
+        # its layout is there for the diagnostics below.
+        if not getattr(args, "continue_on_failure", False):
+            raise
+        failed = True
+        error = f"{type(not_in_order).__name__}: {not_in_order}"
+        routed_layout = not_in_order.routed_layout
     except Exception as exc:
         if not getattr(args, "continue_on_failure", False):
             raise

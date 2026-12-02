@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from photonic_router.cli import main
+from photonic_router.cli import run_as_program
 
 if __name__ == "__main__":
-    main()
+    run_as_program()
