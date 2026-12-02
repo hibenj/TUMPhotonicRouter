@@ -21,8 +21,11 @@ stage works gets a design note first
       other (a test shows it); such an edge is now refused (`B6-14`).
 - [ ] Draw several meanders on one net, so that a split of the final pass
       can be used; needs a design note (`B6-14`, `B8-08`).
-- [ ] Decide what the verdict of a run is, and make the SUMMARY line and
-      the exit code say it (`B1-03`, `A1-01`, `B6-16`).
+- [x] Decide what the verdict of a run is: one field
+      ([record 0006](../adr/0006-the-verdict-of-a-run.md)).
+- [ ] Build it, in the four slices of the design note
+      [`0001`](../design/0001-the-verdict-of-a-run.md) (`B1-03`, `A1-01`,
+      `B6-16`).
 - [ ] The clauses of the output contract without a check: a check each, or
       the clause marked as held by construction (`B1-01`).
 - [ ] Say in `PURPOSE.md` what the verifier measures and what it takes
