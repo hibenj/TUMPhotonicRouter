@@ -156,6 +156,10 @@ pub struct KernelDiagnostics {
     pub chain_diag: bool,
     /// `PHOTONIC_ROUTER_HOT_LOOP_TIMING`: presence.
     pub hot_loop_timing: bool,
+    /// `PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG`: the value `1`. Runs a
+    /// cell-level reachability test per search window and logs its verdict
+    /// next to the window's outcome; it changes output and time, not routes.
+    pub window_reachability_diag: bool,
     /// `PHOTONIC_ROUTER_MOVE_DIAG`: presence (the boolean-gated call sites).
     pub move_diag: bool,
     /// `PHOTONIC_ROUTER_MOVE_DIAG`: parsed as `"x,y"` (the cell-gated call
@@ -214,6 +218,7 @@ impl Default for KernelDiagnostics {
             search_failure_map: None,
             chain_diag: false,
             hot_loop_timing: false,
+            window_reachability_diag: false,
             move_diag: false,
             move_diag_cell: None,
             pop_diag_below_y: None,
@@ -337,6 +342,7 @@ mod tests {
         assert_eq!(cfg.search_failure_map, None);
         assert!(!cfg.chain_diag);
         assert!(!cfg.hot_loop_timing);
+        assert!(!cfg.window_reachability_diag);
         assert!(!cfg.move_diag);
         assert_eq!(cfg.move_diag_cell, None);
         assert_eq!(cfg.pop_diag_below_y, None);

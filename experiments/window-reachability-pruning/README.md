@@ -3,7 +3,9 @@
 Status: not adopted (closed negative 2026-11-05, before implementation). No
 patch: the diagnostic that measured it is in the main tree behind
 `PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG=1` (`search/astar/window.rs`,
-`search/astar/kernel.rs`; read once per process, no cost when off).
+`search/astar/kernel.rs`; since 2026-12-02 the configuration field
+`diagnostics.window_reachability_diag`, set by that variable through the
+overlay; no cost when off).
 
 ## Idea
 

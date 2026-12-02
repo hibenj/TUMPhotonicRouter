@@ -565,7 +565,7 @@ pub(crate) fn run<H: CrossingLegalityHook>(
         target,
         stats,
     )?;
-    if crate::search::astar::window::reachability_diag_enabled() {
+    if config.diagnostics.window_reachability_diag {
         trace_window_reachability(&dense_grid, obstacle_map, source, target, config);
     }
     let search_heuristic = SearchHeuristic::new(target, primitives, config);

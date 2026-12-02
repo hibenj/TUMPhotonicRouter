@@ -34,7 +34,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 77 `RoutingConfig` fields (77 with an overlay variable), 51 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 165 in total.
+Totals: 78 `RoutingConfig` fields (78 with an overlay variable), 51 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 166 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -100,6 +100,7 @@ Mirrors Rust `KernelDiagnostics`. Every field is off/unset by default, except `t
 | `search_failure_map` | `tuple[int, ...] \| None` | `None` | `PHOTONIC_ROUTER_SEARCH_FAILURE_MAP` | -- |
 | `chain_diag` | `bool` | `False` | `PHOTONIC_ROUTER_CHAIN_DIAG` | -- |
 | `hot_loop_timing` | `bool` | `False` | `PHOTONIC_ROUTER_HOT_LOOP_TIMING` | -- |
+| `window_reachability_diag` | `bool` | `False` | `PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG` | -- |
 | `move_diag` | `bool` | `False` | `PHOTONIC_ROUTER_MOVE_DIAG` | -- |
 | `move_diag_cell` | `tuple[int, int] \| None` | `None` | `PHOTONIC_ROUTER_MOVE_DIAG` | -- |
 | `pop_diag_below_y` | `int \| None` | `None` | `PHOTONIC_ROUTER_POP_DIAG_BELOW_Y` | -- |

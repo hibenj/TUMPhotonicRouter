@@ -504,6 +504,11 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     ),
     EnvVar(_PREFIX + "CHAIN_DIAG", ("router", "diagnostics", "chain_diag"), presence),
     EnvVar(_PREFIX + "HOT_LOOP_TIMING", ("router", "diagnostics", "hot_loop_timing"), presence),
+    EnvVar(
+        _PREFIX + "WINDOW_REACHABILITY_DIAG",
+        ("router", "diagnostics", "window_reachability_diag"),
+        exact_one,
+    ),
     EnvVar(_PREFIX + "MOVE_DIAG", ("router", "diagnostics", "move_diag"), presence),
     EnvVar(_PREFIX + "MOVE_DIAG", ("router", "diagnostics", "move_diag_cell"), cell_pair),
     EnvVar(_PREFIX + "POP_DIAG_BELOW_Y", ("router", "diagnostics", "pop_diag_below_y"), i32),

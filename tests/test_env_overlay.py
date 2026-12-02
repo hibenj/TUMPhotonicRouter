@@ -322,6 +322,7 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_ANALYSIS_CROSSING_PARTNER_COUNTERS",
         "PHOTONIC_ROUTER_CHAIN_DIAG",
         "PHOTONIC_ROUTER_HOT_LOOP_TIMING",
+        "PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG",
         "PHOTONIC_ROUTER_MOVE_DIAG",
         "PHOTONIC_ROUTER_POP_DIAG_BELOW_Y",
         "PHOTONIC_ROUTER_PROBE_CELLS",
@@ -462,6 +463,19 @@ def test_router_config_to_rust_encodes_specific_net_names():
 
 
 # --- from_environment examples the milestone calls out -------------------
+
+
+def test_the_window_reachability_trace_is_switched_by_the_value_1_and_reaches_the_kernel():
+    """The kernel read this variable itself until 2026-12-02; the value `1` switches it, as before."""
+    import photonic_router._rust as rust_backend
+
+    on = RouterConfig.from_environment({"PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG": "1"})
+    off = RouterConfig.from_environment({"PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG": "0"})
+
+    assert on.diagnostics.window_reachability_diag is True
+    assert off.diagnostics.window_reachability_diag is False
+    assert RouterConfig().diagnostics.window_reachability_diag is False
+    assert on.to_rust(rust_backend).diag_window_reachability_diag is True
 
 
 def test_from_environment_applies_crossing_free_unplanned_zero_and_native_repair_diag():
