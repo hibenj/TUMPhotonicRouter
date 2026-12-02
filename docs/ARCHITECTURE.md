@@ -230,8 +230,14 @@ paper benchmarks); the flow does not read it.
 
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
 (snapped endpoints, foreign keep-outs) in their routing order
-(`records/route_order.py`, `--net-order`; topological layers by default,
-`topological-span` under contribution 2), hands the static cells to the
+(`records/route_order.py`, `--net-order`; without the flag
+`default_net_order` chooses: `topological` for the baseline, which keeps
+the order of declaration inside a layer, `plan-crossings-hybrid` for
+contribution 1 and `topological-span` for contribution 2). The order is
+applied only when rip-up and reroute is on; with it off the jobs keep the
+order of their declaration and `--net-order` has no effect, because a
+search without repair cannot recover from a net that a changed order
+routes into a committed one. The phase then hands the static cells to the
 kernel (the obstacle map, the port reservations, the die keep-out) and
 precomputes each net's endpoint states and opened cells. Its two frozen
 records are `StaticHandoffCells` (`state.static_cells`) and `RunPlan`
