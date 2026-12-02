@@ -76,9 +76,10 @@ def log_cells(log_path: Path) -> dict:
     if not log_path.exists():
         return out
     text = log_path.read_text(errors="replace")
-    summary = re.search(r"^SUMMARY (.*)$", text, re.MULTILINE)
-    if summary is not None:
-        fields = dict(part.split("=", 1) for part in summary.group(1).split() if "=" in part)
+    # the last SUMMARY line of the log, as `summarize_run.py` reads it
+    summaries = re.findall(r"^SUMMARY (.*)$", text, re.MULTILINE)
+    if summaries:
+        fields = dict(part.split("=", 1) for part in summaries[-1].split() if "=" in part)
         out["ok"] = fields.get("ok")
         out["nets"] = _number(fields.get("nets", "-"))
         out["plm_groups"] = _number(fields.get("plm_groups", "-"))

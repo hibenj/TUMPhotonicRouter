@@ -9,7 +9,7 @@ its circuits had been unroutable for eighteen days without a check noticing.
 `scripts/check.sh --full` runs this script: every module of
 `benchmarks/private/` with a `build_schematic()` is routed with its own
 defaults (`routing_flow.py private.<name>`), each in a working directory of
-its own, and has to finish with exit code 0 and `verifier_errors=0` in its
+its own, and has to finish with exit code 0 and `ok=yes` in its
 `SUMMARY` line. Without the directory the script says so and passes.
 
 Nothing about the circuits is pinned in the repository: the names appear on
