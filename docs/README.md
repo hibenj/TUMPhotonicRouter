@@ -15,7 +15,7 @@ of another; it points to it.
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
-| What changed, and why? | [`../CHANGELOG.md`](../CHANGELOG.md) |
+| What changed, and why? | [`../CHANGELOG.md`](../CHANGELOG.md), and the entries not collected into it yet under [`../changelog.d/`](../changelog.d/README.md) |
 | How is the Rust toolchain set up on Windows? | [`WINDOWS_RUST_TOOLCHAIN.md`](WINDOWS_RUST_TOOLCHAIN.md) |
 
 [`history/`](history/README.md) describes earlier states of the repository,

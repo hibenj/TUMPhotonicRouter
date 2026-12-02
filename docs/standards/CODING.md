@@ -308,7 +308,9 @@ like the violation counts: a commit that adds one says why in its message.
 4. Generated files are never edited by hand (`CONTRIBUTING.md`,
    "Generated files"; `scripts/generate_config_reference.py --check`,
    `scripts/generate_rust_stubs.py --check`). *Tool, in force.*
-5. Every behaviour change has a `CHANGELOG.md` entry. *Review, in force.*
+5. Every behaviour change has an entry of the changelog, as a file under
+   `changelog.d/` (`changelog.d/README.md`). *Review, in force; the form of
+   an entry: tool (`scripts/changelog.py --check` in `scripts/lint.sh`).*
 
 ## 8. Where the code stands
 
