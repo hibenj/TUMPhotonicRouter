@@ -14,6 +14,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- Decision record 0006 (owner, 2026-12-02): a run has one verdict, a
+  field of the SUMMARY line that is good only when the photonic
+  verification, the crossing report, the path-length matching and the
+  electrical routing are all in order; the exit code follows it; a group
+  declared unmatched does not make a run bad. `docs/design/0001-the-verdict-of-a-run.md`
+  proposes how it is built, in four slices. Nothing is built yet.
 - `.github/workflows/claude-review.yml`: every pull request from a branch
   of the repository is reviewed by Claude (`anthropics/claude-code-action`),
   which comments and does not approve or block. The reviewer is told to
