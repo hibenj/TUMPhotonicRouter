@@ -602,6 +602,7 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
         if not getattr(args, "continue_on_failure", False):
             raise
         failed = True
+        error = f"{type(not_in_order).__name__}: {not_in_order}"
         routed_layout = not_in_order.routed_layout
     except Exception as exc:
         if not getattr(args, "continue_on_failure", False):
