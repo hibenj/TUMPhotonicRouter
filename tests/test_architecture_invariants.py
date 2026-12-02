@@ -103,6 +103,7 @@ def test_1_the_environment_is_read_in_the_configuration_modules_only() -> None:
         name
         for name, tree in _python_modules().items()
         if _attribute_uses(tree, "os", {"environ", "getenv"})
+        or {"os.environ", "os.getenv"} & set(_imported(tree))
     }
 
     assert readers <= ENVIRONMENT_READERS
@@ -158,7 +159,7 @@ def test_9_the_command_line_is_read_in_the_entry_modules_only() -> None:
     readers = {
         name
         for name, tree in _python_modules().items()
-        if _attribute_uses(tree, "sys", {"argv"}) or "argparse" in _imported(tree)
+        if _attribute_uses(tree, "sys", {"argv"}) or {"argparse", "sys.argv"} & set(_imported(tree))
     }
 
     assert readers <= COMMAND_LINE_READERS
@@ -173,3 +174,10 @@ def test_9_the_optical_stages_do_not_import_the_electrical_router() -> None:
     ]
 
     assert offenders == []
+
+
+def test_a_name_imported_from_a_module_is_seen_like_its_attribute() -> None:
+    """`from os import environ` is a read of the environment like `os.environ`."""
+    tree = ast.parse("from os import environ, path\nfrom sys import argv\n")
+
+    assert {"os.environ", "sys.argv"} <= set(_imported(tree))
