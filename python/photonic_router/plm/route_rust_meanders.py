@@ -20,6 +20,7 @@ import importlib
 import itertools
 import math
 import time
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol, cast
@@ -1513,7 +1514,17 @@ def _plan_and_commit_final_physical_meanders(
         )
         final_planning_mode = mode
         if commit_plans:
+            chunks_by_edge = Counter(edge_key for edge_key, *_ in commit_plans)
             for selected_edge_key, record, rr, max_bumps in commit_plans:
+                if chunks_by_edge[selected_edge_key] > 1:
+                    # A record draws one meander. Until 2026-12-02 every chunk
+                    # of a split was booked and only the last one drawn: the
+                    # layout was short of the booked length without a word.
+                    final_failure_by_edge[selected_edge_key] = (
+                        f"the final pass split the edge into "
+                        f"{chunks_by_edge[selected_edge_key]} meanders; a net can carry one"
+                    )
+                    continue
                 requested = final_edge_requests.get(
                     selected_edge_key,
                     as_float(rr.get("inserted_extra_length_um", 0.0), 0.0),

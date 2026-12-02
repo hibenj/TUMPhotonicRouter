@@ -538,6 +538,17 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Fixed
 
+- A split of the final meander pass is refused instead of drawn short
+  (2026-12-02; finding B6-14 of `docs/reviews/2026-12-02.md`). The kernel
+  answers a split with one plan per chunk for the same edge. Python
+  committed each chunk to the same record, so the last chunk was drawn
+  while the report booked the sum of all: with three chunks of 40 um the
+  record said 40 um and the report 120 um, and the acceptance, which
+  compares booked lengths, passed. Such an edge is now not planned and its
+  requirement is `no_candidate` with the reason; no pinned benchmark and
+  no private circuit takes this path.
+  `test_a_split_of_the_final_pass_is_refused_not_drawn_short` in
+  `tests/test_meander_planner.py` (python 1001 to 1002).
 - The photonic verification sees the meanders of the path-length matching
   (2026-12-02). `routing/api.py` kept the matched records in a local and
   returned the artifacts with the records from before the matching; the
