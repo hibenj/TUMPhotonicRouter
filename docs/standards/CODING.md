@@ -331,7 +331,7 @@ table when their counts reached zero and the lint sets took them over.
 | 3.8 | named fallbacks no pinned benchmark and no test takes (`fallbacks_never_taken`) | see the pin (2026-11-23) | see the pin |
 | 3.4 | imports from a lower layer into a higher one (`upward_imports`) | 3 | 0 |
 | 3.5 | underscore names imported from another module (`private_imports`) | 247 | 27 |
-| 4.3 | `dict[str, object]` / `dict[str, Any]` annotations (`untyped_dict_annotations`) | 222 | 216 |
+| 4.3 | `dict[str, object]` / `dict[str, Any]` annotations, since 2026-12-02 also those written as a Mapping or a MutableMapping (`untyped_dict_annotations`) | 222 (dictionaries only) | 216 (dictionaries only); see the pin |
 | 4.12 | functions and classes only tests name (`names_only_tests_use`) | 16 (2026-11-23) | 16 |
 | 4.5 | functions over complexity 10 (`ruff_C901`) | 70 | 68 |
 | 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2 |

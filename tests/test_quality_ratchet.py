@@ -184,3 +184,18 @@ def test_the_pin_names_every_tool_rule_of_the_script() -> None:
 
     assert {f"ruff_{code}" for code in ratchet.RUFF_RULES} <= pinned.keys()
     assert {f"rust_{lint.rsplit(':', 1)[-1]}" for lint in ratchet.RUST_LINTS} <= pinned.keys()
+
+
+def test_an_untyped_dictionary_is_counted_in_each_of_its_spellings(tmp_path: Path) -> None:
+    """A planted violation raises the measure; a `Mapping` is not a way around rule 4.3."""
+    ratchet = _load_ratchet()
+    source = tmp_path / "module.py"
+    source.write_text(
+        "def a(x: dict[str, object]) -> dict[str, Any]: ...\n"
+        "def b(x: Mapping[str, object]) -> Mapping[str, Any]: ...\n"
+        "def c(x: MutableMapping[str, Any]) -> dict[str, int]: ...\n"
+        "def d(x: Mapping[str, float]) -> Record: ...\n",
+        encoding="utf-8",
+    )
+
+    assert ratchet.untyped_dict_annotations([source]) == 5
