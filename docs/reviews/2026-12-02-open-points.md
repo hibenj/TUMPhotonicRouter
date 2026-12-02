@@ -55,6 +55,21 @@ stage works gets a design note first
 **Code that does nothing** (summary point 4)
 
 - [ ] The obstacle mode that loses the clearance: fix or remove (`B6-05`).
+      Measured again in the flow on 2026-12-02, and the finding is not as
+      written. `B6-05` built the map with a bare configuration, where the
+      rasterized mode has no rectangle and the hand-off sends the cells
+      before the clearance. In a run the map of that mode has rectangles
+      too (the bounding boxes of the polygons, widened by the clearance),
+      so the hand-off sends those and not the rasterized cells:
+      `benes_4x4_flat` with `--waveguide-clearance-um 4` has 1,260
+      rectangles and 39,676 blocked cells, 3,148 of them outside every
+      rectangle. With the default settings `benes_4x4_flat` and
+      `cascade_8_compact` have the same SUMMARY line in both modes; with
+      the 4 um clearance `benes_4x4_flat` routes in the rasterized mode
+      (no verifier error) and finds no route for one net in the default
+      mode. What the mode is meant to hand the kernel is not written
+      anywhere; that comes first, as a question to the owner, before a
+      fix or a removal.
 - [ ] The setting `--foreign-port-keepout-cells` (`B4-04`).
 - [ ] The unreachable branches of the final repair (`B4-10`).
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
