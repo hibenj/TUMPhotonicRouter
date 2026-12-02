@@ -19,3 +19,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0004](0004-statistics-are-not-an-interface.md) | The statistics a run reports are not an interface | 2026-12-01 |
 | [0005](0005-unused-paths-and-dead-code.md) | A path without a benchmark stays; code without a use goes | 2026-12-01 |
 | [0006](0006-the-verdict-of-a-run.md) | The verdict of a run is one field | 2026-12-02 |
+| [0007](0007-main-follows-code-decisions.md) | The main branch follows code decisions; the paper state is frozen beside it | 2026-12-02 |
