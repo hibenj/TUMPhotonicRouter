@@ -67,8 +67,11 @@ scripts/results/reproduce_paper.sh c2-mesh    # the five mesh contribution 2 row
 ```
 
 Archives go to `results_paper/` (`RESULTS_ROOT`), never to `results/`, so
-the paper's archives stay the latest under their labels. The comparison is
-exact on crossing count and GDS length and requires zero verifier errors;
+the paper's archives stay the latest under their labels. The comparison
+requires the verdict of each run (`ok=yes` in its SUMMARY line, since
+2026-12-02), is exact on crossing count and GDS length and requires zero
+verifier errors. An archive from before that date has no verdict and is a
+mismatch unless `--archives-without-verdict` is given;
 routing-loop time is printed as a ratio and not compared, since it depends
 on the machine. `paper_table.py results_paper <main.tex>` would regenerate
 the table from a full reproduction (the LiDAR columns then need the LiDAR

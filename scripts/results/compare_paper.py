@@ -2,7 +2,7 @@
 scripts/results/reproduce_paper.sh) with the paper's sources, cell by cell.
 
 Usage: compare_paper.py <results_root> <EXPERIMENTS_TABLE_SOURCES.json> [--only-present]
-       [--with-bounds [<crossing_bounds.json>]]
+       [--with-bounds [<crossing_bounds.json>]] [--archives-without-verdict]
 
 `--only-present` compares only the cells that have a run under <results_root>
 (the short gate routes nine of the 27 cells); without it every cell the paper
@@ -11,8 +11,11 @@ names must be present.
 For every cell of ours (baseline, contribution1, contribution2) that the
 paper sources name, the latest run under <results_root>/<benchmark>/<config>
 is read (scripts/results/table.py) and compared on the reproducible
-quantities: crossing count, GDS waveguide length (um, exact to 0.01), verifier
-errors (must be 0), and rc. Routing-loop time is printed as a ratio only:
+quantities: the verdict of the run (`ok` of its SUMMARY line, must be `yes`),
+crossing count, GDS waveguide length (um, exact to 0.01), verifier errors
+(must be 0), and rc. An archive written before 2026-12-02 has no verdict;
+it is a mismatch unless `--archives-without-verdict` says that such
+archives are compared without it, and its status then says so. Routing-loop time is printed as a ratio only:
 it varies with the machine and is not part of the comparison. Cells without
 a reproduction run are listed as missing. Exit code 1 on any mismatch.
 
@@ -66,6 +69,7 @@ def main() -> int:
     root = Path(sys.argv[1])
     sources = json.loads(Path(sys.argv[2]).read_text())["sources"]
     only_present = "--only-present" in sys.argv[3:]
+    without_verdict = "--archives-without-verdict" in sys.argv[3:]
     bounds = load_bounds(sys.argv[3:])
     runs = {(b, c): run for b, c, run in latest_runs(root)}
     bound_header = " bound | excess |" if bounds is not None else ""
@@ -107,6 +111,15 @@ def main() -> int:
                 problems.append(f"rc={m.get('rc')}")
             if int(m.get("photonic_error_count", -1)) != 0:
                 problems.append(f"errors={m.get('photonic_error_count')}")
+            # The verdict of the run (decision 0006). An archive from before
+            # the field has none: a mismatch, unless the caller says that
+            # such archives are compared (`--archives-without-verdict`).
+            verdict = m.get("ok")
+            if verdict is None:
+                if not without_verdict:
+                    problems.append("no verdict")
+            elif verdict != "yes":
+                problems.append(f"ok={verdict}")
             if m.get("crossing_count") != expected.get("crossing_count"):
                 problems.append("crossings")
             length = m.get("gds_length_um")
@@ -123,6 +136,8 @@ def main() -> int:
             status = "ok" if not problems else "MISMATCH " + ",".join(problems)
             if "current" in cell:
                 status += " (current)"
+            if verdict is None:
+                status += " (no verdict field)"
             bad += bool(problems)
             t_text = f"{t_ratio:.2f}" if t_ratio is not None else "--"
             print(
