@@ -22,8 +22,9 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   was asked for and its verification did not pass. The exit code and the
   scripts do not read it yet. Measured on 29 public benchmarks and the
   five private circuits: 30 `yes`, two `no` that fail today already, and
-  two electrical test cases without a net (the design note has the table;
-  python 1002 to 1011).
+  two electrical test cases without a net, which are `yes` since the
+  owner's decision of the same day that a run without a net is in order
+  (the design note has the table; python 1002 to 1012).
 - Decision record 0006 (owner, 2026-12-02): a run has one verdict, a
   field of the SUMMARY line that is good only when the photonic
   verification, the crossing report, the path-length matching and the

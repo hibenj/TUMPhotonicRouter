@@ -268,7 +268,13 @@ def run_is_ok(stats: RoutingFlowStats) -> bool:
     """
     if stats.run_failed:
         return False
-    if stats.verification_error_count != 0:  # None: the verification did not run
+    if stats.verification_error_count is None:
+        # The verification did not run. With nets that is a run in which
+        # nothing was verified; without a net there was nothing to verify
+        # (owner, 2026-12-02).
+        if stats.net_count > 0:
+            return False
+    elif stats.verification_error_count != 0:
         return False
     if stats.path_length_matching_requested and stats.path_length_groups is None:
         return False

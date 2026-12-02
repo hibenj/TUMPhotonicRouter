@@ -41,6 +41,7 @@ def _a_run_in_order() -> RoutingFlowStats:
     """A run that was asked for everything and where everything is in order."""
     stats = RoutingFlowStats()
     stats.benchmark_name = "x"
+    stats.net_count = 81
     stats.verification_error_count = 0
     stats.path_length_matching_requested = True
     stats.path_length_groups = 3
@@ -84,6 +85,17 @@ def test_a_part_that_was_not_asked_for_does_not_enter_the_verdict():
     stats.verification_error_count = 0
 
     assert run_is_ok(stats)  # neither matching nor electrical routing asked for
+
+
+def test_a_run_without_a_net_is_in_order_when_nothing_was_asked_for():
+    """Nothing was routed, so nothing was verified, and nothing is wrong
+    (owner, 2026-12-02): the test cases of the electrical suite through the
+    optical flow."""
+    stats = RoutingFlowStats()
+    stats.benchmark_name = "heater_lanes_20"
+
+    assert stats.net_count == 0 and stats.verification_error_count is None
+    assert run_is_ok(stats)
 
 
 def test_a_group_declared_unmatched_does_not_make_the_run_bad():

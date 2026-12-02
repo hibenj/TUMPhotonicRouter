@@ -385,8 +385,9 @@ electrical_heaters=... electrical_pads=... electrical_failed_wires=... electrica
 (one line in the output). A stage that did not run prints `-`, never a
 guessed zero. `ok` is the verdict of the run (`flow_stats.run_is_ok`,
 [decision 0006](adr/0006-the-verdict-of-a-run.md)): `no` when the run ended
-by an error, when the photonic verification did not run or counted an
-error, when path-length matching was asked for and did not finish, or when
+by an error, when the photonic verification counted an error or did not
+run although the run has nets, when path-length matching was asked for and
+did not finish, or when
 electrical routing was asked for and its own verification did not pass. A
 group declared unmatched does not enter. The exit code does not follow the
 field yet.

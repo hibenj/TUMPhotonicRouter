@@ -50,7 +50,8 @@ Non-goals:
 of the run, at the place where the line is printed:
 
 - `no` when the run ended with an exception;
-- `no` when the photonic verification did not run or counted an error;
+- `no` when the photonic verification counted an error, or did not run
+  although the run has nets;
 - `no` when path-length matching was asked for and did not finish;
 - `no` when electrical routing was asked for and `electrical_ok` is not
   `yes`;
@@ -108,10 +109,10 @@ routing):
 
 The last two are test cases of the electrical suite without an optical
 net. Through the optical flow they do nothing: no net, no verification.
-Under the rule of section 3 a run in which nothing was verified is `no`.
-**Open**, before slice 3 makes the exit code follow: whether a run without
-a net is `no` (as built) or `yes` (nothing was asked for, nothing is
-wrong).
+Decided by the owner on 2026-12-02: a run without a net, in which nothing
+was asked for, is `yes`; the verification has to have run only when there
+were nets. With that both are `yes`, and no run that ends with 0 today
+changes.
 
 The tests that hold the text of the line get the new field
 (`tests/test_flow_summary_line.py`, `tests/test_private_circuits_check.py`,
