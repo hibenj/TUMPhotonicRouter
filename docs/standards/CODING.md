@@ -207,7 +207,9 @@ like the violation counts: a commit that adds one says why in its message.
    return type (ruff `ANN001`, `ANN201`, `ANN202`). *Tool, in force.* `mypy`
    passes on the package (`python -m mypy`). *Tool, in force.*
 3. A record that crosses a module boundary is a dataclass, not a
-   `dict[str, object]`. A dictionary is for a mapping whose keys are data.
+   `dict[str, object]`, and not the same written as a `Mapping`: the
+   read-only spelling of an untyped dictionary is not a record. A dictionary
+   is for a mapping whose keys are data.
    *Review, proposed.*
 4. A function has at most 7 parameters (ruff `PLR0913`; not in `tests/`,
    the scripts and the benchmark modules); parameters that
