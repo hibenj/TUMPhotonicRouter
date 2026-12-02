@@ -1,12 +1,16 @@
 """Compare a reproduction of the paper table (archives written by
 scripts/results/reproduce_paper.sh) with the paper's sources, cell by cell.
 
-Usage: compare_paper.py <results_root> <EXPERIMENTS_TABLE_SOURCES.json> [--only-present]
+Usage: compare_paper.py <results_root> <EXPERIMENTS_TABLE_SOURCES.json>
+       [--benchmarks <name>,<name>,...]
        [--with-bounds [<crossing_bounds.json>]] [--archives-without-verdict]
 
-`--only-present` compares only the cells that have a run under <results_root>
-(the short gate routes nine of the 27 cells); without it every cell the paper
-names must be present.
+`--benchmarks` names the benchmarks that are compared, by the name they are
+routed under (the short gate names three, which are nine of the 27 cells);
+without it every cell the paper names is compared. A cell that is compared
+and has no run under <results_root> is `MISSING`, which is a mismatch: a
+results root without runs never matches. A name the paper sources do not
+hold is an error (exit code 2).
 
 For every cell of ours (baseline, contribution1, contribution2) that the
 paper sources name, the latest run under <results_root>/<benchmark>/<config>
@@ -68,7 +72,25 @@ def bound_columns(bounds: dict[str, dict] | None, benchmark: str, crossings: obj
 def main() -> int:
     root = Path(sys.argv[1])
     sources = json.loads(Path(sys.argv[2]).read_text())["sources"]
-    only_present = "--only-present" in sys.argv[3:]
+    options = sys.argv[3:]
+    named: set[str] | None = None
+    if "--benchmarks" in options:
+        index = options.index("--benchmarks")
+        value = options[index + 1] if index + 1 < len(options) else ""
+        named = {name for name in value.split(",") if name}
+        known = {cells.get("ours_benchmark", bench) for bench, cells in sources.items()}
+        unknown = sorted(named - known)
+        if not named or unknown:
+            print(
+                "--benchmarks: "
+                + (
+                    f"not in the paper sources: {', '.join(unknown)}"
+                    if unknown
+                    else "no name given"
+                ),
+                file=sys.stderr,
+            )
+            return 2
     without_verdict = "--archives-without-verdict" in sys.argv[3:]
     bounds = load_bounds(sys.argv[3:])
     runs = {(b, c): run for b, c, run in latest_runs(root)}
@@ -81,13 +103,13 @@ def main() -> int:
     bad = 0
     for bench, cells in sources.items():
         ours_bench = cells.get("ours_benchmark", bench)
+        if named is not None and ours_bench not in named:
+            continue
         for key, config in CONFIGS.items():
             cell = cells.get(key) or {}
             if cell.get("archive") is None:
                 continue
             run = runs.get((ours_bench, config))
-            if run is None and only_present:
-                continue
             if run is None:
                 print(
                     f"| {ours_bench} | {config} | {cell.get('crossing_count')} / -- | {cell.get('gds_length_um')} / -- | -- | -- | MISSING |"

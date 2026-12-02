@@ -1,7 +1,7 @@
 """The path-length-matching (PLM) baseline table (phase 6 slice 0).
 
 Usage: plm_table.py <results_root> [--config plm] [--json <path>]
-       [--compare <docs/plm_baseline.json>] [--only-present]
+       [--compare <docs/plm_baseline.json>] [--benchmarks <name>,<name>,...]
 
 Reads the latest run per benchmark under <results_root>/<benchmark>/<config>
 (archives of scripts/results/plm_baseline.sh via run_and_archive.sh) and
@@ -30,8 +30,10 @@ report` (total_inserted_extra_length_um, exact) and `electrical_routing`
 compares the root against that stored baseline on the exact quantities (rc,
 errors, nets, groups, over-tolerance count; GDS length, meander length and
 both spreads to 0.01 um) and exits 1 on any mismatch or missing benchmark
-(`--only-present` ignores benchmarks the root has no run for, for the short
-gate), printing `all PLM cells match` otherwise. Times are never compared.
+(`--benchmarks` names the benchmarks that are compared, for the short gate;
+each of them must have a run, and a name the baseline does not hold is an
+error with exit code 2), printing `all PLM cells match` otherwise. Times are
+never compared.
 """
 
 from __future__ import annotations
@@ -225,15 +227,15 @@ def mismatches(ours: dict, base: dict) -> list[str]:
     return bad
 
 
-def compare(rows: dict[str, dict], baseline: dict[str, dict], only_present: bool) -> int:
+def compare(rows: dict[str, dict], baseline: dict[str, dict], named: set[str] | None) -> int:
     print("| benchmark | status |")
     print("|---|---|")
     bad = 0
     for bench in sorted(baseline, key=lambda b: (ORDER.index(b) if b in ORDER else 99, b)):
+        if named is not None and bench not in named:
+            continue
         ours = rows.get(bench)
         if ours is None:
-            if only_present:
-                continue
             print(f"| {bench} | MISSING |")
             bad += 1
             continue
@@ -272,7 +274,20 @@ def main(argv: list[str]) -> int:
     if baseline_path is not None:
         baseline = json.loads(Path(baseline_path).read_text())
         print()
-        return compare(rows, baseline, "--only-present" in options)
+        named: set[str] | None = None
+        if "--benchmarks" in options:
+            named = {name for name in (option("--benchmarks") or "").split(",") if name}
+            unknown = sorted(named - set(baseline))
+            if not named or unknown:
+                print(
+                    "--benchmarks: "
+                    + (
+                        f"not in the baseline: {', '.join(unknown)}" if unknown else "no name given"
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
+        return compare(rows, baseline, named)
     return 0
 
 
