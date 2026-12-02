@@ -1,13 +1,14 @@
-"""Phase 8: the final geometry repair and verification passes.
+"""Phase 8: the final crossing repair and the verification of the realized crossings.
 
-The two mid-pipeline repair passes (final crossing repair, issue-group repair)
-call the kernel's negotiated repair loop
+The repair calls the kernel's negotiated repair loop
 (`route_many_with_negotiated_repair_and_commit`, `NEGOTIATED_MAX_ROUNDS`
-rounds), the repository's only batch routing entry point. They called the
+rounds), the repository's only batch routing entry point. It called the
 legacy repair loop until Milestone 8 of
 `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-re-pointed them here (question D8, owner decision 2026-09-24); no paper cell
-has ever reached either pass, so the gate cannot see the difference."""
+re-pointed it here (question D8, owner decision 2026-09-24); no paper cell
+has ever reached the repair, so the gate cannot see the difference. A
+second pass, the issue-group repair, is named in older texts; it does not
+exist any more."""
 
 from __future__ import annotations
 
