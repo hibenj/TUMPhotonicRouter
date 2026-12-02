@@ -678,6 +678,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Changed
 
+- The review by Claude converges over the rounds of a pull request
+  (`.github/workflows/claude-review.yml`; `docs/standards/CHANGES.md`,
+  "The review by Claude"). It tells findings, which the change causes,
+  from notes; it reads the earlier reviews and the author's reply (each
+  finding fixed, deferred or declined) and reports only what is open or
+  new, with the count of open findings first. On #18 three rounds had each
+  repeated the nine answers and raised points that were answered or older
+  than the change.
 - The checks decide by the verdict of a run (decision 0006, slice 2 of
   `docs/design/0001-the-verdict-of-a-run.md`).
   `scripts/private_circuits_check.py` passes a run by `ok=yes` in place of

@@ -14,6 +14,12 @@
 # questions below are the repository's own (docs/PURPOSE.md section 6,
 # docs/standards/), and an answer is required for each.
 #
+# A push starts a new review. So that the rounds converge, the reviewer
+# reads the earlier reviews and the author's reply to them
+# (docs/standards/CHANGES.md, "The review by Claude"), closes what is fixed,
+# deferred or declined, and reports only what is open or new, with the
+# count of open findings in its first line.
+#
 # The repository is public. Pull requests from forks are not reviewed (the
 # action's default, and their runs get no secret). The reviewer may read,
 # read the pull request through `gh`, and comment; nothing else. The action
@@ -82,13 +88,49 @@ jobs:
                what the change touches differently from the code after the change?
             9. Bugs: a defect of correctness in the changed lines, with file and line.
 
+            A finding is something the change itself causes and the author has to
+            answer: a defect in the changed lines, a pin that moves without its reason,
+            a second way without a name that the change adds, kept code the change
+            leaves unused, a document or a description that the change makes wrong. A
+            note is everything else worth saying: something older than the change,
+            something outside the diff, a wish for one more test. Notes do not have to
+            be answered. What the description lists under "Known shortcomings" and what
+            docs/reviews/*-open-points.md already lists is neither: do not report it.
+
+            This may not be the first review of this pull request. Read its
+            conversation with `gh pr view ${{ github.event.pull_request.number }} --comments`
+            before you write. It can hold earlier comments headed "## Review by Claude"
+            and comments headed "## Author's reply to the reviews", in which each
+            earlier finding is marked fixed (with a commit), deferred (with the place it
+            is tracked) or declined (with a reason). For a later review:
+
+            - Check every "fixed" against the code as it is now. When it holds, the
+              finding is closed: do not raise it again. When it does not, it is open.
+            - A finding that is deferred or declined with a reason is closed. Do not
+              raise it again, in other words either. If a reason is plainly wrong, say
+              so once, as an open finding.
+            - Look for new findings in what changed since the last review, and in the
+              rest of the diff only for what no earlier review said.
+
             Post the result yourself; text you only write as your answer is not seen by
             anyone. Post exactly one comment on the pull request with
             `gh pr comment ${{ github.event.pull_request.number }} --body-file <file>` or
-            `--body`, with the heading "## Review by Claude", the nine answers as a
-            numbered list in the order above, each one to three sentences, and a last
-            line saying which files you read. For a finding of question 5, 6 or 9 that
-            sits on a changed line, also post an inline comment on that line.
+            `--body`.
+
+            The first review has the heading "## Review by Claude", then the line
+            "Open findings: N", then the nine answers as a numbered list in the order
+            above, each one to three sentences and each finding in it marked
+            **Finding** and each note **Note**, and a last line saying which files you
+            read.
+
+            A later review has the heading "## Review by Claude, round K" and is
+            short: the line "Open findings: N"; "Closed since the last review", one
+            line each; "Open", the findings that are still open or new, each with the
+            number of its question; "Notes", if any. It does not repeat the nine
+            answers. When N is 0 it says "Nothing open." and stops.
+
+            For an open finding of question 5, 6 or 9 that sits on a changed line, also
+            post an inline comment on that line, once: not again in a later round.
 
             Do not comment on formatting or naming: the lint job checks them. Do not
             approve or request changes. Do not edit any file.
