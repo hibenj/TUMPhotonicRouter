@@ -862,8 +862,9 @@ result runs them.
   routes the nine smallest paper cells (Benes 4x4 and 8x8 flat, ADEPT 8x8;
   baseline, contribution 1, contribution 2) through
   `reproduce_paper.sh short` into a temporary root and compares them with
-  `compare_paper.py` against `docs/paper_table_sources.json`: crossing
-  count and GDS length exact (to 0.01 um), zero verifier errors. It prints
+  `compare_paper.py` against `docs/paper_table_sources.json`: the verdict
+  of the run (`ok=yes`), crossing count and GDS length exact (to 0.01 um),
+  zero verifier errors. It prints
   one `ok` row per cell and `all reproduced cells match`, and exits non-zero
   otherwise. The full 27 cells are `reproduce_paper.sh` (about 2.5 h, into
   `results_paper/`, never `results/`) followed by `compare_paper.py
@@ -874,7 +875,7 @@ result runs them.
 * **The PLM gate**, `scripts/results/plm_gate.sh` (two to three minutes):
   routes `heater_s_mod` and `cascade_8_compact` and compares GDS length,
   meander length, group count, groups over tolerance, realized spreads, nets,
-  rc and verifier errors against `docs/plm_baseline.json` (`plm_table.py
+  rc, the verdict of the run (`ok`) and verifier errors against `docs/plm_baseline.json` (`plm_table.py
   --compare`), ending with `all PLM cells match`. The full thirteen cells are
   `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
 
@@ -1035,7 +1036,7 @@ re-pin.
    says why. `tests/test_benchmark_defaults.py` loads every TOML through the
    CLI helper.
 3. Run it: `.venv/bin/python -m photonic_router route <name>` and read the
-   SUMMARY line (`verifier_errors=0`).
+   SUMMARY line (`ok=yes`).
 4. If it is to be pinned, add it to `scripts/results/plm_baseline.sh` (PLM)
    or a results script, and re-pin the table in the same commit.
 

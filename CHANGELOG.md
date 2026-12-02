@@ -684,11 +684,13 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   `verifier_errors=0`. `scripts/results/summarize_run.py` writes `ok` into
   the metrics of an archive, and `compare_paper.py` (the paper gate)
   counts a value other than `yes` as a mismatch; an archive from before
-  the field is compared without it and its status says "(no verdict
-  field)". `scripts/results/plm_table.py` (the PLM gate) compares `ok`
+  the field is a mismatch too, unless `--archives-without-verdict` is
+  given, and its status then says "(no verdict field)". `scripts/results/plm_table.py` (the PLM gate) compares `ok`
   exactly. Re-pinned: `docs/plm_baseline.json` from a run of the 13 cells;
   of the compared fields only `ok` changed, from absent to `yes`, in all
-  13. `tests/test_paper_comparison.py` is new (python 1012 to 1015).
+  13. `tests/test_paper_comparison.py` and
+  `tests/test_result_scripts_read_the_verdict.py` are new (python 1012 to
+  1019).
 - `.github/workflows/claude-review.yml`: the review by Claude answers nine
   fixed questions about a pull request (the stage, the description against
   the diff, behaviour, pins, second ways, kept code that is used, tests,

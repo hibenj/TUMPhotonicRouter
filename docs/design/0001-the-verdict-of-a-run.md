@@ -134,8 +134,8 @@ two end-to-end tests), and `README.md` shows a line.
    gates, the tests. Done 2026-12-02: the check of the private circuits
    passes a run by `ok=yes`; `summarize_run.py` puts the field into the
    metrics of an archive and `compare_paper.py` counts another value as a
-   mismatch (an archive from before the field is compared without it and
-   the status says so); `plm_table.py` compares the field exactly, and
+   mismatch (an archive from before the field is a mismatch too, unless
+   `--archives-without-verdict` is given); `plm_table.py` compares the field exactly, and
    `docs/plm_baseline.json` holds it for the 13 cells.
 3. The exit code follows `ok`.
 4. `PURPOSE.md` section 2, `README.md` and `ARCHITECTURE.md` 2.16 say what

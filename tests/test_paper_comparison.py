@@ -17,7 +17,7 @@ SOURCES = REPO / "docs" / "paper_table_sources.json"
 BENCHMARK, CONFIGURATION = "benes_4x4_flat", "lidar-pure"
 
 
-def _compare(tmp_path: Path, **changed: object) -> subprocess.CompletedProcess[str]:
+def _compare(tmp_path: Path, *options: str, **changed: object) -> subprocess.CompletedProcess[str]:
     cell = json.loads(SOURCES.read_text(encoding="utf-8"))["sources"]["benes_4x4"]["baseline"]
     expected = cell.get("current") or cell
     metrics: dict[str, object] = {
@@ -42,6 +42,7 @@ def _compare(tmp_path: Path, **changed: object) -> subprocess.CompletedProcess[s
             str(tmp_path),
             str(SOURCES),
             "--only-present",
+            *options,
         ],
         capture_output=True,
         text=True,
@@ -64,8 +65,16 @@ def test_a_cell_whose_run_is_not_in_order_is_a_mismatch(tmp_path: Path) -> None:
     assert "MISMATCH ok=no" in result.stdout
 
 
-def test_an_archive_from_before_the_verdict_field_says_so(tmp_path: Path) -> None:
+def test_an_archive_without_a_verdict_is_a_mismatch(tmp_path: Path) -> None:
     result = _compare(tmp_path, ok=None)
 
+    assert result.returncode == 1
+    assert "MISMATCH no verdict" in result.stdout
+
+
+def test_an_archive_without_a_verdict_is_compared_when_the_caller_says_so(tmp_path: Path) -> None:
+    """The archives written before the field, e.g. those of the paper runs."""
+    result = _compare(tmp_path, "--archives-without-verdict", ok=None)
+
     assert result.returncode == 0
-    assert "ok (no verdict field)" in result.stdout or "(no verdict field)" in result.stdout
+    assert "ok (no verdict field)" in result.stdout
