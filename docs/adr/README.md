@@ -6,6 +6,11 @@ later record supersedes it and says so. Decisions made before 2026-12-01
 are in [`CHANGELOG.md`](../../CHANGELOG.md), with their date and number
 where they had one.
 
+A record from 0006 on has four parts: **Context**, **Alternatives** (what
+else was possible and why it was not chosen), **Decision** and
+**Consequences**, under a line with the date and the status. The records
+0001 to 0005 predate the second part and stay as they are.
+
 | # | Decision | Date |
 | --- | --- | --- |
 | [0001](0001-order-of-goals.md) | The order in which the goals win a conflict | 2026-12-01 |

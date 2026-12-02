@@ -1,0 +1,177 @@
+# Open points after the review of 2026-12-02
+
+Status: **a proposal for the order of the work.** The repository owner
+decides the order and which points are done; a decision on a finding
+becomes a record under [`../adr/`](../adr/README.md). The findings are in
+[`2026-12-02.md`](2026-12-02.md); an id like `B4-08` points there.
+
+A point is ticked when the pull request that settles it is merged.
+
+## 1. The code, in this order
+
+Each line is one pull request or a short series
+([`../standards/CHANGES.md`](../standards/CHANGES.md)); a change to how a
+stage works gets a design note first
+([`../standards/DESIGN_NOTES.md`](../standards/DESIGN_NOTES.md)).
+
+**What the verdict of a run covers** (summary point 1)
+
+- [ ] The verification sees the meanders (`B4-08`).
+- [ ] A split of the final meander pass: the run that shows whether the
+      chunks overwrite each other, then the fix (`B6-14`).
+- [ ] Decide what the verdict of a run is, and make the SUMMARY line and
+      the exit code say it (`B1-03`, `A1-01`, `B6-16`).
+- [ ] The clauses of the output contract without a check: a check each, or
+      the clause marked as held by construction (`B1-01`).
+- [ ] Say in `PURPOSE.md` what the verifier measures and what it takes
+      from the router (`B1-02`, `B5-04`, `D2-01`).
+
+**Checks that can pass when they should not** (summary point 2)
+
+- [ ] The gates name their cells and stop when the runner fails (`D1-01`).
+- [ ] The twelve invariants as tests; the environment variable of the
+      search moves into the configuration (`C2-01`, `B2-09`).
+- [ ] Test counts compared with "equal"; the logic pin shows its
+      difference on `--update`; a changed pin needs its reason (`D4-01`,
+      `D4-02`).
+- [ ] The measures of the ratchet that can be lowered without improving
+      the code, first the untyped dictionaries (`C2-02`, `C2-05`).
+
+**Where reasons live** (summary point 3; touches decision 21)
+
+- [ ] Decide what of the agent layer is documentation, and move that in:
+      the reasons the code cites, the fingerprint check (`B3-02`, `E2-01`,
+      `E2-02`, `E1-01`).
+- [ ] The decisions in force as records (`E5-01`).
+- [ ] The weights of the cost function: value, unit and what is known, in
+      one place (`B3-03`, `B3-01`).
+- [ ] Why the electrical router is a router of its own (`B3-04`).
+
+**Code that does nothing** (summary point 4)
+
+- [ ] The obstacle mode that loses the clearance: fix or remove (`B6-05`).
+- [ ] The setting `--foreign-port-keepout-cells` (`B4-04`).
+- [ ] The unreachable branches of the final repair (`B4-10`).
+- [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
+      `B6-03`, the fields without a reader (`B5-01` to `B5-03`, `B4-03`).
+
+**Second ways** (summary point 5)
+
+- [ ] Decide per stage which unnamed branches are steps of the algorithm
+      and which are fallbacks; name the fallbacks, make errors of the rest
+      (`B6-01`, `B6-04`, `B6-06` to `B6-13`, `B6-15`), and bring
+      `ARCHITECTURE.md` 2.17 up to it.
+
+**What can be exchanged** (summary point 6; needs a scenario for goal 5)
+
+- [ ] A scenario for goal 5 with a number (`A2-01`).
+- [ ] A design note for strategies behind an interface, the meander
+      planning first (`B8-01`, `B8-03`, `B8-04`, `B8-06`, `B8-08`); the two
+      interfaces that exist by name only (`B8-02`, `B8-09`).
+
+**The document and the code** (through all of the above)
+
+- [ ] The fifteen places where `ARCHITECTURE.md` differs from the code
+      (`B2-01` to `B2-15`), each with the pull request that touches its
+      stage.
+
+## 2. After the code: the documentation
+
+The standards ask for more than exists (`docs/standards/CODING.md` rule
+7.3: a user guide and a developer guide, "none" today).
+
+- [ ] **A user guide**: install, route a first circuit, read the SUMMARY
+      line and the reports, the three configurations and when to use
+      which, path-length matching and heater wiring from the user's side,
+      what to do when a net does not route.
+- [ ] **A developer guide**: the path of a change from the stage to the
+      check; how to add a benchmark, a statement of the logic harness, a
+      setting; where a strategy is added once the interfaces exist.
+- [ ] **Per stage, the "why"**: a short part in each section of
+      `ARCHITECTURE.md` 2 with the reason and the alternative that was not
+      taken, as the endpoint correction has it today.
+- [ ] **A glossary**: band, lane, runway, stub, crossing tile, probe,
+      window, the three configurations by both of their names.
+- [ ] **The API of the package** as a generated reference (the docstrings
+      are checked for existence, rule 4.7), and `cargo doc` of the kernel.
+- [ ] **A check that keeps it true**: relative links, paths and names that
+      a sentence cites, numbers that are also pins (`E6-01`).
+- [ ] Decide whether the documents are also published as a site (GitHub
+      Pages) or stay Markdown in the repository.
+
+## 3. After the code: how the repository looks on GitHub
+
+State on 2026-12-02: the repository is public, has no description, no
+topics and no homepage; the README has no picture and no badge; no image
+is tracked.
+
+- [ ] **Description, topics, homepage** of the repository (a setting on
+      GitHub, the owner's to make).
+- [ ] **A picture at the top of the README**: one routed layout, and a
+      small figure of the three configurations on the same circuit.
+- [ ] **Badges**: CI, licence, the Python and Rust versions that are
+      supported.
+- [ ] **A short README**: what it is, the picture, install, one command
+      that routes, where the documents are; the list of features and the
+      reproduction move behind links.
+- [ ] **The paper**: the citation (`CITATION.cff` exists), a link to the
+      paper once it is public, the tag of the frozen results as a release.
+- [ ] **Templates for issues**, and a line on how questions are asked.
+- [ ] **Branches**: the fifteen merged ones removed (`E4-01`); a
+      protection of `main` that asks for the checks of a pull request.
+- [ ] A social preview picture.
+
+## 4. After the code: CI runs that may make sense
+
+Today a pull request runs lint, types, the ratchet, the Rust tests and the
+unit tests; nightly, the nine paper cells (`D3-01`).
+
+| Run | When | About | What it would hold |
+| --- | --- | --- | --- |
+| the two gates (nine paper cells, two path-length cells) | every pull request | 5 min | the pinned numbers before a merge, not the night after |
+| the end-to-end tests, with the logic pin and the hash-seed test | every pull request, or nightly | to be measured | what `check.sh --full` holds and the CI does not |
+| the invariants and the link check, once they are tests | every pull request | seconds | `C2-01`, `E6-01` |
+| the fingerprints of 30 cells and 13 plans against `main` | a pull request that says it changes no behaviour | to be measured | `E2-01` |
+| the electrical suite against its pin | every pull request that touches `electrical/`, or nightly | to be measured | `A1-01`, `D3-02` |
+| the 27 paper cells and the 13 path-length cells | weekly, and by hand before a release | 2.5 h | the full table, today a run on the owner's server |
+| the performance pin | weekly, on one fixed runner | to be measured | goal 4; a shared runner is too noisy for a tight bound |
+| the newest packages the bounds allow | weekly | as a pull request run | a break by a dependency before a user meets it |
+| `cargo audit`, `pip-audit` | weekly | minutes | known vulnerabilities of dependencies |
+| test coverage as a report, not as a gate | nightly | to be measured | which code no test reaches; a first number for the second ways of point 5 |
+| a build on Windows and macOS | weekly | to be measured | `docs/WINDOWS_RUST_TOOLCHAIN.md` describes a setup nothing checks |
+
+### A reviewer based on Claude
+
+- [ ] An automatic review of every pull request by Claude, as a workflow
+      with `anthropics/claude-code-action` (documentation:
+      `code.claude.com/docs/en/github-actions`). For a personal account
+      this is the option that is open; the managed review service and
+      Claude Approvals are documented for Team and Enterprise plans only.
+
+What it needs, and what is the owner's to do or decide:
+
+- the Claude GitHub App installed on the repository and one secret (a
+  token of the subscription, or an API key); the quick way is
+  `/install-github-app` in Claude Code, which opens a pull request with
+  the workflow;
+- instructions for the reviewer. The action reads `CLAUDE.md` from the
+  repository, and the repository holds none (decision 21, finding
+  `E1-01`). Either that file comes in, or the workflow gives the prompt:
+  the questions of `PURPOSE.md` 6 and the standards under
+  `docs/standards/`;
+- limits, because the repository is public: pull requests from forks stay
+  skipped (the default), the tools the reviewer may use are listed in the
+  workflow, the full output is not written to the public log;
+- what it costs: usage of the subscription or API tokens per review, and
+  minutes of the runners; a bound on turns in the workflow.
+
+The reviewer comments; it does not approve or merge. It is a second
+reader next to the checks, not one of them: the gates decide whether the
+numbers hold.
+
+Not possible in the CI: the private circuits, which the repository does
+not hold. Their check stays a local step of the full check.
+
+To decide with these: which runs a merge requires (a protection of
+`main`), and how many minutes of the hosted runners the weekly runs may
+use.
