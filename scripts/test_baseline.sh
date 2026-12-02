@@ -3,8 +3,9 @@
 # tests and the Python suite and compares against the pinned baseline in
 # tests/baselines/test_baseline.txt (Rust pass count, Python pass count, and the
 # sorted list of Python failures, which is empty once Milestone 0 is done).
-# Exit 0 only when the Rust suite has no failures and the Python failure list
-# equals the pinned one. Run from the repository root with the kernel built.
+# Exit 0 only when the Rust suite has no failures, the Python list of failed
+# and errored tests equals the pinned one, and both pass counts equal the
+# pinned ones: a test that disappears is seen like one that is added. Run from the repository root with the kernel built.
 #   TEST_BASELINE_UPDATE=1  rewrites the pinned file from this run instead.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$R" || exit 1
@@ -20,7 +21,7 @@ rust_failed=$(grep -E "^test result:" "$tmp/cargo.log" | grep -o "[0-9]* failed"
 .venv/bin/python -m pytest -q tests > "$tmp/pytest.log" 2>&1
 py_summary=$(grep -E "^[0-9]+ (passed|failed)|^=+ .*(passed|failed).* =+$" "$tmp/pytest.log" | tail -1 | sed 's/=//g; s/^ *//; s/ *$//')
 py_passed=$(echo "$py_summary" | grep -o "[0-9]* passed" | grep -o "[0-9]*")
-grep "^FAILED" "$tmp/pytest.log" | sed 's/ - .*//' | sort > "$tmp/failures.txt"
+grep -E "^(FAILED|ERROR) " "$tmp/pytest.log" | sed 's/ - .*//' | sort > "$tmp/failures.txt"
 not_e2e_start=$(date +%s.%N)
 .venv/bin/python -m pytest -q -m "not e2e" tests > "$tmp/pytest_not_e2e.log" 2>&1
 not_e2e_end=$(date +%s.%N)
@@ -42,8 +43,8 @@ rc=0
 [ "${rust_failed:-0}" = 0 ] || { echo "RUST FAILURES"; rc=1; }
 if ! diff <(sed -n '/^python_failures:/,$p' "$pin") <(sed -n '/^python_failures:/,$p' "$tmp/current.txt"); then echo "PYTHON FAILURE LIST DIFFERS FROM BASELINE"; rc=1; fi
 pinned_rust=$(grep "^rust_passed=" "$pin" | cut -d= -f2); pinned_py=$(grep "^python_passed=" "$pin" | cut -d= -f2)
-[ "$rust_passed" -ge "$pinned_rust" ] || { echo "rust pass count dropped: $rust_passed < pinned $pinned_rust"; rc=1; }
-[ "$py_passed" -ge "$pinned_py" ] || { echo "python pass count dropped: $py_passed < pinned $pinned_py"; rc=1; }
+[ "$rust_passed" = "$pinned_rust" ] || { echo "rust pass count is $rust_passed, pinned $pinned_rust (re-pin with TEST_BASELINE_UPDATE=1 when tests were added or removed on purpose)"; rc=1; }
+[ "${py_passed:-none}" = "$pinned_py" ] || { echo "python pass count is ${py_passed:-none}, pinned $pinned_py (re-pin with TEST_BASELINE_UPDATE=1 when tests were added or removed on purpose)"; rc=1; }
 if ! awk -v s="$not_e2e_seconds" 'BEGIN { exit !(s < 60) }'; then
   echo "'-m not e2e' run took ${not_e2e_seconds}s, must be under 60s"; rc=1
 fi
