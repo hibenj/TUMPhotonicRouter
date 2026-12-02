@@ -429,6 +429,12 @@ Known gaps, as of 2026-12-01:
   list of crossed partners go on with the grid waypoints or with nothing,
   where the commit before them already needed the same centerline). No
   required cell and no private circuit reaches them.
+* A split in the final meander pass cannot be drawn. The kernel plans it
+  (one plan per chunk for the same edge), but a net's record carries one
+  meander; `plm/route_rust_meanders.py` refuses such an edge and its
+  requirement ends as `no_candidate`, which fails the run unless the group
+  is declared unmatched. `plm.meander_split` is still counted when the
+  kernel reports the mode. Drawing several meanders on one net is open.
 * Three fallbacks are taken by no benchmark and by a test each
   (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
   pad wire and phase 8's repair, which stays a step of the pipeline

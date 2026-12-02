@@ -17,8 +17,10 @@ stage works gets a design note first
 **What the verdict of a run covers** (summary point 1)
 
 - [x] The verification sees the meanders (`B4-08`).
-- [ ] A split of the final meander pass: the run that shows whether the
-      chunks overwrite each other, then the fix (`B6-14`).
+- [x] A split of the final meander pass: the chunks did overwrite each
+      other (a test shows it); such an edge is now refused (`B6-14`).
+- [ ] Draw several meanders on one net, so that a split of the final pass
+      can be used; needs a design note (`B6-14`, `B8-08`).
 - [ ] Decide what the verdict of a run is, and make the SUMMARY line and
       the exit code say it (`B1-03`, `A1-01`, `B6-16`).
 - [ ] The clauses of the output contract without a check: a check each, or

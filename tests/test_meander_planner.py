@@ -504,6 +504,84 @@ def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch)
     assert final_plan["requested_extra_length_um"] == pytest.approx(125.0)
 
 
+def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
+    """The kernel answers a split of the final pass with one plan per chunk,
+    all for the same edge (`plan_input_indices` repeats its index). A record
+    draws one meander, so the edge is not planned and the requirement says
+    why. Until 2026-12-02 all three chunks were booked and one was drawn."""
+
+    class _RouteObj:
+        def __init__(self) -> None:
+            self.cells = [(1, 1), (2, 2)]
+
+    def _plan_requests(
+        _candidate_geometry_indices: list[list[int]],
+        candidate_requested_extra_lengths_um: list[list[float]],
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        requested = float(candidate_requested_extra_lengths_um[0][0])
+        return planned_result(
+            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
+        )
+
+    def _plan_final(
+        _geometry_indices: list[int],
+        requested_extra_lengths_um: list[float],
+        _min_insertable_extra_length_um: float,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        chunk = float(requested_extra_lengths_um[0]) / 3.0
+        plans = [planned_meander(chunk, (10 * part, 10 * part, 1, 1)) for part in (1, 2, 3)]
+        return planned_result(
+            plans, planning_mode="rust_registered_split_route_runs", plan_input_indices=[0, 0, 0]
+        )
+
+    backend = fake_backend(
+        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
+        plan_requests=_plan_requests,
+        plan_final=_plan_final,
+    )
+    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
+
+    edge = RoutedEdgeKey(
+        net_name="src_to_gate",
+        source=PortRef(instance="src", port="o1"),
+        target=PortRef(instance="gate", port="i0"),
+    )
+    records = [
+        RoutedNetRecord(
+            net_name=edge.net_name,
+            source=edge.source,
+            target=edge.target,
+            route_obj=_RouteObj(),
+            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
+            total_length_um=100.0,
+        )
+    ]
+
+    updated, report = analyze_meander_insertion_for_requirements(
+        records,
+        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0)],
+        config=MeanderInsertionConfig(
+            min_candidate_straight_length_um=2.0,
+            auto_meander_endpoint_inset_um=4.0,
+        ),
+        space=MeanderPlanningSpace(
+            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
+            allow_45_degree_turns=True,
+            bend_radius_cells=4,
+        ),
+    )
+
+    assert updated[0].meander_auto_plan is None
+    assert report.realized_extra_by_edge == {}
+    assert report.results[0].status == "no_candidate"
+    assert report.results[0].reason == (
+        "the final pass split the edge into 3 meanders; a net can carry one"
+    )
+    assert report.results[0].unmatched_length_um == pytest.approx(120.0)
+
+
 def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     class _RouteObj:
         def __init__(self, name: str):
