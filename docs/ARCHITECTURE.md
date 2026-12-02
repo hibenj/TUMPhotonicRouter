@@ -856,14 +856,14 @@ result runs them.
   `results_paper/`, never `results/`) followed by `compare_paper.py
   results_paper docs/paper_table_sources.json`; `--with-bounds` adds
   the placement lower bound (`docs/paper_crossing_bounds.json`) and the
-  excess per cell. [`docs/PAPER_REPRODUCTION.md`](PAPER_REPRODUCTION.md)
+  excess per cell. [`docs/reproduction/PAPER.md`](reproduction/PAPER.md)
   records the provenance and every full re-verification.
 * **The PLM gate**, `scripts/results/plm_gate.sh` (two to three minutes):
   routes `heater_s_mod` and `cascade_8_compact` and compares GDS length,
   meander length, group count, groups over tolerance, realized spreads, nets,
   rc and verifier errors against `docs/plm_baseline.json` (`plm_table.py
   --compare`), ending with `all PLM cells match`. The full thirteen cells are
-  `plm_baseline.sh`; see [`docs/PLM_REPRODUCTION.md`](PLM_REPRODUCTION.md).
+  `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
 
 Beside them: `scripts/test_baseline.sh` (pass counts and the failure list of
 both suites, and the fast suite under 60 s),
@@ -1151,7 +1151,7 @@ section, one bullet per slice with the evidence that it kept the numbers.
 The paper's numbers were produced by the engine at the tag
 `date2027-results` (commit `960d0ee`, 2026-09-22; branch `DATE2027-results`);
 the archived runs are attached to that tag's GitHub release, and
-[`docs/PAPER_REPRODUCTION.md`](PAPER_REPRODUCTION.md) traces every row
+[`docs/reproduction/PAPER.md`](reproduction/PAPER.md) traces every row
 to its commit. Other tags mark earlier states: `baseline-2026-09-03`,
 `paper-base-2026-09-07`, `pre-do-over-2026-10-27`. Documents that describe
 earlier states of the repository are kept in [`docs/history/`](history/README.md);

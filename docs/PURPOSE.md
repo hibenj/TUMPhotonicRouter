@@ -10,7 +10,7 @@ alone.
 This file says what the router is for and how to judge whether a piece of
 code makes sense in it. How the code is built is
 [`ARCHITECTURE.md`](ARCHITECTURE.md), how it is written is
-[`CODING_STANDARDS.md`](CODING_STANDARDS.md), and neither is repeated here.
+[`standards/CODING.md`](standards/CODING.md), and neither is repeated here.
 
 ## 1. What the project is for
 
@@ -19,13 +19,13 @@ placed gdsfactory schematic (instances, placements, nets between ports) and
 writes a routed GDS (`README.md`). It is research code: it produced the
 results of a paper, and those results must stay reproducible from this
 repository (`README.md`, "Reproducing the numbers";
-[`PAPER_REPRODUCTION.md`](PAPER_REPRODUCTION.md)).
+[`reproduction/PAPER.md`](reproduction/PAPER.md)).
 
 The paper compares three configurations, and exactly one runs at a time:
 `baseline` (crossings are discovered during the search), `contribution1`
 (a crossing plan derived from the placement guides the search) and
 `contribution2` (crossing tiles are placed before routing). The baseline
-never receives a crossing plan (`CODING_STANDARDS.md` rule 3.7).
+never receives a crossing plan (`standards/CODING.md` rule 3.7).
 
 ## 2. What a correct result is
 
@@ -55,7 +55,7 @@ verifier checks the realized polygons, not the router's own bookkeeping
 - The circuits of `benchmarks/private/`, which the repository does not hold
   (`scripts/private_circuits_check.py`). Whether a path of the code is
   needed is judged on these too, not on the paper cells alone
-  (`CODING_STANDARDS.md` rule 3.8).
+  (`standards/CODING.md` rule 3.8).
 
 A pinned number moves only on purpose: the commit that moves it re-pins it
 and gives the reason.
@@ -91,7 +91,7 @@ Decision [0002](adr/0002-non-goals.md):
 
 These are the questions to ask of a rework or of new code. Rules 1 and 2
 are decision [0005](adr/0005-unused-paths-and-dead-code.md); rule 3 is
-`CODING_STANDARDS.md` rule 3.8; rule 4 is rule 3.3; rule 5 follows the
+`standards/CODING.md` rule 3.8; rule 4 is rule 3.3; rule 5 follows the
 Rust API guidelines (C-NEWTYPE).
 
 1. **A path that no benchmark takes is not dead for that reason.** It stays
@@ -122,7 +122,7 @@ Where each kind of statement is checked:
 
 Rule 2 is checked for the public fields of the kernel, by name
 (`rust_fields_without_use` of the quality ratchet,
-`CODING_STANDARDS.md` rule 5.6). Not checked by anything yet: rule 5
+`standards/CODING.md` rule 5.6). Not checked by anything yet: rule 5
 (units). A branch no run reaches is seen only by the count of named
 fallbacks.
 

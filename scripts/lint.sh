@@ -41,7 +41,7 @@ echo "== generated files =="
 echo "== mypy =="
 .venv/bin/python -m mypy
 
-# The counts of docs/CODING_STANDARDS.md section 8 may only fall.
+# The counts of docs/standards/CODING.md section 8 may only fall.
 echo "== quality ratchet =="
 .venv/bin/python scripts/quality_ratchet.py
 

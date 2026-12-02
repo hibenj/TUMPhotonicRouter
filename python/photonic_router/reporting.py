@@ -1,6 +1,6 @@
 """Where the reports of a run go.
 
-The package reports through `logging` (`docs/CODING_STANDARDS.md` rule
+The package reports through `logging` (`docs/standards/CODING.md` rule
 4.6): a module has its logger and says what it did with `_LOGGER.info`.
 Nothing appears unless a handler is installed. The command line installs
 this module's handler with `show_reports`, which shows the reports as

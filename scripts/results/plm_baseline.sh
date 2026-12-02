@@ -9,7 +9,7 @@
 # SUMMARY line, run.txt with the metrics line, the routed GDS whose kfactory
 # meta info carries the flow's path_length_analysis / meander_insertion_report
 # / electrical_routing results, the verification JSON) is what
-# scripts/results/plm_table.py reads; docs/PLM_REPRODUCTION.md has the rest.
+# scripts/results/plm_table.py reads; docs/reproduction/PLM.md has the rest.
 #
 # Usage: plm_baseline.sh [all|<bench>...]      (default all, sequential)
 #        plm_baseline.sh --list                 prints the benchmark names

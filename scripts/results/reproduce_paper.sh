@@ -3,7 +3,7 @@
 # on this branch's engine (frozen kernel 8ddde83 + the contribution 2
 # long-straight exemption, which routing_flow.py enables whenever pre-placed
 # crossing grids are on). Same benchmarks, arguments and caps as the archived
-# runs (see the provenance table in docs/PAPER_REPRODUCTION.md).
+# runs (see the provenance table in docs/reproduction/PAPER.md).
 #
 # Archives land in RESULTS_ROOT (default results_paper/), never in results/,
 # so the paper's archives stay untouched. Afterwards:

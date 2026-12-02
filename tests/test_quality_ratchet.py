@@ -1,4 +1,4 @@
-"""The quality ratchet of `docs/CODING_STANDARDS.md` section 8.
+"""The quality ratchet of `docs/standards/CODING.md` section 8.
 
 `scripts/quality_ratchet.py` measures how far the code is from the proposed
 rules and compares the counts with `tests/baselines/quality_ratchet.json`.

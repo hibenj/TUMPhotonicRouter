@@ -6,7 +6,7 @@ name here, and the place that takes it calls `take` with that name, so a
 run can say which ones it needed. `scripts/logic_check.py` reports the
 counts per benchmark as notes (`fallback.<name>`); a fallback that no
 benchmark and no test ever takes is counted by the quality ratchet
-(`docs/CODING_STANDARDS.md` rule 3.8).
+(`docs/standards/CODING.md` rule 3.8).
 
 The counts are per process: the flow calls `reset` when a run starts.
 """

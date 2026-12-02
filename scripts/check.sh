@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The one entry to every check of this repository
-# (docs/CODING_STANDARDS.md section 2).
+# (docs/standards/CODING.md section 2).
 #
 # Usage: scripts/check.sh [--full]
 #   (no flag)  The fast stage, about ten seconds: scripts/lint.sh (format,

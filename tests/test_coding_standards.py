@@ -1,4 +1,4 @@
-"""`docs/CODING_STANDARDS.md` says what a tool checks; these tests check that it does.
+"""`docs/standards/CODING.md` says what a tool checks; these tests check that it does.
 
 Every rule of sections 3 to 7 ends in a level (Tool, Test or Review) and a
 state (in force or proposed). A rule that claims "Tool, in force" has to
@@ -17,7 +17,7 @@ from pathlib import Path
 import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-STANDARDS = (REPO_ROOT / "docs" / "CODING_STANDARDS.md").read_text(encoding="utf-8")
+STANDARDS = (REPO_ROOT / "docs" / "standards" / "CODING.md").read_text(encoding="utf-8")
 PYPROJECT = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 CARGO = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
 PIN = json.loads(
