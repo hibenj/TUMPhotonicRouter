@@ -52,7 +52,7 @@ def test_flow_writes_the_routes_overview_with_realized_lengths_and_a_legend(monk
     assert "Routes overview SVG: build/routes/heater_s_mod_overview.svg" in printed
     # the run's SUMMARY line, with the counters the stages filled in
     summary = next(line for line in printed.splitlines() if line.startswith("SUMMARY "))
-    assert "benchmark=heater_s_mod nets=81 " in summary
+    assert "benchmark=heater_s_mod ok=yes nets=81 " in summary
     assert "verifier_errors=0 verifier_warnings=0 plm_groups=26 plm_over_tolerance=0" in summary
     assert (
         "electrical_heaters=21 electrical_pads=22 electrical_failed_wires=0 electrical_ok=yes"

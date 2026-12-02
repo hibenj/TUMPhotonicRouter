@@ -377,13 +377,20 @@ every run, a failed one too, ends with one line from
 `flow_stats.format_flow_summary_line`:
 
 ```text
-SUMMARY benchmark=... nets=... failed_attempts=... detours=... verifier_errors=...
+SUMMARY benchmark=... ok=... nets=... failed_attempts=... detours=... verifier_errors=...
 verifier_warnings=... plm_groups=... plm_over_tolerance=... meander_inserted_um=...
 electrical_heaters=... electrical_pads=... electrical_failed_wires=... electrical_ok=... total_s=...
 ```
 
 (one line in the output). A stage that did not run prints `-`, never a
-guessed zero.
+guessed zero. `ok` is the verdict of the run (`flow_stats.run_is_ok`,
+[decision 0006](adr/0006-the-verdict-of-a-run.md)): `no` when the run ended
+by an error, when the photonic verification counted an error or did not
+run although the run has nets, when path-length matching was asked for and
+did not finish, or when
+electrical routing was asked for and its own verification did not pass. A
+group declared unmatched does not enter. The exit code does not follow the
+field yet.
 
 
 ### 2.17 What a stage does when it cannot do its work

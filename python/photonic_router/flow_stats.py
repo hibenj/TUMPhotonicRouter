@@ -18,6 +18,11 @@ class RoutingFlowStats:
     """The timings and counters of one flow run, filled stage by stage; the SUMMARY line reads it."""
 
     benchmark_name: str | None = None
+    #: what the run was asked for and whether it ended by an error; the
+    #: verdict of the run reads these (`run_is_ok`)
+    path_length_matching_requested: bool = False
+    electrical_routing_requested: bool = False
+    run_failed: bool = False
     total_time_s: float = 0.0
     instance_count: int = 0
     net_count: int = 0
@@ -254,6 +259,30 @@ def populate_route_stats(
     stats.route_attempt_records = route_attempt_records
 
 
+def run_is_ok(stats: RoutingFlowStats) -> bool:
+    """The verdict of a run: every part it was asked for is in order.
+
+    Decision record 0006 and `docs/design/0001-the-verdict-of-a-run.md`. A
+    group of paths the benchmark declares as left unmatched does not enter:
+    such a run passed the acceptance, and `plm_over_tolerance` shows it.
+    """
+    if stats.run_failed:
+        return False
+    if stats.verification_error_count is None:
+        # The verification did not run. With nets that is a run in which
+        # nothing was verified; without a net there was nothing to verify
+        # (owner, 2026-12-02).
+        if stats.net_count > 0:
+            return False
+    elif stats.verification_error_count != 0:
+        return False
+    if stats.path_length_matching_requested and stats.path_length_groups is None:
+        return False
+    return not (
+        stats.electrical_routing_requested and stats.electrical_verification_success is not True
+    )
+
+
 def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
     """One fixed, grep-able line per flow run (`SUMMARY key=value ...`).
 
@@ -278,6 +307,7 @@ def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
 
     fields = (
         ("benchmark", cell(stats.benchmark_name)),
+        ("ok", cell(run_is_ok(stats))),
         ("nets", cell(stats.net_count)),
         ("failed_attempts", cell(stats.failed_attempts)),
         ("detours", cell(stats.detour_pass_reroutes)),

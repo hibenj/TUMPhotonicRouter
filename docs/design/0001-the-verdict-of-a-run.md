@@ -50,7 +50,8 @@ Non-goals:
 of the run, at the place where the line is printed:
 
 - `no` when the run ended with an exception;
-- `no` when the photonic verification did not run or counted an error;
+- `no` when the photonic verification counted an error, or did not run
+  although the run has nets;
 - `no` when path-length matching was asked for and did not finish;
 - `no` when electrical routing was asked for and `electrical_ok` is not
   `yes`;
@@ -94,6 +95,24 @@ What can move: a pinned benchmark or a private circuit whose `ok` would be
 a run by its exit code. Which runs these are is not known and is measured
 first (slice 1). A run that turns out to be `no` is not re-pinned as
 "expected to fail" without a decision.
+
+**Measured with slice 1** (2026-12-02; 29 public benchmarks and the five
+private circuits, each in its default configuration; the nine largest
+benchmarks were not run, they ask for neither matching nor electrical
+routing):
+
+| `ok` | runs | exit code today |
+| --- | --- | --- |
+| `yes` | 30, the five private circuits among them (two with four declared unmatched groups each) | 0 |
+| `no` | `heater_single` (the pinned known error) and `permutation_synthetic` in its default configuration | 1 already |
+| `no` | `heater_lanes_20`, `heater_lanes_ripup` | 0 |
+
+The last two are test cases of the electrical suite without an optical
+net. Through the optical flow they do nothing: no net, no verification.
+Decided by the owner on 2026-12-02: a run without a net, in which nothing
+was asked for, is `yes`; the verification has to have run only when there
+were nets. With that both are `yes`, and no run that ends with 0 today
+changes.
 
 The tests that hold the text of the line get the new field
 (`tests/test_flow_summary_line.py`, `tests/test_private_circuits_check.py`,

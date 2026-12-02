@@ -384,6 +384,8 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
 
     if stats is not None:
         stats.benchmark_name = benchmark_name
+        stats.path_length_matching_requested = options.path_length.enable_path_length_matching
+        stats.electrical_routing_requested = options.electrical.enable_electrical_routing
 
     t_flow_start = time.perf_counter()
 
@@ -401,6 +403,10 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
         if options.debug.debug_timing:
             total = time.perf_counter() - t_flow_start
             _LOGGER.info(f"\nTiming summary for {benchmark_name}:\n  total: {total:.4f} s")
+    except BaseException:
+        if stats is not None:
+            stats.run_failed = True
+        raise
     finally:
         # Every run ends with the SUMMARY line, a failed one too: the stages
         # that did not run print `-` (merge review 2026-10-05).
