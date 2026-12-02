@@ -9,7 +9,7 @@ its circuits had been unroutable for eighteen days without a check noticing.
 `scripts/check.sh --full` runs this script: every module of
 `benchmarks/private/` with a `build_schematic()` is routed with its own
 defaults (`routing_flow.py private.<name>`), each in a working directory of
-its own, and has to finish with exit code 0 and `verifier_errors=0` in its
+its own, and has to finish with exit code 0 and `ok=yes` in its
 `SUMMARY` line. Without the directory the script says so and passes.
 
 Nothing about the circuits is pinned in the repository: the names appear on
@@ -48,7 +48,7 @@ def verdict(exit_code: int, output: str) -> tuple[bool, str]:
     """Whether a run passed, and the line that says why.
 
     A run passes when the flow ended with exit code 0 and its `SUMMARY`
-    line reports no verifier error.
+    line says `ok=yes`, the verdict of the run (decision record 0006).
     """
     summary = next(
         (line for line in reversed(output.splitlines()) if line.startswith("SUMMARY ")), ""
@@ -56,9 +56,9 @@ def verdict(exit_code: int, output: str) -> tuple[bool, str]:
     if exit_code != 0:
         last = next((line for line in reversed(output.splitlines()) if line.strip()), "")
         return False, f"exit code {exit_code}: {last[:200]}"
-    errors = re.search(r"\bverifier_errors=(\S+)", summary)
-    if errors is None or errors.group(1) != "0":
-        return False, f"no clean verifier result: {summary[:200] or 'no SUMMARY line'}"
+    in_order = re.search(r"\bok=(\S+)", summary)
+    if in_order is None or in_order.group(1) != "yes":
+        return False, f"the run is not in order: {summary[:200] or 'no SUMMARY line'}"
     fields = dict(re.findall(r"(\w+)=(\S+)", summary))
     shown = ("nets", "plm_groups", "plm_over_tolerance", "total_s")
     return True, ", ".join(f"{key}={fields[key]}" for key in shown if key in fields)

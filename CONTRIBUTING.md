@@ -109,7 +109,8 @@ scripts/results/gate_short.sh    # nine paper cells -> "all reproduced cells mat
 scripts/results/plm_gate.sh      # two PLM cells    -> "all PLM cells match"
 ```
 
-`gate_short.sh` compares crossings, GDS length and verifier errors of the
+`gate_short.sh` compares the verdict of the run (`ok` of its SUMMARY line),
+crossings, GDS length and verifier errors of the
 nine smallest paper cells with `docs/paper_table_sources.json`;
 `plm_gate.sh` compares the path-length-matching quantities of `heater_s_mod`
 and `cascade_8_compact` with `docs/plm_baseline.json`. The full runs behind

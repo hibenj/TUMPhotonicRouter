@@ -130,8 +130,10 @@ scripts/results/plm_gate.sh                      # path-length matching: two cel
 scripts/results/plm_baseline.sh                  # all thirteen PLM cells, into results_plm/
 ```
 
-`gate_short.sh` ends with `all reproduced cells match` when crossings and GDS
-length are exact and the verifier reports no error. Cells whose numbers moved
+`gate_short.sh` ends with `all reproduced cells match` when every run says
+`ok=yes`, crossings and GDS length are exact and the verifier reports no
+error. An archive written before 2026-12-02 has no verdict; comparing one
+needs `compare_paper.py ... --archives-without-verdict`. Cells whose numbers moved
 on purpose after the paper carry a `current` block in
 `docs/paper_table_sources.json`; the comparison checks those cells against
 `current` and marks them `(current)`. Two engine decisions of 2026-11-05 did

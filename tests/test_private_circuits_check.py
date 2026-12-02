@@ -20,7 +20,7 @@ def _load_check() -> ModuleType:
 
 
 _SUMMARY = (
-    "SUMMARY benchmark=private.x nets=63 failed_attempts=0 detours=0 verifier_errors={errors} "
+    "SUMMARY benchmark=private.x ok={ok} nets=63 failed_attempts=0 detours=0 verifier_errors=0 "
     "verifier_warnings=0 plm_groups=17 plm_over_tolerance=0 total_s=5.1"
 )
 
@@ -28,7 +28,7 @@ _SUMMARY = (
 def test_a_run_passes_with_exit_code_zero_and_a_clean_verifier() -> None:
     check = _load_check()
 
-    passed, why = check.verdict(0, "routing...\n" + _SUMMARY.format(errors=0) + "\n")
+    passed, why = check.verdict(0, "routing...\n" + _SUMMARY.format(ok="yes") + "\n")
 
     assert passed
     assert why == "nets=63, plm_groups=17, plm_over_tolerance=0, total_s=5.1"
@@ -36,7 +36,7 @@ def test_a_run_passes_with_exit_code_zero_and_a_clean_verifier() -> None:
 
 def test_a_run_that_ends_with_an_error_fails_with_its_last_line() -> None:
     check = _load_check()
-    output = _SUMMARY.format(errors="-") + "\nRuntimeError: No route found for a_to_b\n"
+    output = _SUMMARY.format(ok="no") + "\nRuntimeError: No route found for a_to_b\n"
 
     assert check.verdict(1, output) == (
         False,
@@ -44,14 +44,16 @@ def test_a_run_that_ends_with_an_error_fails_with_its_last_line() -> None:
     )
 
 
-def test_a_run_without_a_clean_verifier_result_fails() -> None:
+def test_a_run_that_is_not_in_order_fails() -> None:
+    """The verdict of the run decides, not the count of verifier errors: the
+    line below has `verifier_errors=0`."""
     check = _load_check()
 
-    assert not check.verdict(0, _SUMMARY.format(errors=2))[0]
-    assert not check.verdict(0, _SUMMARY.format(errors="-"))[0]
+    assert not check.verdict(0, _SUMMARY.format(ok="no"))[0]
+    assert not check.verdict(0, _SUMMARY.format(ok="yes").replace(" ok=yes", ""))[0]
     assert check.verdict(0, "no summary at all") == (
         False,
-        "no clean verifier result: no SUMMARY line",
+        "the run is not in order: no SUMMARY line",
     )
 
 

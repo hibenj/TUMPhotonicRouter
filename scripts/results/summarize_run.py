@@ -193,6 +193,10 @@ def log_metrics(log_path: Path) -> dict:
             out[key] = max(int(v) for v in values)
         else:
             out[key] = sum(int(v) for v in values)
+    # the verdict of the run, the field `ok` of its SUMMARY line (decision 0006)
+    verdict = re.findall(r"^SUMMARY .*?\bok=(\S+)", text, re.MULTILINE)
+    if verdict:
+        out["ok"] = verdict[-1]
     if "routing_stage_s" in out:
         out["routing_time_s"] = round(out["routing_stage_s"] + out.get("preplaced_build_s", 0.0), 3)
     if "net_routing_phase_s" in out:

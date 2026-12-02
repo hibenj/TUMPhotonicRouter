@@ -1,8 +1,9 @@
 #!/bin/bash
 # The reproduction gate (ExecPlan 2026-09-22 Milestone 0): route the nine
 # smallest paper cells (Benes 4x4 / 8x8, ADEPT 8x8; baseline, contribution 1,
-# contribution 2) into a fresh temporary root and compare crossings, GDS length
-# and verifier errors against the paper's table sources. Exit 0 only when all
+# contribution 2) into a fresh temporary root and compare the verdict of each
+# run (ok=yes), crossings, GDS length and verifier errors against the paper's
+# table sources. Exit 0 only when all
 # nine cells match. About two minutes. Run from anywhere; needs the built kernel.
 #   GATE_KEEP=1  keeps the temporary root and prints its path.
 set -u
