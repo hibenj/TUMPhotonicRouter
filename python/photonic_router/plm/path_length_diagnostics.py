@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from photonic_router.plm.path_length_graph import (
     MissingLengthRequirement,
     NodeIncomingEdgeTiming,
@@ -440,6 +442,53 @@ def path_length_acceptance_summary(
     }
 
 
+def _failed_group_lines(group: Mapping[str, object]) -> list[str]:
+    """The lines of one failed group: its first three failing edges, each with its reason."""
+    node_name = str(group.get("node_name", "<unknown>"))
+    failures = group.get("failures", [])
+    if not isinstance(failures, list):
+        return []
+    lines: list[str] = []
+    for failure in failures[:3]:
+        if not isinstance(failure, dict):
+            continue
+        edge_info = failure.get("edge", {})
+        lines.append(
+            "  - "
+            f"{node_name} {_edge_label_from_info(edge_info)}: "
+            f"requested={float(failure.get('requested_extra_length_um', 0.0)):.6g} um, "
+            f"inserted={float(failure.get('inserted_extra_length_um', 0.0)):.6g} um, "
+            f"residual={float(failure.get('physical_residual_um', 0.0)):.6g} um, "
+            f"status={failure.get('meander_status', 'unknown')}"
+        )
+        reason = str(failure.get("meander_reason", ""))
+        if reason:
+            lines.append(f"    reason={reason}")
+    return lines
+
+
+def _realized_bookkeeping_lines(summary: Mapping[str, object]) -> list[str]:
+    """The lines about the groups whose realized arrivals differ; none when there is no such group."""
+    realized_failed_groups = summary.get("realized_failed_groups", [])
+    if not isinstance(realized_failed_groups, list) or not realized_failed_groups:
+        return []
+    lines = [
+        (
+            f"  realized bookkeeping: {len(realized_failed_groups)} group(s) whose incoming "
+            "arrivals (routed length plus the meander actually drawn on each edge) differ "
+            f"by more than {object_to_float(summary.get('realized_tolerance_um', 0.0)):.6g} um "
+            f"(max {object_to_float(summary.get('max_realized_arrival_spread_um', 0.0)):.6g} um):"
+        )
+    ]
+    lines.extend(
+        f"  - {group.get('node_name', '<unknown>')}: spread "
+        f"{object_to_float(group.get('realized_arrival_spread_um', 0.0)):.6g} um"
+        for group in realized_failed_groups[:5]
+        if isinstance(group, dict)
+    )
+    return lines
+
+
 def format_path_length_acceptance_failure(summary: dict[str, object]) -> str:
     """Build a compact user-facing PLM failure message."""
     failed_groups = summary.get("failed_groups", [])
@@ -455,43 +504,11 @@ def format_path_length_acceptance_failure(summary: dict[str, object]) -> str:
         )
     ]
     for group in failed_groups[:5]:
-        if not isinstance(group, dict):
-            continue
-        node_name = str(group.get("node_name", "<unknown>"))
-        failures = group.get("failures", [])
-        if not isinstance(failures, list):
-            failures = []
-        for failure in failures[:3]:
-            if not isinstance(failure, dict):
-                continue
-            edge_info = failure.get("edge", {})
-            lines.append(
-                "  - "
-                f"{node_name} {_edge_label_from_info(edge_info)}: "
-                f"requested={float(failure.get('requested_extra_length_um', 0.0)):.6g} um, "
-                f"inserted={float(failure.get('inserted_extra_length_um', 0.0)):.6g} um, "
-                f"residual={float(failure.get('physical_residual_um', 0.0)):.6g} um, "
-                f"status={failure.get('meander_status', 'unknown')}"
-            )
-            reason = str(failure.get("meander_reason", ""))
-            if reason:
-                lines.append(f"    reason={reason}")
+        if isinstance(group, dict):
+            lines.extend(_failed_group_lines(group))
     if len(failed_groups) > 5:
         lines.append(f"  - ... {len(failed_groups) - 5} more failed group(s)")
-    realized_failed_groups = summary.get("realized_failed_groups", [])
-    if isinstance(realized_failed_groups, list) and realized_failed_groups:
-        lines.append(
-            f"  realized bookkeeping: {len(realized_failed_groups)} group(s) whose incoming "
-            "arrivals (routed length plus the meander actually drawn on each edge) differ "
-            f"by more than {object_to_float(summary.get('realized_tolerance_um', 0.0)):.6g} um "
-            f"(max {object_to_float(summary.get('max_realized_arrival_spread_um', 0.0)):.6g} um):"
-        )
-        for group in realized_failed_groups[:5]:
-            if isinstance(group, dict):
-                lines.append(
-                    f"  - {group.get('node_name', '<unknown>')}: spread "
-                    f"{object_to_float(group.get('realized_arrival_spread_um', 0.0)):.6g} um"
-                )
+    lines.extend(_realized_bookkeeping_lines(summary))
     return "\n".join(lines)
 
 

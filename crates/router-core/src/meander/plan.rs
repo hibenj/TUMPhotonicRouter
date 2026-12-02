@@ -609,9 +609,23 @@ impl RegisteredRequirementCandidateResult {
     }
 }
 
+/// Reserves the box of every plan in `index`; whether there was one.
+fn reserve_planned_boxes(
+    index: &mut SparseCellIndex,
+    plans: &[RegisteredRequirementEdgePlan],
+    grid_width: i32,
+) -> bool {
+    for plan in plans {
+        let rect = &plan.plan.selected_grid_rect;
+        index.insert_rect(rect.min_x, rect.max_x, rect.min_y, rect.max_y, grid_width);
+    }
+    !plans.is_empty()
+}
+
 /// What every planning call of one requirement shares: the registered
 /// geometries with their open cells, the occupancy, the grid and the
 /// meander rules.
+#[derive(Clone, Copy)]
 struct RegisteredPlanning<'a> {
     registered_geometries: &'a [RegisteredMeanderGeometry],
     registered_open_cells: &'a [FxHashSet<CellKey>],
@@ -1493,17 +1507,34 @@ pub fn plan_registered_geometry_final_requests(
 
     let mut aggregate = PerEdgeAggregate::new();
     let mut planning_mode = "rust_registered_per_edge_fallback";
+    // An edge planned alone still has to keep clear of the meanders of the
+    // edges before it, as it does inside a sequence: their boxes are
+    // carried along as reserved cells.
+    let mut carried_reserved = reserved_index
+        .cloned()
+        .unwrap_or_else(|| SparseCellIndex::empty(grid_height));
+    let mut carried_has_cells = reserved_index.is_some();
     for (input_index, (geometry_index, requested_extra_length_um)) in geometry_indices
         .iter()
         .zip(requested_extra_lengths_um.iter())
         .enumerate()
     {
+        let planned_before = aggregate.candidate.plans.len();
+        let edge_planning = RegisteredPlanning {
+            reserved_index: carried_has_cells.then_some(&carried_reserved),
+            ..planning
+        };
         let direct_result =
-            planning.request_sequence(&[*geometry_index], &[*requested_extra_length_um])?;
+            edge_planning.request_sequence(&[*geometry_index], &[*requested_extra_length_um])?;
         if aggregate.take_selected(&direct_result, input_index) {
+            carried_has_cells |= reserve_planned_boxes(
+                &mut carried_reserved,
+                &aggregate.candidate.plans[planned_before..],
+                grid_width,
+            );
             continue;
         }
-        let split_result = planning.split_request(
+        let split_result = edge_planning.split_request(
             *geometry_index,
             *requested_extra_length_um,
             min_insertable_extra_um,
@@ -1511,6 +1542,11 @@ pub fn plan_registered_geometry_final_requests(
         )?;
         if aggregate.take_selected(&split_result, input_index) {
             planning_mode = "rust_registered_split_route_runs";
+            carried_has_cells |= reserve_planned_boxes(
+                &mut carried_reserved,
+                &aggregate.candidate.plans[planned_before..],
+                grid_width,
+            );
             continue;
         }
 
@@ -2342,6 +2378,40 @@ mod tests {
         assert_eq!(
             result.plan_input_indices,
             (0..geometry_indices.len()).collect::<Vec<_>>()
+        );
+    }
+
+    /// Two short edges one cell apart, walled in above and below: each has
+    /// room for its meander alone, and only in the row between them. As a
+    /// sequence they do not plan, and edge by edge the second one must not
+    /// take the box of the first: it has no room left, and no split of it
+    /// has either.
+    #[test]
+    fn final_requests_per_edge_keeps_clear_of_the_edges_planned_before() {
+        let mut map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
+        for x in 0..GRID_WIDTH {
+            for y in (0..10).chain(12..GRID_HEIGHT) {
+                map.add_static_cell(x, y);
+            }
+        }
+        let fixture = PlanningFixture::from_map_and_geometries(
+            &map,
+            vec![
+                registered_geometry(vec![(1.5, 10.5), (3.5, 10.5)], 0),
+                registered_geometry(vec![(1.5, 11.5), (3.5, 11.5)], 1),
+            ],
+        );
+        for alone in [0usize, 1] {
+            let result =
+                call_final_requests(&fixture, &[alone], &[1.0]).expect("one edge alone plans");
+            assert_eq!(result.result.selected_candidate_index, Some(0));
+        }
+
+        // Before the boxes were carried along, this planned both edges
+        // into the same box (mode `rust_registered_per_edge_fallback`).
+        assert_string_error(
+            call_final_requests(&fixture, &[0, 1], &[1.0, 1.0]).map(|_| ()),
+            "requested extra length cannot be split into legal chunks",
         );
     }
 

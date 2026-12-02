@@ -4,7 +4,7 @@
 //! slice B of the 2026-10 do-over moved the bodies out of the bindings).
 
 use crate::error::RouterError;
-use crate::obstacle_map::{pack_xy, unpack_xy, GridRect};
+use crate::obstacle_map::{unpack_xy, GridRect};
 use crate::search::state::State;
 use crate::static_obstacle_builder::StaticGridSpec;
 
@@ -29,13 +29,9 @@ impl Router {
         self.long_straight_exempt_net_ids = net_ids.into_iter().collect();
     }
 
-    /// Marks the cells as static obstacles and records them in
-    /// `static_cells`.
+    /// Marks the cells as static obstacles.
     pub fn add_static_cells(&mut self, cells: Vec<(i32, i32)>) {
         self.invalidate_meander_base_prefix();
-        for (x, y) in &cells {
-            self.static_cells.insert(pack_xy(*x, *y));
-        }
         self.obstacle_map.add_static_cells(&cells);
     }
 

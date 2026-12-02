@@ -6,9 +6,9 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::meander::geometry::PhysicalPoint;
 #[cfg(test)]
 use crate::meander::geometry::{MeanderBox, MeanderPlanningMode, MeanderSide};
-use crate::meander::geometry::{MeanderPlanningError, PhysicalPoint};
 #[cfg(test)]
 use crate::meander::search::{
     cells_in_grid_rect, check_meander_box_free_with_prefix, extract_axis_aligned_straight_runs,
@@ -263,8 +263,6 @@ pub enum GeometryError {
     /// The corrected centerline does not end on the port, or does not
     /// leave or reach it along the route's heading there.
     PortEndpointCorrectionRequiresUnsupportedStub,
-    /// The analytic meander planner failed with the carried error.
-    MeanderPlanningFailed(MeanderPlanningError),
 }
 
 impl fmt::Display for GeometryError {
@@ -353,9 +351,6 @@ impl fmt::Display for GeometryError {
                 f,
                 "port endpoint correction would require an unsupported terminal stub"
             ),
-            GeometryError::MeanderPlanningFailed(err) => {
-                write!(f, "analytic meander planning failed: {err:?}")
-            }
         }
     }
 }

@@ -760,6 +760,168 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   30 cells, the 13 PLM cells or the Python tests. The routed records, the
   meander plans and both gates are unchanged (`rust_missing_docs` 794 to
   793).
+- A crossing event's point is always in micrometres:
+  `realized_crossing_events_for_route` returns an error when the route's
+  centerline cannot be built. Before it returned events built from the grid
+  waypoints, with points in grid coordinates, to readers that take a point
+  as micrometres (`has_registered_crossing_event`,
+  `registered_crossing_centre`). The collision-crossing search passes the
+  error on and a probe records it as the net's failure; the commit already
+  failed on the same error. `crossing_events_for_route` and
+  `crossing_events_for_partner`, which built the grid events, are gone with
+  their two tests; the pinned Rust test count falls with them, 513 to 511.
+  A probe at that spot did not fire in the 30 cells, the 13 PLM cells, the
+  988 Python tests or the five private circuits. The routed records, the
+  meander plans and both gates are unchanged.
+- The router keeps no second list of its static cells:
+  `Router::static_cells` was written in eight places of four files
+  (`add_static_cells`, the crossing reservations, the meander registration
+  of the binding) and read nowhere; the obstacle map holds the cells. The
+  field is gone.
+- The error variant `GeometryError::MeanderPlanningFailed` is gone: no
+  code constructed it.
+- The statistics the kernel never wrote are gone (decision 0004 of
+  2026-12-01: the statistics of a run are not an interface). Four counters
+  of the search statistics that no code incremented
+  (`crossing_reject_wrong_order`, `crossing_reject_unmatched_owner`,
+  `crossing_reject_unmatched_route_centerline`,
+  `crossing_reject_unmatched_route_footprint`), three batch timings that
+  no code measured (`route_job_unpack`, `repair_state_reset`,
+  `history_update`) and six fields of a repair trace event that every call
+  site left empty (`repair_set_index`, `ripup_ids`, `victim_first`,
+  `reverse_victim_order`, `success`, `error`) leave the kernel, the
+  binding, the Python records and `scripts/benchmark_photonic.py`: its
+  timing table loses the column "Unpack s" and the repair profile line its
+  `reset=`. The routed records, the meander plans and both gates are
+  unchanged.
+- The checked correction of a terminal segment catches the kernel's
+  rejection only: `terminal_segment`
+  (`verify/route_rust_endpoint_correction.py`) caught `RuntimeError`,
+  `TypeError` and `ValueError` and counted all three as the fallback
+  `endpoint.checked_segment_rejected`; the binding reports a rejection as
+  `RuntimeError`, and the other two are programming errors that now
+  propagate. A result that is not a mapping is no longer turned into a
+  silent rejection. The test of the rejected correction raises what the
+  kernel raises and asserts that the fallback is counted
+  (`fallbacks_never_taken` 5 to 4).
+- Fixed: meanders planned edge by edge keep clear of each other. When the
+  final meander sequence does not plan as a whole,
+  `plan_registered_geometry_final_requests` (`meander/plan.rs`) plans each
+  edge alone (the fallback `plm.meander_per_edge`), and each edge was
+  planned without the boxes of the edges before it: two short edges one
+  cell apart got the same box, reported as a success. The boxes are
+  carried along as reserved cells now, as inside a sequence, and such a
+  request fails. No required cell and no private circuit takes this path;
+  the routed records, the meander plans of the 13 PLM cells, both gates
+  and the five private circuits are unchanged. One Rust test added (511 to
+  512).
+- `tests/test_fallbacks_taken.py` forces three fallbacks that no benchmark
+  takes and sees each counted (decisions 0003 and 0005 of 2026-12-01):
+  `routing.full_grid_search` on a walled grid whose opening lies outside
+  the routing window, `electrical.pad_wire_full_grid` for a pad wire
+  withheld from the channel router's result, and
+  `routing.final_crossing_repair` for a made-up illegal crossing that the
+  real repair rips up, reroutes and verifies clean
+  (`fallbacks_never_taken` 4 to 1; Python tests 988 to 991).
+  `plm.meander_per_edge` is the one left.
+- Logic harness, stage `router_setup` (`logic_checks/router_setup.py`):
+  seven statements about phase 2's product, which had none. The grid frame
+  is the obstacle map's grid; the bend radius is at least one cell, not
+  below the radius asked for and the one of the kernel's primitive
+  library; the radii are ordered; with a clearance above zero the
+  committed keep-out covers half the route width plus the clearance; the
+  kernel's dense cell cap holds the grid; the raw static cells lie on the
+  grid. No benchmark has a finding (`logic_check.py --all`, pin
+  unchanged); `tests/logic/test_router_setup_checks.py` shows that each
+  statement finds what it names (Python tests 991 to 997).
+- The fallback `routing.final_crossing_repair` is counted where a repair
+  round rips up nets (`routing/verify_repair.py`), not at the start of the
+  round: a round that is skipped because crossings or the repair are off,
+  or because it finds no net or no keep-out, took no second way and was
+  counted as one. A test holds the skipped round (Python tests 997 to
+  998).
+- Three more things without a use are gone, found by the field count of
+  the next entry: `Router::long_straight_congestion_cells`, a map every
+  commit wrote and no code read (the cost itself is in the obstacle map);
+  `ObstacleMap::waveguide_path_to_blocked_cells` with its result type
+  `WaveguideFootprint`, called by one test only; and the name and
+  orientation of `PortInput`, which the obstacle build never read: Python
+  hands the kernel the port positions alone
+  (`build_static_obstacle_map_rs` takes `(x, y)` pairs).
+- Quality ratchet, new measure `rust_fields_without_use` (rule 5.6 of
+  `docs/CODING_STANDARDS.md`, in force at zero): the public struct fields
+  of `router-core` that no code reads or no code writes, counted by field
+  name over both crates. On `main` of 2026-12-01 it counts eight, among
+  them `Router::static_cells` and the three batch timings removed above;
+  it misses a field that shares its name with a used one.
+- Eight Python functions are under the complexity limit (`ruff_C901` 25 to
+  17), each split into named steps without a change of behaviour: the nets
+  and the batches of the final crossing repair
+  (`routing/verify_repair.py`, 22 and 13; the footprint blockers are read
+  by one helper where two loops read them), the net order
+  (`records/route_order.py`, 14), the detour pass, the segment against a
+  crossing footprint (`records/route_rust_geometry.py`), the cells of a
+  rectangle in a set (`plm/route_rust_meanders.py`), the pad reachability
+  (`electrical/pad_wire_search.py`) and the clusters of shared crossing
+  components. Six of them were compared with their previous version on
+  20,000 to 200,000 random inputs each; the new helpers are typed
+  generically (`untyped_dict_annotations` 192 to 190).
+- Three more Python functions are under the complexity limit (`ruff_C901`
+  17 to 14), again split into named steps without a change of behaviour:
+  `benchmark_metadata` of the GDS rebuild (the coupler roles and the
+  internal delay of an instance are functions of their own),
+  `format_path_length_acceptance_failure` (compared with its previous
+  version on 30,000 random summaries, error cases included) and
+  `report_and_open_debug_svgs`.
+- Two functions of the verification are under the complexity limit
+  (`ruff_C901` 14 to 12): `_verify_route_obstacle_overlaps` of the
+  photonic verification (the illegal residue of a layer and the overlap
+  per route are functions of their own; the 34 verifier tests pass) and
+  `_component_placement_issues` of the crossing report (the name and
+  bounding box of a matched component and its rotation are checked by two
+  functions; compared with the previous version on 40,000 random sets of
+  crossings and components).
+- A route that cannot be checked is not a route without violations:
+  `crossing_violations_for_route_with_ports` returned an empty list when
+  the route's centerline could not be built, and the collision-crossing
+  search and the probe read that as legal. It returns the error now and
+  both pass it on. The same probe as before never reached the spot. The
+  routed records, the meander plans, both gates and the five private
+  circuits are unchanged.
+- Three functions of the path-length matching are under the complexity
+  limit (`ruff_C901` 12 to 9): `build_requirement_delay_candidates` (the
+  entry at the source's output bundle and the step upstream are functions
+  of their own), `plan_requirement_requests_registered` (the planner's
+  verdict per candidate is a record, `_CandidateStatus`, built by
+  `_candidate_statuses`, where it was a dictionary;
+  `untyped_dict_annotations` 190 to 188) and
+  `_plan_and_commit_final_physical_meanders` (the report entries are
+  settled by `_settle_requirements_with_final_plans`). The meander plans
+  of the 13 PLM cells and of the private circuits are unchanged.
+- Two functions of the routing session are under the complexity limit
+  (`ruff_C901` 9 to 7): `_instance_static_geometry_open_cells` of the
+  crossing plan stage (the cell window, the opening margin and the test of
+  a cell against a box are functions of their own; called next to its
+  previous version in real runs of `heater_s_mod`, `cascade_8_compact` and
+  `clements_8x8`, 84 calls with the same cells) and
+  `_apply_crossing_aware_endpoint_corrections_for_net_ids` (which ends a
+  crossing net corrects and the cells it may use come from
+  `_crossing_correction_scope_and_clearance`).
+- Two more functions are under the complexity limit (`ruff_C901` 7 to 5):
+  `place_realized_crossing_components` (which crossings get a component is
+  the generator `_crossings_that_get_a_component`) and
+  `_apply_pad_side_consistency_swap` of the electrical router (whether a
+  bus branch carries another heater's branch is `_branch_carries_another`;
+  the electrical baseline is unchanged). Left over the limit: two debug
+  SVG writers, a diagnostic recorder and the two coupler functions of the
+  GDS extraction.
+- The two debug SVG writers are under the complexity limit (`ruff_C901` 5
+  to 3): `export_route_svg` (the opened cells shown, the keep-out overlay
+  and the length label are functions of their own) and
+  `electrical_debug_svg` (one function per drawing layer). The 212 SVG
+  files that `heater_s_mod`, `benes_4x4_flat` and `cascade_8_compact`
+  write with `--debug-svgs all` are byte for byte those of the previous
+  version.
 - Every public item of `router-core` has a doc comment
   (`rust_missing_docs` 793 to 0): what the item means, its unit and what
   a special value means, taken from where it is written and read. Only

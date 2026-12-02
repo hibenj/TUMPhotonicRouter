@@ -103,12 +103,12 @@ def _repair_trace_entry(record: Mapping[str, object]) -> dict[str, object]:
     A number or a list of numbers that cannot be read is left out.
     """
     entry: dict[str, object] = {}
-    for key in ("event", "route_order", "action", "error"):
+    for key in ("event", "route_order", "action"):
         if record.get(key) is not None:
             entry[key] = str(record[key])
     numbers: tuple[tuple[tuple[str, ...], Callable[[object], object]], ...] = (
-        (("net_id", "repair_round", "repair_set_index"), int_of),
-        (("candidate_blockers", "ripup_ids", "victim_order"), _int_list_of),
+        (("net_id", "repair_round"), int_of),
+        (("candidate_blockers", "victim_order"), _int_list_of),
     )
     for keys, read in numbers:
         for key in keys:
@@ -116,9 +116,6 @@ def _repair_trace_entry(record: Mapping[str, object]) -> dict[str, object]:
                 continue
             with contextlib.suppress(TypeError, ValueError):
                 entry[key] = read(record[key])
-    for key in ("victim_first", "reverse_victim_order", "success"):
-        if record.get(key) is not None:
-            entry[key] = bool(record[key])
     return entry
 
 
@@ -345,6 +342,38 @@ def crossing_footprint_polygon(
     ]
 
 
+def _segment_parameters_inside_square(
+    start: tuple[float, float], delta: tuple[float, float], half: float, eps: float
+) -> tuple[float, float] | None:
+    """The parameter range of `start + t * delta`, t in [0, 1], inside the square of half side `half`.
+
+    Liang-Barsky clipping against the four sides, each with tolerance
+    ``eps``; None when the segment misses the square.
+    """
+    t0 = 0.0
+    t1 = 1.0
+    for p, q in (
+        (-delta[0], start[0] + half),
+        (delta[0], half - start[0]),
+        (-delta[1], start[1] + half),
+        (delta[1], half - start[1]),
+    ):
+        if abs(p) <= eps:
+            if q < -eps:
+                return None
+            continue
+        r = q / p
+        if p < 0.0:
+            if r > t1 + eps:
+                return None
+            t0 = max(t0, r)
+        else:
+            if r < t0 - eps:
+                return None
+            t1 = min(t1, r)
+    return t0, t1
+
+
 def segment_intersects_crossing_footprint_interior(
     segment: tuple[tuple[float, float], tuple[float, float]],
     *,
@@ -378,27 +407,10 @@ def segment_intersects_crossing_footprint_interior(
 
     dx = p1[0] - p0[0]
     dy = p1[1] - p0[1]
-    t0 = 0.0
-    t1 = 1.0
-    for p, q in (
-        (-dx, p0[0] + half),
-        (dx, half - p0[0]),
-        (-dy, p0[1] + half),
-        (dy, half - p0[1]),
-    ):
-        if abs(p) <= eps:
-            if q < -eps:
-                return False
-            continue
-        r = q / p
-        if p < 0.0:
-            if r > t1 + eps:
-                return False
-            t0 = max(t0, r)
-        else:
-            if r < t0 - eps:
-                return False
-            t1 = min(t1, r)
+    clipped = _segment_parameters_inside_square(p0, (dx, dy), half, eps)
+    if clipped is None:
+        return False
+    t0, t1 = clipped
     if t1 <= t0 + eps:
         return False
     mid_t = 0.5 * (max(0.0, t0) + min(1.0, t1))

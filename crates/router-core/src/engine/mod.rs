@@ -142,10 +142,6 @@ pub struct Router {
     /// (net, partner, point); empty unless `router_config.crossing.
     /// unified_legality` is on. Read by the `crossing_verdicts()` binding.
     pub crossing_verdicts: Vec<CrossingVerdictRecord>,
-    /// Keys of the static cells added cell by cell (`add_static_cells`),
-    /// the reservation windows of the registered crossings and the cells a
-    /// meander registration made static. Rectangle cells are not listed.
-    pub static_cells: FxHashSet<CellKey>,
     /// The port openings added with `add_port_open_cells`; the bindings'
     /// single-net calls use them when the caller passes no opened cells.
     pub port_open_cells: FxHashSet<CellKey>,
@@ -160,9 +156,6 @@ pub struct Router {
     /// routes and reserved cells while they lived here; a `MeanderPlanner`
     /// drops its registration when it sees the counter moved.
     pub static_reset_generation: u64,
-    /// Congestion cost added per cell around the long straights of
-    /// committed routes; cleared when a negotiated batch starts.
-    pub long_straight_congestion_cells: FxHashMap<CellKey, u32>,
     /// One record per long straight that was marked, in commit order.
     pub long_straight_congestion_records: Vec<LongStraightCongestionRecord>,
     // Set once at the top of the negotiated repair loop from that call's
@@ -312,11 +305,9 @@ impl Router {
             committed_opened_cell_keys: FxHashMap::default(),
             crossing_events: Vec::new(),
             crossing_verdicts: Vec::new(),
-            static_cells: FxHashSet::default(),
             port_open_cells: FxHashSet::default(),
             obstacle_generation: 0,
             static_reset_generation: 0,
-            long_straight_congestion_cells: FxHashMap::default(),
             long_straight_congestion_records: Vec::new(),
             commit_history_increment: 0,
             commit_history_block_radius_cells: 0,
@@ -379,13 +370,11 @@ impl Router {
         self.invalidate_meander_base_prefix();
         self.static_reset_generation += 1;
         self.obstacle_map = ObstacleMap::new(self.grid.width as i32, self.grid.height as i32);
-        self.static_cells.clear();
         self.committed_centerlines.clear();
         self.committed_target_terminal_bump_guards.clear();
         self.committed_opened_cell_keys.clear();
         self.crossing_events.clear();
         self.crossing_verdicts.clear();
-        self.long_straight_congestion_cells.clear();
         self.long_straight_congestion_records.clear();
     }
 

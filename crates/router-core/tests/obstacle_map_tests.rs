@@ -163,21 +163,3 @@ fn history_costs_can_be_accumulated_and_cleared() {
     map.clear_history();
     assert_eq!(map.get_history_cost(2, 2), 0);
 }
-
-#[test]
-fn waveguide_path_helper_splits_core_and_clearance() {
-    let map = ObstacleMap::new(5, 5);
-    let footprint = map.waveguide_path_to_blocked_cells(&[(2, 2)], 1, ClearanceMetric::Manhattan);
-
-    assert!(footprint.core_cells.contains(&ObstacleMap::pack_xy(2, 2)));
-    assert!(footprint
-        .blocked_cells
-        .contains(&ObstacleMap::pack_xy(2, 2)));
-    assert!(!footprint
-        .clearance_cells
-        .contains(&ObstacleMap::pack_xy(2, 2)));
-    assert!(footprint
-        .clearance_cells
-        .contains(&ObstacleMap::pack_xy(1, 2)));
-    assert_eq!(footprint.blocked_cells.len(), 5);
-}

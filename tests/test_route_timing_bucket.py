@@ -31,8 +31,8 @@ def _route(offset: int) -> SimpleNamespace:
 def test_every_listed_statistic_is_a_field_of_the_bucket():
     fields = {field.name for field in dataclasses.fields(RouteTimingBucket)}
     summed = [field for field, _ in types._BUCKET_SUMMED_STATS]
-    assert len(summed) == 61 and len(set(summed)) == 61
-    assert len({stat for _, stat in types._BUCKET_SUMMED_STATS}) == 61
+    assert len(summed) == 57 and len(set(summed)) == 57
+    assert len({stat for _, stat in types._BUCKET_SUMMED_STATS}) == 57
     assert set(summed) <= fields
     assert types._BUCKET_MAX_STATS == ("max_heap_size", "max_window_area_cells")
     assert set(types._BUCKET_MAX_STATS) <= fields

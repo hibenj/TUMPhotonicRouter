@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Iterable as IterableABC
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 import gdsfactory as gf
@@ -203,48 +203,49 @@ def _shared_crossing_peer_indices(raw_crossing: Mapping[str, object]) -> set[int
     return indices
 
 
+def _linked_groups(members: set[int], links: IterableABC[tuple[int, int]]) -> list[set[int]]:
+    """The members in groups: two are in one group when a chain of links joins them."""
+    parent = {member: member for member in members}
+
+    def find(member: int) -> int:
+        root = parent[member]
+        while root != parent[root]:
+            root = parent[root]
+        while member != root:
+            parent[member], member = root, parent[member]
+        return root
+
+    for left, right in links:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[max(left_root, right_root)] = min(left_root, right_root)
+    groups: dict[int, set[int]] = {}
+    for member in members:
+        groups.setdefault(find(member), set()).add(member)
+    return list(groups.values())
+
+
 def _shared_crossing_component_clusters(
     raw_crossings: list[Mapping[str, object]],
 ) -> dict[int, set[int]]:
+    """Per crossing with a shared-component policy, the crossings that share its component."""
     shared_indices = {
         index
         for index, raw_crossing in enumerate(raw_crossings)
         if str(raw_crossing.get("footprint_overlap_policy", "") or "")
         in _SHARED_CROSSING_COMPONENT_POLICIES
     }
-    if not shared_indices:
-        return {}
-
-    parent = {index: index for index in shared_indices}
-
-    def find(index: int) -> int:
-        root = parent[index]
-        while root != parent[root]:
-            root = parent[root]
-        while index != root:
-            next_index = parent[index]
-            parent[index] = root
-            index = next_index
-        return root
-
-    def union(left: int, right: int) -> None:
-        left_root = find(left)
-        right_root = find(right)
-        if left_root == right_root:
-            return
-        root = min(left_root, right_root)
-        other = max(left_root, right_root)
-        parent[other] = root
-
-    for index in shared_indices:
-        for peer_index in _shared_crossing_peer_indices(raw_crossings[index]):
-            if peer_index in shared_indices:
-                union(index, peer_index)
-
-    clusters_by_root: dict[int, set[int]] = {}
-    for index in shared_indices:
-        clusters_by_root.setdefault(find(index), set()).add(index)
-    return {index: set(cluster) for cluster in clusters_by_root.values() for index in cluster}
+    links = (
+        (index, peer_index)
+        for index in shared_indices
+        for peer_index in _shared_crossing_peer_indices(raw_crossings[index])
+        if peer_index in shared_indices
+    )
+    return {
+        index: set(cluster)
+        for cluster in _linked_groups(shared_indices, links)
+        for index in cluster
+    }
 
 
 def crossing_footprint_polygon_metadata(
@@ -339,6 +340,25 @@ def _realized_crossing_records(crossing_plan_info: CrossingPlanInfo) -> list[Map
     return [raw_crossing for raw_crossing in raw_crossings if isinstance(raw_crossing, Mapping)]
 
 
+def _crossings_that_get_a_component(
+    raw_crossings: list[Mapping[str, object]], shared_clusters_by_index: Mapping[int, set[int]]
+) -> Iterator[tuple[int, Mapping[str, object], set[int] | None, tuple[float, float]]]:
+    """The legal crossings with a point, one per shared cluster (its lowest index).
+
+    Yields the crossing's index, its record, its cluster (None when it shares
+    no component) and its point in um.
+    """
+    for index, raw_crossing in enumerate(raw_crossings):
+        if not str(raw_crossing.get("classification", "") or "").startswith("legal_"):
+            continue
+        cluster_indices = shared_clusters_by_index.get(index)
+        if cluster_indices and index != min(cluster_indices):
+            continue
+        point_um = point_um_from_mapping(raw_crossing.get("point_um"))
+        if point_um is not None:
+            yield index, raw_crossing, cluster_indices, point_um
+
+
 def place_realized_crossing_components(
     routed_layout: Component,
     crossing_plan_info: CrossingPlanInfo,
@@ -366,18 +386,10 @@ def place_realized_crossing_components(
     raw_crossing_list = _realized_crossing_records(crossing_plan_info)
     shared_clusters_by_index = _shared_crossing_component_clusters(raw_crossing_list)
 
-    for index, raw_crossing in enumerate(raw_crossing_list):
+    for index, raw_crossing, cluster_indices, point_um in _crossings_that_get_a_component(
+        raw_crossing_list, shared_clusters_by_index
+    ):
         classification = str(raw_crossing.get("classification", "") or "")
-        if not classification.startswith("legal_"):
-            continue
-        cluster_indices = shared_clusters_by_index.get(index)
-        if cluster_indices:
-            representative_index = min(cluster_indices)
-            if index != representative_index:
-                continue
-        point_um = point_um_from_mapping(raw_crossing.get("point_um"))
-        if point_um is None:
-            continue
         rotation_deg = _crossing_component_rotation_deg(raw_crossing)
         instance_name = (
             f"crossing_{len(placements):04d}_"

@@ -906,6 +906,52 @@ def _record_terminal_bump_distance_check_candidates(
     state.crossing_plan_info.terminal_bump_distance_failure_count = len(failed_checks)
 
 
+def _crossing_correction_scope_and_clearance(
+    state: SessionState, net_id: int, job: RouteJob, record: RoutedNetRecord
+) -> tuple[EndpointCorrectionScope, EndpointClearance]:
+    """Which ends of a crossing net are corrected, and the cells its correction may use."""
+    source_has_fanout_stub = net_id in state.fanout.anchor_source_net_ids
+    target_has_fanout_stub = net_id in state.fanout.anchor_target_net_ids
+    record_has_fanout_stub = net_id in state.fanout.anchor_net_ids
+    _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
+    if source_has_fanout_stub:
+        opened_candidate_cells.update(
+            state.fanout.stub_static_cells_by_spec.get(f"{job.inst1},{job.port1}", set())
+        )
+    if target_has_fanout_stub:
+        opened_candidate_cells.update(
+            state.fanout.stub_static_cells_by_spec.get(f"{job.inst2},{job.port2}", set())
+        )
+    clearance_exempt_cells = clearance_exempt_cells_for_job(state, job)
+    scope = EndpointCorrectionScope(
+        correct_source=not source_has_fanout_stub,
+        # Unlike a source fanout stub (still always eagerly,
+        # fully pre-stitched to the true port by
+        # `_fanout_stubbed_centerline`, so its side never needs
+        # further correction), a TARGET fanout stub's own
+        # `record.target_port_center_um` is deliberately pointed
+        # at the anchor's own exact position, not the true port
+        # (see `RouteBookkeeping.record_route`'s
+        # `target_port_center_um_override`) -- so the target side
+        # of a crossing-aware net always still needs correction
+        # too, regardless of whether it has a fanout stub. Always
+        # correcting here (instead of `not target_has_fanout_stub`,
+        # which assumed the old eager-stitch design where the
+        # target was already fully corrected) is what actually
+        # closes that gap; see
+        # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
+        correct_target=True,
+        prefer_corrected_baseline=(record_has_fanout_stub and bool(record.corrected_centerline_um)),
+    )
+    clearance = EndpointClearance(
+        opened_cells=opened_candidate_cells,
+        exempt_cells=clearance_exempt_cells,
+        radius_cells=int(state.kernel.radii.commit_radius_cells),
+        core_radius_cells=int(state.kernel.radii.core_commit_radius_cells),
+    )
+    return scope, clearance
+
+
 def _apply_crossing_aware_endpoint_corrections_for_net_ids(
     settings: SessionSettings,
     state: SessionState,
@@ -959,19 +1005,7 @@ def _apply_crossing_aware_endpoint_corrections_for_net_ids(
         if record is None or job is None:
             continue
 
-        source_has_fanout_stub = net_id in state.fanout.anchor_source_net_ids
-        target_has_fanout_stub = net_id in state.fanout.anchor_target_net_ids
-        record_has_fanout_stub = net_id in state.fanout.anchor_net_ids
-        _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
-        if source_has_fanout_stub:
-            opened_candidate_cells.update(
-                state.fanout.stub_static_cells_by_spec.get(f"{job.inst1},{job.port1}", set())
-            )
-        if target_has_fanout_stub:
-            opened_candidate_cells.update(
-                state.fanout.stub_static_cells_by_spec.get(f"{job.inst2},{job.port2}", set())
-            )
-        clearance_exempt_cells = clearance_exempt_cells_for_job(state, job)
+        scope, clearance = _crossing_correction_scope_and_clearance(state, net_id, job, record)
         start_s = timing_start(state)
         updated = apply_crossing_aware_endpoint_correction_to_record(
             record,
@@ -985,34 +1019,8 @@ def _apply_crossing_aware_endpoint_corrections_for_net_ids(
                 crossing_plan_info=state.crossing_plan_info.to_dict(),
                 diagnostics=settings.config.diagnostics,
             ),
-            scope=EndpointCorrectionScope(
-                correct_source=not source_has_fanout_stub,
-                # Unlike a source fanout stub (still always eagerly,
-                # fully pre-stitched to the true port by
-                # `_fanout_stubbed_centerline`, so its side never needs
-                # further correction), a TARGET fanout stub's own
-                # `record.target_port_center_um` is deliberately pointed
-                # at the anchor's own exact position, not the true port
-                # (see `RouteBookkeeping.record_route`'s
-                # `target_port_center_um_override`) -- so the target side
-                # of a crossing-aware net always still needs correction
-                # too, regardless of whether it has a fanout stub. Always
-                # correcting here (instead of `not target_has_fanout_stub`,
-                # which assumed the old eager-stitch design where the
-                # target was already fully corrected) is what actually
-                # closes that gap; see
-                # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
-                correct_target=True,
-                prefer_corrected_baseline=(
-                    record_has_fanout_stub and bool(record.corrected_centerline_um)
-                ),
-            ),
-            clearance=EndpointClearance(
-                opened_cells=opened_candidate_cells,
-                exempt_cells=clearance_exempt_cells,
-                radius_cells=int(state.kernel.radii.commit_radius_cells),
-                core_radius_cells=int(state.kernel.radii.core_commit_radius_cells),
-            ),
+            scope=scope,
+            clearance=clearance,
         )
         failed = updated.endpoint_correction_error is not None
         if state.run.collect_timing:

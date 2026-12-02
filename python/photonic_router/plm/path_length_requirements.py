@@ -265,6 +265,93 @@ class _CandidateCollector:
         )
 
 
+#: where a delay could go: the edges to insert on, the requirement edges it serves,
+#: the extra length in um, why, and how many steps upstream it is
+_QueueEntry = tuple[tuple[RoutedEdgeKey, ...], tuple[RoutedEdgeKey, ...], float, str, int]
+
+
+def _common_mode_entry_at_the_source(
+    analysis: PathLengthAnalysisResult,
+    edge_key: RoutedEdgeKey,
+    requested: float,
+    edges_by_node: tuple[_EdgesByNode, _EdgesByNode],
+    missing_by_edge: Mapping[RoutedEdgeKey, float],
+    tolerance_um: float,
+) -> _QueueEntry | None:
+    """The entry that puts the delay on the inputs of the edge's source, when its whole
+    output bundle needs at least that delay; None otherwise."""
+    incoming_by_node, outgoing_by_node = edges_by_node
+    source_instance = analysis.source_instance(edge_key)
+    source_outgoing = outgoing_by_node.get(source_instance, [])
+    source_incoming = incoming_by_node.get(source_instance, [])
+    if len(source_outgoing) < 2 or len(source_incoming) < 1:
+        return None
+    common_delay = min(missing_by_edge.get(outgoing_edge, 0.0) for outgoing_edge in source_outgoing)
+    if common_delay <= tolerance_um or requested > common_delay + tolerance_um:
+        return None
+    affected_edges = tuple(
+        outgoing_edge
+        for outgoing_edge in source_outgoing
+        if missing_by_edge.get(outgoing_edge, 0.0) >= common_delay - tolerance_um
+    )
+    if len(affected_edges) < 2 or set(affected_edges) != set(source_outgoing):
+        return None
+    return (
+        tuple(source_incoming),
+        affected_edges,
+        common_delay,
+        "common_mode_upstream_bundle",
+        0,
+    )
+
+
+def _entries_one_step_upstream(
+    analysis: PathLengthAnalysisResult,
+    entry: _QueueEntry,
+    edges_by_node: tuple[_EdgesByNode, _EdgesByNode],
+) -> list[_QueueEntry]:
+    """The entries one step upstream of `entry`: through each transparent serial
+    element, and onto the inputs of a complete common-mode bundle."""
+    incoming_by_node, outgoing_by_node = edges_by_node
+    current_edges, affected_edges, extra_length_um, _reason, depth = entry
+    entries: list[_QueueEntry] = []
+    for index, current_edge in enumerate(current_edges):
+        source = analysis.source_instance(current_edge)
+        incoming = incoming_by_node.get(source, [])
+        outgoing = outgoing_by_node.get(source, [])
+        if len(incoming) != 1 or len(outgoing) != 1 or outgoing[0] != current_edge:
+            continue
+        next_edges = tuple(
+            incoming[0] if i == index else edge for i, edge in enumerate(current_edges)
+        )
+        entries.append(
+            (
+                next_edges,
+                affected_edges,
+                extra_length_um,
+                "transparent_serial_upstream"
+                if len(current_edges) == 1 and depth == 0
+                else "recursive_transparent_serial_upstream",
+                depth + 1,
+            )
+        )
+
+    common_source = _complete_common_mode_source(
+        current_edges, analysis, incoming_by_node, outgoing_by_node
+    )
+    if common_source is not None:
+        entries.append(
+            (
+                tuple(incoming_by_node.get(common_source, ())),
+                affected_edges,
+                extra_length_um,
+                "recursive_common_mode_upstream_bundle",
+                depth + 1,
+            )
+        )
+    return entries
+
+
 def build_requirement_delay_candidates(
     analysis: PathLengthAnalysisResult,
     requirements: list[MissingLengthRequirement],
@@ -283,7 +370,7 @@ def build_requirement_delay_candidates(
     output bundle needs the same delay can take it on its inputs instead,
     because every path through it gets the delay.
     """
-    incoming_by_node, outgoing_by_node = analysis_edge_maps(analysis)
+    edges_by_node = analysis_edge_maps(analysis)
     missing_by_edge = {req.edge_key: float(req.missing_length_um) for req in requirements}
     candidates: dict[RoutedEdgeKey, list[DelayInsertionCandidate]] = {}
 
@@ -293,39 +380,12 @@ def build_requirement_delay_candidates(
         edge_key = req.edge_key
         requested = float(req.missing_length_um)
         collector = _CandidateCollector(edge_key, tolerance_um)
-        queue: list[
-            tuple[
-                tuple[RoutedEdgeKey, ...],
-                tuple[RoutedEdgeKey, ...],
-                float,
-                str,
-                int,
-            ]
-        ] = [((edge_key,), (edge_key,), requested, "direct_edge", 0)]
-
-        source_instance = analysis.source_instance(edge_key)
-        source_outgoing = outgoing_by_node.get(source_instance, [])
-        source_incoming = incoming_by_node.get(source_instance, [])
-        if len(source_outgoing) >= 2 and len(source_incoming) >= 1:
-            common_delay = min(
-                missing_by_edge.get(outgoing_edge, 0.0) for outgoing_edge in source_outgoing
-            )
-            if common_delay > tolerance_um and requested <= common_delay + tolerance_um:
-                affected_edges = tuple(
-                    outgoing_edge
-                    for outgoing_edge in source_outgoing
-                    if missing_by_edge.get(outgoing_edge, 0.0) >= common_delay - tolerance_um
-                )
-                if len(affected_edges) >= 2 and set(affected_edges) == set(source_outgoing):
-                    queue.append(
-                        (
-                            tuple(source_incoming),
-                            affected_edges,
-                            common_delay,
-                            "common_mode_upstream_bundle",
-                            0,
-                        )
-                    )
+        queue: list[_QueueEntry] = [((edge_key,), (edge_key,), requested, "direct_edge", 0)]
+        at_the_source = _common_mode_entry_at_the_source(
+            analysis, edge_key, requested, edges_by_node, missing_by_edge, tolerance_um
+        )
+        if at_the_source is not None:
+            queue.append(at_the_source)
 
         seen_states: set[_CandidateState] = set()
         while queue:
@@ -346,42 +406,12 @@ def build_requirement_delay_candidates(
                 reason=reason,
                 affected_requirement_edge_keys=affected_edges,
             )
-
-            if depth >= max_recursive_pushback_depth:
-                continue
-
-            for index, current_edge in enumerate(current_edges):
-                source = analysis.source_instance(current_edge)
-                incoming = incoming_by_node.get(source, [])
-                outgoing = outgoing_by_node.get(source, [])
-                if len(incoming) != 1 or len(outgoing) != 1 or outgoing[0] != current_edge:
-                    continue
-                next_edges = tuple(
-                    incoming[0] if i == index else edge for i, edge in enumerate(current_edges)
-                )
-                queue.append(
-                    (
-                        next_edges,
-                        affected_edges,
-                        extra_length_um,
-                        "transparent_serial_upstream"
-                        if len(current_edges) == 1 and depth == 0
-                        else "recursive_transparent_serial_upstream",
-                        depth + 1,
-                    )
-                )
-
-            common_source = _complete_common_mode_source(
-                current_edges, analysis, incoming_by_node, outgoing_by_node
-            )
-            if common_source is not None:
-                queue.append(
-                    (
-                        tuple(incoming_by_node.get(common_source, ())),
-                        affected_edges,
-                        extra_length_um,
-                        "recursive_common_mode_upstream_bundle",
-                        depth + 1,
+            if depth < max_recursive_pushback_depth:
+                queue.extend(
+                    _entries_one_step_upstream(
+                        analysis,
+                        (current_edges, affected_edges, extra_length_um, reason, depth),
+                        edges_by_node,
                     )
                 )
 

@@ -424,7 +424,6 @@ impl Router {
     fn begin_negotiated_batch(&mut self, params: &NegotiationParams) -> SearchArgs {
         self.obstacle_map.clear_congestion();
         self.obstacle_map.clear_history();
-        self.long_straight_congestion_cells.clear();
         self.long_straight_congestion_records.clear();
         self.commit_history_increment = params.history_increment;
         self.commit_history_block_radius_cells = params.block_radius_cells;
@@ -654,14 +653,8 @@ impl Router {
             Some("ripup_failed_and_blockers"),
             round_failed[0],
             Some(round),
-            None,
             round_failed,
-            &[],
             &ripped_blocker_ids,
-            None,
-            None,
-            None,
-            None,
         );
         if trace {
             self.trace_global_ripup(round, round_failed, &ripped_blocker_ids);
@@ -683,14 +676,8 @@ impl Router {
                 Some("epoch_boundary"),
                 round_failed[0],
                 Some(round),
-                None,
                 &[],
                 &[],
-                &[],
-                None,
-                None,
-                None,
-                None,
             );
             if trace {
                 self.trace_history_clear(round, *global_ripups);

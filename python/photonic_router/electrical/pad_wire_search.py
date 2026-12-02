@@ -121,28 +121,36 @@ def _pad_reachable(
     local_blocked.difference_update(targets)
     local_blocked.discard(start_cell)
 
+    frontier_start = start_cell
     if forced_first_direction is not None:
-        first_cell = (
+        frontier_start = (
             start_cell[0] + forced_first_direction[0],
             start_cell[1] + forced_first_direction[1],
         )
-        if not in_bounds(first_cell, width, height) or first_cell in local_blocked:
+        if not in_bounds(frontier_start, width, height) or frontier_start in local_blocked:
             return False
-        frontier_start = first_cell
-    else:
-        frontier_start = start_cell
-
     if frontier_start in targets:
         return True
-    visited = {start_cell, frontier_start}
-    queue: deque[GridCell] = deque((frontier_start,))
+    return _flood_reaches(
+        frontier_start, {start_cell, frontier_start}, targets, local_blocked, (width, height)
+    )
+
+
+def _flood_reaches(
+    first: GridCell,
+    visited: set[GridCell],
+    targets: frozenset[GridCell],
+    blocked: set[GridCell],
+    size: tuple[int, int],
+) -> bool:
+    """Whether a 4-connected flood from `first` over free cells of the grid enters `targets`."""
+    width, height = size
+    queue: deque[GridCell] = deque((first,))
     while queue:
         cell = queue.popleft()
         for dx, dy in _GRID_DIRECTIONS:
             neighbor = (cell[0] + dx, cell[1] + dy)
-            if neighbor in visited or not in_bounds(neighbor, width, height):
-                continue
-            if neighbor in local_blocked:
+            if neighbor in visited or not in_bounds(neighbor, width, height) or neighbor in blocked:
                 continue
             visited.add(neighbor)
             if neighbor in targets:

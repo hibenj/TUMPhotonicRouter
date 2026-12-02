@@ -90,14 +90,8 @@ impl Router {
             Some("ripup_illegal_partners"),
             net_id,
             Some(round),
-            None,
             &ripped_ids,
             &[],
-            &[],
-            None,
-            None,
-            None,
-            None,
         );
         if trace_native_repair {
             self.trace_local_ripup(net_id, &ripped_ids);

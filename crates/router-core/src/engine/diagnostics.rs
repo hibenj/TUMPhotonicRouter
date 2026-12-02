@@ -57,14 +57,8 @@ pub(crate) fn push_native_repair_trace(
     action: Option<&'static str>,
     net_id: u64,
     repair_round: Option<u32>,
-    repair_set_index: Option<u64>,
     candidate_blockers: &[u64],
-    ripup_ids: &[u64],
     victim_order: &[u64],
-    victim_first: Option<bool>,
-    reverse_victim_order: Option<bool>,
-    success: Option<bool>,
-    error: Option<String>,
 ) {
     repair_trace.push(NativeRepairTraceEvent {
         event_name,
@@ -72,14 +66,8 @@ pub(crate) fn push_native_repair_trace(
         action,
         net_id,
         repair_round,
-        repair_set_index,
         candidate_blockers: candidate_blockers.to_vec(),
-        ripup_ids: ripup_ids.to_vec(),
         victim_order: victim_order.to_vec(),
-        victim_first,
-        reverse_victim_order,
-        success,
-        error,
     });
 }
 

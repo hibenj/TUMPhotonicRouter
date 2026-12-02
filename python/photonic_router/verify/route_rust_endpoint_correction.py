@@ -760,15 +760,13 @@ class _CheckedCorrection:
                 source_port_um=source_port_um,
                 target_port_um=target_port_um,
             )
-        except (RuntimeError, TypeError, ValueError) as exc:
+        except RuntimeError as exc:
+            # The kernel reports a rejected correction as a RuntimeError; an
+            # argument it cannot convert is a programming error and propagates.
             fallbacks.take("endpoint.checked_segment_rejected")
             self.trace(f"{described}status=reject error={exc}")
             return ()
-        try:
-            correction = dict(raw)
-        except (TypeError, ValueError):
-            self.trace(f"{described}status=reject error=invalid_result")
-            return ()
+        correction = dict(raw)
         centerline = dedupe_centerline(centerline_tuple(correction.get("centerline")))
         self.trace(
             f"{described}status=accept candidate_label={correction.get('candidate_label')} "

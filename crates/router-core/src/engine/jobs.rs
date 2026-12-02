@@ -123,24 +123,12 @@ pub struct NativeRepairTraceEvent {
     pub net_id: u64,
     /// The round of the negotiated loop, counted from 1.
     pub repair_round: Option<u32>,
-    /// Not set by the current engine; always `None`.
-    pub repair_set_index: Option<u64>,
     /// Local rip-up: the nets ripped up for the blocked net. Global rip-up:
     /// the nets that ended the round unrouted. Empty for a history clear.
     pub candidate_blockers: Vec<u64>,
-    /// Not filled by the current engine; always empty.
-    pub ripup_ids: Vec<u64>,
     /// Global rip-up: the blockers ripped up, in rip order. Empty for the
     /// other events.
     pub victim_order: Vec<u64>,
-    /// Not set by the current engine; always `None`.
-    pub victim_first: Option<bool>,
-    /// Not set by the current engine; always `None`.
-    pub reverse_victim_order: Option<bool>,
-    /// Not set by the current engine; always `None`.
-    pub success: Option<bool>,
-    /// Not set by the current engine; always `None`.
-    pub error: Option<String>,
 }
 
 /// Where the time of one batch went, in microseconds. Every field stays 0
@@ -148,8 +136,6 @@ pub struct NativeRepairTraceEvent {
 /// parameters). The binding reports them in seconds as `timings_s`.
 #[derive(Default)]
 pub struct NativeBatchTimings {
-    /// Never written by the current engine; always 0.
-    pub route_job_unpack_us: u128,
     /// Sum of `obstacle_map_prepare_time_us` over the routes found: setting
     /// up a search's view of the obstacle map.
     pub obstacle_map_prepare_us: u128,
@@ -192,12 +178,8 @@ pub struct NativeBatchTimings {
     /// Time a probe spent after its search: finding the probe route's
     /// crossings and ordering the candidate blockers.
     pub repair_probe_victim_selection_us: u128,
-    /// Never written by the current engine; always 0.
-    pub repair_state_reset_us: u128,
     /// Time spent taking braid victims' routes off the map.
     pub ripup_us: u128,
-    /// Never written by the current engine; always 0.
-    pub history_update_us: u128,
     /// Time the Python binding spent converting routes to `RouteResult`
     /// objects.
     pub route_result_construction_us: u128,
@@ -378,7 +360,6 @@ mod tests {
     fn native_batch_timings_default_is_all_zeros() {
         let timings = NativeBatchTimings::default();
         for (name, value) in [
-            ("route_job_unpack_us", timings.route_job_unpack_us),
             ("obstacle_map_prepare_us", timings.obstacle_map_prepare_us),
             ("route_search_total_us", timings.route_search_total_us),
             (
@@ -418,9 +399,7 @@ mod tests {
                 "repair_probe_victim_selection_us",
                 timings.repair_probe_victim_selection_us,
             ),
-            ("repair_state_reset_us", timings.repair_state_reset_us),
             ("ripup_us", timings.ripup_us),
-            ("history_update_us", timings.history_update_us),
             (
                 "route_result_construction_us",
                 timings.route_result_construction_us,

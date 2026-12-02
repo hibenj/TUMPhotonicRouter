@@ -1,14 +1,15 @@
 {
-  "fallbacks_never_taken": 5,
+  "fallbacks_never_taken": 1,
   "names_only_tests_use": 3,
   "private_imports": 0,
   "python_exceptions": 1,
-  "ruff_C901": 25,
+  "ruff_C901": 3,
   "rust_exceptions": 32,
+  "rust_fields_without_use": 0,
   "rust_missing_docs": 0,
   "rust_too_many_lines": 0,
   "rust_workspace_debt_allows": 2,
   "session_state_fields": 13,
-  "untyped_dict_annotations": 192,
+  "untyped_dict_annotations": 188,
   "upward_imports": 0
 }

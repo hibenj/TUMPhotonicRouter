@@ -360,6 +360,103 @@ def _illegal_legal_crossing_reason(crossing: CrossingRecord) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class _ExpectedComponent:
+    """What a realized crossing component is compared with, and how closely."""
+
+    name: str | None
+    bbox: tuple[float, float] | None
+    tolerance_um: float
+    rotation_tolerance_deg: float
+
+
+def _component_identity_issues(
+    crossing: CrossingRecord, match: Mapping[str, object], expected: _ExpectedComponent
+) -> list[CrossingVerificationIssue]:
+    """The issues of a matched component's name and bounding box."""
+    issues: list[CrossingVerificationIssue] = []
+    actual_name = _as_str_or_none(match.get("component_name"))
+    if expected.name and actual_name and actual_name != expected.name:
+        issues.append(
+            CrossingVerificationIssue(
+                code="crossing_component_name_mismatch",
+                message=(
+                    f"Crossing component {actual_name!r} does not match expected {expected.name!r}."
+                ),
+                net_name=crossing.net_name_a,
+                details={
+                    "expected_component_name": expected.name,
+                    "actual_component_name": actual_name,
+                    "crossing": crossing.as_dict(),
+                },
+            )
+        )
+    actual_bbox = _as_float_pair(match.get("component_bbox_um"))
+    if expected.bbox is not None and actual_bbox is not None:
+        bbox_error = max(
+            abs(expected.bbox[0] - actual_bbox[0]),
+            abs(expected.bbox[1] - actual_bbox[1]),
+        )
+        if bbox_error > expected.tolerance_um:
+            issues.append(
+                CrossingVerificationIssue(
+                    code="crossing_component_bbox_mismatch",
+                    message="Realized crossing component bbox differs from expected bbox.",
+                    net_name=crossing.net_name_a,
+                    details={
+                        "expected_component_bbox_um": list(expected.bbox),
+                        "actual_component_bbox_um": list(actual_bbox),
+                        "max_error_um": bbox_error,
+                        "tolerance_um": expected.tolerance_um,
+                        "crossing": crossing.as_dict(),
+                    },
+                )
+            )
+    return issues
+
+
+def _component_rotation_issues(
+    crossing: CrossingRecord,
+    match: Mapping[str, object],
+    expected_rotation: float | None,
+    expected: _ExpectedComponent,
+) -> list[CrossingVerificationIssue]:
+    """The issues of a matched component's rotation against the crossing's axis."""
+    issues: list[CrossingVerificationIssue] = []
+    actual_rotation = _as_float_or_none(match.get("rotation_deg"))
+    if expected_rotation is not None and actual_rotation is None:
+        issues.append(
+            CrossingVerificationIssue(
+                code="crossing_component_rotation_missing",
+                message="Realized crossing component is missing rotation metadata.",
+                net_name=crossing.net_name_a,
+                details={
+                    "expected_rotation_deg": expected_rotation,
+                    "crossing": crossing.as_dict(),
+                    "component": dict(match),
+                },
+            )
+        )
+    elif expected_rotation is not None and actual_rotation is not None:
+        rotation_error = _axis_angle_error_deg(actual_rotation, expected_rotation)
+        if rotation_error > expected.rotation_tolerance_deg:
+            issues.append(
+                CrossingVerificationIssue(
+                    code="crossing_component_rotation_mismatch",
+                    message="Realized crossing component rotation does not match crossing axis.",
+                    net_name=crossing.net_name_a,
+                    details={
+                        "expected_rotation_deg": expected_rotation,
+                        "actual_rotation_deg": actual_rotation,
+                        "axis_rotation_error_deg": rotation_error,
+                        "tolerance_deg": expected.rotation_tolerance_deg,
+                        "crossing": crossing.as_dict(),
+                    },
+                )
+            )
+    return issues
+
+
 def _component_placement_issues(
     *,
     intended_crossings: list[CrossingRecord],
@@ -370,8 +467,12 @@ def _component_placement_issues(
 ) -> tuple[list[CrossingVerificationIssue], dict[str, int]]:
     issues: list[CrossingVerificationIssue] = []
     matched_component_indices: set[int] = set()
-    expected_name = _as_str_or_none(component_info.get("component_name"))
-    expected_bbox = _as_float_pair(component_info.get("component_bbox_um"))
+    expected = _ExpectedComponent(
+        name=_as_str_or_none(component_info.get("component_name")),
+        bbox=_as_float_pair(component_info.get("component_bbox_um")),
+        tolerance_um=tolerance_um,
+        rotation_tolerance_deg=rotation_tolerance_deg,
+    )
 
     for crossing in intended_crossings:
         if crossing.point_um is None:
@@ -403,76 +504,9 @@ def _component_placement_issues(
             )
             continue
         matched_component_indices.add(match_index)
-        actual_name = _as_str_or_none(match.get("component_name"))
-        if expected_name and actual_name and actual_name != expected_name:
-            issues.append(
-                CrossingVerificationIssue(
-                    code="crossing_component_name_mismatch",
-                    message=(
-                        f"Crossing component {actual_name!r} does not match "
-                        f"expected {expected_name!r}."
-                    ),
-                    net_name=crossing.net_name_a,
-                    details={
-                        "expected_component_name": expected_name,
-                        "actual_component_name": actual_name,
-                        "crossing": crossing.as_dict(),
-                    },
-                )
-            )
-        actual_bbox = _as_float_pair(match.get("component_bbox_um"))
-        if expected_bbox is not None and actual_bbox is not None:
-            bbox_error = max(
-                abs(expected_bbox[0] - actual_bbox[0]),
-                abs(expected_bbox[1] - actual_bbox[1]),
-            )
-            if bbox_error > tolerance_um:
-                issues.append(
-                    CrossingVerificationIssue(
-                        code="crossing_component_bbox_mismatch",
-                        message="Realized crossing component bbox differs from expected bbox.",
-                        net_name=crossing.net_name_a,
-                        details={
-                            "expected_component_bbox_um": list(expected_bbox),
-                            "actual_component_bbox_um": list(actual_bbox),
-                            "max_error_um": bbox_error,
-                            "tolerance_um": tolerance_um,
-                            "crossing": crossing.as_dict(),
-                        },
-                    )
-                )
+        issues.extend(_component_identity_issues(crossing, match, expected))
         expected_rotation = None if shared_cluster_match else _crossing_axis_rotation_deg(crossing)
-        actual_rotation = _as_float_or_none(match.get("rotation_deg"))
-        if expected_rotation is not None and actual_rotation is None:
-            issues.append(
-                CrossingVerificationIssue(
-                    code="crossing_component_rotation_missing",
-                    message="Realized crossing component is missing rotation metadata.",
-                    net_name=crossing.net_name_a,
-                    details={
-                        "expected_rotation_deg": expected_rotation,
-                        "crossing": crossing.as_dict(),
-                        "component": dict(match),
-                    },
-                )
-            )
-        elif expected_rotation is not None and actual_rotation is not None:
-            rotation_error = _axis_angle_error_deg(actual_rotation, expected_rotation)
-            if rotation_error > rotation_tolerance_deg:
-                issues.append(
-                    CrossingVerificationIssue(
-                        code="crossing_component_rotation_mismatch",
-                        message="Realized crossing component rotation does not match crossing axis.",
-                        net_name=crossing.net_name_a,
-                        details={
-                            "expected_rotation_deg": expected_rotation,
-                            "actual_rotation_deg": actual_rotation,
-                            "axis_rotation_error_deg": rotation_error,
-                            "tolerance_deg": rotation_tolerance_deg,
-                            "crossing": crossing.as_dict(),
-                        },
-                    )
-                )
+        issues.extend(_component_rotation_issues(crossing, match, expected_rotation, expected))
 
     for index, component in enumerate(realized_components):
         if index in matched_component_indices:

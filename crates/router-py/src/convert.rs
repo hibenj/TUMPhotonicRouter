@@ -46,10 +46,6 @@ pub(crate) fn native_batch_timings_to_py_dict(
 ) -> PyResult<PyObject> {
     let d = pyo3::types::PyDict::new_bound(py);
     d.set_item(
-        "route_job_unpack",
-        native_batch_seconds(timings.route_job_unpack_us),
-    )?;
-    d.set_item(
         "obstacle_map_prepare",
         native_batch_seconds(timings.obstacle_map_prepare_us),
     )?;
@@ -106,15 +102,7 @@ pub(crate) fn native_batch_timings_to_py_dict(
         "repair_probe_victim_selection",
         native_batch_seconds(timings.repair_probe_victim_selection_us),
     )?;
-    d.set_item(
-        "repair_state_reset",
-        native_batch_seconds(timings.repair_state_reset_us),
-    )?;
     d.set_item("ripup", native_batch_seconds(timings.ripup_us))?;
-    d.set_item(
-        "history_update",
-        native_batch_seconds(timings.history_update_us),
-    )?;
     d.set_item(
         "route_result_construction",
         native_batch_seconds(timings.route_result_construction_us),
@@ -253,19 +241,11 @@ pub(crate) fn convert_result(
         crossing_reject_non_straight: r.stats.crossing_reject_non_straight,
         crossing_reject_not_perpendicular: r.stats.crossing_reject_not_perpendicular,
         crossing_reject_margin: r.stats.crossing_reject_margin,
-        crossing_reject_wrong_order: r.stats.crossing_reject_wrong_order,
         crossing_reject_unexpected_owner: r.stats.crossing_reject_unexpected_owner,
         crossing_accepted_planned: r.stats.crossing_accepted_planned,
         crossing_accepted_over_budget: r.stats.crossing_accepted_over_budget,
-        crossing_reject_unmatched_owner: r.stats.crossing_reject_unmatched_owner,
         crossing_reject_unmatched_centerline: r.stats.crossing_reject_unmatched_centerline,
         crossing_reject_unmatched_footprint: r.stats.crossing_reject_unmatched_footprint,
-        crossing_reject_unmatched_route_centerline: r
-            .stats
-            .crossing_reject_unmatched_route_centerline,
-        crossing_reject_unmatched_route_footprint: r
-            .stats
-            .crossing_reject_unmatched_route_footprint,
         crossing_reject_pending_straight: r.stats.crossing_reject_pending_straight,
         dense_grid_cells: r.stats.dense_grid_cells,
         route_search_total_time_us: {
@@ -441,17 +421,11 @@ pub(crate) fn to_route_result(route: &PyRouteResult) -> RouteResult {
             crossing_reject_non_straight: route.crossing_reject_non_straight,
             crossing_reject_not_perpendicular: route.crossing_reject_not_perpendicular,
             crossing_reject_margin: route.crossing_reject_margin,
-            crossing_reject_wrong_order: route.crossing_reject_wrong_order,
             crossing_reject_unexpected_owner: route.crossing_reject_unexpected_owner,
             crossing_accepted_planned: route.crossing_accepted_planned,
             crossing_accepted_over_budget: route.crossing_accepted_over_budget,
-            crossing_reject_unmatched_owner: route.crossing_reject_unmatched_owner,
             crossing_reject_unmatched_centerline: route.crossing_reject_unmatched_centerline,
             crossing_reject_unmatched_footprint: route.crossing_reject_unmatched_footprint,
-            crossing_reject_unmatched_route_centerline: route
-                .crossing_reject_unmatched_route_centerline,
-            crossing_reject_unmatched_route_footprint: route
-                .crossing_reject_unmatched_route_footprint,
             crossing_reject_pending_straight: route.crossing_reject_pending_straight,
             crossing_reject_reservation_overlap: 0,
             crossing_perpendicular_reject_by_partner: FxHashMap::default(),
@@ -549,14 +523,8 @@ impl PyPhotonicRouter {
             entry.set_item("action", event.action)?;
             entry.set_item("net_id", event.net_id)?;
             entry.set_item("repair_round", event.repair_round)?;
-            entry.set_item("repair_set_index", event.repair_set_index)?;
             entry.set_item("candidate_blockers", event.candidate_blockers)?;
-            entry.set_item("ripup_ids", event.ripup_ids)?;
             entry.set_item("victim_order", event.victim_order)?;
-            entry.set_item("victim_first", event.victim_first)?;
-            entry.set_item("reverse_victim_order", event.reverse_victim_order)?;
-            entry.set_item("success", event.success)?;
-            entry.set_item("error", event.error)?;
             repair_trace_entries.append(entry)?;
             batch.timings.python_return_dict_us += native_batch_elapsed_us(dict_start);
         }

@@ -25,18 +25,14 @@ pub type BBox = (f64, f64, f64, f64);
 /// Grid cell `(x, y)`.
 pub type GridCell = (i32, i32);
 
-/// Router-facing port data extracted by Python.
+/// The position of a port, extracted by Python: where the obstacle build
+/// opens cells.
 #[derive(Clone, Debug)]
 pub struct PortInput {
-    /// Port name as extracted by Python.
-    pub name: String,
     /// X position in micrometers.
     pub x: f64,
     /// Y position in micrometers.
     pub y: f64,
-    /// Port orientation as extracted by Python, `None` when the port has
-    /// none. Carried along only; the obstacle build does not read it.
-    pub orientation: Option<f64>,
 }
 
 /// How a polygon becomes a static obstacle.
@@ -52,15 +48,9 @@ pub enum StaticObstacleBuildMode {
 }
 
 impl PortInput {
-    /// A port from its name, its position in micrometers and its
-    /// orientation.
-    pub fn new(name: String, x: f64, y: f64, orientation: Option<f64>) -> Self {
-        Self {
-            name,
-            x,
-            y,
-            orientation,
-        }
+    /// A port from its position in micrometers.
+    pub fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
     }
 }
 
@@ -1360,7 +1350,7 @@ mod tests {
     #[test]
     fn computes_bbox_from_polygons_and_ports() {
         let polygons = vec![vec![(1.0, 2.0), (3.0, 2.0), (3.0, 4.0)]];
-        let ports = vec![PortInput::new("o1".to_string(), -1.0, 5.0, Some(0.0))];
+        let ports = vec![PortInput::new(-1.0, 5.0)];
 
         assert_eq!(compute_bbox(&polygons, &ports), (-1.0, 2.0, 3.0, 5.0));
     }
@@ -1558,7 +1548,7 @@ mod tests {
     #[test]
     fn generates_port_openings() {
         let polygons = Vec::new();
-        let ports = vec![PortInput::new("o1".to_string(), 1.0, 1.0, Some(0.0))];
+        let ports = vec![PortInput::new(1.0, 1.0)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,
@@ -1593,7 +1583,7 @@ mod tests {
     #[test]
     fn removes_port_openings_from_permanent_blocked_cells() {
         let polygons = vec![vec![(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)]];
-        let ports = vec![PortInput::new("o1".to_string(), 1.0, 1.0, Some(0.0))];
+        let ports = vec![PortInput::new(1.0, 1.0)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,
@@ -1617,7 +1607,7 @@ mod tests {
     #[test]
     fn keeps_port_openings_in_static_blocked_when_disabled() {
         let polygons = vec![vec![(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)]];
-        let ports = vec![PortInput::new("o1".to_string(), 1.0, 1.0, Some(0.0))];
+        let ports = vec![PortInput::new(1.0, 1.0)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,
@@ -1721,7 +1711,7 @@ mod tests {
             vec![(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)],
             vec![(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0)],
         ];
-        let ports = vec![PortInput::new("p1".to_string(), 2.5, 2.5, Some(0.0))];
+        let ports = vec![PortInput::new(2.5, 2.5)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,
@@ -1745,7 +1735,7 @@ mod tests {
     #[test]
     fn bounding_box_mode_populates_static_map_and_clears_port_openings() {
         let polygons = vec![vec![(1.1, 1.1), (2.8, 1.1), (2.8, 2.8), (1.1, 2.8)]];
-        let ports = vec![PortInput::new("o1".to_string(), 1.5, 1.5, Some(0.0))];
+        let ports = vec![PortInput::new(1.5, 1.5)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,
@@ -1771,7 +1761,7 @@ mod tests {
     #[test]
     fn bounding_box_mode_keeps_port_openings_in_static_blocked_when_disabled() {
         let polygons = vec![vec![(1.1, 1.1), (2.8, 1.1), (2.8, 2.8), (1.1, 2.8)]];
-        let ports = vec![PortInput::new("o1".to_string(), 1.5, 1.5, Some(0.0))];
+        let ports = vec![PortInput::new(1.5, 1.5)];
         let config = StaticObstacleBuildConfig {
             grid_size_um: 1.0,
             security_margin_um: 0.0,

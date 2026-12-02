@@ -285,6 +285,38 @@ COUPLER_KINDS = frozenset({"gc", "edge_coupler", "open_end"})
 STUB_NODE_KINDS = frozenset({"endcap"})
 
 
+def _coupler_node_types(
+    schematic: Any, kind_of: dict[str, str], component_of: dict[str, str]
+) -> dict[str, str]:
+    """``input`` or ``output`` for every coupler whose net ends on a port with a role."""
+    node_types: dict[str, str] = {}
+    for bundle in schematic.netlist.routes.values():
+        for p1, p2 in bundle.links.items():
+            for coupler_spec, other_spec in ((p1, p2), (p2, p1)):
+                coupler, _ = coupler_spec.split(",")
+                other, other_port = other_spec.split(",")
+                if kind_of.get(coupler) not in COUPLER_KINDS or kind_of.get(other) in COUPLER_KINDS:
+                    continue
+                role = component_port_role(component_of.get(other, ""), other_port)
+                if role is not None:
+                    node_types[coupler] = "input" if role == INPUT else "output"
+    return node_types
+
+
+def _internal_delay_um(instance: Any) -> float:
+    """The optical length through one instance, in um; 0 for a component without one."""
+    settings = dict(instance.settings)
+    if instance.component == "mmi2x2":
+        return float(settings["length_mmi"]) + 2 * float(settings["length_taper"])
+    if instance.component == "arm_pair":
+        return float(arm_pair_path_length_um(**settings))
+    if instance.component == "directional_coupler":
+        return float(directional_coupler_path_length_um(**settings))
+    if "length" in settings:
+        return float(settings["length"])
+    return 0.0
+
+
 def benchmark_metadata(
     schematic: Any,
     circuit: ExtractedCircuit,
@@ -312,31 +344,12 @@ def benchmark_metadata(
     node_types: dict[str, str] = {
         name: "sink" for name, kind in kind_of.items() if kind in STUB_NODE_KINDS
     }
-    for bundle in schematic.netlist.routes.values():
-        for p1, p2 in bundle.links.items():
-            for coupler_spec, other_spec in ((p1, p2), (p2, p1)):
-                coupler, _ = coupler_spec.split(",")
-                other, other_port = other_spec.split(",")
-                if kind_of.get(coupler) not in COUPLER_KINDS or kind_of.get(other) in COUPLER_KINDS:
-                    continue
-                role = component_port_role(component_of.get(other, ""), other_port)
-                if role is not None:
-                    node_types[coupler] = "input" if role == INPUT else "output"
+    node_types.update(_coupler_node_types(schematic, kind_of, component_of))
     node_types.update(node_type_overrides or {})
-    delays: dict[str, float] = {}
-    for name, instance in schematic.netlist.instances.items():
-        settings = dict(instance.settings)
-        if instance.component == "mmi2x2":
-            delay = float(settings["length_mmi"]) + 2 * float(settings["length_taper"])
-        elif instance.component == "arm_pair":
-            delay = arm_pair_path_length_um(**settings)
-        elif instance.component == "directional_coupler":
-            delay = directional_coupler_path_length_um(**settings)
-        elif "length" in settings:
-            delay = float(settings["length"])
-        else:
-            delay = 0.0
-        delays[str(name)] = round(delay, 3)
+    delays = {
+        str(name): round(_internal_delay_um(instance), 3)
+        for name, instance in schematic.netlist.instances.items()
+    }
     return node_types, delays
 
 

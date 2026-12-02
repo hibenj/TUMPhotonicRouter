@@ -414,7 +414,6 @@ def _report_native_repair_timings(route_nets_subtimings: dict[str, float]) -> No
         "repair_failed_net_wall",
         "reroute_victims_wall",
         "repair_probe_victim_selection",
-        "repair_state_reset",
     )
     native_repair_timings = {
         name: float(route_nets_subtimings.get(f"native_batch_{name}", 0.0))
@@ -431,7 +430,6 @@ def _report_native_repair_timings(route_nets_subtimings: dict[str, float]) -> No
         f"current={native_repair_timings['repair_failed_net_wall']:.4f}s, "
         f"victims={native_repair_timings['reroute_victims_wall']:.4f}s, "
         f"selection={native_repair_timings['repair_probe_victim_selection']:.4f}s, "
-        f"reset={native_repair_timings['repair_state_reset']:.4f}s, "
         f"repair_total={native_repair_total_s:.4f}s, "
         f"native_search={native_search_s:.4f}s, "
         f"dense_astar={native_dense_astar_s:.4f}s"
@@ -511,20 +509,17 @@ def report_and_open_debug_svgs(
             f"selected file(s), route indices: {selected}"
         )
 
+    svgs: list[object] = []
+    if debug_artifacts.obstacle_svg is not None:
+        svgs.append(debug_artifacts.obstacle_svg)
+    svgs.extend(debug_artifacts.route_svgs or ())
+    if electrical_result is not None:
+        svgs.extend(electrical_result.debug_artifacts.values())
     try:
-        if debug_artifacts.obstacle_svg is not None:
-            obs_path = Path(debug_artifacts.obstacle_svg)
-            if obs_path.exists():
-                webbrowser.open_new_tab(obs_path.resolve().as_uri())
-        for svg in debug_artifacts.route_svgs or ():
-            svg_path = Path(svg)
+        for svg in svgs:
+            svg_path = Path(str(svg))
             if svg_path.exists():
                 webbrowser.open_new_tab(svg_path.resolve().as_uri())
-        if electrical_result is not None:
-            for electrical_svg in electrical_result.debug_artifacts.values():
-                svg_path = Path(electrical_svg)
-                if svg_path.exists():
-                    webbrowser.open_new_tab(svg_path.resolve().as_uri())
     except (OSError, webbrowser.Error) as e:
         _LOGGER.info(f"      - Warning: failed to open SVGs automatically: {e}")
 
