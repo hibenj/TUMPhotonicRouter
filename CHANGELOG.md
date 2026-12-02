@@ -14,6 +14,11 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- `.github/workflows/claude-review.yml`: every pull request from a branch
+  of the repository is reviewed by Claude (`anthropics/claude-code-action`),
+  which comments and does not approve or block. The reviewer is told to
+  read `docs/PURPOSE.md` and the standards first. It needs the Claude
+  GitHub App and the secret `CLAUDE_CODE_OAUTH_TOKEN`.
 - Two drafts under `docs/standards/`, not adopted: `LOGIC_REVIEW.md` (a
   top-down review of purpose, pipeline, rules, harnesses and workflow: the
   questions with their sources, what counts as evidence, the format of a
