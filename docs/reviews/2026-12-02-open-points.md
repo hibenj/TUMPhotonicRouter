@@ -16,7 +16,7 @@ stage works gets a design note first
 
 **What the verdict of a run covers** (summary point 1)
 
-- [ ] The verification sees the meanders (`B4-08`).
+- [x] The verification sees the meanders (`B4-08`).
 - [ ] A split of the final meander pass: the run that shows whether the
       chunks overwrite each other, then the fix (`B6-14`).
 - [ ] Decide what the verdict of a run is, and make the SUMMARY line and

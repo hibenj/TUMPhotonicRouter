@@ -515,6 +515,10 @@ def route_match_and_realize(
             pipeline_timings_s=pipeline_timings_s,
         )
         records_for_realization = matching_result.records
+        # The artifacts are what the photonic verification reads. Until
+        # 2026-12-02 they kept the records from before the matching, so the
+        # meanders were drawn and never verified.
+        debug_artifacts = replace(debug_artifacts, routed_net_records=list(records_for_realization))
 
     t_realization_start = time.perf_counter()
     debug_artifacts, plan_info = _realize(
