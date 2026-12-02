@@ -107,6 +107,11 @@ def main() -> int:
                 problems.append(f"rc={m.get('rc')}")
             if int(m.get("photonic_error_count", -1)) != 0:
                 problems.append(f"errors={m.get('photonic_error_count')}")
+            # The verdict of the run (decision 0006). An archive from before
+            # the field has none; it is compared without it and says so.
+            verdict = m.get("ok")
+            if verdict is not None and verdict != "yes":
+                problems.append(f"ok={verdict}")
             if m.get("crossing_count") != expected.get("crossing_count"):
                 problems.append("crossings")
             length = m.get("gds_length_um")
@@ -123,6 +128,8 @@ def main() -> int:
             status = "ok" if not problems else "MISMATCH " + ",".join(problems)
             if "current" in cell:
                 status += " (current)"
+            if verdict is None:
+                status += " (no verdict field)"
             bad += bool(problems)
             t_text = f"{t_ratio:.2f}" if t_ratio is not None else "--"
             print(

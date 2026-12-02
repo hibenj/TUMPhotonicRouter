@@ -678,6 +678,17 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Changed
 
+- The checks decide by the verdict of a run (decision 0006, slice 2 of
+  `docs/design/0001-the-verdict-of-a-run.md`).
+  `scripts/private_circuits_check.py` passes a run by `ok=yes` in place of
+  `verifier_errors=0`. `scripts/results/summarize_run.py` writes `ok` into
+  the metrics of an archive, and `compare_paper.py` (the paper gate)
+  counts a value other than `yes` as a mismatch; an archive from before
+  the field is compared without it and its status says "(no verdict
+  field)". `scripts/results/plm_table.py` (the PLM gate) compares `ok`
+  exactly. Re-pinned: `docs/plm_baseline.json` from a run of the 13 cells;
+  of the compared fields only `ok` changed, from absent to `yes`, in all
+  13. `tests/test_paper_comparison.py` is new (python 1012 to 1015).
 - Rework phase 2 (the Rust functions over 120 lines; one entry per
   slice, each with the same routed records on 30 cells as `main` before
   it, the nine-cell gate and the PLM gate).

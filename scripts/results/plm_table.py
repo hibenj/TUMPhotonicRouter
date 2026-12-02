@@ -53,6 +53,7 @@ ORDER = ["heater_s_mod"] + [
 TOL_UM = 0.01
 EXACT_KEYS = (
     "rc",
+    "ok",
     "photonic_error_count",
     "electrical_error_count",
     "nets",
@@ -78,6 +79,7 @@ def log_cells(log_path: Path) -> dict:
     summary = re.search(r"^SUMMARY (.*)$", text, re.MULTILINE)
     if summary is not None:
         fields = dict(part.split("=", 1) for part in summary.group(1).split() if "=" in part)
+        out["ok"] = fields.get("ok")
         out["nets"] = _number(fields.get("nets", "-"))
         out["plm_groups"] = _number(fields.get("plm_groups", "-"))
         out["plm_over_tolerance"] = _number(fields.get("plm_over_tolerance", "-"))
@@ -157,6 +159,7 @@ def cells(run: Path) -> dict:
         "photonic_error_count": m.get("photonic_error_count"),
         "electrical_error_count": gds.get("electrical_error_count"),
         "nets": m.get("routed_record_count", log.get("nets")),
+        "ok": log.get("ok"),
         "gds_length_um": m.get("gds_length_um"),
         "meander_inserted_um": gds.get("meander_inserted_um", log.get("meander_inserted_um")),
         "plm_groups": log.get("plm_groups", gds.get("plm_groups_gds")),

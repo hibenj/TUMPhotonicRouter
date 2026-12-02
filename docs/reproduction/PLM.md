@@ -26,6 +26,7 @@ PLM cell is pinned with crossings on.
 | quantity | source | compared |
 |---|---|---|
 | `rc` | run.txt | exact |
+| `ok` | the flow's `SUMMARY` line, the verdict of the run (decision 0006) | exact |
 | `photonic_error_count` | the photonic verification JSON (metrics.json) | exact |
 | `electrical_error_count` | `electrical_routing.verification_error_count` in the GDS meta info | exact |
 | `nets` | routed record count of the photonic verifier | exact |
