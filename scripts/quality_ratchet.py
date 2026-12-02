@@ -62,7 +62,7 @@ RUST_LINTS: dict[str, str] = {
 #: Workspace allows that rule 5.2 calls debt.
 RUST_DEBT_ALLOWS = ("too_many_arguments", "type_complexity")
 
-_UNTYPED_DICT = re.compile(r"\bdict\[str, (?:object|Any)\]")
+_UNTYPED_DICT = re.compile(r"\b(?:dict|Mapping|MutableMapping)\[str, (?:object|Any)\]")
 _NOQA = re.compile(r"#\s*noqa:\s*([A-Z0-9, ]+)")
 _RUST_ALLOW = re.compile(r"#!?\[(?:allow|expect)\(([^)]*)\)\]")
 
@@ -174,7 +174,12 @@ def upward_imports(package: Path = PACKAGE) -> int:
 
 
 def untyped_dict_annotations(sources: Iterable[Path]) -> int:
-    """Count `dict[str, object]` and `dict[str, Any]` in the sources (rule 4.3)."""
+    """Count the annotations of an untyped dictionary in the sources (rule 4.3).
+
+    `dict[str, object]` and `dict[str, Any]`, and the same written as a
+    `Mapping` or a `MutableMapping`: the rule asks for a record, and the
+    read-only spelling of an untyped dictionary is not one.
+    """
     return sum(len(_UNTYPED_DICT.findall(path.read_text(encoding="utf-8"))) for path in sources)
 
 
