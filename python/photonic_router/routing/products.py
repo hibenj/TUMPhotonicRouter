@@ -195,7 +195,7 @@ class KernelSetup:
 
     @cached_property
     def heater_opening_rect_ranges_by_y(self) -> dict[int, list[tuple[int, int]]]:
-        """The raw and heater-layer rectangles as merged x ranges per row."""
+        """The raw rectangles and those widened by the clearance, as merged x ranges per row."""
         return _rect_ranges_by_y(
             self.static.heater_opening_rects_for_openings,
             self.frame.grid_width,
