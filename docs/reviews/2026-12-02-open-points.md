@@ -74,6 +74,18 @@ stage works gets a design note first
       planning first (`B8-01`, `B8-03`, `B8-04`, `B8-06`, `B8-08`); the two
       interfaces that exist by name only (`B8-02`, `B8-09`).
 
+**Main without the paper's division** ([record 0007](../adr/0007-main-follows-code-decisions.md))
+
+- [ ] One place in the documentation that cites the paper: what it
+      presented, what each of its terms is in the code, where its results
+      are reproduced (the frozen branch `DATE2027-results`, tag
+      `date2027-results`).
+- [ ] A design note for the rest, before anything is renamed: the names
+      for the three configurations and the two crossing modes, what main
+      pins instead of the paper's table (goal 2 of decision 0001, the
+      paper gate), and the wording of `PURPOSE.md` sections 1, 3 and 4.
+- [ ] The rename, in the slices of that note.
+
 **The document and the code** (through all of the above)
 
 - [ ] The fifteen places where `ARCHITECTURE.md` differs from the code

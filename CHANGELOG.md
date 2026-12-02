@@ -14,6 +14,11 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- Decision record 0007 (owner, 2026-12-02): the main branch follows
+  decisions about the code and not the division of the paper; what the
+  paper presented is cited in one place of the documentation and its
+  state is frozen on a branch. The names, the pins of main and the
+  wording of `PURPOSE.md` are open and listed; nothing is renamed yet.
 - Decision record 0006 (owner, 2026-12-02): a run has one verdict, a
   field of the SUMMARY line that is good only when the photonic
   verification, the crossing report, the path-length matching and the
