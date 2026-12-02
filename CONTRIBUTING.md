@@ -39,8 +39,8 @@ scripts/test_baseline.sh                             # both suites against tests
 ```
 
 `scripts/test_baseline.sh` passes when the Rust suite has no failure, the
-Python failure list equals the pinned one (empty), neither pass count has
-dropped below the pin and the fast suite stays under 60 s. A change that
+Python list of failed and errored tests equals the pinned one (empty), both
+pass counts equal the pin and the fast suite stays under 60 s. A change that
 adds or removes tests re-pins it with `TEST_BASELINE_UPDATE=1
 scripts/test_baseline.sh`.
 

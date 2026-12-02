@@ -100,7 +100,8 @@ line in the table's note column; its other cells stay empty, and the compare
 reports it as a mismatch against a clean baseline.
 
 `plm_gate.sh` routes `heater_s_mod` and `cascade_8_compact` into a temporary
-root and compares them with `--only-present`; it exits 0 only when both
+root and compares them by name (`--benchmarks`), so a cell without a run is
+a mismatch; it exits 0 only when both
 cells match (`all PLM cells match`). It is the check for every later phase 6
 slice; a slice that changes a pinned quantity on purpose re-runs the full
 baseline and re-pins `docs/plm_baseline.json` in the same commit, with the

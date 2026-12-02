@@ -54,3 +54,27 @@ def test_the_path_length_table_reads_the_verdict_and_compares_it(tmp_path: Path)
     pinned = dict.fromkeys(table.EXACT_KEYS, 0) | {"ok": "yes"}
     assert table.mismatches(pinned | {"ok": "no"}, pinned) == ["ok yes->no"]
     assert table.mismatches(dict(pinned), pinned) == []
+
+
+def test_the_path_length_comparison_misses_a_named_benchmark_without_a_run(capsys) -> None:
+    """A results root without runs does not match (finding D1-01 of the review of 2026-12-02)."""
+    table = _load("plm_table")
+    baseline = {"heater_s_mod": {}, "cascade_8_compact": {}}
+
+    assert table.compare({}, baseline, {"heater_s_mod"}) == 1
+    out = capsys.readouterr().out
+    assert "| heater_s_mod | MISSING |" in out
+    assert "cascade_8_compact" not in out  # not named, not compared
+
+
+def test_the_path_length_comparison_refuses_a_name_the_baseline_does_not_hold(
+    tmp_path: Path, capsys
+) -> None:
+    table = _load("plm_table")
+    pinned = tmp_path / "baseline.json"
+    pinned.write_text('{"heater_s_mod": {}}')
+
+    code = table.main([str(tmp_path), "--compare", str(pinned), "--benchmarks", "no_such"])
+
+    assert code == 2
+    assert "no_such" in capsys.readouterr().err

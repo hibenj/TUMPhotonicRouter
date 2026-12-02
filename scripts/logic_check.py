@@ -14,8 +14,9 @@ crossings planned ahead and the search guided by the plan; `contribution2`:
 pre-placed crossing structures), and prints per benchmark and configuration
 how many findings each check has; `--list N` also prints the first N
 findings of each check. `--configuration` (repeatable) limits the run to
-the named ones. Exits 1 when a run has an error (with `--update`: writes
-the pin and exits 0; the test of the pin names the errors that are known).
+the named ones. Exits 1 when a run has an error (with `--update`: prints
+what differs from the pin before, writes the pin and exits 0; the test of
+the pin names the errors that are known, so a new error still fails there).
 
 The wide designs (16 x 16 and up) are checked up to the hand-off and not
 routed; `--route-wide` routes them too (minutes per design and
@@ -199,6 +200,27 @@ def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {message}")
 
 
+PinnedCounts = dict[str, dict[str, dict[str, int]]]
+
+
+def pin_difference(before: PinnedCounts, after: PinnedCounts) -> list[str]:
+    """One line per count that differs between two pins, sorted; empty when they are equal."""
+    lines: list[str] = []
+    for name in sorted({*before, *after}):
+        if name not in before or name not in after:
+            lines.append(f"{name}: {'added' if name in after else 'removed'}")
+            continue
+        for configuration in sorted({*before[name], *after[name]}):
+            old = before[name].get(configuration, {})
+            new = after[name].get(configuration, {})
+            lines.extend(
+                f"{name} [{configuration}] {check}: {old.get(check, 0)} -> {new.get(check, 0)}"
+                for check in sorted({*old, *new})
+                if old.get(check, 0) != new.get(check, 0)
+            )
+    return lines
+
+
 def _run(task: tuple[str, str, bool]) -> tuple[str, str, list[Finding]]:
     name, configuration, route_wide = task
     findings = findings_for_benchmark(name, configuration=configuration, route_wide=route_wide)
@@ -274,6 +296,11 @@ def main(argv: list[str] | None = None) -> int:
                     shown[finding.check] = shown.get(finding.check, 0) + 1
                     print(f"    {finding}")
     if args.update:
+        before: PinnedCounts = json.loads(PIN.read_text(encoding="utf-8")) if PIN.exists() else {}
+        difference = pin_difference(before, counts)
+        print("the pin changes:" if difference else "the pin does not change")
+        for line in difference:
+            print(f"    {line}")
         PIN.write_text(json.dumps(counts, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"pinned {len(counts)} benchmark(s) in {PIN.relative_to(REPO_ROOT)}")
         return 0

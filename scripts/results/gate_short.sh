@@ -3,14 +3,20 @@
 # smallest paper cells (Benes 4x4 / 8x8, ADEPT 8x8; baseline, contribution 1,
 # contribution 2) into a fresh temporary root and compare the verdict of each
 # run (ok=yes), crossings, GDS length and verifier errors against the paper's
-# table sources. Exit 0 only when all
-# nine cells match. About two minutes. Run from anywhere; needs the built kernel.
+# table sources. The three benchmarks are named to the comparison, so a cell
+# without a run is a mismatch, and the gate stops when the runner fails. Exit
+# 0 only when all nine cells match. About two minutes. Run from anywhere; needs the built kernel.
 #   GATE_KEEP=1  keeps the temporary root and prints its path.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 root="$(mktemp -d "${TMPDIR:-/tmp}/gate_short_XXXX")"
-RESULTS_ROOT="$root" "$R/scripts/results/reproduce_paper.sh" short
-"$R/.venv/bin/python" "$R/scripts/results/compare_paper.py" "$root" "$R/docs/paper_table_sources.json" --only-present
-rc=$?
+if RESULTS_ROOT="$root" "$R/scripts/results/reproduce_paper.sh" short; then
+  # The benchmarks of `reproduce_paper.sh short`.
+  "$R/.venv/bin/python" "$R/scripts/results/compare_paper.py" "$root" "$R/docs/paper_table_sources.json" \
+    --benchmarks benes_4x4_flat,benes_8x8_flat,multiportmmi_8x8
+  rc=$?
+else
+  echo "gate: the runner reproduce_paper.sh failed; nothing is compared"; rc=1
+fi
 if [ "${GATE_KEEP:-0}" = 1 ]; then echo "kept: $root"; else rm -rf "$root"; fi
 exit $rc

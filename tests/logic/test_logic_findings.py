@@ -105,6 +105,27 @@ def test_a_run_has_the_pinned_findings_and_only_known_errors(
     assert count_by_check(findings) == pinned
 
 
+def test_a_re_pin_says_what_changes() -> None:
+    """`--update` prints this before it writes (finding D4-02 of the review of 2026-12-02)."""
+    before = {
+        "a": {"baseline": {"reading.x": 2, "routing.y": 1}},
+        "gone": {"baseline": {}},
+    }
+    after = {
+        "a": {"baseline": {"reading.x": 3, "realized.z": 1}},
+        "new": {"baseline": {"reading.x": 1}},
+    }
+
+    assert logic_check.pin_difference(before, after) == [
+        "a [baseline] reading.x: 2 -> 3",
+        "a [baseline] realized.z: 0 -> 1",
+        "a [baseline] routing.y: 1 -> 0",
+        "gone: removed",
+        "new: added",
+    ]
+    assert logic_check.pin_difference(PIN, PIN) == []
+
+
 def test_the_paper_cells_are_the_27_of_the_results_table() -> None:
     cells = logic_check.PAPER_CELLS
     assert len(cells) == len(set(cells)) == 27
