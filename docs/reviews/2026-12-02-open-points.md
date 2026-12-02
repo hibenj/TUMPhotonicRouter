@@ -140,6 +140,35 @@ unit tests; nightly, the nine paper cells (`D3-01`).
 | test coverage as a report, not as a gate | nightly | to be measured | which code no test reaches; a first number for the second ways of point 5 |
 | a build on Windows and macOS | weekly | to be measured | `docs/WINDOWS_RUST_TOOLCHAIN.md` describes a setup nothing checks |
 
+### A reviewer based on Claude
+
+- [ ] An automatic review of every pull request by Claude, as a workflow
+      with `anthropics/claude-code-action` (documentation:
+      `code.claude.com/docs/en/github-actions`). For a personal account
+      this is the option that is open; the managed review service and
+      Claude Approvals are documented for Team and Enterprise plans only.
+
+What it needs, and what is the owner's to do or decide:
+
+- the Claude GitHub App installed on the repository and one secret (a
+  token of the subscription, or an API key); the quick way is
+  `/install-github-app` in Claude Code, which opens a pull request with
+  the workflow;
+- instructions for the reviewer. The action reads `CLAUDE.md` from the
+  repository, and the repository holds none (decision 21, finding
+  `E1-01`). Either that file comes in, or the workflow gives the prompt:
+  the questions of `PURPOSE.md` 6 and the standards under
+  `docs/standards/`;
+- limits, because the repository is public: pull requests from forks stay
+  skipped (the default), the tools the reviewer may use are listed in the
+  workflow, the full output is not written to the public log;
+- what it costs: usage of the subscription or API tokens per review, and
+  minutes of the runners; a bound on turns in the workflow.
+
+The reviewer comments; it does not approve or merge. It is a second
+reader next to the checks, not one of them: the gates decide whether the
+numbers hold.
+
 Not possible in the CI: the private circuits, which the repository does
 not hold. Their check stays a local step of the full check.
 
