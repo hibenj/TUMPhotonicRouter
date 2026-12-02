@@ -389,8 +389,12 @@ by an error, when the photonic verification counted an error or did not
 run although the run has nets, when path-length matching was asked for and
 did not finish, or when
 electrical routing was asked for and its own verification did not pass. A
-group declared unmatched does not enter. The exit code does not follow the
-field yet.
+group declared unmatched does not enter. The exit code follows the
+field: a run that finishes without an error and is `ok=no` ends with
+`flow.RunNotInOrderError`, raised after the line is printed and the GDS is
+written, and the two entry points (`routing_flow.py`, `python -m
+photonic_router`) turn it into exit code 1 with one line on standard
+error.
 
 
 ### 2.17 What a stage does when it cannot do its work

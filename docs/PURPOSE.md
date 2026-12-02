@@ -39,7 +39,11 @@ The output contract is `ARCHITECTURE.md` section 1:
 - where asked for, groups of paths have equal optical length, and heater
   terminals are wired to pads on a metal layer.
 
-The verdict on a run is `verifier_errors=0` in its SUMMARY line: the
+The verdict on a run is `ok=yes` in its SUMMARY line, and an exit code of
+0: the photonic verification counted no error, and path-length matching
+and heater wiring, where asked for, are in order
+(decision [0006](adr/0006-the-verdict-of-a-run.md), `ARCHITECTURE.md`
+section 2.16). `verifier_errors=0` is the photonic part of it: the
 verifier checks the realized polygons, not the router's own bookkeeping
 (`ARCHITECTURE.md` section 2.14).
 

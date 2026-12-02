@@ -26,3 +26,17 @@ def run_flow(
         config if config is not None else RoutingConfig.from_environment(),
         FlowOptions.from_names(benchmark_name=benchmark_name, **names),
     )
+
+
+def leave_the_verdict_out(monkeypatch: Any) -> None:
+    """For a test whose fake routing leaves out the photonic verification.
+
+    Such a run has nets and verified nothing, so its verdict is `ok=no`
+    and `route_benchmark` ends with `RunNotInOrderError` (decision record
+    0006). A test that is about something else calls this first; the
+    verdict itself is tested in `tests/test_flow_summary_line.py` and
+    `tests/test_run_exit_code.py`.
+    """
+    from photonic_router import flow
+
+    monkeypatch.setattr(flow, "parts_not_in_order", lambda _stats: [])

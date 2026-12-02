@@ -65,7 +65,7 @@ from photonic_router.verify.photonic_verification import (
     verify_photonic_routing,
 )
 
-from tests.fixtures.flows import run_flow
+from tests.fixtures.flows import leave_the_verdict_out, run_flow
 from tests.fixtures.sessions import route_electrical_benchmark_result, session_options
 from tests.fixtures.synthetic_layouts import path_length_schematic
 
@@ -938,6 +938,8 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
 
 
 def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
+    leave_the_verdict_out(monkeypatch)  # the fake routing below verifies nothing
+
     def fake_load_benchmark(_benchmark_name: str):
         return SimpleNamespace(
             netlist=SimpleNamespace(instances={"a": object()}, routes={"n0": object()}),
@@ -1284,6 +1286,7 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
 
 
 def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
+    leave_the_verdict_out(monkeypatch)  # the fake routing below verifies nothing
     captured = {}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -1525,6 +1528,7 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
 
 
 def test_the_flow_can_append_electrical_routing(monkeypatch):
+    leave_the_verdict_out(monkeypatch)  # the fake routing below verifies nothing
     captured = {}
 
     schematic = SimpleNamespace(

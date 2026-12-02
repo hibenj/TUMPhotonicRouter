@@ -61,7 +61,8 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 ```
 
 `ok=yes` says that every part the run was asked for is in order (the
-photonic verification, path-length matching, heater routing);
+photonic verification, path-length matching, heater routing), and the exit
+code of the run is 0 exactly then;
 `verifier_errors=0` is the photonic part of it; `failed_attempts` counts
 search attempts that failed and that the negotiation later repaired (a run
 with every net routed can have some); `-` means the

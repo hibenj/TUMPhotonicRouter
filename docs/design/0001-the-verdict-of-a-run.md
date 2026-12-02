@@ -1,8 +1,10 @@
 # 0001: The verdict of a run
 
-Status: **proposal** (2026-12-02). The decision that there is one verdict
-is taken ([record 0006](../adr/0006-the-verdict-of-a-run.md)); how it is
-built is proposed here and agreed before the first slice.
+Status: **implemented** (2026-12-02; agreed with the merge of the note on
+the same day). The decision that there is one verdict is
+[record 0006](../adr/0006-the-verdict-of-a-run.md); `ARCHITECTURE.md` 2.16
+describes the result. This note is the record of why and is not kept in
+step with later changes.
 
 ## 1. Context
 
@@ -137,6 +139,10 @@ two end-to-end tests), and `README.md` shows a line.
    mismatch (an archive from before the field is a mismatch too, unless
    `--archives-without-verdict` is given); `plm_table.py` compares the field exactly, and
    `docs/plm_baseline.json` holds it for the 13 cells.
-3. The exit code follows `ok`.
+3. The exit code follows `ok`. Done 2026-12-02: `route_benchmark` ends
+   with `RunNotInOrderError` when a run finishes without an error and is
+   `ok=no`; `flow_stats.parts_not_in_order` names the parts, and
+   `run_is_ok` is its negation. Two synthetic tests of the path-length
+   flow opt out of the verification and say so.
 4. `PURPOSE.md` section 2, `README.md` and `ARCHITECTURE.md` 2.16 say what
-   the verdict is.
+   the verdict is. Done 2026-12-02.
