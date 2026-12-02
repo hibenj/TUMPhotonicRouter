@@ -607,6 +607,7 @@ class RouterConfig:
         diag_search_failure_map: Any = None,
         diag_chain_diag: Any = False,
         diag_hot_loop_timing: Any = False,
+        diag_window_reachability_diag: Any = False,
         diag_move_diag: Any = False,
         diag_move_diag_cell: Any = None,
         diag_pop_diag_below_y: Any = None,
@@ -685,6 +686,8 @@ class RouterConfig:
     def diag_trace_partner_net(self) -> Any: ...
     @property
     def diag_trace_plain_route_net(self) -> Any: ...
+    @property
+    def diag_window_reachability_diag(self) -> Any: ...
     @property
     def negotiation_braid_escalation(self) -> Any: ...
     @property
