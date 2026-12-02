@@ -11,7 +11,7 @@ of another; it points to it.
 | Which rules does a change have to meet? | [`standards/`](standards/README.md) |
 | What did the owner decide, and why? | [`adr/`](adr/README.md) |
 | Why is a larger change built the way it is? | `design/`, one note per change ([`standards/DESIGN_NOTES.md`](standards/DESIGN_NOTES.md)); none yet |
-| What did a review of the repository find? | `reviews/`, one report per review ([`standards/LOGIC_REVIEW.md`](standards/LOGIC_REVIEW.md)); none yet |
+| What did a review of the repository find, and what is open after it? | [`reviews/2026-12-02.md`](reviews/2026-12-02.md), [`reviews/2026-12-02-open-points.md`](reviews/2026-12-02-open-points.md); the method is [`standards/LOGIC_REVIEW.md`](standards/LOGIC_REVIEW.md) |
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
