@@ -55,6 +55,19 @@ repository on top of the sources below: no person or role is addressed or
 named ("I", "we", "the owner"), and a number says what an adjective would
 ("25 to 3", not "much simpler").
 
+**The review by Claude.** Every pull request from a branch of the
+repository is reviewed by `.github/workflows/claude-review.yml`: nine
+questions, answered in one comment whose first line is the count of open
+findings. A *finding* is something the change itself causes; a *note* is
+anything else and needs no answer. The author answers the findings in one
+comment headed `## Author's reply to the reviews`, a table with one line
+per finding: **fixed** with the commit, **deferred** with the place it is
+tracked, or **declined** with the reason. The next push starts the next
+round, which reads the earlier reviews and the reply, closes what is
+fixed, deferred or declined, and reports only what is open or new. A pull
+request is ready when a round says "Nothing open." The review comments; it
+does not approve, and it is not one of the checks.
+
 Where the rules come from: Google's engineering practices ("Writing good CL
 descriptions", "Small CLs"), GitHub's "Helping others review your changes",
 the pull request template of Kubernetes (the sections, `NONE` for a section

@@ -678,6 +678,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Changed
 
+- The review by Claude converges over the rounds of a pull request
+  (`.github/workflows/claude-review.yml`; `docs/standards/CHANGES.md`,
+  "The review by Claude"). It tells findings, which the change causes,
+  from notes; it reads the earlier reviews and the author's reply (each
+  finding fixed, deferred or declined) and reports only what is open or
+  new, with the count of open findings first. On #18 three rounds had each
+  repeated the nine answers and raised points that were answered or older
+  than the change.
 - `.github/workflows/claude-review.yml`: the review by Claude answers nine
   fixed questions about a pull request (the stage, the description against
   the diff, behaviour, pins, second ways, kept code that is used, tests,
