@@ -14,6 +14,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- Two drafts under `docs/standards/`, not adopted: `LOGIC_REVIEW.md` (a
+  top-down review of purpose, pipeline, rules, harnesses and workflow: the
+  questions with their sources, what counts as evidence, the format of a
+  finding) and `DESIGN_NOTES.md` (a note with goals, design and
+  alternatives before a change to how a stage works). `docs/adr/README.md`:
+  a record from 0006 on names the alternatives.
 - `docs/README.md` (the map of the documents) and the folder
   `docs/standards/` with its index: the rules of the repository in one
   place. Moved without a change of content: `docs/CODING_STANDARDS.md` to
