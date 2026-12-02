@@ -689,6 +689,12 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
   exactly. Re-pinned: `docs/plm_baseline.json` from a run of the 13 cells;
   of the compared fields only `ok` changed, from absent to `yes`, in all
   13. `tests/test_paper_comparison.py` is new (python 1012 to 1015).
+- `.github/workflows/claude-review.yml`: the review by Claude answers nine
+  fixed questions about a pull request (the stage, the description against
+  the diff, behaviour, pins, second ways, kept code that is used, tests,
+  documents, bugs) and posts them as one comment, in place of the general
+  code-review plugin, whose first two reviews said "No issues found" after
+  six and eight turns without showing what was read.
 - Rework phase 2 (the Rust functions over 120 lines; one entry per
   slice, each with the same routed records on 30 cells as `main` before
   it, the nine-cell gate and the PLM gate).
