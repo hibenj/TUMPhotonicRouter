@@ -127,7 +127,7 @@ class RawStaticGeometry:
     raw_static_cells: set[tuple[int, int]]
     #: the same geometry as rectangles, for port openings
     raw_static_rects_for_openings: list[tuple[int, int, int, int]]
-    #: raw plus heater-layer rectangles, for heater openings
+    #: the raw rectangles plus the rectangles widened by the clearance, for heater openings
     heater_opening_rects_for_openings: list[tuple[int, int, int, int]]
 
 

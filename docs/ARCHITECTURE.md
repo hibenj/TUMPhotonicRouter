@@ -267,7 +267,10 @@ results and the native crossing events. A grid route starts and ends on cell
 centres; endpoint correction splices its centerline onto the exact physical
 port (`verify/route_rust_endpoint_correction.py` for the crossing-aware
 splice, the Rust pass `src/engine/endpoint_correction.rs` for the checked
-grid-to-port correction and commit). `EndpointCorrectionCategory`
+grid-to-port correction). The flow calls the variant that tests a
+correction against the obstacle map and does not commit it
+(`apply_checked_endpoint_corrections`): the corrected centerline is written
+into the record, the map keeps the grid route. `EndpointCorrectionCategory`
 (`records/route_rust_types.py`) names which pass treats which net (fan-out
 stubs, crossing nets, plain nets).
 
