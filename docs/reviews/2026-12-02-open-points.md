@@ -159,7 +159,7 @@ unit tests; nightly, the nine paper cells (`D3-01`).
 
 ### A reviewer based on Claude
 
-- [ ] An automatic review of every pull request by Claude, as a workflow
+- [x] An automatic review of every pull request by Claude, as a workflow
       with `anthropics/claude-code-action` (documentation:
       `code.claude.com/docs/en/github-actions`). For a personal account
       this is the option that is open; the managed review service and
