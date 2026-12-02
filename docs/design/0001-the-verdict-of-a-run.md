@@ -95,6 +95,24 @@ a run by its exit code. Which runs these are is not known and is measured
 first (slice 1). A run that turns out to be `no` is not re-pinned as
 "expected to fail" without a decision.
 
+**Measured with slice 1** (2026-12-02; 29 public benchmarks and the five
+private circuits, each in its default configuration; the nine largest
+benchmarks were not run, they ask for neither matching nor electrical
+routing):
+
+| `ok` | runs | exit code today |
+| --- | --- | --- |
+| `yes` | 30, the five private circuits among them (two with four declared unmatched groups each) | 0 |
+| `no` | `heater_single` (the pinned known error) and `permutation_synthetic` in its default configuration | 1 already |
+| `no` | `heater_lanes_20`, `heater_lanes_ripup` | 0 |
+
+The last two are test cases of the electrical suite without an optical
+net. Through the optical flow they do nothing: no net, no verification.
+Under the rule of section 3 a run in which nothing was verified is `no`.
+**Open**, before slice 3 makes the exit code follow: whether a run without
+a net is `no` (as built) or `yes` (nothing was asked for, nothing is
+wrong).
+
 The tests that hold the text of the line get the new field
 (`tests/test_flow_summary_line.py`, `tests/test_private_circuits_check.py`,
 two end-to-end tests), and `README.md` shows a line.

@@ -14,6 +14,16 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- The SUMMARY line has the field `ok`, the verdict of the run (decision
+  0006, slice 1 of `docs/design/0001-the-verdict-of-a-run.md`):
+  `flow_stats.run_is_ok` is `no` when the run ended by an error, when the
+  photonic verification did not run or counted an error, when path-length
+  matching was asked for and did not finish, or when electrical routing
+  was asked for and its verification did not pass. The exit code and the
+  scripts do not read it yet. Measured on 29 public benchmarks and the
+  five private circuits: 30 `yes`, two `no` that fail today already, and
+  two electrical test cases without a net (the design note has the table;
+  python 1002 to 1011).
 - Decision record 0006 (owner, 2026-12-02): a run has one verdict, a
   field of the SUMMARY line that is good only when the photonic
   verification, the crossing report, the path-length matching and the
