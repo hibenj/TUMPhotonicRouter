@@ -55,6 +55,11 @@ repository on top of the sources below: no person or role is addressed or
 named ("I", "we", "the owner"), and a number says what an adjective would
 ("25 to 3", not "much simpler").
 
+**The changelog.** A change that alters behaviour, a pin, a check or a
+rule adds its entry as a file under `changelog.d/`
+([`changelog.d/README.md`](../../changelog.d/README.md)), not as lines of
+`CHANGELOG.md`: two open pull requests then do not conflict.
+
 **The review by Claude.** Every pull request from a branch of the
 repository is reviewed by `.github/workflows/claude-review.yml`: nine
 questions, answered in one comment whose first line is the count of open

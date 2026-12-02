@@ -56,6 +56,7 @@ jobs:
       - run: .venv/bin/ruff format --check .
       - run: .venv/bin/python scripts/generate_config_reference.py --check
       - run: .venv/bin/python scripts/generate_rust_stubs.py --check
+      - run: .venv/bin/python scripts/changelog.py --check
       - run: .venv/bin/python -m mypy
       # The counts of docs/standards/CODING.md section 8, three clippy lints
       # among them, may only fall.
