@@ -9,7 +9,8 @@ binding for new code; where existing code does not meet one yet, section 8
 holds the count and it may only fall.
 
 This is the one normative document for how code in this repository is
-written. `CONTRIBUTING.md` says how to build, test and commit;
+written. `CONTRIBUTING.md` says how to build and test, `CHANGES.md` how a
+change is committed and handed in;
 `docs/ARCHITECTURE.md` says where things are; this page says what a change
 must satisfy. Where a rule can be checked by a tool, the tool is the rule and
 this page only names it. Section 8 lists where the code does not meet the

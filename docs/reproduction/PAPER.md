@@ -88,7 +88,7 @@ close.
 The path-length-matching flow (heater_s_mod and the twelve cascades) has
 its own baseline and short gate of the same pattern, `scripts/results/
 plm_baseline.sh`, `plm_table.py` and `plm_gate.sh` against
-`docs/plm_baseline.json`: see `docs/PLM_REPRODUCTION.md` (phase 6 slice 0).
+`docs/plm_baseline.json`: see `docs/reproduction/PLM.md` (phase 6 slice 0).
 
 ## Verification (2026-09-22, commits bb317c9..bcc86e8, `results_paper/`)
 

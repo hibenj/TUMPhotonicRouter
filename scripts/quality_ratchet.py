@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Measure the code against `docs/CODING_STANDARDS.md` and hold the counts.
+"""Measure the code against `docs/standards/CODING.md` and hold the counts.
 
 Every proposed Tool rule of the coding standards has a count of the places
 that do not meet it yet. This script measures those counts and compares them
@@ -44,7 +44,7 @@ RUST_CORE = REPO_ROOT / "crates" / "router-core"
 PIN_PATH = REPO_ROOT / "tests" / "baselines" / "quality_ratchet.json"
 
 #: Ruff rules the standards propose and the lint set does not select yet,
-#: with the rule of `docs/CODING_STANDARDS.md` each one stands for.
+#: with the rule of `docs/standards/CODING.md` each one stands for.
 RUFF_RULES: dict[str, str] = {
     "C901": "4.5 function over the complexity limit",
 }
@@ -429,7 +429,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     rose, fell = compare(pinned, measured)
     if rose:
-        _report("quality ratchet: these counts rose (docs/CODING_STANDARDS.md):", rose, print)
+        _report("quality ratchet: these counts rose (docs/standards/CODING.md):", rose, print)
     if fell:
         _report("quality ratchet: these counts fell; re-pin with --update:", fell, print)
     if rose or fell:

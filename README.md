@@ -145,9 +145,9 @@ paper's engine lives on at the tag
 `date2027-results`. Provenance, the engine
 commits behind each row and the archived runs (attached to the
 `date2027-results` release) are in
-[`docs/PAPER_REPRODUCTION.md`](docs/PAPER_REPRODUCTION.md); the
+[`docs/reproduction/PAPER.md`](docs/reproduction/PAPER.md); the
 path-length-matching baseline is in
-[`docs/PLM_REPRODUCTION.md`](docs/PLM_REPRODUCTION.md). Ideas that were
+[`docs/reproduction/PLM.md`](docs/reproduction/PLM.md). Ideas that were
 tried against the table and not adopted, with their patches, scripts and
 tables, and the records of the adopted strategy switches are in
 [`experiments/`](experiments/README.md).
@@ -162,6 +162,9 @@ model, the two Rust crates (`router-core`, the engine with no Python
 dependency, and `router-py`, the PyO3 bindings) and the Python package, the
 configuration surface, the oracles and how to add a benchmark.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the build, test and lint commands.
+[`docs/README.md`](docs/README.md) lists every document and the question it
+answers; the rules a change has to meet are under
+[`docs/standards/`](docs/standards/README.md).
 
 ## Status
 

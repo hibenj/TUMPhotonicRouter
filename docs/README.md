@@ -1,0 +1,25 @@
+# The documents
+
+Each question has one document that answers it. A document holds no copy
+of another; it points to it.
+
+| Question | Document |
+| --- | --- |
+| What is the router for, what counts as correct, how is code judged? | [`PURPOSE.md`](PURPOSE.md) |
+| How does it work, stage by stage; what does a stage guarantee and how does it fail? | [`ARCHITECTURE.md`](ARCHITECTURE.md) sections 2, 2.17 and 8.1 |
+| What is always true of the code? | [`ARCHITECTURE.md`](ARCHITECTURE.md) section 10 |
+| Which rules does a change have to meet? | [`standards/`](standards/README.md) |
+| What did the owner decide, and why? | [`adr/`](adr/README.md) |
+| How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
+| Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
+| Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
+| What changed, and why? | [`../CHANGELOG.md`](../CHANGELOG.md) |
+| How is the Rust toolchain set up on Windows? | [`WINDOWS_RUST_TOOLCHAIN.md`](WINDOWS_RUST_TOOLCHAIN.md) |
+
+[`history/`](history/README.md) describes earlier states of the repository,
+not the code as it is.
+
+The JSON files in this folder are pinned data that scripts read
+(`paper_table_sources.json`, `paper_crossing_bounds.json`,
+`plm_baseline.json`, `astar_quality_baseline.json`); the documents under
+`reproduction/` say where each comes from.

@@ -84,7 +84,7 @@ select = [
     "PYI",  # typing-stub-style rules, useful even outside .pyi files
     "TRY",  # exception-handling patterns
     "FURB", # modernize (refurb)
-    "TID252", # relative imports (docs/CODING_STANDARDS.md rule 4.10)
+    "TID252", # relative imports (docs/standards/CODING.md rule 4.10)
     "ANN001", # rule 4.2: every parameter is annotated ...
     "ANN201", # ... and every public function ...
     "ANN202", # ... and private function declares its return type
@@ -146,7 +146,7 @@ ban-relative-imports = "all"
 # the repository root into sys.path.
 "experiments/*/scripts/*" = ["E402", "C401", "C408", "SIM105", "E741", "ANN", "D", "ARG001", "T201", "BLE001", "PLR0915", "PLR0913"]
 
-# The limits of docs/CODING_STANDARDS.md section 4. PLR0915 (statements)
+# The limits of docs/standards/CODING.md section 4. PLR0915 (statements)
 # and PLR0913 (parameters) are selected above. C901 is not yet:
 # scripts/quality_ratchet.py counts its findings and holds the count until it
 # reaches zero.
@@ -161,7 +161,7 @@ max-complexity = 10
 required-imports = ["from __future__ import annotations"]
 
 [tool.mypy]
-# docs/CODING_STANDARDS.md rule 4.2: mypy passes on the whole package
+# docs/standards/CODING.md rule 4.2: mypy passes on the whole package
 # (scripts/lint.sh and CI run it). Not `strict = true`: the PyO3 boundary
 # is typed by Protocols at its callers, and tests are not checked.
 files = ["python/photonic_router", "routing_flow.py"]

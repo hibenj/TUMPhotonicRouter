@@ -1,4 +1,4 @@
-<!-- The sections and the wording are described in CONTRIBUTING.md, "Pull requests". -->
+<!-- The sections and the wording are described in docs/standards/CHANGES.md, "Pull requests". -->
 
 ## What and why
 

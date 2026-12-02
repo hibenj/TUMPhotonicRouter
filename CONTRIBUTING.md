@@ -1,7 +1,9 @@
 # Contributing
 
 TUMPhotonicRouter is a Rust + Python photonic waveguide router. This page is
-how to build it, check a change, and commit it.
+how to build it and check a change. The rules a change has to meet are the
+standards under [`docs/standards/`](docs/standards/README.md);
+[`docs/README.md`](docs/README.md) is the map of all documents.
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the map of the code and
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) lists every setting.
 
@@ -57,7 +59,7 @@ git config core.hooksPath scripts/hooks   # once per clone: the fast stage runs 
 
 `scripts/check.sh` is the one entry to every check. The fast stage is
 `scripts/lint.sh` and the tests of the harness
-(`tests/test_coding_standards.py` holds `docs/CODING_STANDARDS.md` to the
+(`tests/test_coding_standards.py` holds `docs/standards/CODING.md` to the
 lint configuration, `tests/test_quality_ratchet.py` covers the ratchet). Run
 the full stage before a slice is committed.
 
@@ -91,7 +93,7 @@ checks, the Rust tests and the fast Python suite on every push, and the paper
 gate nightly.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
-the proposed rules of [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md)
+the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)
 yet (long signatures and functions, missing docstrings, `print`, imports of private names, three clippy lints) and
 compares the counts with `tests/baselines/quality_ratchet.json`. A count
 that rose fails. A count that fell fails until it is pinned with
@@ -113,8 +115,8 @@ nine smallest paper cells with `docs/paper_table_sources.json`;
 and `cascade_8_compact` with `docs/plm_baseline.json`. The full runs behind
 them are `scripts/results/reproduce_paper.sh` (27 cells, about 2.5 h) and
 `scripts/results/plm_baseline.sh` (13 cells); see
-[`docs/PAPER_REPRODUCTION.md`](docs/PAPER_REPRODUCTION.md) and
-[`docs/PLM_REPRODUCTION.md`](docs/PLM_REPRODUCTION.md). A change to the
+[`docs/reproduction/PAPER.md`](docs/reproduction/PAPER.md) and
+[`docs/reproduction/PLM.md`](docs/reproduction/PLM.md). A change to the
 electrical router also runs
 `.venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline`.
 
@@ -123,7 +125,7 @@ reason.** This holds for both oracles. For the paper gate the paper's table
 itself does not move: a commit that changes a reproduced crossing count or
 length says so in its message, runs the full 27-cell reproduction, and
 records the new numbers and their provenance in
-`docs/PAPER_REPRODUCTION.md` (and the bounds in
+`docs/reproduction/PAPER.md` (and the bounds in
 `docs/paper_crossing_bounds.json` when the placement changes). For the PLM
 gate the commit re-runs `plm_baseline.sh` and re-pins `docs/plm_baseline.json`
 (`plm_table.py results_plm --json docs/plm_baseline.json`). The same rule
@@ -166,7 +168,7 @@ Both `--check` options (`generate_config_reference.py --check`,
 
 ## Style
 
-[`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md) holds the normative
+[`docs/standards/CODING.md`](docs/standards/CODING.md) holds the normative
 rules (limits, typing, documentation, how a rule is enforced) and the
 measured distance of the code from them, which the quality ratchet holds.
 The owner adopted it on 2026-11-22 on the condition that it stays close to
@@ -187,63 +189,15 @@ today:
 - No algorithm reads the environment; no stage reads the command line
   (`docs/ARCHITECTURE.md` section 10).
 
-## Commits
+## Commits and pull requests
 
-One slice per commit: a change that can be reverted on its own. The message:
-
-- an imperative subject naming the slice, e.g. `Phase 8 slice C: benchmark
-  defaults as benchmarks/<name>.toml`;
-- a body that says what changed and why, in prose, with the files or
-  modules it touches;
-- the checks it ran and their result: the gate lines (`all reproduced cells
-  match`, `all PLM cells match`), the test counts, and for a behaviour change
-  the numbers that moved and the re-pin;
-- any attribution trailers last.
+One slice per commit, one self-contained change per pull request; the
+message and the description follow
+[`docs/standards/CHANGES.md`](docs/standards/CHANGES.md).
 
 Keep `benchmarks/private/` and any foundry GDS out of the repository; the
 extraction scripts work on files read in place. Results roots
 (`results*/`) are not versioned.
-
-## Pull requests
-
-**Size.** A pull request is one self-contained change that addresses one
-thing; a refactoring and a change of behaviour are separate pull requests.
-A large one is split, or its description says why it is not (the commits
-of a phase that were checked together).
-
-**Title.** A short summary of what the change does, written as an order
-("Remove the statistics the kernel never writes"), at most 72 characters,
-no full stop, no emoji.
-
-**Description.** It is a public record: it says what changes and why, and
-holds enough context to be read without the links in it. It is filled from
-[`.github/pull_request_template.md`](.github/pull_request_template.md) and
-keeps its sections in this order; a section that does not apply says
-`None.`:
-
-1. **What and why**: the problem, and the approach taken.
-2. **Changes**: grouped by area (documents, kernel, Python, harnesses).
-3. **Change of behaviour**: what a run does differently.
-4. **Pinned numbers**: every pin that moved, old and new value, and the
-   reason.
-5. **Tests**: each check, the commit it ran on and its result; then what
-   the checks did not exercise.
-6. **Known shortcomings**: what the change leaves undone or undecided,
-   each with its place in the code or the documents.
-7. **Notes for the review**: where a reader should look first.
-
-**Wording.** Facts about the code and the checks, in full sentences. A
-claim names its evidence: the check, the count, the file. Two rules of this
-repository on top of the sources below: no person or role is addressed or
-named ("I", "we", "the owner"), and a number says what an adjective would
-("25 to 3", not "much simpler").
-
-Where the rules come from: Google's engineering practices ("Writing good CL
-descriptions", "Small CLs"), GitHub's "Helping others review your changes",
-the pull request template of Kubernetes (the sections, `NONE` for a section
-that does not apply, notes for the reviewer), the contributing guides of
-Chromium (the `Test:` line, 72 columns) and of GitLab (what and why instead
-of how, no emoji in a subject).
 
 ## Where things go
 

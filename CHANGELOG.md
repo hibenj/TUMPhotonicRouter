@@ -14,6 +14,14 @@ checks are `scripts/results/gate_short.sh` and, since phase 6, `scripts/results/
 
 ### Added
 
+- `docs/README.md` (the map of the documents) and the folder
+  `docs/standards/` with its index: the rules of the repository in one
+  place. Moved without a change of content: `docs/CODING_STANDARDS.md` to
+  `docs/standards/CODING.md`; the sections "Commits" and "Pull requests"
+  of `CONTRIBUTING.md` to `docs/standards/CHANGES.md`;
+  `docs/PAPER_REPRODUCTION.md` and `docs/PLM_REPRODUCTION.md` to
+  `docs/reproduction/PAPER.md` and `PLM.md`. Entries below this one name
+  the documents by their paths at the time.
 - `tests/logic/test_hash_seed.py`: a run does not depend on the hash seed
   of the process. Four cells, one per way of routing (the standard
   router with path-length matching, the guided search, the X array and
