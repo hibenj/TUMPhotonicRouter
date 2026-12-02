@@ -1120,48 +1120,74 @@ the defaults route the paper's numbers.
 
 ## 10. Invariants
 
-Each of these is true of the current code and checked as named.
+Each of these is true of the current code. The line *Checked by* names
+what would fail if it stopped being true; where nothing would, the line
+says so. `tests/test_architecture_invariants.py` holds the ones a search of
+the sources can decide and runs with the fast tests.
 
-1. **No algorithm reads the environment.** `grep -rn "env::var\|var_os"
-   crates/` is empty; on the Python side `PHOTONIC_ROUTER_*` strings are
-   parsed only in `env_overlay.py`, and only `config_loading.py` and the
-   `from_environment` constructors in `config.py` read `os.environ` for them.
+1. **No algorithm reads the environment.** No file under `crates/` calls
+   `env::var` or `var_os`; on the Python side `os.environ` is read only by
+   `config_loading.py`, by the `from_environment` constructors of
+   `config.py` and by `env_overlay.py`, which parses the `PHOTONIC_ROUTER_*`
+   values (`__init__.py` reads two variables of the platform, none of the
+   router). *Checked by* `tests/test_architecture_invariants.py`.
 2. **Python and Rust configuration mirror each other.** Every
    `RouterConfig` field exists on both sides with the same default; a field
    is added on both sides together and `docs/CONFIGURATION.md` is
-   regenerated (`tests/test_config_reference.py`).
+   regenerated. *Checked by* `tests/test_env_overlay.py`
+   (`test_router_config_default_to_rust_round_trips_defaults`) and
+   `tests/test_config_reference.py`.
 3. **A search reads the map, the engine writes it.** No module under
    `src/search/` commits to or rips up the obstacle map outside its tests;
    commitment is `src/engine/commit.rs`, rip-up the negotiation rules.
+   *Checked by* `tests/test_architecture_invariants.py`.
 4. **One batch entry point.** Every multi-net routing, the first routing,
    the detour pass and the two verify-repair passes alike, goes through
    `run_negotiated_batch`; `routing/dispatch.py::native_route_jobs` is the
-   one place that packs the kernel's jobs.
+   one place that packs the kernel's jobs. *Checked by*
+   `tests/test_architecture_invariants.py`: the bindings call
+   `run_negotiated_batch` in one place, three modules call the binding, and
+   each packs with `native_route_jobs`.
 5. **One search interface.** Every single-net search goes through
    `NetSearch::search`; the oracle engine refuses what it cannot do
-   (`unsupported_request`) rather than approximating it.
+   (`unsupported_request`) rather than approximating it. *Checked by* the
+   tests of `src/search/grid_dijkstra.rs` for the refusal; that no search
+   goes around the interface is read from the code, nothing checks it.
 6. **The obstacle map's flags agree with its counts.** `STATIC_BIT` iff a
    static reference exists, `DYNAMIC_BIT` iff a dynamic one does,
    `STATIC_RECT_BIT` iff a static rectangle covers the cell; a cell's owner
-   list mirrors `net_routes` exactly (module documentation of
-   `src/obstacle_map.rs` and its tests).
+   list mirrors `net_routes` exactly. *Checked by* the tests of
+   `src/obstacle_map.rs`.
 7. **The search never produces a crossing the commit rejects** when unified
    legality is on: the hook, the commit check and the post-commit validation
    call the same predicate with the router's one `crossing_legality_rule()`.
+   *Checked by* the unified tests of
+   `src/search/astar/crossing_rules/tests.rs` for the hook; that the three
+   places call the same predicate is read from the code, nothing checks it.
 8. **Bindings convert and delegate.** `crates/router-py` holds no routing
-   decision; `cargo tree -p router-core` contains no `pyo3`.
+   decision; `router-core` does not depend on `pyo3`. *Checked by*
+   `tests/test_architecture_invariants.py` for the dependency (the manifest
+   and the sources of `router-core`); that the bindings hold no decision is
+   read from the code.
 9. **Stages are pure of the outside.** No routing stage reads the command
    line or the environment; the optical stages do not import
-   `photonic_router.electrical`.
-10. **Pre-placed grids refuse what they cannot model.** A design with a net
-    outside the band model is rejected before any tile is placed.
+   `photonic_router.electrical`. *Checked by*
+   `tests/test_architecture_invariants.py`.
+10. **Pre-placed grids refuse what they cannot model.** For a design with a
+    net outside the band model no tile is placed; the standard router
+    routes it (section 2.17). *Checked by*
+    `tests/e2e/test_standard_router_fallback.py`.
 11. **Tracing does not change results.** `--debug-meanders` changes what
     is printed, not a plan, a SUMMARY token or the acceptance decision; the
-    kernel traces change output and time, not routes (the reproduction runs
-    use `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and match the archives;
-    `--verbose-routes` is part of the contribution 2 configuration).
+    kernel traces change output and time, not routes (`--verbose-routes` is
+    part of the contribution 2 configuration). *Checked by* the paper gate
+    for one trace: its runs set `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and
+    match the pinned numbers. No test compares a run with and without the
+    other traces.
 12. **Generated files cannot drift.** `docs/CONFIGURATION.md` and
-    `_rust.pyi` are compared with a fresh generation in the tests and in CI.
+    `_rust.pyi` are compared with a fresh generation. *Checked by*
+    `tests/test_config_reference.py`, `tests/test_rust_stub.py` and
+    `scripts/lint.sh`.
 
 
 ## 11. History and provenance
