@@ -99,8 +99,10 @@ reads the environment.
 ### 2.2 Layout from schematic
 
 `records/layout_from_schematic.py` turns the `Schematic` into an unrouted
-`Component`: every instance placed, no route. Its bounding box sizes the
-grid.
+`Component`: every instance placed, no route. The grid is sized from what
+is extracted from it: the bounding box of the polygons on the obstacle
+layers and of the ports (`benchmark_extractor.py`), widened by the security
+margin and the chip margin (`static_obstacle_builder.py`).
 
 ### 2.3 The placement analysis and the pre-placed crossing grids
 
@@ -165,8 +167,10 @@ layout (layer selection in `routing_layers.py`), and the Rust builder
 `crates/router-py/src/static_obstacle.rs`) does the grid work: grid spec,
 bounding boxes (`bounding_boxes`, the default) or rasterized polygons
 (`rasterized_polygons`), clearance inflation, port openings, and a
-`StaticCellSet` handle that stays in Rust. A chip-boundary keep-out band is
-added outside the routable box. The product is an `ObstacleContext`
+`StaticCellSet` handle that stays in Rust. The keep-out band at the chip
+boundary, the cells outside the routable box, is computed in Python
+(`static_obstacle_builder.chip_boundary_keepout_rects`) and attached to the
+map. The product is an `ObstacleContext`
 (`routing/products.py`: the obstacle map, the grid, the resolved obstacle
 configuration and crossing footprint, the debug directory and the obstacle
 SVG path). The phase does not take the session state.
@@ -186,11 +190,13 @@ two products (`SessionState.after_setup`), and the later phases read them as
 
 ### 2.6 Phase 3: route jobs
 
-`routing/route_jobs.py` turns every net into a `RouteJob`: source and target
-grid `State`s (cell plus heading, from the port position and orientation),
-the cells opened for each port's access, clearance-exempt cells, and for
-dense multi-port instances the fan-out access (`--fanout-access-mode`:
-runways, static stubs, virtual anchor ports). It runs in three steps, each
+`routing/route_jobs.py` turns every net into a `RouteJob`
+(`records/route_rust_types.py`): the net's id and name, its two instances
+and ports, and the two `Port` records. The job holds no grid state and no
+opened cell; the endpoint states (cell plus heading), the opened cells and
+the clearance-exempt cells are computed in phase 5 (2.8). For dense
+multi-port instances the phase prepares the fan-out access
+(`--fanout-access-mode`: runways, static stubs, virtual anchor ports). It runs in three steps, each
 returning one frozen record of `routing/products.py` that the phase stores in
 its slot of the state before the next step reads it there: `EndpointIndex`
 (`state.endpoints`), `FanoutStubs` (`state.fanout`) and `DenseRunways`
@@ -200,10 +206,12 @@ searches without the long-straight congestion penalty.
 
 ### 2.7 Phase 4: the crossing plan
 
-`routing/crossing_plan_stage.py` builds the crossing plan when crossings are
-enabled: the `CrossingDemand` of the placement analysis (2.3), and per band the bubble-sort
-sequencing of the two wall orders (`crossings/crossing_plan.py`,
-`build_crossing_plan` over `LaneRank`s) into ordered `CrossingEvent`s. Under
+`routing/crossing_plan_stage.py` takes the crossing plan when crossings are
+enabled. The plan itself is made before the session, in the placement
+analysis (2.3): `crossings/crossing_demand.py` sequences the two wall orders
+of each band (`crossings/crossing_plan.py`, `build_crossing_plan` over
+`LaneRank`s, a bubble sort) into ordered `CrossingEvent`s. Phase 4 reads
+that `CrossingDemand` and writes it into the plan's record. Under
 `--crossing-mode lidar-guided` (contribution 1) the planned pairs guide the
 search (costs, the crossing-free policy, net order); under `lidar-pure`
 (baseline) crossings are discovered during search and the plan is reported
@@ -222,8 +230,14 @@ paper benchmarks); the flow does not read it.
 
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
 (snapped endpoints, foreign keep-outs) in their routing order
-(`records/route_order.py`, `--net-order`; topological layers by default,
-`topological-span` under contribution 2), hands the static cells to the
+(`records/route_order.py`, `--net-order`; without the flag
+`default_net_order` chooses: `topological` for the baseline, which keeps
+the order of declaration inside a layer, `plan-crossings-hybrid` for
+contribution 1 and `topological-span` for contribution 2). The order is
+applied only when rip-up and reroute is on; with it off the jobs keep the
+order of their declaration and `--net-order` has no effect, because a
+search without repair cannot recover from a net that a changed order
+routes into a committed one. The phase then hands the static cells to the
 kernel (the obstacle map, the port reservations, the die keep-out) and
 precomputes each net's endpoint states and opened cells. Its two frozen
 records are `StaticHandoffCells` (`state.static_cells`) and `RunPlan`
@@ -259,7 +273,10 @@ results and the native crossing events. A grid route starts and ends on cell
 centres; endpoint correction splices its centerline onto the exact physical
 port (`verify/route_rust_endpoint_correction.py` for the crossing-aware
 splice, the Rust pass `src/engine/endpoint_correction.rs` for the checked
-grid-to-port correction and commit). `EndpointCorrectionCategory`
+grid-to-port correction). The flow calls the variant that tests a
+correction against the obstacle map and does not commit it
+(`apply_checked_endpoint_corrections`): the corrected centerline is written
+into the record, the map keeps the grid route. `EndpointCorrectionCategory`
 (`records/route_rust_types.py`) names which pass treats which net (fan-out
 stubs, crossing nets, plain nets).
 
@@ -272,21 +289,30 @@ passes while the set shrinks (SUMMARY `detours=`).
 ### 2.11 Phase 8: final repair and verification of the crossings
 
 `routing/verify_repair.py` checks the realized crossings of the records
-(`crossings/route_rust_crossing_verification.py`). Illegal ones go to two
-repair passes (final crossing repair, issue-group repair), which call the
-same negotiated loop; no paper cell reaches them. What stays illegal is
-handed to phase 9 and reported.
+(`crossings/route_rust_crossing_verification.py`). Illegal ones go to the
+final crossing repair, which closes a square around each, rips up the nets
+of the crossing and routes them again with the same negotiated loop, for up
+to twelve rounds; no paper cell reaches it. What stays illegal is handed to
+phase 9 and reported.
 
 ### 2.12 Phase 9: realization
 
-`routing/realize.py` turns every record into polygons
+Realization turns every record into polygons
 (`records/route_rust_realization.py` over the Rust realization in
-`src/geometry_realization.rs`: centerline to one closed waveguide polygon),
-places a PDK crossing component at every realized crossing
-(`crossings/route_rust_crossing_components.py`) and assembles the
+`src/geometry_realization.rs`: centerline to one closed waveguide polygon)
+and places a PDK crossing component at every realized crossing
+(`crossings/route_rust_crossing_components.py`).
+
+Where it runs depends on the caller. The flow always defers it
+(`routing/api.py::route_match_and_realize` sets
+`realization.defer_realization`): phase 9 of the session
+(`routing/realize.py`) then draws nothing and only assembles the
 `RustRouteDebugArtifacts` (route SVGs, failure diagnostics, crossing JSON
-and text reports under `build/`). `session.run` returns the routed layout
-and the debug artifacts.
+and text reports under `build/`), and the records are drawn after the
+path-length matching (2.13) by `api._realize`, so that a matched record is
+drawn once, with its meander. Phase 9 draws the records itself only when
+the session is called directly without the deferral. `session.run` returns
+the routed layout and the debug artifacts.
 
 ### 2.13 Path-length matching (PLM)
 
@@ -341,7 +367,8 @@ does not write the GDS unless
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
-With `--electrical-routing true` (on by default for `heater_s_mod`),
+With `--electrical-routing true` (off by default; the files of thirteen
+benchmarks, `heater_s_mod` and the twelve cascades, switch it on),
 `flow_electrical.py::run_electrical_routing_step` calls
 `electrical/route_electrical.py::route_electrical_heaters`, a literal
 sequence of twelve stages, each
@@ -364,7 +391,7 @@ returning a frozen product from `electrical/types.py`:
 
 A stage whose inputs are not ready is skipped (no heaters: return after
 stage 2; no successful bus: no pad planning; no pad plan: no escape or pad
-wires); stage 12 always runs. The electrical router shares the grid
+wires); stage 12 runs whenever there is a heater. The electrical router shares the grid
 vocabulary with the optical side but not its kernel; the optical stages do
 not import `photonic_router.electrical`. Its parameters are
 `ElectricalRoutingConfig` (seven `--electrical-*` flags reach it).
@@ -1120,48 +1147,74 @@ the defaults route the paper's numbers.
 
 ## 10. Invariants
 
-Each of these is true of the current code and checked as named.
+Each of these is true of the current code. The line *Checked by* names
+what would fail if it stopped being true; where nothing would, the line
+says so. `tests/test_architecture_invariants.py` holds the ones a search of
+the sources can decide and runs with the fast tests.
 
-1. **No algorithm reads the environment.** `grep -rn "env::var\|var_os"
-   crates/` is empty; on the Python side `PHOTONIC_ROUTER_*` strings are
-   parsed only in `env_overlay.py`, and only `config_loading.py` and the
-   `from_environment` constructors in `config.py` read `os.environ` for them.
+1. **No algorithm reads the environment.** No file under `crates/` calls
+   `env::var` or `var_os`; on the Python side `os.environ` is read only by
+   `config_loading.py`, by the `from_environment` constructors of
+   `config.py` and by `env_overlay.py`, which parses the `PHOTONIC_ROUTER_*`
+   values (`__init__.py` reads two variables of the platform, none of the
+   router). *Checked by* `tests/test_architecture_invariants.py`.
 2. **Python and Rust configuration mirror each other.** Every
    `RouterConfig` field exists on both sides with the same default; a field
    is added on both sides together and `docs/CONFIGURATION.md` is
-   regenerated (`tests/test_config_reference.py`).
+   regenerated. *Checked by* `tests/test_env_overlay.py`
+   (`test_router_config_default_to_rust_round_trips_defaults`) and
+   `tests/test_config_reference.py`.
 3. **A search reads the map, the engine writes it.** No module under
    `src/search/` commits to or rips up the obstacle map outside its tests;
    commitment is `src/engine/commit.rs`, rip-up the negotiation rules.
+   *Checked by* `tests/test_architecture_invariants.py`.
 4. **One batch entry point.** Every multi-net routing, the first routing,
    the detour pass and the two verify-repair passes alike, goes through
    `run_negotiated_batch`; `routing/dispatch.py::native_route_jobs` is the
-   one place that packs the kernel's jobs.
+   one place that packs the kernel's jobs. *Checked by*
+   `tests/test_architecture_invariants.py`: the bindings call
+   `run_negotiated_batch` in one place, three modules call the binding, and
+   each packs with `native_route_jobs`.
 5. **One search interface.** Every single-net search goes through
    `NetSearch::search`; the oracle engine refuses what it cannot do
-   (`unsupported_request`) rather than approximating it.
+   (`unsupported_request`) rather than approximating it. *Checked by* the
+   tests of `src/search/grid_dijkstra.rs` for the refusal; that no search
+   goes around the interface is read from the code, nothing checks it.
 6. **The obstacle map's flags agree with its counts.** `STATIC_BIT` iff a
    static reference exists, `DYNAMIC_BIT` iff a dynamic one does,
    `STATIC_RECT_BIT` iff a static rectangle covers the cell; a cell's owner
-   list mirrors `net_routes` exactly (module documentation of
-   `src/obstacle_map.rs` and its tests).
+   list mirrors `net_routes` exactly. *Checked by* the tests of
+   `src/obstacle_map.rs`.
 7. **The search never produces a crossing the commit rejects** when unified
    legality is on: the hook, the commit check and the post-commit validation
    call the same predicate with the router's one `crossing_legality_rule()`.
+   *Checked by* the unified tests of
+   `src/search/astar/crossing_rules/tests.rs` for the hook; that the three
+   places call the same predicate is read from the code, nothing checks it.
 8. **Bindings convert and delegate.** `crates/router-py` holds no routing
-   decision; `cargo tree -p router-core` contains no `pyo3`.
+   decision; `router-core` does not depend on `pyo3`. *Checked by*
+   `tests/test_architecture_invariants.py` for the dependency (the manifest
+   and the sources of `router-core`); that the bindings hold no decision is
+   read from the code.
 9. **Stages are pure of the outside.** No routing stage reads the command
    line or the environment; the optical stages do not import
-   `photonic_router.electrical`.
-10. **Pre-placed grids refuse what they cannot model.** A design with a net
-    outside the band model is rejected before any tile is placed.
+   `photonic_router.electrical`. *Checked by*
+   `tests/test_architecture_invariants.py`.
+10. **Pre-placed grids refuse what they cannot model.** For a design with a
+    net outside the band model no tile is placed; the standard router
+    routes it (section 2.17). *Checked by*
+    `tests/e2e/test_standard_router_fallback.py`.
 11. **Tracing does not change results.** `--debug-meanders` changes what
     is printed, not a plan, a SUMMARY token or the acceptance decision; the
-    kernel traces change output and time, not routes (the reproduction runs
-    use `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and match the archives;
-    `--verbose-routes` is part of the contribution 2 configuration).
+    kernel traces change output and time, not routes (`--verbose-routes` is
+    part of the contribution 2 configuration). *Checked by* the paper gate
+    for one trace: its runs set `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and
+    match the pinned numbers. No test compares a run with and without the
+    other traces.
 12. **Generated files cannot drift.** `docs/CONFIGURATION.md` and
-    `_rust.pyi` are compared with a fresh generation in the tests and in CI.
+    `_rust.pyi` are compared with a fresh generation. *Checked by*
+    `tests/test_config_reference.py`, `tests/test_rust_stub.py` and
+    `scripts/lint.sh`.
 
 
 ## 11. History and provenance

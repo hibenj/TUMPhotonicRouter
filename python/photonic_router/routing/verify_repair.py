@@ -1,20 +1,20 @@
-"""Phase 8: the final geometry repair and verification passes.
+"""Phase 8: the final crossing repair and the verification of the realized crossings.
 
-The two mid-pipeline repair passes (final crossing repair, issue-group repair)
-call the kernel's negotiated repair loop
+The repair calls the kernel's negotiated repair loop
 (`route_many_with_negotiated_repair_and_commit`, `NEGOTIATED_MAX_ROUNDS`
-rounds), the repository's only batch routing entry point. They called the
+rounds), the repository's only batch routing entry point. It called the
 legacy repair loop until Milestone 8 of
 `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-re-pointed them here (question D8, owner decision 2026-09-24); no paper cell
-has ever reached either pass, so the gate cannot see the difference."""
+re-pointed it here (question D8, owner decision 2026-09-24); no paper cell
+has ever reached the repair, so the gate cannot see the difference. A
+second pass, the issue-group repair, is named in older texts; it does not
+exist any more."""
 
 from __future__ import annotations
 
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from collections.abc import Iterable as IterableABC
 from typing import Any, TypeVar, cast
 
 from photonic_router.crossings.route_rust_crossing_plan import (
@@ -66,10 +66,12 @@ def _illegal_crossing_grid_cell(
     return _grid_cell_from_raw_point(state, item.get("point_um"))
 
 
-#: How the repair loop reads the reasons of the Rust predicate: each maps onto
-#: the repair reason whose tactic fits -- a short straight run is a bend inside the
-#: footprint, a blocked footprint is route geometry inside it, a missing
-#: event has no special tactic (both nets of the pair are rerouted).
+#: How the repair loop reads the reasons of the Rust predicate
+#: (`CrossingVerdict::reason`): each maps onto the repair reason whose tactic
+#: fits. `not_perpendicular` keeps its name; a reason that is not listed
+#: (`crossing_footprint_invalid`, written for a verdict without a reason) has
+#: no tactic of its own, like a missing event: both nets of the pair are
+#: rerouted.
 _UNIFIED_REASON_TO_REPAIR_REASON: Mapping[str, str] = {
     "margin_short_route_before": "insufficient_straight_margin",
     "margin_short_route_after": "insufficient_straight_margin",
@@ -91,27 +93,15 @@ def _repair_reason(item: Mapping[str, object]) -> str:
 
 
 def _illegal_crossing_keepout_radius(state: SessionState, item: Mapping[str, object]) -> int:
-    reason = _repair_reason(item)
-    if reason == "not_perpendicular":
-        return max(1, int(state.obstacles.resolved_crossing_half_size_cells) + 1)
-    if reason == "collinear_route_overlap":
-        return 1
-    blockers = item.get("crossing_footprint_blockers")
-    if (
-        isinstance(blockers, IterableABC)
-        and not isinstance(
-            blockers,
-            (str, bytes, bytearray),
-        )
-        and any(isinstance(blocker, Mapping) for blocker in blockers)
-    ):
-        return max(1, int(state.obstacles.resolved_crossing_half_size_cells) + 1)
-    if reason in {
+    """The half side of the square closed around an illegal crossing, in cells."""
+    footprint = max(1, int(state.obstacles.resolved_crossing_half_size_cells) + 1)
+    if _repair_reason(item) in {
+        "not_perpendicular",
         "crossing_footprint_contains_route_geometry",
         "crossing_footprint_overlap",
     }:
-        return max(1, int(state.obstacles.resolved_crossing_half_size_cells) + 1)
-    return max(1, min(4, int(state.obstacles.resolved_crossing_half_size_cells) + 1))
+        return footprint
+    return min(4, footprint)
 
 
 def _add_keepout_square(
@@ -129,60 +119,20 @@ def _add_keepout_square(
                 keepout_cells.add((x, y))
 
 
-def _add_segment_keepout_cells(
-    state: SessionState,
-    keepout_cells: set[tuple[int, int]],
-    *,
-    start_cell: tuple[int, int],
-    end_cell: tuple[int, int],
-    radius: int,
-) -> None:
-    dx = int(end_cell[0]) - int(start_cell[0])
-    dy = int(end_cell[1]) - int(start_cell[1])
-    steps = max(abs(dx), abs(dy), 1)
-    for step in range(steps + 1):
-        t = float(step) / float(steps)
-        cell = (
-            round(float(start_cell[0]) + float(dx) * t),
-            round(float(start_cell[1]) + float(dy) * t),
-        )
-        _add_keepout_square(state, keepout_cells, center=cell, radius=radius)
-
-
 def _final_crossing_repair_keepout_cells(
     state: SessionState,
     illegal_crossings: Iterable[Mapping[str, object]],
 ) -> set[tuple[int, int]]:
     keepout_cells: set[tuple[int, int]] = set()
     for item in illegal_crossings:
-        radius = _illegal_crossing_keepout_radius(state, item)
-        reason = str(item.get("reason", "") or "")
-        if reason == "collinear_route_overlap":
-            start_cell = _grid_cell_from_raw_point(state, item.get("overlap_start_um"))
-            end_cell = _grid_cell_from_raw_point(state, item.get("overlap_end_um"))
-            if start_cell is not None and end_cell is not None:
-                _add_segment_keepout_cells(
-                    state,
-                    keepout_cells,
-                    start_cell=start_cell,
-                    end_cell=end_cell,
-                    radius=radius,
-                )
-                continue
         center = _illegal_crossing_grid_cell(state, item)
         if center is not None:
-            _add_keepout_square(state, keepout_cells, center=center, radius=radius)
-        if reason == "crossing_footprint_overlap":
-            peer = item.get("overlapping_crossing")
-            if isinstance(peer, Mapping):
-                peer_center = _grid_cell_from_raw_point(state, peer.get("point_um"))
-                if peer_center is not None:
-                    _add_keepout_square(
-                        state,
-                        keepout_cells,
-                        center=peer_center,
-                        radius=radius,
-                    )
+            _add_keepout_square(
+                state,
+                keepout_cells,
+                center=center,
+                radius=_illegal_crossing_keepout_radius(state, item),
+            )
     return keepout_cells
 
 
@@ -204,40 +154,16 @@ def _job_net_ids(
     return found
 
 
-def _footprint_blocker_net_ids(state: SessionState, item: Mapping[str, object]) -> list[int]:
-    """The nets with a route job among the blockers of the crossing's footprint."""
-    blockers = item.get("crossing_footprint_blockers")
-    if not isinstance(blockers, IterableABC) or isinstance(blockers, (str, bytes, bytearray)):
-        return []
-    found: list[int] = []
-    for blocker in blockers:
-        if isinstance(blocker, Mapping):
-            found.extend(_job_net_ids(state, blocker, ("net_id",)))
-    return found
-
-
 def _add_repair_net_ids(state: SessionState, item: Mapping[str, object], net_ids: set[int]) -> None:
-    """Add the nets to rip up for one illegal crossing to `net_ids`, by its repair reason."""
+    """Add the nets to rip up for one illegal crossing to `net_ids`, by its repair reason.
+
+    A straight run that is too short is repaired by one net of the pair, the
+    one with the larger id; every other reason by both.
+    """
     pair_ids = _job_net_ids(state, item)
-    reason = _repair_reason(item)
-    if reason == "not_perpendicular":
-        net_ids.update(pair_ids)
-        net_ids.update(_footprint_blocker_net_ids(state, item))
-    elif reason in {"crossing_footprint_contains_bend", "insufficient_straight_margin"}:
+    if _repair_reason(item) == "insufficient_straight_margin":
         if pair_ids:
             net_ids.add(max(pair_ids))
-        net_ids.update(_footprint_blocker_net_ids(state, item))
-    elif reason == "crossing_footprint_overlap":
-        peer = item.get("overlapping_crossing")
-        net_ids.update(pair_ids)
-        if isinstance(peer, Mapping):
-            net_ids.update(_job_net_ids(state, peer))
-    elif reason == "crossing_footprint_contains_route_geometry":
-        # The blockers are ripped up; the pair only when the blockers add no net.
-        before = len(net_ids)
-        net_ids.update(_footprint_blocker_net_ids(state, item))
-        if len(net_ids) == before:
-            net_ids.update(pair_ids)
     else:
         net_ids.update(pair_ids)
 
@@ -345,16 +271,13 @@ def _not_perpendicular_repair_priority(
 ) -> list[int]:
     """The nets to re-route first for crossings that are not perpendicular.
 
-    Per crossing its second net, its first net and then the nets of its
-    footprint blockers, each once and only nets that have a route job.
+    Per crossing its second net and then its first, each once and only
+    nets that have a route job.
     """
 
     priority: list[int] = []
     for item in illegal_crossings:
-        for net_id in (
-            *_job_net_ids(state, item, ("net_id_b", "net_id_a")),
-            *_footprint_blocker_net_ids(state, item),
-        ):
+        for net_id in _job_net_ids(state, item, ("net_id_b", "net_id_a")):
             if net_id not in priority:
                 priority.append(net_id)
     return priority
@@ -436,9 +359,7 @@ def _repair_final_illegal_crossings(
         attempts = []
         state.crossing_plan_info.final_crossing_repair_attempts = attempts
     priority_order = (
-        "collinear_route_overlap",
         "crossing_footprint_contains_route_geometry",
-        "crossing_footprint_contains_bend",
         "insufficient_straight_margin",
         "not_perpendicular",
         "crossing_footprint_overlap",
@@ -458,7 +379,6 @@ def _repair_final_illegal_crossings(
     ]
     total_selected_issue_count = len(selected_illegal_crossings)
     if selected_reason in {
-        "crossing_footprint_contains_bend",
         "insufficient_straight_margin",
         "not_perpendicular",
     }:

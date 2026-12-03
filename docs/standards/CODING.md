@@ -207,7 +207,9 @@ like the violation counts: a commit that adds one says why in its message.
    return type (ruff `ANN001`, `ANN201`, `ANN202`). *Tool, in force.* `mypy`
    passes on the package (`python -m mypy`). *Tool, in force.*
 3. A record that crosses a module boundary is a dataclass, not a
-   `dict[str, object]`. A dictionary is for a mapping whose keys are data.
+   `dict[str, object]`, and not the same written as a `Mapping`: the
+   read-only spelling of an untyped dictionary is not a record. A dictionary
+   is for a mapping whose keys are data.
    *Review, proposed.*
 4. A function has at most 7 parameters (ruff `PLR0913`; not in `tests/`,
    the scripts and the benchmark modules); parameters that
@@ -331,7 +333,7 @@ table when their counts reached zero and the lint sets took them over.
 | 3.8 | named fallbacks no pinned benchmark and no test takes (`fallbacks_never_taken`) | see the pin (2026-11-23) | see the pin |
 | 3.4 | imports from a lower layer into a higher one (`upward_imports`) | 3 | 0 |
 | 3.5 | underscore names imported from another module (`private_imports`) | 247 | 27 |
-| 4.3 | `dict[str, object]` / `dict[str, Any]` annotations (`untyped_dict_annotations`) | 222 | 216 |
+| 4.3 | `dict[str, object]` / `dict[str, Any]` annotations, since 2026-12-02 also those written as a Mapping or a MutableMapping (`untyped_dict_annotations`) | 222 (dictionaries only) | 216 (dictionaries only); see the pin |
 | 4.12 | functions and classes only tests name (`names_only_tests_use`) | 16 (2026-11-23) | 16 |
 | 4.5 | functions over complexity 10 (`ruff_C901`) | 70 | 68 |
 | 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2 |

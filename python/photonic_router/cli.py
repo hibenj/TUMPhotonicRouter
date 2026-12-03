@@ -646,14 +646,17 @@ def _add_search_engine_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Net routing order within the topological layers: 'topological' = "
-            "declaration order (default for the baseline and contribution 1); "
+            "declaration order (default for the baseline); "
             "'span' = shortest grid span first across the depth layers (nearest "
             "ports first; the detour-aware routing plan, 2026-10-06); "
             "'topological-span' = shortest grid span first (LiDAR-like; default "
             "for --preplaced-crossing-grids, whose planar stubs need it); "
             "'plan-crossings-desc' / 'plan-crossings-asc' = most / fewest "
             "planned crossings first (contribution 1 S3, needs --crossing-mode "
-            "lidar-guided)."
+            "lidar-guided); 'plan-crossings-hybrid' = most planned crossings "
+            "first inside small layers (default for contribution 1). Applied "
+            "only with --ripup-reroute true (the default); without repair the "
+            "nets keep the order of their declaration."
         ),
     )
     parser.add_argument(

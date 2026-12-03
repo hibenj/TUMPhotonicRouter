@@ -336,7 +336,7 @@ class EndpointCorrectionCategory(enum.Enum):
     ``_apply_checked_endpoint_corrections_for_net_ids``,
     ``_apply_checked_fanout_stub_endpoint_corrections_for_net_ids``, and
     ``_apply_crossing_aware_endpoint_corrections_for_net_ids`` in
-    ``python/photonic_router/routing/route_rust.py``. See
+    ``python/photonic_router/routing/finalize.py``. See
     ``.agent/execplans/2026-08-19-restructure-port-endpoint-correction.md``
     for the full classification table this enum names.
     """

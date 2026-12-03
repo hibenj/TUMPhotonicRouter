@@ -88,6 +88,7 @@ class KernelDiagnostics:
     search_failure_map: tuple[int, ...] | None = None
     chain_diag: bool = False
     hot_loop_timing: bool = False
+    window_reachability_diag: bool = False
     move_diag: bool = False
     move_diag_cell: tuple[int, int] | None = None
     pop_diag_below_y: int | None = None
@@ -313,6 +314,7 @@ class RouterConfig:
             ),
             diag_chain_diag=d.chain_diag,
             diag_hot_loop_timing=d.hot_loop_timing,
+            diag_window_reachability_diag=d.window_reachability_diag,
             diag_move_diag=d.move_diag,
             diag_move_diag_cell=d.move_diag_cell,
             diag_pop_diag_below_y=d.pop_diag_below_y,

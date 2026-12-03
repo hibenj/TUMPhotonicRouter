@@ -148,3 +148,51 @@ def test_a_link_inside_one_instance_and_overlapping_boxes_are_noted() -> None:
         "reading.instances_overlap": 2,
         "reading.link_within_instance": 1,
     }
+
+
+def test_the_layout_holds_exactly_the_instances_of_the_schematic() -> None:
+    schematic, layout = _design([], [], {})
+    schematic.netlist.instances["only_declared"] = object()
+    layout.insts.pop()  # `b` is declared and not placed
+    (finding,) = check_layout(schematic, layout)
+    assert (finding.check, finding.severity, finding.detail) == (
+        "reading.layout_instances_differ",
+        ERROR,
+        "b, only_declared",
+    )
+
+
+def test_the_two_ports_of_a_link_are_on_one_layer_and_not_at_one_point() -> None:
+    layer = SimpleNamespace(layer=1, datatype=0)
+    other = SimpleNamespace(layer=2, datatype=0)
+    design = _design(
+        [_port("o", 10.0, 5.0, 0.0, layer_info=layer)],
+        [_port("i", 20.0, 5.0, 180.0, layer_info=other)],
+        {"a,o": "b,i"},
+    )
+    (finding,) = check_layout(*design)
+    assert (finding.check, finding.severity, finding.detail) == (
+        "reading.link_layer_mismatch",
+        ERROR,
+        "(1, 0) / (2, 0)",
+    )
+
+    # Both ports at the point (10, 5): `b` is moved so that its left wall is there.
+    schematic, layout = _design(
+        [_port("o", 10.0, 5.0, 0.0)], [_port("i", 10.0, 5.0, 180.0)], {"a,o": "b,i"}
+    )
+    box = SimpleNamespace(left=10.0, bottom=0.0, right=20.0, top=10.0)
+    layout.insts[1].dbbox = lambda: box
+    assert count_by_check(check_layout(schematic, layout)) == {"reading.link_ends_coincide": 1}
+
+
+def test_an_instance_placed_at_another_angle_than_a_right_one_is_noted(schematic) -> None:
+    name = next(iter(schematic.placements))
+    schematic.placements[name].rotation = 45
+    (finding,) = check_schematic(schematic)
+    assert (finding.check, finding.severity, finding.subject, finding.detail) == (
+        "reading.rotation_not_right_angle",
+        NOTE,
+        str(name),
+        "45 deg",
+    )

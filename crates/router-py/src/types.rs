@@ -669,6 +669,8 @@ pub struct PyRouterConfig {
     #[pyo3(get)]
     pub diag_hot_loop_timing: bool,
     #[pyo3(get)]
+    pub diag_window_reachability_diag: bool,
+    #[pyo3(get)]
     pub diag_move_diag: bool,
     #[pyo3(get)]
     pub diag_move_diag_cell: Option<(i32, i32)>,
@@ -737,6 +739,7 @@ impl PyRouterConfig {
         diag_search_failure_map=None,
         diag_chain_diag=false,
         diag_hot_loop_timing=false,
+        diag_window_reachability_diag=false,
         diag_move_diag=false,
         diag_move_diag_cell=None,
         diag_pop_diag_below_y=None,
@@ -785,6 +788,7 @@ impl PyRouterConfig {
         diag_search_failure_map: Option<Vec<i32>>,
         diag_chain_diag: bool,
         diag_hot_loop_timing: bool,
+        diag_window_reachability_diag: bool,
         diag_move_diag: bool,
         diag_move_diag_cell: Option<(i32, i32)>,
         diag_pop_diag_below_y: Option<i32>,
@@ -834,6 +838,7 @@ impl PyRouterConfig {
             diag_search_failure_map,
             diag_chain_diag,
             diag_hot_loop_timing,
+            diag_window_reachability_diag,
             diag_move_diag,
             diag_move_diag_cell,
             diag_pop_diag_below_y,
@@ -897,6 +902,7 @@ impl From<&PyRouterConfig> for RouterConfig {
                 search_failure_map: cfg.diag_search_failure_map.clone(),
                 chain_diag: cfg.diag_chain_diag,
                 hot_loop_timing: cfg.diag_hot_loop_timing,
+                window_reachability_diag: cfg.diag_window_reachability_diag,
                 move_diag: cfg.diag_move_diag,
                 move_diag_cell: cfg.diag_move_diag_cell,
                 pop_diag_below_y: cfg.diag_pop_diag_below_y,
