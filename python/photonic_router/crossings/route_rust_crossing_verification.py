@@ -53,21 +53,6 @@ def _planned_flag(
     return frozenset((net_id_a, net_id_b)) in planned_pairs
 
 
-#: The verdict reasons of the Rust predicate `crossing_geometry::crossing_legality`
-#: (do-over phase 4 slice B), as `PyPhotonicRouter.crossing_verdicts()` reports them.
-RUST_CROSSING_VERDICT_REASONS: frozenset[str] = frozenset(
-    {
-        "legal",
-        "not_perpendicular",
-        "margin_short_route_before",
-        "margin_short_route_after",
-        "margin_short_partner",
-        "footprint_blocked",
-        "missing_event",
-    }
-)
-
-
 def _rust_verdicts_by_pair(
     native_crossing_verdicts: Iterable[object] | None,
 ) -> dict[frozenset[int], list[dict[str, object]]]:
@@ -329,7 +314,6 @@ def _event_record(
         "crossing_footprint_half_um": round(float(footprint_half_um), 6),
         "crossing_footprint_um": round(2.0 * float(footprint_half_um), 6),
         "crossing_footprint_polygon_um": [rounded_point(point) for point in footprint_polygon],
-        "crossing_footprint_blockers": [],
         "expected_pair": True,
         "planned": _planned_flag(planned_pairs, event.net_id_a, event.net_id_b),
         "perpendicular": True,
@@ -559,7 +543,6 @@ def _native_record_from_rust_verdict(
         "crossing_footprint_half_um": round(float(footprint_half_um), 6),
         "crossing_footprint_um": round(2.0 * float(footprint_half_um), 6),
         "crossing_footprint_polygon_um": [rounded_point(point) for point in footprint_polygon],
-        "crossing_footprint_blockers": [],
         "expected_pair": True,
         "planned": _planned_flag(planned_pairs, net_id_a, net_id_b),
         "source": "native_crossing_verdicts",
