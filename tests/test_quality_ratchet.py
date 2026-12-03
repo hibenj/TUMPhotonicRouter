@@ -199,3 +199,64 @@ def test_an_untyped_dictionary_is_counted_in_each_of_its_spellings(tmp_path: Pat
     )
 
     assert ratchet.untyped_dict_annotations([source]) == 5
+
+
+def test_a_fallback_no_pin_and_no_test_names_is_counted(tmp_path: Path) -> None:
+    """A planted violation of rule 3.8: three fallbacks, one taken by the pin, one by a test."""
+    ratchet = _load_ratchet()
+    registry = tmp_path / "fallbacks.py"
+    registry.write_text(
+        'FALLBACKS: dict[str, str] = {"a.pinned": "x", "a.tested": "y", "a.never": "z"}\n',
+        encoding="utf-8",
+    )
+    pin = tmp_path / "logic_findings.json"
+    pin.write_text('{"bench": {"baseline": {"fallback.a.pinned": 2}}}', encoding="utf-8")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_x.py").write_text('assert taken() == {"a.tested": 1}\n', encoding="utf-8")
+
+    assert ratchet.fallbacks_never_taken(registry, pin, tests) == 1
+    (tests / "test_x.py").write_text("", encoding="utf-8")
+    assert ratchet.fallbacks_never_taken(registry, pin, tests) == 2
+
+
+def test_the_fields_of_the_named_class_are_counted(tmp_path: Path) -> None:
+    """A planted violation of rule 3.2: a field more in the class raises the count."""
+    ratchet = _load_ratchet()
+    source = tmp_path / "state.py"
+    source.write_text(
+        "class Other:\n    x: int\n\n"
+        "class SessionState:\n    a: int\n    b: str = ''\n    c = 3\n\n    def f(self) -> None: ...\n",
+        encoding="utf-8",
+    )
+
+    assert ratchet.class_field_count(source, "SessionState") == 2
+    source.write_text(source.read_text(encoding="utf-8").replace("    c = 3", "    c: int = 3"))
+    assert ratchet.class_field_count(source, "SessionState") == 3
+
+
+def test_a_workspace_allow_that_the_standard_calls_debt_is_counted(tmp_path: Path) -> None:
+    """A planted violation of rule 5.2: only the named allows count, and only when allowed."""
+    ratchet = _load_ratchet()
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text(
+        '[workspace.lints.clippy]\ntoo_many_arguments = "allow"\ntype_complexity = "warn"\n'
+        'unwrap_used = "allow"\n# type_complexity = "allow"\n',
+        encoding="utf-8",
+    )
+
+    assert ratchet.workspace_debt_allows(manifest) == 1
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace('"warn"', '"allow"'))
+    assert ratchet.workspace_debt_allows(manifest) == 2
+
+
+def test_a_function_over_the_complexity_limit_is_counted(tmp_path: Path) -> None:
+    """A planted violation of rule 4.5: ruff counts the function with eleven branches."""
+    ratchet = _load_ratchet()
+    package = tmp_path / "package"
+    package.mkdir()
+    branches = "".join(f"    if x == {n}:\n        return {n}\n" for n in range(11))
+    (package / "simple.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+    (package / "branchy.py").write_text(f"def g(x):\n{branches}    return -1\n", encoding="utf-8")
+
+    assert ratchet.ruff_counts(package) == {"ruff_C901": 1}
