@@ -1,7 +1,6 @@
 # Design notes
 
-Status: **draft, not adopted.** The repository owner adopts it or changes
-it.
+Status: **adopted by the repository owner on 2026-12-03.**
 
 A design note is written before a change that alters how a stage works or
 how stages are connected, and is agreed before the first slice is cut. It

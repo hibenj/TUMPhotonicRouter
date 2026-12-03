@@ -1,8 +1,7 @@
 # Logic review
 
-Status: **draft, not adopted.** The first review is run under it as a
-trial; the repository owner adopts it or changes it with what that review
-shows.
+Status: **adopted by the repository owner on 2026-12-03**, after the first
+review run under it ([`../reviews/2026-12-02.md`](../reviews/2026-12-02.md)).
 
 A logic review asks whether the repository makes sense from the top down:
 the pipeline, the rules it is written by, the harnesses that check it and

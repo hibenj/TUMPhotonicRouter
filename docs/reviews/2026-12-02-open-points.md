@@ -33,14 +33,25 @@ stage works gets a design note first
 
 **Checks that can pass when they should not** (summary point 2)
 
-- [ ] The gates name their cells and stop when the runner fails (`D1-01`).
-- [ ] The twelve invariants as tests; the environment variable of the
+- [x] The gates name their cells and stop when the runner fails (`D1-01`).
+      Pull request 22.
+- [x] The twelve invariants as tests; the environment variable of the
       search moves into the configuration (`C2-01`, `B2-09`).
+      Pull request 23: each invariant names what checks it; five are
+      decided by a search of the sources
+      (`tests/test_architecture_invariants.py`), the others by tests of
+      their own.
 - [ ] Test counts compared with "equal"; the logic pin shows its
       difference on `--update`; a changed pin needs its reason (`D4-01`,
       `D4-02`).
+      Pull request 22 did the first two. Open: nothing checks that the
+      commit that moves a pin gives its reason.
 - [ ] The measures of the ratchet that can be lowered without improving
       the code, first the untyped dictionaries (`C2-02`, `C2-05`).
+      Pull request 24 counts `Mapping` annotations too (`C2-02`); pull
+      request 29 plants a violation for four more measures. Open of
+      `C2-05`: `rust_missing_docs` and `rust_too_many_lines` have no
+      planted violation.
 
 **Where reasons live** (summary point 3; touches decision 21)
 
@@ -79,7 +90,8 @@ stage works gets a design note first
       benchmarks do not change with the value. Both can be true; which
       one describes the setting has to be measured before it is removed
       or kept, and removing a flag is the owner's decision.
-- [ ] The unreachable branches of the final repair (`B4-10`).
+- [x] The unreachable branches of the final repair (`B4-10`).
+      Pull request 25.
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
       `B6-03`, the fields without a reader (`B5-01` to `B5-03`, `B4-03`).
 
@@ -114,6 +126,9 @@ stage works gets a design note first
 - [ ] The fifteen places where `ARCHITECTURE.md` differs from the code
       (`B2-01` to `B2-15`), each with the pull request that touches its
       stage.
+      Corrected in pull requests 23, 27 and 30: all but `B2-02`, `B2-10`
+      (not yet read against the code) and `B2-14` (a move of code, not a
+      correction of the text).
 
 ## 2. After the code: the documentation
 
