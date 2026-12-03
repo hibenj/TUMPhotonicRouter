@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from photonic_router.logic_checks import ERROR, count_by_check
+from photonic_router.logic_checks import ERROR, NOTE, count_by_check
 from photonic_router.logic_checks.obstacle_map import check_obstacle_map
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_rust_obstacle_config import (
@@ -135,6 +135,32 @@ def test_the_boxes_nest_grid_die_design(design) -> None:
     }
     far = replace(obstacle_map, routable_bbox=(left - 100.0, bottom, right, top))
     assert "obstacle_map.routable_box_outside_die" in _errors(schematic, far, config)
+
+
+def test_the_die_holds_the_extracted_design(design) -> None:
+    schematic, obstacle_map, config = design
+    left, bottom, right, top = obstacle_map.benchmark.bbox
+    wider = replace(obstacle_map.benchmark, bbox=(left - 1000.0, bottom, right, top))
+    assert _errors(schematic, replace(obstacle_map, benchmark=wider), config) == {
+        "obstacle_map.die_misses_design": 1
+    }
+
+
+def test_cells_outside_the_routable_box_that_the_band_leaves_free_are_noted(design) -> None:
+    schematic, obstacle_map, config = design
+    assert len(obstacle_map.chip_boundary_rects) > 0
+    no_band = replace(obstacle_map, chip_boundary_rects=())
+    findings = check_obstacle_map(schematic, no_band, config)
+    (free,) = [f for f in findings if f.check == "obstacle_map.routable_cell_outside_routable_box"]
+    covered = {
+        (x, y)
+        for x_min, y_min, x_max, y_max in obstacle_map.chip_boundary_rects
+        for x in range(x_min, x_max + 1)
+        for y in range(y_min, y_max + 1)
+    }
+    assert free.severity == NOTE
+    # Without the band every cell it covered is free, and the ones it left free before too.
+    assert int(free.detail.split()[0]) >= len(covered)
 
 
 def test_the_build_stats_count_what_the_map_holds(design) -> None:
