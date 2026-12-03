@@ -127,7 +127,7 @@ class RawStaticGeometry:
     raw_static_cells: set[tuple[int, int]]
     #: the same geometry as rectangles, for port openings
     raw_static_rects_for_openings: list[tuple[int, int, int, int]]
-    #: raw plus heater-layer rectangles, for heater openings
+    #: the raw rectangles plus the rectangles widened by the clearance, for heater openings
     heater_opening_rects_for_openings: list[tuple[int, int, int, int]]
 
 
@@ -195,7 +195,7 @@ class KernelSetup:
 
     @cached_property
     def heater_opening_rect_ranges_by_y(self) -> dict[int, list[tuple[int, int]]]:
-        """The raw and heater-layer rectangles as merged x ranges per row."""
+        """The raw rectangles and those widened by the clearance, as merged x ranges per row."""
         return _rect_ranges_by_y(
             self.static.heater_opening_rects_for_openings,
             self.frame.grid_width,
