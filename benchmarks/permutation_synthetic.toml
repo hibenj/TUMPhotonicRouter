@@ -1,7 +1,7 @@
 # Default flags and configuration overlay of permutation_synthetic (the former STABLE_ROUTING_* block); CLI flags override, the process environment wins for [config].
 #
 # The multiportmmi stable block: static stubs for dense port groups and the
-# discover crossing search for the baseline control; grid mode drops the
+# discover crossing search for the control run; grid mode drops the
 # crossing flags itself.
 
 [flags]

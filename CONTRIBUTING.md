@@ -74,8 +74,8 @@ baseline; a benchmark you add needs an entry (`--all --update --jobs 6`).
 checks only up to the hand-off.
 What the router has to route without an error is `REQUIRED_CELLS` there:
 the paper's 27 cells (`--paper`) and the 13 path-length-matching benchmarks
-with the standard router (`--plm`); the two crossing contributions are made
-for the Benes and ADEPT designs.
+with the standard router (`--plm`); `guided` and `tiles` are made for the
+Benes and ADEPT designs.
 `python -m photonic_router <benchmark> --verify-stages` runs the same checks
 inside a normal run and ends it at the first stage that hands on an error.
 

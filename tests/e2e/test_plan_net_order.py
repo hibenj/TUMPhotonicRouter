@@ -1,7 +1,7 @@
 """The net order of the guided router (`plan-crossings-hybrid`) and the plan it reads.
 
 A plan without a crossing is a plan: the design routes, in declaration
-order. Only a run without a plan (the baseline) is refused.
+order. Only a run without a plan (`discover`) is refused.
 """
 
 from __future__ import annotations
@@ -11,11 +11,11 @@ from photonic_router import cli
 
 
 @pytest.mark.e2e
-def test_contribution_1_routes_a_design_whose_plan_has_no_crossing() -> None:
+def test_guided_routes_a_design_whose_plan_has_no_crossing() -> None:
     assert cli.main(["heater_lanes_ripup", "--configuration", "guided"]) is not None
 
 
 @pytest.mark.e2e
-def test_the_baseline_refuses_the_plan_order_and_says_why_there_is_no_plan() -> None:
+def test_discover_refuses_the_plan_order_and_says_why_there_is_no_plan() -> None:
     with pytest.raises(ValueError, match="no plan: discover_mode_ignores_topology_plan"):
         cli.main(["heater_lanes_ripup", "--net-order", "plan-crossings-hybrid"])

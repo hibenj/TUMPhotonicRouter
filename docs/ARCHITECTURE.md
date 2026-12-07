@@ -64,7 +64,7 @@ calls (`photonic_router.flow.route_schematic`,
 ```text
 benchmark module ──build_schematic()──> Schematic
   └─ layout_from_schematic ─────────────> unrouted Component
-       ├─ [contributions 1, 2] placement analysis -> PlacementAnalysis
+       ├─ [guided, tiles] placement analysis -> PlacementAnalysis
        ├─ [tiles] its crossing demand -> pre-placed crossing tiles
        └─ routing session (routing/session.py::run, nine phases)
             1 static obstacle map (Python extraction, Rust rasterization)
@@ -136,8 +136,8 @@ design with nets outside that model (same wall, non-adjacent walls, a
 vertical port, a port pointing off the chip). The flow does not hand such a
 design to the stage: it routes it with the standard router, as
 `--configuration discover` does, and logs one warning
-(`flow._standard_router_fallback`; owner, 2026-11-22: the crossing
-contributions are meant for the Benes and ADEPT designs, the
+(`flow._standard_router_fallback`; owner, 2026-11-22: `guided` and
+`tiles` are meant for the Benes and ADEPT designs, the
 path-length-matching benchmarks belong to the standard router).
 `stage_schedule()` lists the bands with crossing events, left
 to right. For each of them `crossings/crossing_structures.py`

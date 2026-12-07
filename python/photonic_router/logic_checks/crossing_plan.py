@@ -41,9 +41,9 @@ Notes of the demand:
 
 Errors of the session's plan:
 
-- `crossing_plan.baseline_reads_plan`: the mode is `discover` and the
-  plan info holds events, expected counts, a plan text or guidance; the
-  baseline must not be informed by a plan
+- `crossing_plan.discover_reads_plan`: the mode is `discover` and the
+  plan info holds events, expected counts, a plan text or guidance;
+  `discover` must not be informed by a plan
 - `crossing_plan.event_without_job`: a planned event names a net that has
   no route job
 - `crossing_plan.guidance_not_the_plan`: in `guided` mode without a
@@ -146,7 +146,7 @@ def _baseline_findings(info: Any) -> list[Finding]:
         )
         if value
     ]
-    return [Finding("crossing_plan.baseline_reads_plan", ERROR, name) for name in held]
+    return [Finding("crossing_plan.discover_reads_plan", ERROR, name) for name in held]
 
 
 def _guidance_findings(

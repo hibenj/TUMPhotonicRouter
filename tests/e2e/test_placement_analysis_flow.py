@@ -11,7 +11,7 @@ from photonic_router.crossings import crossing_demand, route_rust_crossing_plan
     ("configuration", "analyses"),
     [
         # the search discovers its crossings, no plan exists
-        ("baseline", 0),
+        ("discover", 0),
         # the guided session reads the flow's analysis
         ("guided", 1),
         # the tiles are placed from it; the derived design routes

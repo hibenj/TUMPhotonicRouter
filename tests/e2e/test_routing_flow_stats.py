@@ -1952,7 +1952,7 @@ def test_flow_net_order_default_follows_the_configuration(
     monkeypatch, preplaced_crossing_grids, crossings, explicit, expected
 ):
     """The tile router routes planar stubs, so its default is span order;
-    the guided router defaults to the hybrid order; the baseline keeps
+    the guided router defaults to the hybrid order; `discover` keeps
     declaration order; an explicit order always wins."""
     crossing_mode, enable_crossings = crossings
     from photonic_router import flow as routing_flow
@@ -1982,7 +1982,7 @@ def test_flow_net_order_default_follows_the_configuration(
 
 def test_stable_flags_drop_crossing_discovery_under_preplaced_grids():
     """`--preplaced-crossing-grids true` alone must be a complete
-    contribution-2 configuration on a benchmark whose stable block routes
+    `tiles` configuration on a benchmark whose stable block routes
     the discovering router: the crossing-discovery flags are dropped, the
     rest of the block stays."""
     from photonic_router.cli import stable_flags_for_configuration

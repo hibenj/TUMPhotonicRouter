@@ -186,8 +186,8 @@ like the violation counts: a commit that adds one says why in its message.
    `crates/router-core/src/config.rs`). *Tool for the generated reference
    (`scripts/generate_config_reference.py --check`), review for the rest;
    in force.*
-7. **The three paper configurations do not leak into each other.** The
-   baseline never receives a crossing plan. *Test, in force
+7. **The three variants do not leak into each other.** `discover` never
+   receives a crossing plan. *Test, in force
    (`tests/test_placement_analysis.py`).*
 8. **A fallback has a name and is counted.** A second way the router
    takes when the first did not work is named in

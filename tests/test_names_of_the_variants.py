@@ -4,6 +4,11 @@ Design note 0002: the variants are `discover`, `guided` and `tiles`. The
 terms of the paper ("contribution 1", "contribution 2") and the older crossing
 modes (`lidar-pure`, `lidar-guided`) occur only where they are an alias, a
 citation of the paper or a record of an earlier day.
+
+"The baseline" as the name of the first variant cannot be searched for: the
+word also names the pinned path-length numbers, the test counts and the
+centerline a correction starts from. It was replaced by hand; the pattern
+below finds it only as a value of `--configuration`.
 """
 
 from __future__ import annotations
@@ -19,7 +24,11 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import logic_check  # noqa: E402
 
-OLDER_NAMES = re.compile(r"lidar-pure|lidar-guided|contribution ?[12]", re.IGNORECASE)
+OLDER_NAMES = re.compile(
+    r"lidar-pure|lidar-guided|contributions?[ _-]?[12]|crossing contributions"
+    r"|two contributions|configuration[ \"',]+baseline|paper configurations",
+    re.IGNORECASE,
+)
 
 #: A path that may hold an older name, with the reason. A directory ends with "/".
 MAY_HOLD_AN_OLDER_NAME = {

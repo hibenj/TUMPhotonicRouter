@@ -36,7 +36,7 @@ def _run_compare(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
 
 
 def _compare(tmp_path: Path, *options: str, **changed: object) -> subprocess.CompletedProcess[str]:
-    """The three cells of one benchmark with the pinned numbers; `changed` alters the baseline cell."""
+    """The three cells of one benchmark with the pinned numbers; `changed` alters the `discover` cell."""
     cells = json.loads(PINS.read_text(encoding="utf-8"))["cells"][BENCHMARK]
     for configuration in CONFIGURATIONS:
         expected = cells[configuration]

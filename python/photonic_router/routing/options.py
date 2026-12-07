@@ -51,8 +51,8 @@ class SearchOptions:
     routing_window_scale: float | None = None
     #: net order within the topological layers (`records/route_order.py`)
     net_order: str = "topological"
-    #: instance depths of the original netlist for the net order; contribution
-    #: 2 passes them because the tile stubs of its derived netlist would
+    #: instance depths of the original netlist for the net order; `tiles`
+    #: passes them because the tile stubs of its derived netlist would
     #: scramble the layers
     net_order_depth_by_node: dict[str, int] | None = None
     #: > 0 runs the detour pass after routing with this factor
@@ -72,8 +72,8 @@ class CrossingOptions:
     #: the tile router's router fallback: the nets the guided search may plan
     #: crossings between; None means every net
     crossing_guidance_net_names: frozenset[str] | None = None
-    #: the flow's analysis of the design for the guided search; None for the
-    #: baseline, and for a guided session that analyses the design itself
+    #: the flow's analysis of the design for the guided search; None for
+    #: `discover`, and for a guided session that analyses the design itself
     placement_analysis: PlacementAnalysis | None = None
 
 

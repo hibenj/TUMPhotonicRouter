@@ -210,7 +210,7 @@ def test_a_fallback_no_pin_and_no_test_names_is_counted(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     pin = tmp_path / "logic_findings.json"
-    pin.write_text('{"bench": {"baseline": {"fallback.a.pinned": 2}}}', encoding="utf-8")
+    pin.write_text('{"bench": {"discover": {"fallback.a.pinned": 2}}}', encoding="utf-8")
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "test_x.py").write_text('assert taken() == {"a.tested": 1}\n', encoding="utf-8")

@@ -87,7 +87,7 @@ def test_a_session_entered_without_an_analysis_analyses_its_own_design(design) -
     assert info["event_count"] == 16
 
 
-def test_the_baseline_never_reads_an_analysis(design, monkeypatch) -> None:
+def test_discover_never_reads_an_analysis(design, monkeypatch) -> None:
     def refuse(*_args: object) -> None:
         raise AssertionError("discover must not be informed by a plan")
 

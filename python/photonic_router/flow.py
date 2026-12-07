@@ -268,9 +268,9 @@ def _standard_router_fallback(analysis: PlacementAnalysis) -> bool:
     confined to the band between two adjacent component columns. A design
     with nets outside that model (the path-length-matching benchmarks, a
     Clements mesh) is routed with the standard router, as
-    `--configuration baseline` routes it, and the run says so in a warning
-    (owner, 2026-11-22: the crossing contributions are meant for the Benes
-    and ADEPT designs). The analysis is read for this question only; the
+    `--configuration discover` routes it, and the run says so in a warning
+    (owner, 2026-11-22: `guided` and `tiles` are meant for the Benes and
+    ADEPT designs). The analysis is read for this question only; the
     standard router gets no plan.
     """
     demand = analysis.crossing_demand
@@ -482,7 +482,7 @@ class _CrossingSetup:
     report_metadata: Mapping[str, object] | None
     #: the nets the guided search is restricted to in a mixed run
     guidance_net_names: frozenset[str] | None
-    #: the crossing plan for the guided search; the baseline gets none
+    #: the crossing plan for the guided search; `discover` gets none
     placement_analysis: PlacementAnalysis | None
 
 
@@ -497,8 +497,8 @@ def _crossing_setup(
 ) -> _CrossingSetup:
     """Settle the crossing configuration of a run and build the design it routes.
 
-    The three configurations of the paper are alternatives: the baseline
-    (no plan), the guided search (a plan from the placement analysis) and
+    The three variants are alternatives: `discover` (no plan), the guided
+    search (a plan from the placement analysis) and
     pre-placed crossing grids, which replace the design by one with
     crossing tiles and hand the layers no structure fits back to the
     guided search. A design that is not band-layered is routed by the
@@ -608,7 +608,7 @@ def _crossing_setup(
         )
     # The guided search (the guided router, and the tile router's router fallback
     # on its derived design) is the only reader of the analysis below this
-    # point; the baseline must not see a plan and gets none.
+    # point; `discover` must not see a plan and gets none.
     placement_analysis: PlacementAnalysis | None = None
     if enable_crossings and is_guided_mode(crossing_mode):
         placement_analysis, _seconds = _placement_analysis_stage(

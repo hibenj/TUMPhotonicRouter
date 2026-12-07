@@ -204,11 +204,11 @@ def test_the_guided_plan_info_is_the_demand(guided) -> None:
 
 
 @pytest.mark.e2e
-def test_the_baseline_holds_nothing_of_a_plan(guided) -> None:
+def test_discover_holds_nothing_of_a_plan(guided) -> None:
     _settings, state, demand = guided
-    baseline = SimpleNamespace(crossing_mode="discover", crossing_guidance_net_names=None)
-    # a guided plan info under the baseline's mode: everything it holds is named
-    assert _info_counts(baseline, state, demand) == {"crossing_plan.baseline_reads_plan": 6}
+    discover = SimpleNamespace(crossing_mode="discover", crossing_guidance_net_names=None)
+    # a guided plan info under the mode of discover: everything it holds is named
+    assert _info_counts(discover, state, demand) == {"crossing_plan.discover_reads_plan": 6}
     empty = _with_info(
         state,
         event_count=0,
@@ -218,7 +218,7 @@ def test_the_baseline_holds_nothing_of_a_plan(guided) -> None:
         plan_text=None,
         guidance=None,
     )
-    assert _info_counts(baseline, empty, demand) == {}
+    assert _info_counts(discover, empty, demand) == {}
 
 
 @pytest.mark.e2e

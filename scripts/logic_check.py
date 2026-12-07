@@ -89,7 +89,7 @@ PLM_BENCHMARKS: tuple[str, ...] = (
 )
 
 #: the path-length-matching benchmarks with the configuration they are made
-#: for: the standard router (owner, 2026-11-22: the two crossing contributions
+#: for: the standard router (owner, 2026-11-22: `guided` and `tiles`
 #: are meant for the Benes and ADEPT designs)
 PLM_CELLS: tuple[tuple[str, str], ...] = tuple((name, "discover") for name in PLM_BENCHMARKS)
 
