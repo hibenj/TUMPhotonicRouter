@@ -65,7 +65,7 @@ calls (`photonic_router.flow.route_schematic`,
 benchmark module ──build_schematic()──> Schematic
   └─ layout_from_schematic ─────────────> unrouted Component
        ├─ [contributions 1, 2] placement analysis -> PlacementAnalysis
-       ├─ [contribution 2] its crossing demand -> pre-placed crossing tiles
+       ├─ [tiles] its crossing demand -> pre-placed crossing tiles
        └─ routing session (routing/session.py::run, nine phases)
             1 static obstacle map (Python extraction, Rust rasterization)
             2 router setup (PyPhotonicRouter, primitive library, A* config)
@@ -115,10 +115,10 @@ stage that reads it:
 
 | configuration | analysed design | reader |
 | --- | --- | --- |
-| baseline (`lidar-pure`) | none | none: the search discovers its crossings and must not be informed by a plan |
-| contribution 1 (`lidar-guided`) | the placed design | the routing session's crossing plan (phase 4), through `SessionSettings.placement_analysis` |
-| contribution 2 | the placed design | `flow._preplaced_crossing_grids_stage` |
-| contribution 2 with a router fallback | also the derived design (tiles as instances, nets as stubs) | the session's crossing plan, for the fallback nets |
+| `discover` | none | none: the search discovers its crossings and must not be informed by a plan |
+| `guided` | the placed design | the routing session's crossing plan (phase 4), through `SessionSettings.placement_analysis` |
+| `tiles` | the placed design | `flow._preplaced_crossing_grids_stage` |
+| `tiles` with a router fallback | also the derived design (tiles as instances, nets as stubs) | the session's crossing plan, for the fallback nets |
 
 A routing session entered without the flow (`route_match_and_realize`
 called directly) analyses its own design with the same function. The
@@ -135,7 +135,7 @@ between the two walls. `CrossingDemand.require_band_layered()` refuses a
 design with nets outside that model (same wall, non-adjacent walls, a
 vertical port, a port pointing off the chip). The flow does not hand such a
 design to the stage: it routes it with the standard router, as
-`--configuration baseline` does, and logs one warning
+`--configuration discover` does, and logs one warning
 (`flow._standard_router_fallback`; owner, 2026-11-22: the crossing
 contributions are meant for the Benes and ADEPT designs, the
 path-length-matching benchmarks belong to the standard router).
@@ -222,7 +222,7 @@ returning one frozen record of `routing/products.py` that the phase stores in
 its slot of the state before the next step reads it there: `EndpointIndex`
 (`state.endpoints`), `FanoutStubs` (`state.fanout`) and `DenseRunways`
 (`state.runways`). Phase 3b
-(`apply_long_straight_fanout_exemption`) marks the nets that contribution 2
+(`apply_long_straight_fanout_exemption`) marks the nets that the tile router
 searches without the long-straight congestion penalty.
 
 ### 2.7 Phase 4: the crossing plan
@@ -233,9 +233,9 @@ analysis (2.3): `crossings/crossing_demand.py` sequences the two wall orders
 of each band (`crossings/crossing_plan.py`, `build_crossing_plan` over
 `LaneRank`s, a bubble sort) into ordered `CrossingEvent`s. Phase 4 reads
 that `CrossingDemand` and writes it into the plan's record. Under
-`--crossing-mode lidar-guided` (contribution 1) the planned pairs guide the
-search (costs, the crossing-free policy, net order); under `lidar-pure`
-(baseline) crossings are discovered during search and the plan is reported
+`--crossing-mode guided` (the guided router) the planned pairs guide the
+search (costs, the crossing-free policy, net order); under `discover`
+crossings are discovered during search and the plan is reported
 only. The phase runs in four steps: the crossing plan, one footprint per
 port and what the port's own net may open of it,
 the lateral windows of dense port groups, and the lane offsets of endpoints
@@ -252,9 +252,9 @@ paper benchmarks); the flow does not read it.
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
 (snapped endpoints) in their routing order
 (`records/route_order.py`, `--net-order`; without the flag
-`default_net_order` chooses: `topological` for the baseline, which keeps
+`default_net_order` chooses: `topological` for the discovering router, which keeps
 the order of declaration inside a layer, `plan-crossings-hybrid` for
-contribution 1 and `topological-span` for contribution 2). The order is
+the guided router and `topological-span` for the tile router). The order is
 applied only when rip-up and reroute is on; with it off the jobs keep the
 order of their declaration and `--net-order` has no effect, because a
 search without repair cannot recover from a net that a changed order
@@ -702,7 +702,7 @@ before the first round:
 | policy | types (`src/engine/negotiation/`) | what it decides |
 | --- | --- | --- |
 | Budget | `BudgetSchedule`, `LadderBudgets` (`budget.rs`) | the expansion budget of one attempt from its `AttemptKind` (`First`, `FirstRetry`, `PostRipUp`), the net's failure count and the round (`NegotiationConfig.budget_first`, `budget_first_retry`, `budget_retry`); the braid passes use the constant `NEGOTIATED_BUDGET_BRAID` (`src/engine/jobs.rs`) |
-| Crossing-free | `CrossingFreePolicy`, `PlannedPairsOnly`, `Never` (`crossing_free.rs`) | whether this net's searches run crossing-free this round (contribution 1: nets the plan gives no crossing; `Never` without guidance) |
+| Crossing-free | `CrossingFreePolicy`, `PlannedPairsOnly`, `Never` (`crossing_free.rs`) | whether this net's searches run crossing-free this round (the guided router: nets the plan gives no crossing; `Never` without guidance) |
 | Rip-up | `ripup_illegal_crossing_partners` (`ripup.rs`), behind `if no_ripup` in the loop | which committed nets a blocked net displaces; it does the ripping and returns the ids. `no_ripup` with `max_rounds = 1` is the no-repair mode (`RipupRerouteConfig(enabled=False)`) |
 | Queue | `NetQueue` (`queue.rs`) | the work order plus the tables the other rules read: failure counts, the nets already ripped this epoch, each net's most recent probe blockers |
 
@@ -764,14 +764,18 @@ Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
 4. the command line: `--configuration`'s flags are inserted after the
    benchmark's flags and before the user's own, so an explicit flag wins.
 
-The three paper configurations are pinned in `cli.py`'s
-`_CONFIGURATION_FLAGS` (`baseline` = `--crossing-mode lidar-pure`,
-`contribution1` = `--crossing-mode lidar-guided`, `contribution2` =
+The three configurations are pinned in `cli.py`'s
+`_CONFIGURATION_FLAGS` (`discover` = `--crossing-mode discover`,
+`guided` = `--crossing-mode guided`, `tiles` =
 `--preplaced-crossing-grids true --verbose-routes`), exactly the flags
 `scripts/results/reproduce_paper.sh` passes; changing one changes what the
-paper's numbers mean. Exactly one runs at a time. The crossing modes are
-`CROSSING_MODES = ("lidar-pure", "lidar-guided")`
-(`crossings/crossing_modes.py`); contribution 2 is a flow flag, not a mode.
+numbers of `docs/routed_results.json` mean. Exactly one runs at a time. The
+crossing modes are `CROSSING_MODES = ("discover", "guided")`
+(`crossings/crossing_modes.py`); placing tiles first is a flow flag, not a
+mode. The older names (`baseline`, `contribution1`, `contribution2`;
+`lidar-pure`, `lidar-guided`) are aliases at the command line and in a
+benchmark file, mapped in `cli.py` and `crossing_modes.py`; a run that uses
+one prints a line that names the new value.
 
 [`docs/CONFIGURATION.md`](CONFIGURATION.md) lists every field of
 `RoutingConfig`, `FlowOptions` and `ElectricalRoutingConfig` with its type,
@@ -868,7 +872,7 @@ Sub-packages:
 | package | files, lines | responsibility |
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
-| `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, contribution 2's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan, components and verification (`route_rust_crossing_*`, 560 for verification), `crossing_verification_report.py` |
+| `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan, components and verification (`route_rust_crossing_*`, 560 for verification), `crossing_verification_report.py` |
 | `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `route_rust_meanders.py` (1,910) |
 | `verify/` | 3, 2,140 | `photonic_verification.py` (1,310, the geometry verifier), `route_rust_endpoint_correction.py` (830) |
 | `records/` | 11, 3,820 | `route_rust_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_rust_records.py`, `route_rust_geometry.py`, `route_rust_realization.py`, `route_rust_obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
@@ -915,7 +919,7 @@ result runs them.
 
 * **The paper gate**, `scripts/results/gate_short.sh` (about two minutes):
   routes the nine smallest paper cells (Benes 4x4 and 8x8 flat, ADEPT 8x8;
-  baseline, contribution 1, contribution 2) through
+  `discover`, `guided`, `tiles`) through
   `reproduce_paper.sh short` into a temporary root and compares them with
   `compare_results.py` against `docs/routed_results.json`: the verdict
   of the run (`ok=yes`), crossing count and GDS length exact (to 0.01 um),
@@ -966,8 +970,8 @@ docstring:
   top to bottom; the invariant pairs are the inversions between the two
   wall orders, recounted pair by pair; the events are those pairs, each
   once, and as swaps of neighbours they sort the left order into the right
-  one. And what phase 4 takes of it: in `lidar-pure` mode the plan info
-  holds nothing of a plan; in `lidar-guided` mode the pairs handed to the
+  one. And what phase 4 takes of it: in `discover` mode the plan info
+  holds nothing of a plan; in `guided` mode the pairs handed to the
   router are the invariant pairs, as net ids of the jobs.
 * `obstacle_map.py`, phase 1's map: the grid holds the die and the die the
   design; every blocked cell, opened cell and rectangle is on the grid;
@@ -1043,9 +1047,9 @@ after a stage, and an observer can end the run with `StopAfterStage`).
   with an error. Off by default; a run without it pays one lookup per
   stage.
 * `scripts/logic_check.py` runs the flow with the benchmark's stable
-  defaults once per router configuration (`--configuration baseline`, the
-  standard router; `contribution1`, crossings planned ahead and the search
-  guided; `contribution2`, pre-placed crossing structures) and collects
+  defaults once per router configuration (`--configuration discover`, the
+  standard router; `guided`, crossings planned ahead and the search
+  guided; `tiles`, pre-placed crossing structures) and collects
   the findings: until every stage has run (stage `done`: the flow's own
   final check of the routed layout has passed, a layout it refuses is the
   error `flow.run_failed`, and the heaters are wired where the benchmark
@@ -1054,12 +1058,12 @@ after a stage, and an observer can end the run with `StopAfterStage`).
   `--route-wide` routes those too, on request and outside the pin;
   `--paper` routes the 27 cells of the paper's results table, the designs
   the router has to route, each with the configurations it has there, so
-  the 128 x 128 designs only with contribution 2; `--plm` routes the 13
+  the 128 x 128 designs only with the tile router; `--plm` routes the 13
   path-length-matching benchmarks with the standard router, the
   configuration they are made for; together `REQUIRED_CELLS`). A run
   the flow ends with an exception is a finding: the error
   `routing.net_not_routed` when the kernel gives up on a net, the error
-  `flow.run_failed` for anything else. A run of contribution 2 on a design
+  `flow.run_failed` for anything else. A run of the tile router on a design
   that is not band-layered is routed with the standard router and gets the
   note `fallback.flow.standard_router`.
 
@@ -1231,7 +1235,7 @@ the sources can decide and runs with the fast tests.
 11. **Tracing does not change results.** `--debug-meanders` changes what
     is printed, not a plan, a SUMMARY token or the acceptance decision; the
     kernel traces change output and time, not routes (`--verbose-routes` is
-    part of the contribution 2 configuration). *Checked by* the paper gate
+    part of the the tile router configuration). *Checked by* the paper gate
     for one trace: its runs set `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and
     match the pinned numbers. No test compares a run with and without the
     other traces.

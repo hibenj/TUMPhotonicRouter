@@ -66,8 +66,8 @@ the full stage before a slice is committed.
 `scripts/logic_check.py <benchmark>` (or `--all`) runs the logic harness:
 after each stage it tests what the stage hands on against statements that
 have to hold for the next stage to mean anything (docs/ARCHITECTURE.md
-section 8.1), once per router configuration (`baseline`, `contribution1`,
-`contribution2`). Its findings per public benchmark and configuration are
+section 8.1), once per router configuration (`discover`, `guided`,
+`tiles`). Its findings per public benchmark and configuration are
 pinned in `tests/baselines/logic_findings.json` and compared in the test
 baseline; a benchmark you add needs an entry (`--all --update --jobs 6`).
 `--route-wide` also routes the designs from 16 x 16 on, which the pin

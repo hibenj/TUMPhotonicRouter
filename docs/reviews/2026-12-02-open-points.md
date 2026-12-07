@@ -114,17 +114,18 @@ stage works gets a design note first
 
 **Main without the paper's division** ([record 0007](../adr/0007-main-follows-code-decisions.md))
 
-- [ ] One place in the documentation that cites the paper: what it
+- [x] One place in the documentation that cites the paper: what it
       presented, what each of its terms is in the code, where its results
       are reproduced (the frozen branch `DATE2027-results`, tag
       `date2027-results`).
-- [ ] A design note for the rest, before anything is renamed: the names
+- [x] A design note for the rest, before anything is renamed: the names
       for the three configurations and the two crossing modes, what main
       pins instead of the paper's table (goal 2 of decision 0001, the
       paper gate), and the wording of `PURPOSE.md` sections 1, 3 and 4.
-      Proposed in [design note 0002](../design/0002-names-and-pins-of-main.md)
-      (2026-12-07); ticked when the owner has agreed.
-- [ ] The rename, in the slices of that note.
+      [Design note 0002](../design/0002-names-and-pins-of-main.md),
+      agreed with its merge on 2026-12-07.
+- [x] The rename, in the slices of that note (pull requests 44, 46, 58,
+      59 and the one of the fifth slice).
 
 **The document and the code** (through all of the above)
 

@@ -45,9 +45,9 @@ without Visual Studio: [`docs/WINDOWS_RUST_TOOLCHAIN.md`](docs/WINDOWS_RUST_TOOL
 ## Quick start
 
 ```bash
-.venv/bin/python -m photonic_router route benes_8x8_flat --configuration baseline
+.venv/bin/python -m photonic_router route benes_8x8_flat --configuration discover
 # the same command line through the repository-root shim:
-.venv/bin/python routing_flow.py benes_8x8_flat --crossing-mode lidar-pure
+.venv/bin/python routing_flow.py benes_8x8_flat --crossing-mode discover
 ```
 
 The benchmark name is a module under `benchmarks/`; its defaults
@@ -86,40 +86,45 @@ multiport-MMI meshes (`multiportmmi_<n>x<n>` and their band slices),
 path-length-matching cascades (`cascade_{8,12,16}_*`), heater benchmarks
 (`heater_s_mod`, `heater_single`, `heater_lanes_*`) and a Clements mesh.
 
-The paper compares three configurations; `--configuration` names them, and
-exactly one runs at a time:
+The router handles crossings in one of three ways; `--configuration` names
+them, and exactly one runs at a time:
 
 | `--configuration` | expands to | what it does |
 | --- | --- | --- |
-| `baseline` | `--crossing-mode lidar-pure` | crossings are discovered during search |
-| `contribution1` | `--crossing-mode lidar-guided` | the placement's crossing plan guides costs and order |
-| `contribution2` | `--preplaced-crossing-grids true --verbose-routes` | crossing tiles are placed before routing |
+| `discover` | `--crossing-mode discover` | crossings are discovered during search |
+| `guided` | `--crossing-mode guided` | the placement's crossing plan guides costs and order |
+| `tiles` | `--preplaced-crossing-grids true --verbose-routes` | crossing tiles are placed before routing |
 
-The 27 cells of ours in the paper's results table: crossings (X) and GDS
-waveguide length in um (L), from
-[`docs/paper_table_sources.json`](docs/paper_table_sources.json).
+The three were compared in a paper, which calls them baseline,
+contribution 1 and contribution 2; `baseline`, `contribution1`,
+`contribution2`, `lidar-pure` and `lidar-guided` are still accepted as
+aliases ([`docs/reproduction/PAPER.md`](docs/reproduction/PAPER.md)).
+
+The 27 pinned cells: crossings (X) and GDS waveguide length in um (L), from
+[`docs/routed_results.json`](docs/routed_results.json), the numbers `main`
+is held to. A test compares this table with that file.
 "Bound" is the placement-derived lower bound on crossings, the sum of band
 inversions between component columns
 ([`docs/paper_crossing_bounds.json`](docs/paper_crossing_bounds.json)):
 no routing that keeps each net inside its band can have fewer.
 
-| cell | benchmark | bound | baseline X | baseline L | contr. 1 X | contr. 1 L | contr. 2 X | contr. 2 L |
+| cell | benchmark | bound | discover X | discover L | guided X | guided L | tiles X | tiles L |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Benes 4x4 | `benes_4x4_flat` | 2 | 2 | 9484.511 | 2 | 9475.187 | 2 | 9475.255 |
 | Benes 8x8 | `benes_8x8_flat` | 16 | 16 | 31418.224 | 16 | 31312.203 | 16 | 31348.890 |
 | Benes 16x16 | `benes_16x16_flat` | 88 | 88 | 92323.991 | 88 | 92106.172 | 88 | 93654.793 |
-| Benes 32x32 | `benes_32x32_flat` | 416 | 416 | 270827.610 | 416 | 270872.224 | 416 | 277886.703 |
+| Benes 32x32 | `benes_32x32_flat` | 416 | 416 | 270835.316 | 416 | 270879.930 | 416 | 277886.703 |
 | Benes 64x64 | `benes_64x64_flat` | 1824 | - | - | - | - | 1824 | 1159313.330 |
 | Benes 128x128 | `benes_128x128_flat` | 7680 | - | - | - | - | 7680 | 4938323.005 |
-| ADEPT 8x8 | `multiportmmi_8x8` | 33 | 33 | 25160.335 | 33 | 25073.626 | 33 | 26319.970 |
+| ADEPT 8x8 | `multiportmmi_8x8` | 33 | 33 | 25171.624 | 33 | 25090.058 | 33 | 26319.970 |
 | ADEPT 16x16 | `multiportmmi_16x16` | 63 | 63 | 90200.066 | 63 | 89586.040 | 63 | 96331.277 |
-| ADEPT 32x32 | `multiportmmi_32x32` | 121 | 121 | 336038.575 | 121 | 334816.567 | 121 | 360764.408 |
-| ADEPT 64x64 | `multiportmmi_64x64` | 209 | 217 | 1305628.208 | 209 | 1302769.960 | 209 | 1408033.109 |
+| ADEPT 32x32 | `multiportmmi_32x32` | 121 | 121 | 336038.575 | 121 | 334811.783 | 121 | 360764.408 |
+| ADEPT 64x64 | `multiportmmi_64x64` | 209 | 211 | 1305454.237 | 209 | 1302746.103 | 209 | 1408033.109 |
 | ADEPT 128x128 | `multiportmmi_128x128` | 311 | - | - | - | - | 311 | 5573562.981 |
 
 Every cell routes with zero verifier errors. The realized crossing count
-equals the bound everywhere except ADEPT 64x64 under the baseline (+8), which
-both contributions close.
+equals the bound everywhere except ADEPT 64x64 under `discover` (+2), which
+`guided` and `tiles` close.
 
 ## Reproducing the numbers
 
@@ -137,15 +142,15 @@ scripts/results/plm_baseline.sh                  # all thirteen PLM cells, into 
 error. An archive written before 2026-12-02 has no verdict; comparing one
 needs `compare_results.py ... --archives-without-verdict`. The comparison is
 with [`docs/routed_results.json`](docs/routed_results.json), the numbers
-this branch is held to; seven of its cells moved on purpose after the paper,
+`main` is held to; seven of its cells moved on purpose after the paper,
 and each says since when. Two engine decisions of 2026-11-05 did
 that: the search runs its first routing window only (the paper's window
 ladder never produced a route beyond window 0 on any cell; ADEPT 64x64
-baseline improves from 217 to 213 crossings, three lengths move by at most
+`discover` improves from 217 to 213 crossings, three lengths move by at most
 0.02 %; the paper's ladder is the `paper_ladder` ablation variant), and
 crossing legality is one Rust predicate in the search, the commit check, the
 validation and the report (the paper's three legacy checks and the Python
-re-decision are deleted; seven cells move: ADEPT 64x64 baseline 213 to 211
+re-decision are deleted; seven cells move: ADEPT 64x64 `discover` 213 to 211
 crossings, no cell gains a crossing, lengths move by at most 0.07 %). The
 paper's engine lives on at the tag
 `date2027-results`. Provenance, the engine

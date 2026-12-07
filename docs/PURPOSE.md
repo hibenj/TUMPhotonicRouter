@@ -21,11 +21,14 @@ results of a paper, and those results must stay reproducible from this
 repository (`README.md`, "Reproducing the numbers";
 [`reproduction/PAPER.md`](reproduction/PAPER.md)).
 
-The paper compares three configurations, and exactly one runs at a time:
-`baseline` (crossings are discovered during the search), `contribution1`
-(a crossing plan derived from the placement guides the search) and
-`contribution2` (crossing tiles are placed before routing). The baseline
-never receives a crossing plan (`standards/CODING.md` rule 3.7).
+The router handles the crossings of waveguides in one of three ways, and
+exactly one runs at a time: `discover` (crossings are discovered during the
+search), `guided` (a crossing plan derived from the placement guides the
+search) and `tiles` (crossing tiles are placed before routing). The
+discovering router never receives a crossing plan (`standards/CODING.md`
+rule 3.7). The three were compared in a paper;
+[`reproduction/PAPER.md`](reproduction/PAPER.md) sets its terms beside
+these names.
 
 ## 2. What a correct result is
 
@@ -49,9 +52,9 @@ verifier checks the realized polygons, not the router's own bookkeeping
 
 ## 3. What the router has to route
 
-- The 27 cells of the paper's results table, each with crossing count and
-  GDS length equal to `docs/routed_results.json` and zero verifier
-  errors (`scripts/results/gate_short.sh` for nine of them,
+- The 27 cells of `docs/routed_results.json` (Benes networks and ADEPT
+  meshes, each with the variants it is routed with), each with the crossing
+  count and the GDS length of that file and zero verifier errors (`scripts/results/gate_short.sh` for nine of them,
   `reproduce_paper.sh` for all).
 - The 13 path-length-matching benchmarks with the standard router
   (`scripts/logic_check.py --plm`). With the paper cells they are

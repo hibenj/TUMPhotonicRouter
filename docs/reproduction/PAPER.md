@@ -3,17 +3,20 @@
 Branch `DATE2027-results` holds the engine that produced every row of ours
 in the paper's results table (`EXPERIMENTS_TABLE_SOURCES.json` next to the
 paper's `main.tex`, written by `scripts/results/paper_table.py`). The paper
-is final; this branch exists so the numbers can be regenerated.
+is final; that branch exists so the numbers can be regenerated. The
+sections from "The engine on this branch" on were written on it and
+describe it; `main` has moved on by decisions on the code
+([record 0007](../adr/0007-main-follows-code-decisions.md)) and is held to
+[`../routed_results.json`](../routed_results.json).
 
 ## What the paper presented, and its terms
 
-This section is to be the one place of the repository that speaks in the
-terms of the paper
-([design note 0002](../design/0002-names-and-pins-of-main.md)). It is not
-yet: the code, the other documents and the rest of this one still use the
-paper's terms. Slice 4 of the note replaces them in the code and slice 5 in
-the documents; the sections below stay as they are, as the record of the
-paper's runs.
+This document is the one place of the repository that speaks in the terms
+of the paper ([design note 0002](../design/0002-names-and-pins-of-main.md)).
+The code and the other documents use the names of the code; a test of the
+sources (`tests/test_names_of_the_variants.py`) lists the few other files
+that may hold a term of the paper, each with its reason. The sections below
+this one stay as they were written, as the record of the paper's runs.
 
 The paper compares three ways of handling the crossings of waveguides on
 two families of circuits (Benes networks and ADEPT meshes), 27 cells of
@@ -27,11 +30,10 @@ length of the drawn waveguides.
 | contribution 2 | the tile router, `tiles` | crossing tiles are placed before the routing |
 | LiDAR | the reference router of the comparison: Zhou, Zhu, Gu, "LiDAR: automated curvy waveguide detailed routing for large-scale photonic integrated circuits", ISPD 2025 (<https://github.com/ScopeX-ASU/LiDAR>) | the crossing modes `lidar-pure` and `lidar-guided` were named after it |
 
-The names `discover`, `guided` and `tiles` are introduced by the slices of
-the design note; until they are merged the command line takes
-`--configuration baseline | contribution1 | contribution2` and
-`--crossing-mode lidar-pure | lidar-guided`, and afterwards it keeps them
-as aliases.
+The command line takes `--configuration discover | guided | tiles` and
+`--crossing-mode discover | guided`. It still accepts `baseline`,
+`contribution1`, `contribution2`, `lidar-pure` and `lidar-guided` as
+aliases and prints a line that names the new value.
 
 Where the paper's numbers are reproduced: the branch `DATE2027-results`
 and the tag `date2027-results` hold the engine that produced them; the
