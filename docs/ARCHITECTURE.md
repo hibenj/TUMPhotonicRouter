@@ -99,7 +99,9 @@ reads the environment.
 ### 2.2 Layout from schematic
 
 `records/layout_from_schematic.py` turns the `Schematic` into an unrouted
-`Component`: every instance placed, no route. The grid is sized from what
+`Component`: every instance placed, no route. An instance without a
+placement, or with a placement that has no `x` or no `y`, is an error. The
+grid is sized from what
 is extracted from it: the bounding box of the polygons on the obstacle
 layers and of the ports (`benchmark_extractor.py`), widened by the security
 margin and the chip margin (`static_obstacle_builder.py`).
@@ -461,7 +463,7 @@ way; a case that is in neither column is a defect
 
 | stage | statements (8.1) | second way, by its name | ends the run |
 | --- | --- | --- | --- |
-| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic |
+| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y` |
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
