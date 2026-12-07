@@ -634,7 +634,8 @@ window driver (`window.rs`: one window around source and target; with
 `routing_window_max_expansions` above its default of 0, larger windows
 after it, and with `routing_window_fallback_full_grid`, off by default, the
 full grid at the end, which is the named fallback
-`routing.full_grid_search`) around the kernel loop `kernel::run`, generic over a
+`routing.full_grid_search`; with `use_routing_window` off there is no
+window and the one search runs on the full grid) around the kernel loop `kernel::run`, generic over a
 `CrossingLegalityHook` (`NoCrossingHook` or `LiveCrossingHook`,
 `crossing_rules.rs`): seed, pop, goal test, candidate moves
 (`expansion.rs`), legality (`move_is_legal` returning a `MoveVerdict`),
