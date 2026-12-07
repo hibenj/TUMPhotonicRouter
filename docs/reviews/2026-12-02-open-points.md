@@ -97,6 +97,8 @@ stage works gets a design note first
       Pull request 25.
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
       `B6-03`, the fields without a reader (`B5-01` to `B5-03`, `B4-03`).
+      Done: `B4-01` (the pitch check of the tile array is removed; the
+      evaluator of the structure holds the bound).
 
 **Second ways** (summary point 5)
 
