@@ -181,7 +181,7 @@ def guided():
         observe_stages(observer),
         contextlib.redirect_stdout(io.StringIO()),
     ):
-        cli.main(["benes_8x8", "--crossing-mode", "lidar-guided"])
+        cli.main(["benes_8x8", "--crossing-mode", "guided"])
     settings, state = seen["session"]
     return settings, state, settings.placement_analysis.crossing_demand
 
@@ -206,7 +206,7 @@ def test_the_guided_plan_info_is_the_demand(guided) -> None:
 @pytest.mark.e2e
 def test_the_baseline_holds_nothing_of_a_plan(guided) -> None:
     _settings, state, demand = guided
-    baseline = SimpleNamespace(crossing_mode="lidar-pure", crossing_guidance_net_names=None)
+    baseline = SimpleNamespace(crossing_mode="discover", crossing_guidance_net_names=None)
     # a guided plan info under the baseline's mode: everything it holds is named
     assert _info_counts(baseline, state, demand) == {"crossing_plan.baseline_reads_plan": 6}
     empty = _with_info(

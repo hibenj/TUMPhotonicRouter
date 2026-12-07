@@ -203,7 +203,7 @@ def _topological_net_route_order(
     depth layers. Depth comes from this batch's own net graph
     (`inst1 -> inst2` edges), not from optional benchmark metadata or the
     crossing plan, so every mode has it. The plan-based orders need the
-    topology plan, which only `lidar-guided` builds
+    topology plan, which only `guided` builds
     (`crossing_plan_info.expected_crossings_by_net_id`).
     """
     depth_by_node = (
@@ -233,7 +233,7 @@ def _topological_net_route_order(
             # net has zero planned crossings and the declaration order decides.
             raise ValueError(
                 f"net_order {settings.net_order!r} needs the topology plan: run with "
-                f"--crossing-mode lidar-guided (no plan: {plan_info.reason or 'crossings are off'})"
+                f"--crossing-mode guided (no plan: {plan_info.reason or 'crossings are off'})"
             )
         planned_by_net_id = {int(key): int(value) for key, value in raw_counts.items()}
     ordered = order_route_jobs(

@@ -299,7 +299,7 @@ def _build_crossing_plan(
     plan.crossing_mode = settings.crossing_mode
     if bool(settings.enable_crossings):
         # The exact configuration must be visible in stdout (harness step 0):
-        # which of baseline / contribution 1 ran, and with which prices.
+        # which of baseline / the guided router ran, and with which prices.
         guidance = plan.guidance
         guidance_text = (
             f" planned_pairs={guidance['planned_pair_count']}"

@@ -9,13 +9,13 @@ Schematic + unrouted layout ──analyze_placement──> PlacementAnalysis
 ```
 
 The flow runs it once per placed design (`flow._placement_analysis_stage`)
-and hands the result on: contribution 2 places its crossing tiles from
-`crossing_demand.stage_schedule()`, contribution 1's routing session takes
-its guidance pairs from `crossing_demand.plan`. Contribution 2 replaces the
+and hands the result on: the tile router places its crossing tiles from
+`crossing_demand.stage_schedule()`, the guided router's routing session takes
+its guidance pairs from `crossing_demand.plan`. The tile router replaces the
 design (tiles become instances, nets become stubs); a session that still
 needs guidance then gets the analysis of that derived design.
 
-The baseline (`lidar-pure`) never receives an analysis: its crossings are
+The discovering router (`discover`) never receives an analysis: its crossings are
 discovered by the search and must not be informed by a plan. A routing
 session entered without the flow (`route_match_and_realize` called
 directly) analyses its own design with the same function.

@@ -5,7 +5,7 @@
 config, options)`, which runs every stage after the load:
 
 1. Translate the schematic to an unrouted layout
-2. Optionally place topology-derived crossing grids (contribution 2)
+2. Optionally place topology-derived crossing grids (the tile router)
 3. Route the optical nets with the Rust router backend
 4. Verify, report path-length matching, optionally route heater metal
 5. Write (or show) the routed layout
@@ -98,7 +98,7 @@ class _SchematicLink:
 
 def _depth_by_node_from_schematic(schematic: Schematic) -> dict[str, int]:
     """Instance depth (hops from a true source) on the benchmark's own
-    netlist, before any contribution 2 splitting."""
+    netlist, before any splitting by the tile router."""
     from photonic_router.records.route_order import depth_by_node_from_jobs
 
     jobs = []
@@ -241,7 +241,7 @@ def _print_flow_footer(stats: RoutingFlowStats | None = None) -> None:
 
 _LOGGER = logging.getLogger(__name__)
 
-#: start of the warning a run logs when contribution 2 is asked for on a design
+#: start of the warning a run logs when the tile router is asked for on a design
 #: that is not band-layered and the standard router routes it instead
 STANDARD_ROUTER_FALLBACK = "fallback to the standard router"
 
@@ -335,7 +335,7 @@ def _preplaced_crossing_grids_stage(
     except ValueError as exc:
         raise RuntimeError(
             f"pre-placed crossing grids need a band-layered design: {exc}; "
-            "route with --crossing-mode lidar-pure or lidar-guided"
+            "route with --crossing-mode discover or guided"
         ) from exc
     derived = derive_preplaced_crossing_layout(
         design.schematic,
@@ -453,9 +453,9 @@ def _check_grids_stand_alone(*, crossing_mode: str, enable_crossings: bool) -> N
     """
     if is_guided_mode(crossing_mode):
         raise ValueError(
-            "preplaced_crossing_grids (contribution 2) and crossing_mode "
-            "'lidar-guided' (contribution 1) are alternative contributions; "
-            "run exactly one of lidar-pure / lidar-guided / preplaced grids."
+            "preplaced_crossing_grids (the tile router) and crossing_mode "
+            "'guided' (the guided router) are alternatives; "
+            "run exactly one of discover / guided / preplaced grids."
         )
     if enable_crossings:
         raise ValueError(
@@ -536,7 +536,7 @@ def _crossing_setup(
             guided=bool(enable_crossings) and is_guided_mode(crossing_mode),
         )
     if preplaced_crossing_grids:  # noqa: SIM102 (the comment below is the inner condition's reason)
-        # Contribution 2 (2026-09-17, multiportmmi_128x128): the fan-in /
+        # The tile router (2026-09-17, multiportmmi_128x128): the fan-in /
         # fan-out nets of dense multi-port instances route without the
         # long-straight congestion penalty so that their lanes can pack in
         # parallel; every other net keeps the benchmark's weight. Part of the
@@ -548,7 +548,7 @@ def _crossing_setup(
                 config,
                 search=replace(config.search, long_straight_exempt_dense_fanout=True),
             )
-    # Contribution 2 splits nets into tile stubs; keep the net order's depth
+    # The tile router splits nets into tile stubs; keep the net order's depth
     # layers those of the original netlist (see `SearchOptions.net_order_depth_by_node`).
     net_order_depth_by_node: dict[str, int] | None = (
         _depth_by_node_from_schematic(schematic) if preplaced_crossing_grids else None
@@ -591,13 +591,13 @@ def _crossing_setup(
         if crossing_guidance_net_names:
             fallbacks.take("crossings.layer_to_router", len(crossing_guidance_net_names))
             # Mixed run: tiled layers stay crossing-free, the fallback layers
-            # get contribution 1's guided search restricted to their nets.
+            # get the guided search restricted to their nets.
             enable_crossings = True
-            crossing_mode = "lidar-guided"
+            crossing_mode = "guided"
             _LOGGER.info(
                 "      - crossing structure: router fallback for "
                 f"{len(crossing_guidance_net_names)} net(s) -> crossings enabled "
-                "(lidar-guided, guidance restricted to those nets)"
+                "(guided, guidance restricted to those nets)"
             )
     if options.path_length.enable_path_length_matching and enable_crossings:
         # Decision 10 (2026-11-05): not a target; every stable configuration
@@ -606,7 +606,7 @@ def _crossing_setup(
             "      - WARNING: path-length matching with the crossing-aware search on is "
             "not a supported combination; the stable configurations run --crossings false"
         )
-    # The guided search (contribution 1, and contribution 2's router fallback
+    # The guided search (the guided router, and the tile router's router fallback
     # on its derived design) is the only reader of the analysis below this
     # point; the baseline must not see a plan and gets none.
     placement_analysis: PlacementAnalysis | None = None

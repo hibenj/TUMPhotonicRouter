@@ -33,7 +33,7 @@ use crate::static_obstacle_builder::StaticGridSpec;
 /// `Router::upfront_collision_crossing_partner_ids`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CollisionCrossingTryOrder {
-    /// Try the plain, non-crossing A* attempt first; a lidar-pure
+    /// Try the plain, non-crossing A* attempt first; a discover
     /// collision-crossing search (the full, unwindowed partner set) is
     /// only attempted afterward, if that plain attempt fails. Used by
     /// fresh/native routing, where crossings are the exception, not the
@@ -166,10 +166,10 @@ impl Router {
         Ok(cfg)
     }
 
-    /// Builds the per-search crossing config. Contribution 1 (crossing-guided
+    /// Builds the per-search crossing config. The guided router (crossing-guided
     /// search) enters here and only here: when guidance is set, every partner
     /// that forms a planned pair with `net_id` gets the planned crossing
-    /// price as its `crossing_loss_override`; without guidance (lidar-pure)
+    /// price as its `crossing_loss_override`; without guidance (discover)
     /// no partner carries an override and pricing is the baseline's.
     pub(crate) fn crossing_search_config(
         &self,
@@ -203,13 +203,13 @@ impl Router {
     /// The temporary guidance for one probe-guided search
     /// (`route_many_with_negotiated_repair_and_commit`'s probe-guided step):
     /// the union of the existing guidance's planned pairs, if any (the
-    /// topology plan, under contribution 1's lidar-guided mode; empty under
-    /// lidar-pure), with `(net_id, p)` for every `p` in
+    /// topology plan, under guided mode; empty under
+    /// discover), with `(net_id, p)` for every `p` in
     /// `probe_partner_ids` (the probe's own free-path crossing partners).
     /// `CrossingGuidance` carries a single loss for every pair it holds, so
     /// this temporary guidance also re-prices the plan's own pairs at
     /// `min(existing_loss, NEGOTIATED_PROBE_GUIDANCE_LOSS)` for the
-    /// duration of this one search -- a no-op under contribution 1's
+    /// duration of this one search -- a no-op under the guided router's
     /// default (the plan's pairs are already priced at 0).
     pub(crate) fn temporary_probe_guided_guidance(
         &self,
@@ -264,7 +264,7 @@ impl Router {
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
     )]
-    /// The lidar-pure collision-crossing search: one A* with the committed
+    /// The discover collision-crossing search: one A* with the committed
     /// partners' centerlines as crossing partners, validated at both
     /// levels before it is handed back. A shared low-level search
     /// primitive, not an independent repair strategy in its own right;
@@ -671,7 +671,7 @@ impl Router {
 
     /// `route_and_commit` without the guidance scope. The sequence: the
     /// upfront collision-crossing attempt (`call.try_order`), the simple
-    /// probe (`call.simple_probe`), the deferred lidar-pure crossing search
+    /// probe (`call.simple_probe`), the deferred discover crossing search
     /// (`PlainFirst` only), the ordinary A*, the commit, and the post-commit
     /// bookkeeping. Where a repair call takes a different turn, the branch
     /// says so (`SearchKind`'s doc comment lists them all).
@@ -679,18 +679,18 @@ impl Router {
         let mut timings = StageTimings::new(self.astar_cfg.collect_detailed_timing);
         let setup = self.search_setup(call, &mut timings)?;
         let net_id = call.job.net_id;
-        // `call.crossing_free`: contribution 1's crossing-free search for a
-        // net without any planned crossing -- the deferred lidar-pure
+        // `call.crossing_free`: the guided router's crossing-free search for a
+        // net without any planned crossing -- the deferred discover
         // crossing search below is skipped, so a failed simple probe falls
         // through to the ordinary (crossing-free) search. A repair call
         // always carries `false` here.
-        let lidar_pure_crossing = self.crossing_context.is_enabled() && !call.crossing_free;
+        let discover_crossing = self.crossing_context.is_enabled() && !call.crossing_free;
         // PlainFirst (fresh/native routing): try the plain, non-crossing
-        // attempt first (see the simple-route block below); a lidar-pure
+        // attempt first (see the simple-route block below); a discover
         // collision-crossing search only happens later, deferred, if that
         // plain attempt fails (the second, separate
-        // `lidar_pure_full_map_partner_set` call further down), which is
-        // why this upfront call returns empty in lidar-pure mode.
+        // `discover_full_map_partner_set` call further down), which is
+        // why this upfront call returns empty in discover mode.
         // CrossingFirst (repair): consult collision-crossing partners
         // immediately -- repair only runs after this net already failed to
         // route normally, so trying the collision-crossing path first is a
@@ -711,10 +711,10 @@ impl Router {
         // Set when the simple probe found a route whose commit was rejected
         // only by other nets' clearance halos, never by another net's core
         // (see the probe commit below). Such a conflict is a spacing problem,
-        // not a collision that a crossing could resolve, so lidar-pure must
+        // not a collision that a crossing could resolve, so discover mode must
         // not stop at its collision-crossing search: the ordinary plain A*
         // further down, which honors this net's clearance exemptions, gets
-        // its turn -- and the unwindowed lidar-pure collision-crossing search
+        // its turn -- and the unwindowed discover collision-crossing search
         // is skipped, since there is nothing to cross. With clearance 0 the
         // halo *is* the core, so this can never be set there and the
         // crossing benchmarks are unaffected.
@@ -727,27 +727,27 @@ impl Router {
                 }
             }
         }
-        let mut lidar_pure_crossing_attempted = false;
+        let mut discover_crossing_attempted = false;
         // The deferred half of PlainFirst (see `upfront_collision_crossing_partner_ids`
         // above and `CollisionCrossingTryOrder`'s own doc comment): the plain
         // attempt above has now failed, so it is time to pay for the full,
-        // unwindowed lidar-pure collision-crossing search. A CrossingFirst
+        // unwindowed discover collision-crossing search. A CrossingFirst
         // (repair) call already ran that search upfront and has no deferred
         // stage.
         if call.try_order == CollisionCrossingTryOrder::PlainFirst
-            && lidar_pure_crossing
+            && discover_crossing
             && deferred_crossing_attempt.is_none()
             && !probe_halo_only_conflict
         {
-            let owner_lookup_partner_ids = self.lidar_pure_full_map_partner_set(net_id);
+            let owner_lookup_partner_ids = self.discover_full_map_partner_set(net_id);
             if !owner_lookup_partner_ids.is_empty() {
-                lidar_pure_crossing_attempted = true;
+                discover_crossing_attempted = true;
                 deferred_crossing_attempt =
                     self.collision_crossing_attempt(&setup, &owner_lookup_partner_ids)?;
             }
         }
         // A crossing attempt exists only where crossings are open to this
-        // call: the deferred search above asks for `lidar_pure_crossing`,
+        // call: the deferred search above asks for `discover_crossing`,
         // and the upfront one runs for a repair call, which never carries
         // `crossing_free`. So a failed validation ends the call, and a
         // rejected commit ends a plain call.
@@ -758,13 +758,13 @@ impl Router {
                 return Ok(result);
             }
         }
-        if lidar_pure_crossing_attempted && !probe_halo_only_conflict {
+        if discover_crossing_attempted && !probe_halo_only_conflict {
             return Err("No legal LiDAR crossing route found".to_string());
         }
         if !call.is_repair() && self.router_config.diagnostics.trace_plain_route_net == Some(net_id)
         {
             eprintln!(
-                "trace_plain_route net={net_id} stage=ordinary_search lidar_pure_attempted={lidar_pure_crossing_attempted} halo_only_conflict={probe_halo_only_conflict}"
+                "trace_plain_route net={net_id} stage=ordinary_search discover_attempted={discover_crossing_attempted} halo_only_conflict={probe_halo_only_conflict}"
             );
         }
         let result = self.ordinary_search(&setup, &timings)?;
@@ -1484,7 +1484,7 @@ mod tests {
     }
 
     /// Probe-guided search helper (a), no-existing-guidance case
-    /// (lidar-pure): the temporary guidance contains only the probe's own
+    /// (discover): the temporary guidance contains only the probe's own
     /// pairs, and the guidance is cleared (not left as `Some`) once the
     /// closure returns.
     #[test]
@@ -1609,12 +1609,12 @@ mod tests {
     }
 
     #[test]
-    fn crossing_free_search_flag_skips_the_lidar_pure_crossing_search() {
+    fn crossing_free_search_flag_skips_the_discover_crossing_search() {
         // The flag's observable effect on a fresh route: the vertical net
         // can only reach its target across net 1. Crossing-free, its search
         // is the ordinary A* (fails with the plain "No route found ..."
         // diagnostics, nothing committed, no crossing event); with the flag
-        // off the same call reaches the deferred lidar-pure crossing search
+        // off the same call reaches the deferred discover crossing search
         // ("No legal LiDAR crossing route found" -- this 60x60 fixture is
         // too tight for a legal crossing at the default crossing config,
         // same as `crossing_conflict_fixture`'s own NOTE; the search's
@@ -1663,7 +1663,7 @@ mod tests {
         assert!(
             matches!(priced_outcome, PlainRouteOutcome::Routed)
                 || priced_error == "No legal LiDAR crossing route found",
-            "without the flag the same call dispatches the lidar-pure crossing search: {priced_error}"
+            "without the flag the same call dispatches the discover crossing search: {priced_error}"
         );
     }
 
@@ -1883,7 +1883,7 @@ mod tests {
     }
 
     #[test]
-    fn upfront_collision_crossing_partner_ids_plain_first_defers_in_lidar_pure_mode() {
+    fn upfront_collision_crossing_partner_ids_plain_first_defers_in_discover_mode() {
         let mut router = crossing_partner_discovery_test_router();
         router.crossing_context.set_config(CrossingConfig {
             enabled: true,
@@ -1895,14 +1895,14 @@ mod tests {
 
         assert!(
             partners.is_empty(),
-            "PlainFirst must defer the lidar-pure collision-crossing lookup to a \
+            "PlainFirst must defer the discover collision-crossing lookup to a \
              second, later call after the caller's own plain attempt fails, not \
              compute it upfront"
         );
     }
 
     #[test]
-    fn upfront_collision_crossing_partner_ids_crossing_first_returns_full_map_in_lidar_pure_mode() {
+    fn upfront_collision_crossing_partner_ids_crossing_first_returns_full_map_in_discover_mode() {
         let mut router = crossing_partner_discovery_test_router();
         router.crossing_context.set_config(CrossingConfig {
             enabled: true,
@@ -1914,7 +1914,7 @@ mod tests {
 
         assert!(
             partners.contains(&1) && partners.contains(&2),
-            "CrossingFirst must consult the full, unwindowed lidar-pure partner \
+            "CrossingFirst must consult the full, unwindowed discover partner \
              set immediately, including net 2 well outside the windowed lookup's \
              bounding box: {partners:?}"
         );

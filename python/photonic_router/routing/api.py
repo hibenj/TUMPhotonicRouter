@@ -566,7 +566,7 @@ def static_fanout_anchors_um(
     (static obstacle map, grid, route jobs, dense-port clustering) and returns
     ``{port_spec: (x_um, y_um)}`` for every port that gets a static stub -- the
     point a route to/from that port actually starts from. Pre-placed crossing
-    structures (contribution 2) put their entry tiles on these rows so the
+    structures (the tile router) put their entry tiles on these rows so the
     stub and the tile line up without a jog. ``options`` must match the
     routing run's (fan-out access mode, bend radius, obstacle configuration),
     otherwise the anchors differ.

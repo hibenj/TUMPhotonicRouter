@@ -4,7 +4,7 @@
 # $env:PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT="0.05"
 # $env:PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES="90"
 # python routing_flow.py multiportmmi_8x8 --crossings true
-# --crossing-mode lidar-pure --fanout-access-mode static-stubs
+# --crossing-mode discover --fanout-access-mode static-stubs
 # --routing-window-scale 0.35
 
 [flags]

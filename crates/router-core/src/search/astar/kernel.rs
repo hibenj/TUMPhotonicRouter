@@ -437,7 +437,7 @@ pub(crate) struct UnifiedExtendedNode {
     /// The two parent-chain walks (own-window re-entry, own window
     /// overlap) follow these links, so they visit only the key-bearing
     /// nodes of a chain instead of every node (speed pass 2026-11-05: the
-    /// two walks were 41 % of a lidar-pure run's instructions because
+    /// two walks were 41 % of a discover run's instructions because
     /// every chain below a crossing kept the old cumulative flag; the
     /// predecessor of this link, a cumulative bool, came from the perf pass
     /// of 2026-09-03). Same nodes checked, same answers.
@@ -447,7 +447,7 @@ pub(crate) struct UnifiedExtendedNode {
     /// against this box before scanning the keys, so a chain of several
     /// reservation windows costs a few comparisons per candidate instead of
     /// keys x witnesses (speed pass 2026-11-05: that product was 17 % of
-    /// the instructions of a lidar-pure run). Pure prefilter, same answers.
+    /// the instructions of a discover run). Pure prefilter, same answers.
     pub(crate) active_key_bounds: KeyBounds,
 }
 
@@ -829,12 +829,12 @@ struct Frontier {
     dense_straight_run: Vec<i32>,
     extended_nodes: Vec<UnifiedExtendedNode>,
     /// Merged best-cost + closed bookkeeping for extension-carrying states
-    /// ((best_g, closed)): in lidar-pure mode the straight-run tracking
+    /// ((best_g, closed)): in discover mode the straight-run tracking
     /// makes most states extended, and the previous two separate hash
     /// structures cost two probes per touch plus rehash growth from empty
     /// (measured ~10% of kernel time). Pre-sized to skip the growth
     /// ladder; semantics identical.
-    /// Capacity from the window: in lidar-pure nearly every touched state
+    /// Capacity from the window: in discover mode nearly every touched state
     /// is extended, and growing from 4096 by doubling cost 5 % of a run in
     /// rehashes (perf 2026-10-30). One eighth of the state count (one
     /// heading per cell) is a safe first size, capped so a full-grid window

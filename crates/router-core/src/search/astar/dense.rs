@@ -717,7 +717,7 @@ impl DenseRoutingGrid {
     /// (a cell outside the grid is blocked for `is_blocked` and makes the
     /// prefix query `None`, so both report the run as not free). Speed pass
     /// 2026-11-05: diagonal footprints and halos are rows of one or two
-    /// cells, and the prefix path was 20 % of a lidar-pure run.
+    /// cells, and the prefix path was 20 % of a discover run.
     const SHORT_RUN_CELLS: i32 = 3;
 
     #[inline]

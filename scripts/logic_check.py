@@ -22,7 +22,7 @@ The wide designs (16 x 16 and up) are checked up to the hand-off and not
 routed; `--route-wide` routes them too (minutes per design and
 configuration; not part of the pin). `--paper` routes exactly the 27 cells
 of the paper's results table, each benchmark with the configurations it has
-there (`PAPER_CELLS`; the 128 x 128 designs only with contribution 2);
+there (`PAPER_CELLS`; the 128 x 128 designs only with the tile router);
 the largest cells take over an hour each. `--plm` routes the 13
 path-length-matching benchmarks with the standard router, the configuration
 they are made for (`PLM_CELLS`; about a minute with `--jobs 6`). The two
@@ -143,7 +143,7 @@ def findings_for_benchmark(
     stages take over a minute on the largest benchmarks). Every fallback of
     `photonic_router.records.fallbacks` the run took is a note
     `fallback.<name>` in front, once per time it was taken; a run the flow
-    routes with the standard router although contribution 2 was asked for
+    routes with the standard router although the tile router was asked for
     has `fallback.flow.standard_router`.
     """
     last = last_stage(benchmark, route_wide=route_wide) if session else "loaded"
@@ -190,7 +190,7 @@ def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     - `routing.net_not_routed` (error): the kernel batch gave up on a net
     - `flow.run_failed` (error): anything else
 
-    A run of contribution 2 on a design that is not band-layered does not
+    A run of the tile router on a design that is not band-layered does not
     end: the flow routes it with the standard router, and the run gets the
     note `fallback.flow.standard_router` (`findings_for_benchmark`).
     """

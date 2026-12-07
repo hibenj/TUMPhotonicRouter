@@ -6,7 +6,7 @@ routing flow. For every benchmark the paper routes -- Benes 4x4..128x128,
 plain and `_flat`, and the five ADEPT meshes -- the two must agree on the
 stages, the wall orders, the pair set, the per-net counts and the ordered
 event list per band (level and order index included), because contribution
-2 places one tile per event in that order and contribution 1 hands the pairs
+2 places one tile per event in that order and the guided router hands the pairs
 to the router. Experiment 5e (2026-10-29) showed the pair sets equal; this
 test keeps the whole plan equal. The 128x128 layouts take a few seconds each.
 """

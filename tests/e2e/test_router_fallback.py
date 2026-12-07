@@ -1,4 +1,4 @@
-"""Contribution 2 router fallback: a crossing layer without a feasible
+"""The router fallback of the tile router: a crossing layer without a feasible
 pre-placed structure keeps its nets and is routed by the guided crossing
 search while the other layers keep their tiles; tiles plus router-found
 crossings equal the plan."""
@@ -21,7 +21,7 @@ def test_mixed_run_routes_a_forced_fallback_layer_with_the_guided_search(monkeyp
         enable_path_length_matching=False,
         path_length_match_outputs=False,
         enable_crossings=False,
-        crossing_mode="lidar-pure",
+        crossing_mode="discover",
         preplaced_crossing_grids=True,
         fanout_access_mode="static-stubs",
         proactive_congestion_weight=4.0,

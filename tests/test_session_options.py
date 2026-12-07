@@ -46,7 +46,7 @@ def test_default_options_are_the_default_session() -> None:
     assert settings.max_iterations == 500_000
     assert settings.net_order == "topological"
     assert settings.enable_crossings is False
-    assert settings.crossing_mode == "lidar-pure"
+    assert settings.crossing_mode == "discover"
     assert settings.placement_analysis is None
     assert settings.fanout_access_mode_normalized == "legacy-runway"
     assert settings.route_width_um == 0.5
@@ -96,7 +96,7 @@ def test_the_test_helper_refuses_a_name_that_is_not_an_option() -> None:
 def test_the_flow_builder_puts_each_value_where_the_session_reads_it() -> None:
     config = RoutingConfig()
     obstacle_config = StaticObstacleMapConfig(grid_size_um=2.0)
-    crossings = CrossingOptions(enable_crossings=True, crossing_mode="lidar-guided")
+    crossings = CrossingOptions(enable_crossings=True, crossing_mode="guided")
     flow_options = FlowOptions(
         loading=LoadingOptions(benchmark_name="Benes_4x4"),
         layout=LayoutOptions(allow_45_degree_turns=False, bend_radius_um=7.0),

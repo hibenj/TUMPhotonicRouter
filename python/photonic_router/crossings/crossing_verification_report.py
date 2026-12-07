@@ -532,8 +532,8 @@ def _component_placement_issues(
 
 def _allows_shared_cluster_component(crossing: CrossingRecord) -> bool:
     return str(crossing.details.get("footprint_overlap_policy", "") or "") in {
-        "allowed_lidar_pure_cluster",
-        "allowed_lidar_pure_degraded_cluster",
+        "allowed_discover_cluster",
+        "allowed_discover_degraded_cluster",
     }
 
 
@@ -679,9 +679,9 @@ def _plan_coverage_metrics(
     plan_info: Mapping[str, object],
     crossings: list[CrossingRecord],
 ) -> dict[str, object]:
-    """Realized crossings vs the topology plan (contribution 1 reporting).
+    """Realized crossings vs the topology plan (the guided router reporting).
 
-    Only when a plan was built (window/collision/lidar-guided; lidar-pure
+    Only when a plan was built (window/collision/guided; discover
     withholds it): how many planned pairs exist, how many realized crossings
     are planned / unplanned, and how many planned pairs were never realized.
     `planned` on a crossing is None without a plan and is then not counted.

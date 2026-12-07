@@ -283,12 +283,12 @@ impl AssessedPair<'_> {
 
 impl Router {
     /// Every currently-committed net other than `net_id`, unfiltered by any
-    /// spatial window. In lidar-pure mode this is not a whitelist of nets a
+    /// spatial window. In discover mode this is not a whitelist of nets a
     /// route is allowed to cross -- it is the full centerline lookup
     /// database a collision-crossing search attempt can consult once it
     /// discovers, from actual dynamic obstacle cells while expanding moves,
     /// which other net it just collided with.
-    pub(crate) fn lidar_pure_full_map_partner_set(&self, net_id: u64) -> FxHashSet<u64> {
+    pub(crate) fn discover_full_map_partner_set(&self, net_id: u64) -> FxHashSet<u64> {
         self.obstacle_map
             .net_route_entries()
             .map(|(partner_id, _)| partner_id)
@@ -410,7 +410,7 @@ impl Router {
     ///
     /// For `PlainFirst` callers this deliberately returns an empty set: the
     /// caller is expected to try its own plain attempt first and only
-    /// consult `lidar_pure_full_map_partner_set` directly, a second time, if
+    /// consult `discover_full_map_partner_set` directly, a second time, if
     /// that plain attempt fails (matching `route_and_commit`'s two-stage
     /// structure for a plain call, which this function does not otherwise
     /// change). For `CrossingFirst` callers the full partner set is returned
@@ -426,9 +426,7 @@ impl Router {
         }
         match try_order {
             CollisionCrossingTryOrder::PlainFirst => FxHashSet::default(),
-            CollisionCrossingTryOrder::CrossingFirst => {
-                self.lidar_pure_full_map_partner_set(net_id)
-            }
+            CollisionCrossingTryOrder::CrossingFirst => self.discover_full_map_partner_set(net_id),
         }
     }
 
@@ -2561,7 +2559,7 @@ mod tests {
     }
 
     #[test]
-    fn realized_crossing_validation_rejects_lidar_pure_angle_and_margin() {
+    fn realized_crossing_validation_rejects_discover_angle_and_margin() {
         let grid = GridSpec::new(32, 32, 1.0, 0.0, 0.0).unwrap();
         let mut router = Router::new(
             grid,
@@ -2844,7 +2842,7 @@ mod tests {
     }
 
     #[test]
-    fn realized_crossing_validation_reports_a_lidar_pure_footprint_blocker() {
+    fn realized_crossing_validation_reports_a_discover_footprint_blocker() {
         let grid = GridSpec::new(32, 32, 1.0, 0.0, 0.0).unwrap();
         let mut router = Router::new(
             grid,

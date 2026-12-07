@@ -14,7 +14,7 @@ def test_failed_route_log_extracts_illegal_crossing_root_causes() -> None:
         '"repair_failed_net:net33:roundSome(4):rip[]:Illegal realized '
         "crossing: net 33 intersects net 36 at (1491.500, 571.125) "
         '(not_perpendicular)", '
-        '"lidar_pure_probe_commit:net33:roundSome(4):rip[]:Illegal realized '
+        '"discover_probe_commit:net33:roundSome(4):rip[]:Illegal realized '
         "crossing: net 33 intersects net 36 at (1491.500, 571.125) "
         '(not_perpendicular)"]'
     )

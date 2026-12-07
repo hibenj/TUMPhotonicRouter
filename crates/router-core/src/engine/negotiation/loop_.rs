@@ -467,8 +467,8 @@ impl Router {
         }
     }
 
-    /// Contribution 1's crossing-free rule on the nets named by at least
-    /// one planned pair of the guidance; without guidance (lidar-pure) or
+    /// The guided router's crossing-free rule on the nets named by at least
+    /// one planned pair of the guidance; without guidance (discover) or
     /// with the rule switched off, nobody is exempt.
     fn negotiated_crossing_free_policy(
         &self,

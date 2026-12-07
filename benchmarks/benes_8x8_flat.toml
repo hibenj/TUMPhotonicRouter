@@ -2,7 +2,7 @@
 #
 # Stable crossing-router baseline, July 2026:
 # $env:PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT="0.05"
-# python routing_flow.py benes_8x8 --crossings true --crossing-mode lidar-pure
+# python routing_flow.py benes_8x8 --crossings true --crossing-mode discover
 # --fanout-access-mode static-stubs
 # Static fanout stubs use the router default bend style, currently 90 degrees.
 

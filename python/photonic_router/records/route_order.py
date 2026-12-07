@@ -1,4 +1,4 @@
-"""Net routing order rules (contribution 1, S3 -- see
+"""Net routing order rules (the guided router, S3 -- see
 `.agent/execplans/2026-09-04-crossing-guided-search.md`).
 
 Sequential routing pays a crossing on the LATER net of a pair, and the
@@ -22,18 +22,18 @@ earlier net's greedy shortest path can seal a sibling's target pocket
   first) -- the former ``PHOTONIC_ROUTER_LAYER_ORDER=span`` experiment
   (2026-08-27), now an option.
 - ``plan-crossings-desc`` / ``plan-crossings-asc``: depth, then the number
-  of planned crossings of the net (topology plan; needs ``lidar-guided``),
+  of planned crossings of the net (topology plan; needs ``guided``),
   most/fewest first, declaration tiebreak.
 - ``plan-crossings-hybrid``: ``plan-crossings-desc`` inside depth layers of
   at most ``HYBRID_DESC_MAX_LAYER_NETS`` nets, ``topological`` in larger
   layers (the 32x32 cases).
 
 Depth is derived from the batch's own net graph so every benchmark and
-every crossing mode has it (the plan is withheld in lidar-pure).
+every crossing mode has it (the plan is withheld in discover mode).
 
 The default depends on the configuration (``default_net_order``): the
-baseline routes in ``topological`` order, contribution 1 (guided crossing
-search) in ``plan-crossings-hybrid`` order; contribution 2
+baseline routes in ``topological`` order, the guided router (guided crossing
+search) in ``plan-crossings-hybrid`` order; the tile router
 (pre-placed crossing grids, crossings off) routes in ``topological-span``
 order, because its stubs must fan into the grid planarly and planar nesting
 needs the widest span routed last (2026-08-27 finding: ``benes_16x16`` and
@@ -77,13 +77,13 @@ HYBRID_DESC_MAX_LAYER_NETS = 16
 def default_net_order(*, preplaced_crossing_grids: bool, guided: bool = False) -> str:
     """The net order a configuration uses when none is given explicitly.
 
-    Contribution 2 (pre-placed crossing grids) routes crossing-free stubs
+    The tile router (pre-placed crossing grids) routes crossing-free stubs
     that must nest planarly around the grids: shortest span first.
-    Contribution 1 (guided crossing search, ``guided=True``) routes the
+    The guided router (guided crossing search, ``guided=True``) routes the
     planned-crossing-rich nets first inside small layers
     (``plan-crossings-hybrid``; owner decision 2026-09-08: strictly better
     or identical on every benchmark). The baseline keeps the declaration
-    order, which Benes crossing discovery under lidar-pure depends on
+    order, which Benes crossing discovery in discover mode depends on
     (widest span first).
     """
     if preplaced_crossing_grids:

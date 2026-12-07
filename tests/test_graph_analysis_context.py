@@ -34,5 +34,5 @@ def test_crossing_plan_needs_no_topology_metadata():
     demand = build_crossing_demand(schematic, layout_from_schematic(schematic))
 
     assert demand.outside == ()
-    assert len(demand.plan.events) == 33  # equals the realized lidar-pure crossings
+    assert len(demand.plan.events) == 33  # equals the realized discover crossings
     assert demand.lower_bound() == 33

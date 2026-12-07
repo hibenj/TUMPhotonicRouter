@@ -55,11 +55,11 @@ class OpticalStageInputs:
     `FlowOptions`.
     """
 
-    #: the crossing setup after contribution 2's fallback was decided, with
+    #: the crossing setup after the tile router's fallback was decided, with
     #: the placement analysis when the search is guided
     crossings: CrossingOptions
     net_order: str
-    #: contribution 2: instance depths of the original netlist for the net
+    #: the tile router: instance depths of the original netlist for the net
     #: order (the derived netlist's tile stubs would scramble the layers)
     net_order_depth_by_node: dict[str, int] | None
     obstacle_config: StaticObstacleMapConfig

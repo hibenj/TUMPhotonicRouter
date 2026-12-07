@@ -1,4 +1,4 @@
-"""The crossing-structure selector (contribution 2): per layer, every
+"""The crossing-structure selector (the tile router): per layer, every
 alignment reports feasibility with a reason and a cost; the cheapest feasible
 one is chosen; a layer nothing fits is a router fallback."""
 

@@ -30,9 +30,9 @@ def _planned_pairs_from_plan_info(
 ) -> set[frozenset[int]] | None:
     """Loaded topology-plan pairs, or None when the mode carries no plan.
 
-    Used to label realized crossings `planned` (contribution 1 reporting):
-    None in lidar-pure (plan deliberately withheld), a set -- possibly empty
-    -- whenever a plan was built (window, collision, lidar-guided).
+    Used to label realized crossings `planned` (the guided router reporting):
+    None in discover mode (plan deliberately withheld), a set -- possibly empty
+    -- whenever a plan was built (window, collision, guided).
     """
     if not crossing_plan_info.events and not crossing_plan_info.event_count:
         return None

@@ -4,7 +4,7 @@ Test bed for the first shuffle stage, where the loss-driven 64x64 runs
 stalled (2026-09-17): every second net of stage 0 -> 1 needs 1.3-13.7 M
 expansions, above the negotiated engine's 2 M / 10 M first budgets. Same
 routing flags as `benes_64x64.py`; metadata filtered to the kept nodes and
-edges so contribution 1's plan covers exactly the kept crossings.
+edges so the guided router's plan covers exactly the kept crossings.
 """
 
 from __future__ import annotations

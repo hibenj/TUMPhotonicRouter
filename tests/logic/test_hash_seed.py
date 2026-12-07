@@ -3,7 +3,7 @@
 Python orders a set of strings by a hash it seeds per process, so code
 that iterates a set of net or instance names and lets the order reach a
 product gives a different run from process to process. Until 2026-11-24
-the column grid of contribution 2 did (`column_grid_stage`). Each cell
+the column grid of the tile router did (`column_grid_stage`). Each cell
 here is routed in two processes with different seeds; the routed records
 (their order, their centerlines, their lengths) have to be the same.
 """

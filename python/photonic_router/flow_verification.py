@@ -221,7 +221,7 @@ def _check_mixed_run_crossing_budget(
     crossing_report: Mapping[str, object],
     extra_report_metadata: Mapping[str, object] | None,
 ) -> None:
-    """Contribution 2 with router fallback: the pre-placed tiles plus the
+    """The tile router with router fallback: the pre-placed tiles plus the
     crossings the guided search realized in the fallback layers must equal
     the plan's crossing count -- every planned crossing resolved exactly once."""
     grids = (extra_report_metadata or {}).get("preplaced_crossing_grids")

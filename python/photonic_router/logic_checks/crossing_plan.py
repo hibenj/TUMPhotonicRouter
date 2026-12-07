@@ -41,12 +41,12 @@ Notes of the demand:
 
 Errors of the session's plan:
 
-- `crossing_plan.baseline_reads_plan`: the mode is `lidar-pure` and the
+- `crossing_plan.baseline_reads_plan`: the mode is `discover` and the
   plan info holds events, expected counts, a plan text or guidance; the
   baseline must not be informed by a plan
 - `crossing_plan.event_without_job`: a planned event names a net that has
   no route job
-- `crossing_plan.guidance_not_the_plan`: in `lidar-guided` mode without a
+- `crossing_plan.guidance_not_the_plan`: in `guided` mode without a
   net filter, the pairs handed to the router are not the invariant pairs of
   the demand, as net ids of the jobs
 - `crossing_plan.expected_counts_differ`: the expected crossings per net
@@ -65,7 +65,7 @@ from photonic_router.logic_checks.reading import schematic_links
 TOLERANCE_UM = 1e-3
 ANGLE_TOLERANCE_DEG = 1.0
 NON_ADJACENT_WALLS = "non_adjacent_walls"
-GUIDED_MODE = "lidar-guided"
+GUIDED_MODE = "guided"
 
 Link = tuple[str, str, str]
 """A net name and its two `"instance,port"` ends, as `schematic_links` gives them."""

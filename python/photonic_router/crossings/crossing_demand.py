@@ -24,7 +24,7 @@ its way through their passages in `CrossingDemand.passage_paths`
 
 Per band the two wall orders go through `crossing_plan.build_crossing_plan`
 (the bubble-sort sequencing, one stage per band keyed `(left column, right
-column)`), so contribution 2's tiles and contribution 1's guidance see the
+column)`), so the tile router's tiles and the guided router's guidance see the
 same `CrossingStagePlan` events in the same order as the depth/rank plan
 they replaced (phase 4 slice C of the 2026-10 do-over; the equality on the
 17 paper benchmarks is `tests/e2e/test_crossing_demand_equality.py`).
@@ -35,7 +35,7 @@ listed in `outside` with a reason; they get no invariant pairs and no
 events. On the 17 paper benchmarks there are none.
 `CrossingDemand.require_band_layered()` refuses such a design with a
 `ValueError` naming the nets and reasons; `CrossingDemand.stage_schedule()`
-is the `StageSchedule` contribution 2 places its tiles from: the bands with
+is the `StageSchedule` the tile router places its tiles from: the bands with
 crossing events, left to right (phase 4 slice D).
 
 Terminals with equal y on a wall are ordered by x, then net name, as the
@@ -159,7 +159,7 @@ class OutsideNet:
 
 @dataclass(frozen=True)
 class StageSchedule:
-    """The bands with crossing events, left to right: contribution 2's stage list.
+    """The bands with crossing events, left to right: the tile router's stage list.
 
     Each stage is a `Band`: its x-extent (`x_min`, the right face of the left
     wall column, to `x_max`, the left face of the right wall column), the wall
@@ -214,7 +214,7 @@ class CrossingDemand:
     outside: tuple[OutsideNet, ...]
     plan: CrossingPlan = field(repr=False)
     """The bands' stages, keyed `(band index, band index + 1)`, in the shape
-    contribution 2 and the guidance consume."""
+    the tile router and the guidance consume."""
     regions: RegionGraph = field(repr=False)
     """The placement's bands and passages; `columns` are its columns."""
     paths: dict[RoutedEdgeKey, tuple[RegionKey, ...]] = field(repr=False)
@@ -262,7 +262,7 @@ class CrossingDemand:
     def require_band_layered(self) -> None:
         """Raise `ValueError` (the `outside_summary`) unless every net is confined to a band.
 
-        Contribution 2 places a tile for every crossing event of a band; a
+        The tile router places a tile for every crossing event of a band; a
         net outside the band model has no events, so its crossings would be
         missed silently. The flow turns this error into its failure path.
         """

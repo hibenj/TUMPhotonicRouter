@@ -216,7 +216,7 @@ class SessionSettings:
             routing_window_scale=search.routing_window_scale,
             net_order=normalize_net_order(search.net_order),
             # Optional depth map (instance -> hops from a true source) computed
-            # on the benchmark's original netlist; contribution 2 passes it so
+            # on the benchmark's original netlist; the tile router passes it so
             # that the tile stubs of the derived netlist do not scramble the
             # depth layers of the surrounding bands (2026-09-16, mm128 fan-in).
             net_order_depth_by_node=(

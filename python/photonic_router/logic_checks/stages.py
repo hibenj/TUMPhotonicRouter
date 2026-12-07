@@ -119,7 +119,7 @@ def verify_stages(report: Callable[[str], None] = print) -> Iterator[list[Findin
     Yields the list the findings are collected in. After each stage one
     line goes to `report`; a stage with an error raises
     `StageVerificationError` from the phase that reported it. A session
-    that runs more than once (contribution 2's probe session) is checked
+    that runs more than once (the tile router's probe session) is checked
     each time.
     """
     findings: list[Finding] = []

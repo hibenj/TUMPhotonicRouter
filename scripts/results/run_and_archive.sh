@@ -4,8 +4,8 @@
 # Owner rule 2026-09-16: every benchmark run that may feed the paper is stored
 # separately per configuration, so waveguide lengths, crossing counts and every
 # other metric can be re-read later without rerunning. <config> is a short
-# label chosen by the caller (e.g. lidar-pure, contribution1, contribution2,
-# lidar-pure_span). The run gets a private working directory (symlinks to the
+# label chosen by the caller (e.g. discover, guided, tiles,
+# discover_span). The run gets a private working directory (symlinks to the
 # repository, own build/), so parallel runs never share outputs; afterwards the
 # archive directory results/<benchmark>/<config>/<timestamp>/ receives the
 # routed GDS, both verification JSONs, the run log, a status line and the

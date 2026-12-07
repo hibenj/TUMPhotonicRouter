@@ -13,10 +13,10 @@ from photonic_router.crossings import crossing_demand, route_rust_crossing_plan
         # the search discovers its crossings, no plan exists
         ("baseline", 0),
         # the guided session reads the flow's analysis
-        ("contribution1", 1),
+        ("guided", 1),
         # the tiles are placed from it; the derived design routes
         # crossing-free and needs none
-        ("contribution2", 1),
+        ("tiles", 1),
     ],
 )
 def test_one_analysis_per_design_that_needs_one(configuration, analyses, monkeypatch) -> None:

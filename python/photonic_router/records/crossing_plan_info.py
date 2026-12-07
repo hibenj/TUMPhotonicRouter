@@ -79,7 +79,7 @@ class CrossingPlanInfo:
 
     # ---- optional, `build_crossing_plan_info` (phase 4) ------------------
     reason: str | None = None
-    """Why no plan was built (lidar-pure mode, or the demand could not be built). w:4"""
+    """Why no plan was built (discover mode, or the demand could not be built). w:4"""
 
     error: str | None = None
     """The topology error message when the plan could not be built. w:4"""
@@ -91,7 +91,7 @@ class CrossingPlanInfo:
     """The plan rendered for `{prefix}_crossings.txt`. w:4"""
 
     guidance: dict[str, Any] | None = None
-    """Contribution 1's soft guidance actually handed to the router. w:4"""
+    """The guided router's soft guidance actually handed to the router. w:4"""
 
     # ---- the crossing plan stage's own additions (phase 4) ----------------
     crossing_mode: str | None = None

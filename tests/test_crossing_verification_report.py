@@ -84,7 +84,7 @@ def test_report_allows_component_shared_by_allowed_degraded_cluster():
     plan = _plan_with_legal_crossing()
     first = plan["realized_intersections"][0]
     first["source_crossing_index"] = 0
-    first["footprint_overlap_policy"] = "allowed_lidar_pure_degraded_cluster"
+    first["footprint_overlap_policy"] = "allowed_discover_degraded_cluster"
     first["overlapping_crossing_index"] = 1
     plan["realized_intersections"].append(
         {
@@ -97,7 +97,7 @@ def test_report_allows_component_shared_by_allowed_degraded_cluster():
             "net_name_a": "a",
             "net_name_b": "c",
             "source_crossing_index": 1,
-            "footprint_overlap_policy": "allowed_lidar_pure_degraded_cluster",
+            "footprint_overlap_policy": "allowed_discover_degraded_cluster",
             "overlapping_crossing_index": 0,
         }
     )
@@ -124,7 +124,7 @@ def test_report_allows_component_shared_by_transitive_degraded_cluster():
     plan = _plan_with_legal_crossing()
     first = plan["realized_intersections"][0]
     first["source_crossing_index"] = 0
-    first["footprint_overlap_policy"] = "allowed_lidar_pure_degraded_cluster"
+    first["footprint_overlap_policy"] = "allowed_discover_degraded_cluster"
     first["overlapping_crossing_indices"] = [1]
     plan["realized_intersections"].extend(
         [
@@ -138,7 +138,7 @@ def test_report_allows_component_shared_by_transitive_degraded_cluster():
                 "net_name_a": "a",
                 "net_name_b": "c",
                 "source_crossing_index": 1,
-                "footprint_overlap_policy": "allowed_lidar_pure_degraded_cluster",
+                "footprint_overlap_policy": "allowed_discover_degraded_cluster",
                 "overlapping_crossing_indices": [0, 2],
             },
             {
@@ -151,7 +151,7 @@ def test_report_allows_component_shared_by_transitive_degraded_cluster():
                 "net_name_a": "a",
                 "net_name_b": "d",
                 "source_crossing_index": 2,
-                "footprint_overlap_policy": "allowed_lidar_pure_degraded_cluster",
+                "footprint_overlap_policy": "allowed_discover_degraded_cluster",
                 "overlapping_crossing_indices": [1],
             },
         ]

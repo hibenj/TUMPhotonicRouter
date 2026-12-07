@@ -129,7 +129,7 @@ fn collision_crossing_search_accepts_expected_dynamic_core_collision() {
     assert!(route.total_cost >= route.total_length_um + crossing.crossing_loss);
 }
 
-/// Contribution 1 (crossing-guided search): a planned partner carries its
+/// The guided router (crossing-guided search): a planned partner carries its
 /// own crossing price (`crossing_loss_override`, 0 for a planned pair);
 /// an unplanned partner pays the configured `crossing_loss`. Same
 /// corridor as `collision_crossing_search_accepts_expected_dynamic_core_collision`

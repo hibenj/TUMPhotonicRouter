@@ -65,11 +65,11 @@ class CrossingOptions:
 
     enable_crossings: bool = False
     crossing_loss: float = 0.0
-    #: "lidar-pure" (the baseline) or "lidar-guided" (contribution 1)
-    crossing_mode: str = "lidar-pure"
+    #: "discover" (the search discovers the crossings) or "guided" (the crossing plan guides it)
+    crossing_mode: str = "discover"
     #: keep-out half size of a crossing in cells; 0 derives it from the cell
     crossing_half_size_cells: int = 0
-    #: contribution 2's router fallback: the nets the guided search may plan
+    #: the tile router's router fallback: the nets the guided search may plan
     #: crossings between; None means every net
     crossing_guidance_net_names: frozenset[str] | None = None
     #: the flow's analysis of the design for the guided search; None for the
