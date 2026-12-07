@@ -884,7 +884,7 @@ PYO3_PYTHON="$PWD/.venv/bin/python" cargo test --release -p router-py
 .venv/bin/python -m pytest -q tests             # with the end-to-end runs
 scripts/test_baseline.sh                        # both suites against tests/baselines/test_baseline.txt
 scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy
-scripts/check.sh --full                         # all of the above and the two gates, in one command
+scripts/check.sh --full                         # all of the above, the two gates and the electrical suite, in one command
 ```
 
 ### 8.1 The oracles
@@ -917,8 +917,8 @@ Beside them: `scripts/test_baseline.sh` (pass counts and the failure list of
 both suites, and the fast suite under 60 s),
 `scripts/benchmark_electrical.py --suite --check --compare-baseline` (the four
 heater cases against their guardrails and
-`tests/baselines/electrical_suite_metrics.json`; no paper configuration
-routes electrically), and `scripts/results/compare_verification_reports.sh
+`tests/baselines/electrical_suite_metrics.json`; a stage of
+`check.sh --full`; no paper configuration routes electrically), and `scripts/results/compare_verification_reports.sh
 <root_a> <root_b>` (byte-compares the verification reports of two roots;
 they carry no timing). Routing-loop times are printed as ratios and never
 compared: they depend on the machine.

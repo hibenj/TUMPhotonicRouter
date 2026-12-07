@@ -8,8 +8,9 @@
 #              tests of the harness itself. The commit hook
 #              (scripts/hooks/pre-commit) runs this stage.
 #   --full     The fast stage, then the kernel is rebuilt and the behaviour
-#              is checked: scripts/test_baseline.sh, the two gates and, where
-#              benchmarks/private/ exists, the private circuits.
+#              is checked: scripts/test_baseline.sh, the two gates, the
+#              electrical suite and, where benchmarks/private/ exists, the
+#              private circuits.
 #              About fifteen minutes; run it before a slice is committed.
 #
 # The script stops at the first stage that fails and exits with its code.
@@ -38,6 +39,16 @@ if [[ "$FULL" == 1 ]]; then
     scripts/results/gate_short.sh
     echo "== gate: PLM cells =="
     scripts/results/plm_gate.sh
+    echo "== electrical suite =="
+    electrical_out="$(mktemp)"
+    if ! .venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline > "$electrical_out"; then
+        # The violations are in the JSON the script prints; show them.
+        grep -B6 -A1 '"tolerance"\|"operator"' "$electrical_out" | head -60
+        echo "electrical suite: a guardrail or a pinned metric is violated (full output: $electrical_out)"
+        exit 1
+    fi
+    rm -f "$electrical_out"
+    echo "electrical suite: guardrails hold, metrics match the pin"
     echo "== private circuits =="
     .venv/bin/python scripts/private_circuits_check.py
 fi

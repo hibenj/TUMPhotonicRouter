@@ -53,7 +53,7 @@ Tests sit next to what they test: Rust tests in their module (fixtures in
 
 ```bash
 scripts/check.sh                          # the fast stage, about ten seconds
-scripts/check.sh --full                   # also the kernel build, the test baseline and the two gates
+scripts/check.sh --full                   # also the kernel build, the test baseline, the two gates and the electrical suite
 git config core.hooksPath scripts/hooks   # once per clone: the fast stage runs before every commit
 ```
 
@@ -117,9 +117,9 @@ and `cascade_8_compact` with `docs/plm_baseline.json`. The full runs behind
 them are `scripts/results/reproduce_paper.sh` (27 cells, about 2.5 h) and
 `scripts/results/plm_baseline.sh` (13 cells); see
 [`docs/reproduction/PAPER.md`](docs/reproduction/PAPER.md) and
-[`docs/reproduction/PLM.md`](docs/reproduction/PLM.md). A change to the
-electrical router also runs
-`.venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline`.
+[`docs/reproduction/PLM.md`](docs/reproduction/PLM.md). The full check also runs the electrical suite
+(`.venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline`,
+four heater benchmarks, a few seconds).
 
 **A change that moves a pinned number re-pins it in the same commit, with the
 reason.** This holds for both oracles. For the paper gate the paper's table

@@ -192,7 +192,7 @@ unit tests; nightly, the nine paper cells (`D3-01`).
 | the end-to-end tests, with the logic pin and the hash-seed test | every pull request, or nightly | to be measured | what `check.sh --full` holds and the CI does not |
 | the invariants and the link check, once they are tests | every pull request | seconds | `C2-01`, `E6-01` |
 | the fingerprints of 30 cells and 13 plans against `main` | a pull request that says it changes no behaviour | to be measured | `E2-01` |
-| the electrical suite against its pin | every pull request that touches `electrical/`, or nightly | to be measured | `A1-01`, `D3-02` |
+| the electrical suite against its pin | every pull request that touches `electrical/`, or nightly | 4 s; a stage of `check.sh --full` since 2026-12-07, not yet of the CI | `A1-01`, `D3-02` |
 | the 27 paper cells and the 13 path-length cells | weekly, and by hand before a release | 2.5 h | the full table, today a run on the owner's server |
 | the performance pin | weekly, on one fixed runner | to be measured | goal 4; a shared runner is too noisy for a tight bound |
 | the newest packages the bounds allow | weekly | as a pull request run | a break by a dependency before a user meets it |

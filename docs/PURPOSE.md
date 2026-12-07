@@ -56,6 +56,10 @@ verifier checks the realized polygons, not the router's own bookkeeping
 - The 13 path-length-matching benchmarks with the standard router
   (`scripts/logic_check.py --plm`). With the paper cells they are
   `REQUIRED_CELLS` in `scripts/logic_check.py`.
+- The four heater benchmarks of the electrical suite, each within its
+  guardrails and with metrics equal to
+  `tests/baselines/electrical_suite_metrics.json`
+  (`scripts/benchmark_electrical.py --suite --check --compare-baseline`).
 - The circuits of `benchmarks/private/`, which the repository does not hold
   (`scripts/private_circuits_check.py`). Whether a path of the code is
   needed is judged on these too, not on the paper cells alone
