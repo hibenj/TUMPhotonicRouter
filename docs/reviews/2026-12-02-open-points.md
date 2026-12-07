@@ -107,7 +107,10 @@ stage works gets a design note first
       and which are fallbacks; name the fallbacks, make errors of the rest
       (`B6-01`, `B6-04`, `B6-06` to `B6-13`, `B6-15`), and bring
       `ARCHITECTURE.md` 2.17 up to it.
-      Done: `B6-01` (a placement without `x` or `y` is an error).
+      Done: `B6-01` (a placement without `x` or `y` is an error), `B6-04`
+      (a guided session whose design cannot be analysed is an error),
+      `B6-09` (the help of `--net-order` and `ARCHITECTURE.md` 2.8 say that
+      the order needs the repair), `B6-10` (pull request 45).
 
 **What can be exchanged** (summary point 6; needs a scenario for goal 5)
 
