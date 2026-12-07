@@ -160,6 +160,11 @@ The standards ask for more than exists (`docs/standards/CODING.md` rule
       are checked for existence, rule 4.7), and `cargo doc` of the kernel.
 - [ ] **A check that keeps it true**: relative links, paths and names that
       a sentence cites, numbers that are also pins (`E6-01`).
+      `tests/test_documents_cite_what_exists.py` holds the links, their
+      anchors and the files and folders a living document names;
+      `tests/test_names_of_the_variants.py` holds the results table of the
+      README to its pin. Open: the names of functions and settings a
+      sentence cites, and the other numbers that are also pins.
 - [ ] Decide whether the documents are also published as a site (GitHub
       Pages) or stay Markdown in the repository.
 
