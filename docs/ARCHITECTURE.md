@@ -630,13 +630,18 @@ pub trait NetSearch {
 
 Two implementations exist. `AStarSearch` (`src/search/astar/`) is the
 production engine: `search` calls `run_search`, which sets up the routing
-window driver (`window.rs`: a source-target window, progressively larger,
-then the full grid) around the kernel loop `kernel::run`, generic over a
+window driver (`window.rs`: one window around source and target; with
+`routing_window_max_expansions` above its default of 0, larger windows
+after it, and with `routing_window_fallback_full_grid`, off by default, the
+full grid at the end, which is the named fallback
+`routing.full_grid_search`) around the kernel loop `kernel::run`, generic over a
 `CrossingLegalityHook` (`NoCrossingHook` or `LiveCrossingHook`,
 `crossing_rules.rs`): seed, pop, goal test, candidate moves
 (`expansion.rs`), legality (`move_is_legal` returning a `MoveVerdict`),
 cost (`cost.rs`: length, bend, history, long-straight and proactive
-congestion terms), heuristic (`heuristic.rs`: plain, diagonal and
+congestion terms; the price of a crossing is added by the crossing hook,
+`crossing_rules.rs`: the crossing loss, or the price the guidance sets
+for a planned crossing with that partner), heuristic (`heuristic.rs`: plain, diagonal and
 heading-aware estimates), push-or-improve on dense per-search storage
 (`dense.rs`). `GridDijkstraSearch` (`src/search/grid_dijkstra.rs`) is the
 uniform-cost oracle: f = g, full grid, no window, no crossing hook, built
@@ -682,8 +687,13 @@ The code has the same shape. `run_negotiated_batch` is the rounds;
 
 * the batch starts by clearing history and congestion
   (`begin_negotiated_batch`);
-* a net that has not failed yet gets one retry at the larger first-retry
-  budget before the probe runs, except in the last round;
+* a net that has not failed yet is searched at the larger first-retry
+  budget before the probe runs, except in the last round. Since 2026-11-09
+  this is one search and not two: its first attempt runs at that budget
+  right away, and a second one follows only when the first failed within
+  the smaller budget `budget_first` (a route found and rejected at the
+  commit, an open set exhausted). Routes and failures equal those of the
+  two-step sequence (`experiments/negotiation-budget-schedule/`);
 * the probe is diagnostic only; a probe that finds no path at all aborts the
   batch naming the failed net (the loop's only early exit);
 * a braid pass (`braid.rs`, the local swap of two crossing routes) follows
