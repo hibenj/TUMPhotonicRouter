@@ -9,8 +9,8 @@ Usage:
     logic_check.py --plm [--jobs N]
 
 Runs the checks of `photonic_router.logic_checks` stage by stage, once per
-router configuration (`baseline`: the standard router; `contribution1`:
-crossings planned ahead and the search guided by the plan; `contribution2`:
+router configuration (`discover`: the standard router; `guided`:
+crossings planned ahead and the search guided by the plan; `tiles`:
 pre-placed crossing structures), and prints per benchmark and configuration
 how many findings each check has; `--list N` also prints the first N
 findings of each check. `--configuration` (repeatable) limits the run to
@@ -62,8 +62,8 @@ from photonic_router.routing.stage_observer import StopAfterStage, observe_stage
 
 PIN = REPO_ROOT / "tests" / "baselines" / "logic_findings.json"
 
-#: the three router configurations of the paper, as `--configuration` names them
-CONFIGURATIONS = ("baseline", "contribution1", "contribution2")
+#: the three router configurations, as `--configuration` names them
+CONFIGURATIONS = ("discover", "guided", "tiles")
 
 _BENES = [f"benes_{n}x{n}_flat" for n in (4, 8, 16, 32)]
 _ADEPT = [f"multiportmmi_{n}x{n}" for n in (8, 16, 32, 64)]
@@ -72,10 +72,10 @@ _ADEPT = [f"multiportmmi_{n}x{n}" for n in (8, 16, 32, 64)]
 #: the designs the router has to route, each with the configurations it has there
 PAPER_CELLS: tuple[tuple[str, str], ...] = (
     *((name, configuration) for name in _BENES for configuration in CONFIGURATIONS),
-    ("benes_64x64_flat", "contribution2"),
-    ("benes_128x128_flat", "contribution2"),
+    ("benes_64x64_flat", "tiles"),
+    ("benes_128x128_flat", "tiles"),
     *((name, configuration) for name in _ADEPT for configuration in CONFIGURATIONS),
-    ("multiportmmi_128x128", "contribution2"),
+    ("multiportmmi_128x128", "tiles"),
 )
 
 #: the path-length-matching benchmarks (`scripts/results/plm_baseline.sh --list`)
@@ -91,7 +91,7 @@ PLM_BENCHMARKS: tuple[str, ...] = (
 #: the path-length-matching benchmarks with the configuration they are made
 #: for: the standard router (owner, 2026-11-22: the two crossing contributions
 #: are meant for the Benes and ADEPT designs)
-PLM_CELLS: tuple[tuple[str, str], ...] = tuple((name, "baseline") for name in PLM_BENCHMARKS)
+PLM_CELLS: tuple[tuple[str, str], ...] = tuple((name, "discover") for name in PLM_BENCHMARKS)
 
 #: every (benchmark, configuration) the router has to route without an error
 REQUIRED_CELLS: tuple[tuple[str, str], ...] = (*PAPER_CELLS, *PLM_CELLS)
@@ -127,7 +127,7 @@ def last_stage(benchmark: str, *, route_wide: bool = False) -> str:
 def findings_for_benchmark(
     benchmark: str,
     *,
-    configuration: str = "baseline",
+    configuration: str = "discover",
     session: bool = True,
     route_wide: bool = False,
 ) -> list[Finding]:

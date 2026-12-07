@@ -8,7 +8,7 @@
 
 [flags]
 crossings = true
-crossing-mode = "lidar-pure"
+crossing-mode = "discover"
 fanout-access-mode = "static-stubs"
 proactive-congestion-weight = 4.0
 proactive-congestion-radius-cells = 3

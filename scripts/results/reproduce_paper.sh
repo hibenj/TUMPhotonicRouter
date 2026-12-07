@@ -31,27 +31,27 @@ MESH_LADDER="multiportmmi_8x8 multiportmmi_16x16 multiportmmi_32x32 multiportmmi
 case "$what" in
   short)
     for b in benes_4x4_flat benes_8x8_flat multiportmmi_8x8; do
-      ours lidar-pure $b 900 --crossing-mode lidar-pure
-      ours contribution1 $b 900 --crossing-mode lidar-guided
-      ours contribution2 $b 900 --preplaced-crossing-grids true --verbose-routes
+      ours discover $b 900 --crossing-mode discover
+      ours guided $b 900 --crossing-mode guided
+      ours tiles $b 900 --preplaced-crossing-grids true --verbose-routes
     done
     ;;
   all|benes|ladder)
-    for b in $BENES_LADDER; do ours lidar-pure $b 3600 --crossing-mode lidar-pure; done
-    for b in $BENES_LADDER; do ours contribution1 $b 3600 --crossing-mode lidar-guided; done
-    for b in $BENES_LADDER; do ours contribution2 $b 3600 --preplaced-crossing-grids true --verbose-routes; done
+    for b in $BENES_LADDER; do ours discover $b 3600 --crossing-mode discover; done
+    for b in $BENES_LADDER; do ours guided $b 3600 --crossing-mode guided; done
+    for b in $BENES_LADDER; do ours tiles $b 3600 --preplaced-crossing-grids true --verbose-routes; done
     ;;&
   all|benes|benes-large)
-    ours contribution2 benes_64x64_flat 3600 --preplaced-crossing-grids true --verbose-routes
+    ours tiles benes_64x64_flat 3600 --preplaced-crossing-grids true --verbose-routes
     # benes_128x128_flat: routing loop 925 s, but the verifier alone took 4449 s (20480 routes)
-    ours contribution2 benes_128x128_flat 10800 --preplaced-crossing-grids true --verbose-routes
+    ours tiles benes_128x128_flat 10800 --preplaced-crossing-grids true --verbose-routes
     ;;&
   all|mesh|mesh-base)
-    for b in $MESH_LADDER; do ours lidar-pure $b 3600 --crossing-mode lidar-pure; done
-    for b in $MESH_LADDER; do ours contribution1 $b 3600 --crossing-mode lidar-guided; done
+    for b in $MESH_LADDER; do ours discover $b 3600 --crossing-mode discover; done
+    for b in $MESH_LADDER; do ours guided $b 3600 --crossing-mode guided; done
     ;;&
   all|mesh|c2-mesh)
-    for b in $MESH_LADDER multiportmmi_128x128; do ours contribution2 $b 3600 --preplaced-crossing-grids true --verbose-routes; done
+    for b in $MESH_LADDER multiportmmi_128x128; do ours tiles $b 3600 --preplaced-crossing-grids true --verbose-routes; done
     ;;
 esac
 say "paper reproduction ($what) done"

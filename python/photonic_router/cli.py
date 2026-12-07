@@ -34,7 +34,11 @@ import tomllib
 from gdsfactory.component import Component
 
 from photonic_router.config_loading import build_config
-from photonic_router.crossings.crossing_modes import CROSSING_MODES
+from photonic_router.crossings.crossing_modes import (
+    CROSSING_MODE_NAMES,
+    crossing_mode_alias_note,
+    crossing_mode_from_name,
+)
 from photonic_router.electrical import ElectricalRoutingConfig
 from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
@@ -96,27 +100,64 @@ from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 _CONFIGURATION_FLAGS: dict[str, tuple[str, ...]] = {
     # Exactly the flags scripts/results/reproduce_paper.sh passes for each
-    # row of the paper's table. Changing one of these changes what the paper's
-    # numbers mean, so they are pinned here and nowhere else.
-    "baseline": ("--crossing-mode", "lidar-pure"),
-    "contribution1": ("--crossing-mode", "lidar-guided"),
-    "contribution2": ("--preplaced-crossing-grids", "true", "--verbose-routes"),
+    # variant. Changing one of these changes what the pinned numbers of
+    # docs/routed_results.json mean, so they are pinned here and nowhere else.
+    "discover": ("--crossing-mode", "discover"),
+    "guided": ("--crossing-mode", "guided"),
+    "tiles": ("--preplaced-crossing-grids", "true", "--verbose-routes"),
 }
+
+#: The older names of the configurations, accepted as aliases (design note
+#: 0002; `docs/reproduction/PAPER.md` sets them beside the paper's terms).
+_CONFIGURATION_ALIASES: dict[str, str] = {
+    "baseline": "discover",
+    "contribution1": "guided",
+    "contribution2": "tiles",
+}
+_CONFIGURATION_CHOICES: tuple[str, ...] = (*_CONFIGURATION_FLAGS, *_CONFIGURATION_ALIASES)
+
+
+def _crossing_mode_argument(value: str) -> str:
+    try:
+        return crossing_mode_from_name(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def alias_notes(argv: list[str]) -> list[str]:
+    """One line per older alias in `argv` (`--configuration`, `--crossing-mode`), naming the new value."""
+    probe = argparse.ArgumentParser(add_help=False)
+    probe.add_argument("--configuration", default=None)
+    probe.add_argument("--crossing-mode", default=None)
+    known, _ = probe.parse_known_args(argv)
+    notes: list[str] = []
+    if known.configuration in _CONFIGURATION_ALIASES:
+        notes.append(
+            f"'--configuration {known.configuration}' is an alias of "
+            f"'--configuration {_CONFIGURATION_ALIASES[known.configuration]}'"
+        )
+    if known.crossing_mode is not None:
+        note = crossing_mode_alias_note(known.crossing_mode)
+        if note is not None:
+            notes.append(note)
+    return notes
 
 
 def configuration_flags(argv: list[str]) -> list[str]:
     """The flags `--configuration <name>` in `argv` expands to (empty if absent).
 
     They are parsed before the caller's own flags, which therefore win: a
-    `--configuration contribution1 --crossing-mode lidar-pure` run is
-    contribution 1's configuration with the crossing mode overridden.
+    `--configuration guided --crossing-mode discover` run is the guided
+    configuration with the crossing mode overridden. An older name of a
+    configuration expands to the same flags as its new name.
     """
     probe = argparse.ArgumentParser(add_help=False)
-    probe.add_argument("--configuration", choices=tuple(_CONFIGURATION_FLAGS), default=None)
+    probe.add_argument("--configuration", choices=_CONFIGURATION_CHOICES, default=None)
     known, _ = probe.parse_known_args(argv)
     if known.configuration is None:
         return []
-    return list(_CONFIGURATION_FLAGS[known.configuration])
+    name = _CONFIGURATION_ALIASES.get(known.configuration, known.configuration)
+    return list(_CONFIGURATION_FLAGS[name])
 
 
 def _parse_bool_flag(value: str) -> bool:
@@ -138,18 +179,20 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--configuration",
-        choices=tuple(_CONFIGURATION_FLAGS),
+        choices=_CONFIGURATION_CHOICES,
         default=None,
         help=(
-            "One of the three named configurations the paper's rows use "
+            "One of the three named configurations "
             "(owner rule 2026-09-04: exactly one of them runs at a time): "
-            "'baseline' = --crossing-mode lidar-pure; 'contribution1' = "
-            "--crossing-mode lidar-guided (crossing-guided A*); "
-            "'contribution2' = --preplaced-crossing-grids true "
-            "--verbose-routes (pre-placed crossing structures; a design that "
-            "is not band-layered is routed with the standard router, with a "
-            "warning). The flags are "
-            "inserted before the ones given here, so an explicit flag wins."
+            "'discover' = --crossing-mode discover (crossings are discovered "
+            "during the search); 'guided' = --crossing-mode guided (the "
+            "crossing plan guides the search); 'tiles' = "
+            "--preplaced-crossing-grids true --verbose-routes (crossing tiles "
+            "are placed first; a design that is not band-layered is routed "
+            "with the standard router, with a warning). The flags are "
+            "inserted before the ones given here, so an explicit flag wins. "
+            "'baseline', 'contribution1' and 'contribution2' are aliases of "
+            "the three, in this order."
         ),
     )
     parser.add_argument(
@@ -315,17 +358,18 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--crossing-mode",
-        choices=CROSSING_MODES,
+        type=_crossing_mode_argument,
+        metavar="{" + ",".join(CROSSING_MODE_NAMES) + "}",
         default=SCRIPT_CROSSING_MODE,
         help=(
-            "Crossing search mode. 'lidar-pure' enables collision-driven crossing "
+            "Crossing search mode. 'discover' enables collision-driven crossing "
             "legalization against any committed route, with no topology pair "
-            "permissions (the baseline); 'lidar-guided' is contribution 1: "
-            "lidar-pure mechanics plus the precomputed topology crossings as soft "
-            "search guidance (planned crossings cost "
+            "permissions; 'guided' is the same mechanics plus the precomputed "
+            "topology crossings as soft search guidance (planned crossings cost "
             "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
-            "search; unplanned ones keep the collision price) "
-            f"(default: {SCRIPT_CROSSING_MODE})."
+            "search; unplanned ones keep the collision price). 'lidar-pure' and "
+            "'lidar-guided' are aliases of the two, in this order "
+            "(default: discover)."
         ),
     )
     parser.add_argument(
@@ -814,6 +858,8 @@ def main(argv: list[str] | None = None) -> Component:
         print(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
     if stable_env:
         print(f"      - Benchmark stable environment applied: {' '.join(sorted(stable_env))}")
+    for note in alias_notes(stable_flags + user_argv):
+        print(f"      - {note}")
     if configuration_argv:
         print(
             f"      - Configuration '{args.configuration}' flags applied: "

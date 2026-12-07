@@ -14,7 +14,7 @@ compared and has no run under <results_root> is `MISSING`, which is a
 mismatch: a results root without runs never matches. A name the pins do not
 hold is an error (exit code 2).
 
-For every pinned cell (baseline, contribution1, contribution2) the latest
+For every pinned cell (discover, guided, tiles) the latest
 run under <results_root>/<benchmark>/<config> is read
 (scripts/results/table.py) and compared on the reproducible quantities: the
 verdict of the run (`ok` of its SUMMARY line, must be `yes`), crossing
@@ -41,11 +41,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from table import latest_runs, read
 
-CONFIGS = {
-    "baseline": "lidar-pure",
-    "contribution1": "contribution1",
-    "contribution2": "contribution2",
-}
+#: The variants, as `docs/routed_results.json` and the archive directories
+#: (`scripts/results/reproduce_paper.sh`) name them.
+VARIANTS = ("discover", "guided", "tiles")
 LENGTH_TOL_UM = 0.01
 
 
@@ -106,8 +104,8 @@ def main() -> int:
     for ours_bench, cells in pins.items():
         if named is not None and ours_bench not in named:
             continue
-        for key, config in CONFIGS.items():
-            cell = cells.get(key)
+        for config in VARIANTS:
+            cell = cells.get(config)
             if cell is None:
                 continue
             run = runs.get((ours_bench, config))

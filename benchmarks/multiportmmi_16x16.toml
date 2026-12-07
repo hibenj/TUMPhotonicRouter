@@ -9,7 +9,7 @@
 
 [flags]
 crossings = true
-crossing-mode = "lidar-pure"
+crossing-mode = "discover"
 fanout-access-mode = "static-stubs"
 # --routing-window-scale 0.35 removed 2026-08-31: the CLI default
 # 0.05 routes identically clean and 15-30% faster (heuristics-audit

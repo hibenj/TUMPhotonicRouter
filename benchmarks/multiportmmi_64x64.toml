@@ -10,7 +10,7 @@
 
 [flags]
 crossings = true
-crossing-mode = "lidar-pure"
+crossing-mode = "discover"
 fanout-access-mode = "static-stubs"
 max-iterations = 20000000
 

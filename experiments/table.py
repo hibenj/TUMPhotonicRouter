@@ -41,9 +41,9 @@ ORDER = [
 ]
 CONFIGS = ["lidar-pure", "contribution1", "contribution2"]
 PIN_KEYS = {
-    "baseline": "lidar-pure",
-    "contribution1": "contribution1",
-    "contribution2": "contribution2",
+    "discover": "lidar-pure",
+    "guided": "contribution1",
+    "tiles": "contribution2",
 }
 
 Cell = dict[str, object]
@@ -77,7 +77,7 @@ def load_records(path: Path) -> dict[tuple[str, str], Cell]:
 def load_pins(path: Path) -> dict[tuple[str, str], Cell]:
     """Cells of the pinned table, in the shape `load_records` returns.
 
-    Reads the `baseline`, `contribution1` and `contribution2` entries of
+    Reads the `discover`, `guided` and `tiles` entries of
     every benchmark under `cells` of `docs/routed_results.json` and files
     them under the benchmark and the configuration `PIN_KEYS` maps the entry
     to. Every cell is `ok` with 0 errors and no rounds or wall time.
