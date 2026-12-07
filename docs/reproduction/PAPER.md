@@ -5,6 +5,40 @@ in the paper's results table (`EXPERIMENTS_TABLE_SOURCES.json` next to the
 paper's `main.tex`, written by `scripts/results/paper_table.py`). The paper
 is final; this branch exists so the numbers can be regenerated.
 
+## What the paper presented, and its terms
+
+This section is to be the one place of the repository that speaks in the
+terms of the paper
+([design note 0002](../design/0002-names-and-pins-of-main.md)). It is not
+yet: the code, the other documents and the rest of this one still use the
+paper's terms. Slice 4 of the note replaces them in the code and slice 5 in
+the documents; the sections below stay as they are, as the record of the
+paper's runs.
+
+The paper compares three ways of handling the crossings of waveguides on
+two families of circuits (Benes networks and ADEPT meshes), 27 cells of
+ours in its results table, each with the number of crossings and the
+length of the drawn waveguides.
+
+| Term of the paper | In the code | What it is |
+| --- | --- | --- |
+| baseline | the discovering router, `discover` | crossings are discovered during the search; the search never receives a crossing plan |
+| contribution 1 | the guided router, `guided` | a crossing plan made from the placement guides the search |
+| contribution 2 | the tile router, `tiles` | crossing tiles are placed before the routing |
+| LiDAR | the reference router of the comparison: Zhou, Zhu, Gu, "LiDAR: automated curvy waveguide detailed routing for large-scale photonic integrated circuits", ISPD 2025 (<https://github.com/ScopeX-ASU/LiDAR>) | the crossing modes `lidar-pure` and `lidar-guided` were named after it |
+
+The names `discover`, `guided` and `tiles` are introduced by the slices of
+the design note; until they are merged the command line takes
+`--configuration baseline | contribution1 | contribution2` and
+`--crossing-mode lidar-pure | lidar-guided`, and afterwards it keeps them
+as aliases.
+
+Where the paper's numbers are reproduced: the branch `DATE2027-results`
+and the tag `date2027-results` hold the engine that produced them; the
+rest of this document describes that engine, the archived rows and the
+commands. The numbers themselves are in
+[`../paper_table_sources.json`](../paper_table_sources.json).
+
 ## The engine on this branch
 
 - Kernel: the frozen baseline engine, commit `8ddde83` (`src/py_router.rs`
