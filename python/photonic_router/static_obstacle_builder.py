@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from importlib import import_module, machinery, util
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -586,48 +585,17 @@ def _build_static_obstacle_map_rust(
 
 
 def load_rust_backend() -> Any | None:
-    """Return the compiled extension `photonic_router._rust`, or None when there is none.
+    """Return the compiled extension `photonic_router._rust`, or None when it is not installed.
 
-    Imports the installed module first. Without one, loads the first
-    `libphotonic_router.so` that exists under the repository's `target/`
-    (release before debug) and registers it under that module name, so a
-    plain `cargo build` is enough during development.
+    The installed module is the only kernel: `maturin develop --release`
+    puts it there. Up to 2026-12-07 a library found under the repository's
+    `target/` was loaded when the import failed, without a word; that could
+    be a build of another state of the sources (review of 2026-12-02, B6-06).
     """
     try:
         return import_module("photonic_router._rust")
     except ImportError:
-        pass
-
-    # Development fallback: `cargo build` creates the PyO3 cdylib under
-    # target/debug/deps, but does not install it into python/photonic_router.
-    # Loading it directly keeps IDE runs fast without requiring `maturin develop`
-    # after every local Rust edit.
-    project_root = Path(__file__).resolve().parents[2]
-    candidates = [
-        project_root / "target" / "release" / "deps" / "libphotonic_router.so",
-        project_root / "target" / "release" / "libphotonic_router.so",
-        project_root / "target" / "debug" / "deps" / "libphotonic_router.so",
-        project_root / "target" / "debug" / "libphotonic_router.so",
-    ]
-
-    for candidate in candidates:
-        if not candidate.exists():
-            continue
-        try:
-            module_name = "photonic_router._rust"
-            loader = machinery.ExtensionFileLoader(module_name, str(candidate))
-            spec = util.spec_from_file_location(module_name, candidate, loader=loader)
-            if spec is None:
-                continue
-            module = util.module_from_spec(spec)
-            loader.exec_module(module)
-            sys.modules[module_name] = module
-        except ImportError:
-            continue
-        else:
-            return module
-
-    return None
+        return None
 
 
 def _require_rust_backend() -> Any:
