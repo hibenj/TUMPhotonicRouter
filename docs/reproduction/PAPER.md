@@ -7,9 +7,13 @@ is final; this branch exists so the numbers can be regenerated.
 
 ## What the paper presented, and its terms
 
-This section is the one place of the repository that speaks in the terms
-of the paper. Every other document and comment uses the names of the code
-([design note 0002](../design/0002-names-and-pins-of-main.md)).
+This section is to be the one place of the repository that speaks in the
+terms of the paper
+([design note 0002](../design/0002-names-and-pins-of-main.md)). It is not
+yet: the code, the other documents and the rest of this one still use the
+paper's terms. Slice 4 of the note replaces them in the code and slice 5 in
+the documents; the sections below stay as they are, as the record of the
+paper's runs.
 
 The paper compares three ways of handling the crossings of waveguides on
 two families of circuits (Benes networks and ADEPT meshes), 27 cells of
@@ -21,7 +25,7 @@ length of the drawn waveguides.
 | baseline | the discovering router, `discover` | crossings are discovered during the search; the search never receives a crossing plan |
 | contribution 1 | the guided router, `guided` | a crossing plan made from the placement guides the search |
 | contribution 2 | the tile router, `tiles` | crossing tiles are placed before the routing |
-| LiDAR | the reference router of the comparison | the crossing modes `lidar-pure` and `lidar-guided` were named after it |
+| LiDAR | the reference router of the comparison: Zhou, Zhu, Gu, "LiDAR: automated curvy waveguide detailed routing for large-scale photonic integrated circuits", ISPD 2025 (<https://github.com/ScopeX-ASU/LiDAR>) | the crossing modes `lidar-pure` and `lidar-guided` were named after it |
 
 The names `discover`, `guided` and `tiles` are introduced by the slices of
 the design note; until they are merged the command line takes
