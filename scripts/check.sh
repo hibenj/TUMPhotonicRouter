@@ -8,8 +8,9 @@
 #              tests of the harness itself. The commit hook
 #              (scripts/hooks/pre-commit) runs this stage.
 #   --full     The fast stage, then the kernel is rebuilt and the behaviour
-#              is checked: scripts/test_baseline.sh, the two gates and, where
-#              benchmarks/private/ exists, the private circuits.
+#              is checked: scripts/test_baseline.sh, the two gates, the
+#              electrical suite and, where benchmarks/private/ exists, the
+#              private circuits.
 #              About fifteen minutes; run it before a slice is committed.
 #
 # The script stops at the first stage that fails and exits with its code.
