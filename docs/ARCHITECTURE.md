@@ -140,10 +140,31 @@ design to the stage: it routes it with the standard router, as
 contributions are meant for the Benes and ADEPT designs, the
 path-length-matching benchmarks belong to the standard router).
 `stage_schedule()` lists the bands with crossing events, left
-to right; `crossings/preplaced_crossing_grids.py`
-(`derive_preplaced_crossing_layout`) places a tile of crossing components
-per band from it, and the session then routes the stubs between ports and
-tiles crossing-free. No paper benchmark has a net outside the band model.
+to right. For each of them `crossings/crossing_structures.py`
+(`select_layer_structure`) chooses how the band's crossings are built, from
+two structures:
+
+- the *X array*: one 45-degree crossing tile per planned pair, on level
+  columns at the midpoint of the two rows that swap. It needs every planned
+  pair to move in opposite directions, no lane that reverses, no dense
+  source group, and a band wide enough for its columns;
+- the *column grid*: axis-aligned "+" tiles where the vertical of one lane
+  meets the horizontal of another, with the corners pre-wired. It needs an
+  acyclic order of the columns, the 9 um corner floor, and a band wide
+  enough for the columns.
+
+Each structure is evaluated on the band and is feasible or not, with the
+reason. Of the feasible ones the cheapest is taken: least length over the
+octile minimum, then fewest pre-wired corners, then fewest tiles (a rule
+of selection, not a proof of optimality). A band with no feasible structure
+keeps its nets for the router (`crossings.layer_to_router`, section 2.17).
+`crossings/preplaced_crossing_grids.py`
+(`derive_preplaced_crossing_layout`) places the chosen structures and
+splits every crossing lane into stubs between ports and tiles, which the
+session then routes crossing-free. The flow then compares the number of
+crossing components placed with the number the structures expect and ends
+the run when they differ. No paper benchmark has a net outside the band
+model.
 
 The columns, the bands and the free *passages* inside the columns (the
 y-intervals of a column that none of its instances occupies) are the
@@ -439,7 +460,7 @@ way; a case that is in neither column is a defect
 | stage | statements (8.1) | second way, by its name | ends the run |
 | --- | --- | --- | --- |
 | reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic |
-| placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan |
+| placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example a band too narrow or a planned crossing between two level lanes) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made |

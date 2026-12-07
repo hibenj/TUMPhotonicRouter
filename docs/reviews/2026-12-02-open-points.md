@@ -126,7 +126,7 @@ stage works gets a design note first
 - [ ] The fifteen places where `ARCHITECTURE.md` differs from the code
       (`B2-01` to `B2-15`), each with the pull request that touches its
       stage.
-      Corrected in pull requests 23, 27 and 30: all but `B2-02`, `B2-10`
+      Corrected in pull requests 23, 27, 30 and 38: all but `B2-10`
       (not yet read against the code) and `B2-14` (a move of code, not a
       correction of the text).
 
