@@ -22,10 +22,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 #: one cell per way of routing: the standard router with path-length matching,
 #: the guided search, the X array and the column grid of the pre-placed crossings
 CELLS = (
-    ("cascade_8_compact", "baseline"),
-    ("benes_8x8_flat", "contribution1"),
-    ("benes_8x8_flat", "contribution2"),
-    ("multiportmmi_8x8", "contribution2"),
+    ("cascade_8_compact", "discover"),
+    ("benes_8x8_flat", "guided"),
+    ("benes_8x8_flat", "tiles"),
+    ("multiportmmi_8x8", "tiles"),
 )
 
 _FINGERPRINT_SCRIPT = """

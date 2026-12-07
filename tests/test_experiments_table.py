@@ -50,7 +50,7 @@ def test_a_failed_reference_cell_is_left_out_of_the_mean_and_does_not_end_the_ta
 
 def test_the_pins_are_read_from_the_cells_of_the_routed_results(tmp_path: Path) -> None:
     pins = tmp_path / "pins.json"
-    variants = {"baseline": {"gds_length_um": 10.0, "crossing_count": 3}}
+    variants = {"discover": {"gds_length_um": 10.0, "crossing_count": 3}}
     pins.write_text(json.dumps({"cells": {"b": variants}}), encoding="utf-8")
 
     assert table.load_pins(pins)[("b", "lidar-pure")] == {

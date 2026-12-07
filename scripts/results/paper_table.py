@@ -92,9 +92,16 @@ def fmt_pct(ratio: float) -> str:
     return f"$\\SI{{{pct:+.1f}}}{{\\%}}$" if abs(pct) < 99.95 else f"$\\SI{{{pct:+.2f}}}{{\\%}}$"
 
 
+#: The archive directories `scripts/results/reproduce_paper.sh` writes today,
+#: each beside the label the paper's archives carry, under which the table
+#: is built.
+PAPER_LABEL_OF = {"discover": "lidar-pure", "guided": "contribution1", "tiles": "contribution2"}
+
+
 def build(results: Path) -> tuple[str, dict]:
     rows = {}
-    for b, c, run in latest_runs(results):
+    for b, label, run in latest_runs(results):
+        c = PAPER_LABEL_OF.get(label, label)
         if c in ("lidar-pure", "contribution1", "contribution2", "lidar_p300", "lidar_p300_12h"):
             rows[(b, c)] = read(run) | {"archive": str(run)}
     lines: list[str] = []

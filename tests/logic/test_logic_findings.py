@@ -1,7 +1,7 @@
 """The logic harness on every public benchmark in every router configuration, against the pin.
 
 `tests/baselines/logic_findings.json` holds, per benchmark and per router
-configuration (`baseline`, `contribution1`, `contribution2`), how many
+configuration (`discover`, `guided`, `tiles`), how many
 findings each check of `photonic_router.logic_checks` has, so that a change
 in what a stage hands on is seen. The only errors a run may have are
 those of `KNOWN_ERRORS`: found by the harness, not fixed yet. Re-pin with
@@ -26,17 +26,17 @@ PIN = json.loads(
 
 #: errors the harness found that are still there, per (benchmark, configuration, check)
 KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
-    ("heater_single", "baseline", "routing.net_not_routed"): (
+    ("heater_single", "discover", "routing.net_not_routed"): (
         "the optical router finds no path for gc_1,o1 -> mmi_0,o1; a known limit of "
         "this placement, written down in benchmarks/heater_single.py"
     ),
-    ("heater_single", "contribution1", "routing.net_not_routed"): (
+    ("heater_single", "guided", "routing.net_not_routed"): (
         "as in the baseline: no path for gc_1,o1 -> mmi_0,o1"
     ),
-    ("heater_single", "contribution2", "routing.net_not_routed"): (
+    ("heater_single", "tiles", "routing.net_not_routed"): (
         "the design is not band-layered, so the standard router routes it: as in the baseline"
     ),
-    ("permutation_synthetic", "baseline", "routing.net_not_routed"): (
+    ("permutation_synthetic", "discover", "routing.net_not_routed"): (
         "the standard router does not converge on the random permutation within 10 "
         "rounds; the design is made for the two contributions, which route it"
     ),
@@ -108,18 +108,18 @@ def test_a_run_has_the_pinned_findings_and_only_known_errors(
 def test_a_re_pin_says_what_changes() -> None:
     """`--update` prints this before it writes (finding D4-02 of the review of 2026-12-02)."""
     before = {
-        "a": {"baseline": {"reading.x": 2, "routing.y": 1}},
-        "gone": {"baseline": {}},
+        "a": {"discover": {"reading.x": 2, "routing.y": 1}},
+        "gone": {"discover": {}},
     }
     after = {
-        "a": {"baseline": {"reading.x": 3, "realized.z": 1}},
-        "new": {"baseline": {"reading.x": 1}},
+        "a": {"discover": {"reading.x": 3, "realized.z": 1}},
+        "new": {"discover": {"reading.x": 1}},
     }
 
     assert logic_check.pin_difference(before, after) == [
-        "a [baseline] reading.x: 2 -> 3",
-        "a [baseline] realized.z: 0 -> 1",
-        "a [baseline] routing.y: 1 -> 0",
+        "a [discover] reading.x: 2 -> 3",
+        "a [discover] realized.z: 0 -> 1",
+        "a [discover] routing.y: 1 -> 0",
         "gone: removed",
         "new: added",
     ]
@@ -131,7 +131,7 @@ def test_the_paper_cells_are_the_27_of_the_results_table() -> None:
     assert len(cells) == len(set(cells)) == 27
     assert {name for name, _ in cells} <= set(PIN)
     wide = {configuration for name, configuration in cells if "128x128" in name}
-    assert wide == {"contribution2"}
+    assert wide == {"tiles"}
 
 
 def test_the_plm_cells_are_the_plm_benchmarks_on_the_standard_router() -> None:
@@ -142,7 +142,7 @@ def test_the_plm_cells_are_the_plm_benchmarks_on_the_standard_router() -> None:
         check=True,
     ).stdout.split()
     assert [name for name, _ in logic_check.PLM_CELLS] == listed
-    assert {configuration for _, configuration in logic_check.PLM_CELLS} == {"baseline"}
+    assert {configuration for _, configuration in logic_check.PLM_CELLS} == {"discover"}
 
 
 def test_no_required_cell_has_a_known_error_or_is_refused() -> None:
@@ -159,14 +159,12 @@ def test_contribution_2_falls_back_to_the_standard_router_exactly_where_bands_ar
     """The fallback run has the findings of the baseline run and the note, nothing else."""
     note = "fallback.flow.standard_router"
     for benchmark, by_configuration in PIN.items():
-        pinned = dict(by_configuration["contribution2"])
-        outside = by_configuration["baseline"].get("crossing_plan.net_outside_band_model", 0)
+        pinned = dict(by_configuration["tiles"])
+        outside = by_configuration["discover"].get("crossing_plan.net_outside_band_model", 0)
         assert pinned.pop(note, 0) == (1 if outside else 0), benchmark
         if outside and not _is_wide(benchmark):
-            assert pinned == by_configuration["baseline"], benchmark
-    assert set(logic_check.PLM_BENCHMARKS) <= {
-        name for name in PIN if note in PIN[name]["contribution2"]
-    }
+            assert pinned == by_configuration["discover"], benchmark
+    assert set(logic_check.PLM_BENCHMARKS) <= {name for name in PIN if note in PIN[name]["tiles"]}
 
 
 def _is_wide(benchmark: str) -> bool:

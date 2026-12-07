@@ -1,179 +1,179 @@
 {
   "benes_128x128": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_128x128_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 3328
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 3328
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 3328
     }
   },
   "benes_16x16": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_16x16_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 224
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 224
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 224
     }
   },
   "benes_32x32": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_32x32_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 576
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 576
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 576
     }
   },
   "benes_4x4": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_4x4_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 24
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 24
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 24
     }
   },
   "benes_64x64": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_64x64_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 1408
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 1408
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 1408
     }
   },
   "benes_64x64_stages2": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_8x8": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "benes_8x8_flat": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 80
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 80
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 80
     }
   },
   "cascade_12_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 41,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 41,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 41,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -182,19 +182,19 @@
     }
   },
   "cascade_12_diagonal": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 41,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 41,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 41,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -203,19 +203,19 @@
     }
   },
   "cascade_12_folded": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 44,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 44,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 44,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -224,19 +224,19 @@
     }
   },
   "cascade_12_folded_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 44,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 44,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 66,
       "realized.net_with_meander": 41
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 44,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -245,19 +245,19 @@
     }
   },
   "cascade_16_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 57,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 57,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 57,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -266,19 +266,19 @@
     }
   },
   "cascade_16_diagonal": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 57,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 57,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 57,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -287,19 +287,19 @@
     }
   },
   "cascade_16_folded": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 62,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -308,19 +308,19 @@
     }
   },
   "cascade_16_folded_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
       "realized.net_with_meander": 57
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 62,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -329,19 +329,19 @@
     }
   },
   "cascade_8_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 25,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 25,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 25,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -350,19 +350,19 @@
     }
   },
   "cascade_8_diagonal": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 25,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 25,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 25,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -371,19 +371,19 @@
     }
   },
   "cascade_8_folded": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 26,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -392,19 +392,19 @@
     }
   },
   "cascade_8_folded_compact": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 26,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -413,62 +413,62 @@
     }
   },
   "clements_8x8": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 8,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 8,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 8,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     }
   },
   "heater_lanes_20": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.instances_overlap": 20
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.instances_overlap": 20
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.instances_overlap": 20
     }
   },
   "heater_lanes_ripup": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.instances_overlap": 11
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.instances_overlap": 11
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.instances_overlap": 11
     }
   },
   "heater_s_mod": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 26,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 26,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -477,19 +477,19 @@
     }
   },
   "heater_single": {
-    "baseline": {
+    "discover": {
       "crossing_plan.net_outside_band_model": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 2,
       "routing.net_not_routed": 1
     },
-    "contribution1": {
+    "guided": {
       "crossing_plan.net_outside_band_model": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 2,
       "routing.net_not_routed": 1
     },
-    "contribution2": {
+    "tiles": {
       "crossing_plan.net_outside_band_model": 1,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -498,148 +498,148 @@
     }
   },
   "multiportmmi_128x128": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 1280
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 1280
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 1280
     }
   },
   "multiportmmi_16x16": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 160
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 160
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 160
     }
   },
   "multiportmmi_32x32": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 320
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 320
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 320
     }
   },
   "multiportmmi_64x64": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 640
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 640
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 640
     }
   },
   "multiportmmi_64x64_bands1to2": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   },
   "multiportmmi_64x64_bands4to5": {
-    "baseline": {
+    "discover": {
       "reading.port_recessed": 128
     },
-    "contribution1": {
+    "guided": {
       "reading.port_recessed": 128
     },
-    "contribution2": {
+    "tiles": {
       "reading.port_recessed": 128
     }
   },
   "multiportmmi_64x64_bands6to9": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 192
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 192
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 192
     }
   },
   "multiportmmi_64x64_bands7to9": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 128
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 128
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 128
     }
   },
   "multiportmmi_64x64_bands8to9": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 64
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 64
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 64
     }
   },
   "multiportmmi_8x8": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 80
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 80
     },
-    "contribution2": {
+    "tiles": {
       "obstacle_map.routable_cell_outside_routable_box": 2,
       "reading.port_recessed": 80
     }
   },
   "permutation_synthetic": {
-    "baseline": {
+    "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "routing.net_not_routed": 1
     },
-    "contribution1": {
+    "guided": {
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
-    "contribution2": {
+    "tiles": {
       "fallback.crossings.layer_to_router": 8,
       "obstacle_map.routable_cell_outside_routable_box": 2
     }

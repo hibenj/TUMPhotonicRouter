@@ -14,14 +14,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 PINS = REPO / "docs" / "routed_results.json"
-BENCHMARK, CONFIGURATION = "benes_4x4_flat", "lidar-pure"
+BENCHMARK, CONFIGURATION = "benes_4x4_flat", "discover"
 
 
-CONFIGURATIONS = {
-    "baseline": "lidar-pure",
-    "contribution1": "contribution1",
-    "contribution2": "contribution2",
-}
+CONFIGURATIONS = ("discover", "guided", "tiles")
 
 
 def _run_compare(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
@@ -42,8 +38,8 @@ def _run_compare(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
 def _compare(tmp_path: Path, *options: str, **changed: object) -> subprocess.CompletedProcess[str]:
     """The three cells of one benchmark with the pinned numbers; `changed` alters the baseline cell."""
     cells = json.loads(PINS.read_text(encoding="utf-8"))["cells"][BENCHMARK]
-    for key, configuration in CONFIGURATIONS.items():
-        expected = cells[key]
+    for configuration in CONFIGURATIONS:
+        expected = cells[configuration]
         metrics: dict[str, object] = {
             "ok": "yes",
             "photonic_error_count": 0,

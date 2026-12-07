@@ -16,7 +16,7 @@ def test_benes_32x32_flat_defaults_are_the_papers() -> None:
         "--crossings",
         "true",
         "--crossing-mode",
-        "lidar-pure",
+        "discover",
         "--fanout-access-mode",
         "static-stubs",
         "--proactive-congestion-weight",
