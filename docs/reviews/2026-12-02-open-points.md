@@ -42,11 +42,12 @@ stage works gets a design note first
       decided by a search of the sources
       (`tests/test_architecture_invariants.py`), the others by tests of
       their own.
-- [ ] Test counts compared with "equal"; the logic pin shows its
+- [x] Test counts compared with "equal"; the logic pin shows its
       difference on `--update`; a changed pin needs its reason (`D4-01`,
       `D4-02`).
-      Pull request 22 did the first two. Open: nothing checks that the
-      commit that moves a pin gives its reason.
+      Pull request 22 did the first two. `scripts/pin_reasons.py`, run by
+      the CI of a pull request, names a commit that changes a pin file
+      without a `Pin:` paragraph in its message.
 - [ ] The measures of the ratchet that can be lowered without improving
       the code, first the untyped dictionaries (`C2-02`, `C2-05`).
       Pull request 24 counts `Mapping` annotations too (`C2-02`); pull

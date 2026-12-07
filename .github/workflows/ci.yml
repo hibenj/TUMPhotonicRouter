@@ -63,6 +63,17 @@ jobs:
       - run: .venv/bin/python scripts/quality_ratchet.py
       - run: .venv/bin/python -m pytest -q -m "not e2e" tests
 
+  pin-reasons:
+    name: A commit that changes a pin says why
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: python3 scripts/pin_reasons.py --base "origin/${{ github.base_ref }}"
+
   reproduction-gate:
     name: Nine-cell paper reproduction (nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

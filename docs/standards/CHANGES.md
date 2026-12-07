@@ -15,6 +15,9 @@ One slice per commit: a change that can be reverted on its own. The message:
 - the checks it ran and their result: the gate lines (`all reproduced cells
   match`, `all PLM cells match`), the test counts, and for a behaviour change
   the numbers that moved and the re-pin;
+- when the commit changes a pin file, a paragraph that starts with `Pin:`
+  and gives the old value, the new value and the reason
+  (`scripts/pin_reasons.py` looks for it);
 - any attribution trailers last.
 
 Keep `benchmarks/private/` and any foundry GDS out of the repository; the

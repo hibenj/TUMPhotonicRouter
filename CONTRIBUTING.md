@@ -122,15 +122,17 @@ them are `scripts/results/reproduce_paper.sh` (27 cells, about 2.5 h) and
 four heater benchmarks, a few seconds).
 
 **A change that moves a pinned number re-pins it in the same commit, with the
-reason.** This holds for both oracles. For the paper gate the paper's table
-itself does not move: a commit that changes a reproduced crossing count or
-length says so in its message, runs the full 27-cell reproduction, and
-records the new numbers and their provenance in
-`docs/reproduction/PAPER.md` (and the bounds in
+reason.** This holds for both oracles. A commit that changes a crossing
+count or a length of `docs/routed_results.json` runs the full 27-cell
+reproduction and sets `since` of each cell that moved (and the bounds in
 `docs/paper_crossing_bounds.json` when the placement changes). For the PLM
 gate the commit re-runs `plm_baseline.sh` and re-pins `docs/plm_baseline.json`
 (`plm_table.py results_plm --json docs/plm_baseline.json`). The same rule
-applies to `tests/baselines/`. A commit never moves a number silently.
+applies to `tests/baselines/`. A commit never moves a number silently: its
+message has a paragraph that starts with `Pin:` and gives the old value,
+the new value and the reason. `scripts/pin_reasons.py --base origin/main`
+names every commit of a branch that changes a pin file without such a
+paragraph, and the CI of a pull request runs it.
 
 ## Experiments
 
