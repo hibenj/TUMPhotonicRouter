@@ -75,8 +75,8 @@ each of the 27 cells, the numbers main is held to: crossings, GDS length,
 verifier errors. It starts as what `compare_paper.py` compares with today
 (the `current` block where a cell has one, the paper's number otherwise),
 so no number moves. `compare_paper.py` becomes `compare_results.py` and
-reads that file; `gate_short.sh` and `reproduce_paper.sh` keep their
-cells. `docs/paper_table_sources.json` stays, unchanged from then on, as
+reads that file and no longer the `current` blocks, so that a number is
+in one file; `gate_short.sh` and `reproduce_paper.sh` keep their cells. `docs/paper_table_sources.json` stays, unchanged from then on, as
 the paper's numbers; nothing on main is compared with it. Goal 2 of
 decision 0001 keeps its wording ("the required cells keep their pinned
 numbers"); only the file it points to changes.
@@ -91,7 +91,8 @@ document and comment uses the names of the code.
 handling crossings, with the new names, and says in one sentence that
 they were compared in a paper, with a link to the place above. Section 3
 names `docs/routed_results.json` as the source of the 27 cells. Section 4
-is unchanged. The rule that the discovering router never receives a
+is unchanged: its second goal speaks of "the required cells" and "their
+pinned numbers" and names neither the paper nor a file. The rule that the discovering router never receives a
 crossing plan (`standards/CODING.md` rule 3.7) keeps its meaning under the
 new name.
 
