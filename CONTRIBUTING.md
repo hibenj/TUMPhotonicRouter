@@ -209,4 +209,5 @@ extraction scripts work on files read in place. Results roots
 | A routing phase | `python/photonic_router/routing/`, typed by a Protocol in `stages.py` |
 | An electrical stage | `python/photonic_router/electrical/`, typed by a Protocol in `stages.py` |
 | A configuration field | both config trees, the overlay table, then regenerate `docs/CONFIGURATION.md` |
+| An idea for later, whose changes are not yet known | an issue with the label `idea` (`docs/standards/DESIGN_NOTES.md` section 3) |
 | An experiment and its record | `experiments/<name>/` (`experiments/README.md`) |
