@@ -41,6 +41,12 @@ One file, `docs/design/NNNN-short-title.md`, one to three pages:
 
 ## 3. Its life
 
+An idea for a later piece of work, whose changes are not yet known, is an
+issue with the label `idea`: what exists today, the wish, the sources and
+the open questions. It is not a pull request, which would say that the
+changes are known. The note is written from the issue when the work
+starts, and names it.
+
 A note is a proposal until the owner agrees; the note says which of the
 two it is, with the date. When the change is merged the note is marked
 *implemented* and `ARCHITECTURE.md` describes the result; the note is kept
