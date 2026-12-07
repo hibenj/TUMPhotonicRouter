@@ -119,6 +119,8 @@ stage works gets a design note first
       for the three configurations and the two crossing modes, what main
       pins instead of the paper's table (goal 2 of decision 0001, the
       paper gate), and the wording of `PURPOSE.md` sections 1, 3 and 4.
+      Proposed in [design note 0002](../design/0002-names-and-pins-of-main.md)
+      (2026-12-07); ticked when the owner has agreed.
 - [ ] The rename, in the slices of that note.
 
 **The document and the code** (through all of the above)
