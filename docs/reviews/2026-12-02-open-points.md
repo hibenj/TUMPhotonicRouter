@@ -81,15 +81,14 @@ stage works gets a design note first
       mode. What the mode is meant to hand the kernel is not written
       anywhere; that comes first, as a question to the owner, before a
       fix or a removal.
-- [ ] The setting `--foreign-port-keepout-cells` (`B4-04`).
-      Not removed on 2026-12-02: the setting reaches the kernel (the
-      job carries `foreign_keepout_cleanup_cells`), and five tests of
-      `tests/test_route_rust_opened_cells.py` state an effect on made-up
-      layouts (a foreign net is kept out; the keep-out is released after
-      the port is routed). `B4-04` showed that nine runs of three
-      benchmarks do not change with the value. Both can be true; which
-      one describes the setting has to be measured before it is removed
-      or kept, and removing a flag is the owner's decision.
+- [x] The setting `--foreign-port-keepout-cells` (`B4-04`).
+      Removed on 2026-12-07 with the keep-out it switched, by decision of
+      the owner. Measured before: the value only switched the keep-out on
+      or off; the benchmark files of the paper cells set it to 0, the
+      path-length benchmarks and the private circuits ran with it on; nine
+      paper cells, two path-length cells and five private circuits gave
+      the same result with it on and off. After the removal all thirteen
+      path-length benchmarks match `docs/plm_baseline.json`.
 - [x] The unreachable branches of the final repair (`B4-10`).
       Pull request 25.
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,

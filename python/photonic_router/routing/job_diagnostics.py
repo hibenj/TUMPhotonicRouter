@@ -31,7 +31,6 @@ from photonic_router.records.route_rust_obstacle_config import schematic_instanc
 from photonic_router.records.route_rust_types import RouteJob
 from photonic_router.routing.crossing_plan_stage import cells_in_raw_static_geometry
 from photonic_router.routing.diagnostics import route_cells_from_router
-from photonic_router.routing.handoff import foreign_keepout_open_cells_for_spec
 from photonic_router.routing.products import StateOpenings
 from photonic_router.routing.route_jobs import angle_to_step, fanout_stub_bend_steps
 from photonic_router.routing.settings import SessionSettings
@@ -131,8 +130,6 @@ def _job_lines(
     failed: bool,
 ) -> list[str]:
     source_spec, target_spec = _port_specs(job)
-    foreign_keepout_cells = set(foreign_keepout_open_cells_for_spec(state, source_spec))
-    foreign_keepout_cells.update(foreign_keepout_open_cells_for_spec(state, target_spec))
     cluster_specs = state.runways.source_cluster_specs_by_port_spec
     return [
         f"net_name={job.net_name}",
@@ -143,7 +140,6 @@ def _job_lines(
         f"target_component={schematic_instance_component_name(settings.schematic, job.inst2)}",
         f"source_access_rule={state.ports.access_rule_by_spec.get(source_spec)}",
         f"target_access_rule={state.ports.access_rule_by_spec.get(target_spec)}",
-        f"foreign_port_keepout_cells={int(settings.foreign_port_keepout_cells)}",
         f"fanout_access_mode={settings.fanout_access_mode_normalized}",
         f"fanout_stub_bend_degrees={45 * int(fanout_stub_bend_steps(settings))}",
         f"fanout_anchor_port_count={len(state.fanout.anchor_by_port_spec)}",
@@ -155,8 +151,6 @@ def _job_lines(
         f"target_dense_port_runway_cells={state.runways.target_length_by_spec.get(target_spec)}",
         f"source_dense_source_cluster_size={len(cluster_specs.get(source_spec, set()))}",
         f"target_dense_source_cluster_size={len(cluster_specs.get(target_spec, set()))}",
-        f"foreign_port_keepout_static_count={len(state.static_cells.foreign_keepout_cells)}",
-        f"foreign_port_keepout_open_count={len(foreign_keepout_cells & cells.opened)}",
         f"source_state=({cells.source[0]}, {cells.source[1]}, {cells.source_angle})",
         f"target_state=({cells.target[0]}, {cells.target[1]}, {cells.target_angle})",
     ]
@@ -261,7 +255,6 @@ def _search_static_cells(state: SessionState) -> set[_Cell]:
     """The cells the search treats as static: obstacles, port keep-outs and fan-out stubs."""
     static = set(state.static_cells.blocked_cells_before_port_reservations)
     static.update(state.static_cells.debug_port_keepout_cells)
-    static.update(state.static_cells.foreign_keepout_cells)
     static.update(state.fanout.stub_static_cells)
     return static
 

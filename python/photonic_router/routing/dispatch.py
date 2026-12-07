@@ -23,7 +23,6 @@ from photonic_router.records.route_rust_types import (
     route_attempt_record_from_route,
 )
 from photonic_router.routing import timing
-from photonic_router.routing.crossing_plan_stage import cells_in_raw_static_geometry
 from photonic_router.routing.diagnostics import (
     export_route_svg,
     route_attempt_diagnostics,
@@ -50,26 +49,6 @@ _LOGGER = logging.getLogger(__name__)
 # .agent/execplans/2026-09-22-modular-readable-router-restructure.md deleted
 # that chain in Slice A and both knobs with it in Slice C.
 NEGOTIATED_MAX_ROUNDS = 10
-
-
-def _foreign_keepout_cleanup_cells_for_spec(
-    state: SessionState, port_spec: str
-) -> set[tuple[int, int]]:
-    cells = set(state.ports.foreign_keepout_cells_by_spec.get(port_spec, set()))
-    if not cells:
-        return set()
-    cells.difference_update(state.ports.normal_runway_cells)
-    cells.difference_update(state.fanout.stub_static_cells)
-    cells.difference_update(cells_in_raw_static_geometry(state, cells))
-    return cells
-
-
-def _foreign_keepout_cleanup_cells_for_job(
-    state: SessionState, job: RouteJob
-) -> list[tuple[int, int]]:
-    cells = _foreign_keepout_cleanup_cells_for_spec(state, f"{job.inst1},{job.port1}")
-    cells.update(_foreign_keepout_cleanup_cells_for_spec(state, f"{job.inst2},{job.port2}"))
-    return sorted(cells)
 
 
 def timing_start(state: SessionState) -> float:
@@ -229,7 +208,7 @@ def native_route_jobs(state: SessionState, jobs: Iterable[RouteJob]) -> list[Any
     One job per Python `RouteJob`, in the order given: the net id, the two grid
     states and the opened port cells of the static hand-off
     (`state.run.state_openings_by_id`), the clearance-exempt cells of the
-    batch, the foreign keep-out cells the net may clean up, and the two routing
+    batch, and the two routing
     endpoint centers (the fan-out anchor where one exists, the port center
     otherwise). The first routing, the detour pass and the two verify-repair
     passes all pack their batches here; `job.opened_cells` on the result is the
@@ -246,7 +225,6 @@ def native_route_jobs(state: SessionState, jobs: Iterable[RouteJob]) -> list[Any
                 target=target_state,
                 opened_cells=opened_cells,
                 clearance_exempt_cells=clearance_exempt_cells_for_job(state, job),
-                foreign_keepout_cleanup_cells=_foreign_keepout_cleanup_cells_for_job(state, job),
                 source_port_um=routing_endpoint_center_um(state, job, source=True),
                 target_port_um=routing_endpoint_center_um(state, job, source=False),
             )

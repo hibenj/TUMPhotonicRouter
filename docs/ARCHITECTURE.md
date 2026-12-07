@@ -215,8 +215,8 @@ that `CrossingDemand` and writes it into the plan's record. Under
 `--crossing-mode lidar-guided` (contribution 1) the planned pairs guide the
 search (costs, the crossing-free policy, net order); under `lidar-pure`
 (baseline) crossings are discovered during search and the plan is reported
-only. The phase runs in five steps: the crossing plan, one footprint per
-port and what the port's own net may open of it, the foreign-port keep-outs,
+only. The phase runs in four steps: the crossing plan, one footprint per
+port and what the port's own net may open of it,
 the lateral windows of dense port groups, and the lane offsets of endpoints
 that share a grid state. The plan's typed record is `CrossingPlanInfo`
 (`records/crossing_plan_info.py`), which later phases extend with the
@@ -229,7 +229,7 @@ paper benchmarks); the flow does not read it.
 ### 2.8 Phase 5: the static handoff
 
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
-(snapped endpoints, foreign keep-outs) in their routing order
+(snapped endpoints) in their routing order
 (`records/route_order.py`, `--net-order`; without the flag
 `default_net_order` chooses: `topological` for the baseline, which keeps
 the order of declaration inside a layer, `plan-crossings-hybrid` for
@@ -526,8 +526,8 @@ ripped up and rerouted without rebuilding the layout geometry.
 **Route jobs.** Python's `RouteJob` (`records/route_rust_types.py`) is the
 per-net input; the binding's `#[pyclass] RouteJob`
 (`crates/router-py/src/types.rs`, keyword-only, read-only) carries the net
-id, source and target `State`, the opened, clearance-exempt and foreign
-keep-out cells and the two port centres in um, and becomes the engine's
+id, source and target `State`, the opened and the clearance-exempt
+cells and the two port centres in um, and becomes the engine's
 `NativeRouteJob` (`src/engine/jobs.rs`).
 
 **Route results.** `RouteResult` (`src/search/state.rs`): the `states`, the

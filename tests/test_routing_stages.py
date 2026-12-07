@@ -117,12 +117,6 @@ def test_phase4_crossing_planner_types_the_plan_and_passes_the_jobs_through(
 
     assert isinstance(planned, products.PlannedJobs)
     assert planned.route_jobs == jobs.route_jobs
-    assert set(planned.foreign_port_keepout_cells_by_instance) <= {
-        "left",
-        "right0",
-        "right1",
-        "right2",
-    }
 
     # Slice 2c: the plan the phase writes is a typed record, not a bare dict.
     plan = pipeline.state.crossing_plan_info
@@ -232,7 +226,6 @@ def test_phase4_stores_the_port_footprints_as_one_frozen_record(pipeline: Pipeli
 
     assert set(ports.access_cells_by_spec) == set(pipeline.state.endpoints.ports_by_spec)
     assert ports.normal_runway_cells == set().union(*ports.runway_cells_by_spec.values())
-    assert ports.foreign_keepout_cells_by_spec == {}  # the keep-out is off by default
     with pytest.raises(FrozenInstanceError):
         ports.state_lane_offsets = {}  # type: ignore[misc]
 

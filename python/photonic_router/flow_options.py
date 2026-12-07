@@ -26,7 +26,6 @@ from photonic_router.flow_config import (
     SCRIPT_CHIP_ADD_Y_UM,
     SCRIPT_ENABLE_CROSSINGS,
     SCRIPT_FANOUT_ACCESS_MODE,
-    SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS,
     SCRIPT_GRID_SIZE_UM,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
@@ -98,7 +97,6 @@ class OpticalStageOptions:
     enable_crossings: bool = False
     crossing_mode: str = "lidar-pure"
     crossing_half_size_cells: int = 0
-    foreign_port_keepout_cells: int = SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS
     fanout_access_mode: str | None = SCRIPT_FANOUT_ACCESS_MODE
     proactive_congestion_weight: float = SCRIPT_PROACTIVE_CONGESTION_WEIGHT
     proactive_congestion_radius_cells: int = SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS

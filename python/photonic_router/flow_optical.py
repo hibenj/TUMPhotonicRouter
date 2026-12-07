@@ -103,7 +103,6 @@ def build_optical_routing_stage_config(
         search=search,
         crossings=inputs.crossings,
         port_access=PortAccessOptions(
-            foreign_port_keepout_cells=int(optical.foreign_port_keepout_cells),
             fanout_access_mode=optical.fanout_access_mode,
         ),
         debug=DebugOptions(

@@ -905,132 +905,7 @@ def test_route_nets_rust_route_to_blocked_port_with_opened_cells(monkeypatch, tm
     assert "route_overlap_effective_opened_static_count=1" in diag_text
 
 
-def test_route_nets_rust_foreign_port_keepout_blocks_unrelated_net(monkeypatch, tmp_path):
-    corridor_y = 10
-    blocked_cells = {(x, y) for x in range(30) for y in range(21) if y != corridor_y}
-
-    def fake_build_static_obstacle_map(_component, config=None):
-        _ = config
-        return _DummyObstacleData(
-            blocked_cells=blocked_cells,
-            raw_blocked_cells=blocked_cells,
-            width=30,
-            height=21,
-        )
-
-    def fake_get_port_from_instance(_layout, inst, port):
-        ports = {
-            ("left", "o1"): SimpleNamespace(center=(1.5, 10.5), orientation=0.0),
-            ("right", "o1"): SimpleNamespace(center=(28.5, 10.5), orientation=180.0),
-            ("mid", "o1"): SimpleNamespace(center=(14.5, 10.5), orientation=0.0),
-            ("future", "o1"): SimpleNamespace(center=(20.5, 10.5), orientation=180.0),
-        }
-        return ports[(inst, port)]
-
-    monkeypatch.setattr(
-        routing_obstacle_context, "build_static_obstacle_map", fake_build_static_obstacle_map
-    )
-    monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
-
-    schematic = _DummySchematic(
-        netlist=_DummyNetlist(
-            routes={
-                "unrelated": _DummyBundle(links={"left,o1": "right,o1"}),
-                "future_mid": _DummyBundle(links={"mid,o1": "future,o1"}),
-            }
-        )
-    )
-
-    with pytest.raises(RuntimeError, match="No route found for unrelated"):
-        route_nets_rust(
-            _make_dummy_layout(),
-            schematic,
-            session_options(
-                obstacle_config=StaticObstacleMapConfig(
-                    obstacle_mode="rasterized_polygons",
-                    grid_size_um=1.0,
-                    security_margin_um=0.0,
-                    clearance_um=0.0,
-                    port_open_radius_um=0.0,
-                    die_bbox=(0.0, 0.0, 30.0, 21.0),
-                ),
-                debug_dir=tmp_path,
-                debug_prefix="foreign_keepout_blocks",
-                route_width_um=0.5,
-                allow_45_degree_turns=False,
-                bend_radius_um=3.0,
-                foreign_port_keepout_cells=3,
-                max_iterations=10_000,
-                defer_realization=True,
-            ),
-        )
-
-
-def test_route_nets_rust_foreign_port_keepout_does_not_open_sibling_port(
-    monkeypatch,
-    tmp_path,
-):
-    corridor_y = 10
-    blocked_cells = {(x, y) for x in range(30) for y in range(21) if y != corridor_y}
-
-    def fake_build_static_obstacle_map(_component, config=None):
-        _ = config
-        return _DummyObstacleData(
-            blocked_cells=blocked_cells,
-            raw_blocked_cells=blocked_cells,
-            width=30,
-            height=21,
-        )
-
-    def fake_get_port_from_instance(_layout, inst, port):
-        ports = {
-            ("left", "o1"): SimpleNamespace(center=(1.5, 10.5), orientation=0.0),
-            ("multi", "o1"): SimpleNamespace(center=(28.5, 10.5), orientation=180.0),
-            ("multi", "o2"): SimpleNamespace(center=(14.5, 10.5), orientation=180.0),
-            ("future", "o1"): SimpleNamespace(center=(20.5, 10.5), orientation=180.0),
-        }
-        return ports[(inst, port)]
-
-    monkeypatch.setattr(
-        routing_obstacle_context, "build_static_obstacle_map", fake_build_static_obstacle_map
-    )
-    monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
-
-    schematic = _DummySchematic(
-        netlist=_DummyNetlist(
-            routes={
-                "to_active_port": _DummyBundle(links={"left,o1": "multi,o1"}),
-                "sibling_reservation": _DummyBundle(links={"multi,o2": "future,o1"}),
-            }
-        )
-    )
-
-    with pytest.raises(RuntimeError, match="No route found for to_active_port"):
-        route_nets_rust(
-            _make_dummy_layout(),
-            schematic,
-            session_options(
-                obstacle_config=StaticObstacleMapConfig(
-                    obstacle_mode="rasterized_polygons",
-                    grid_size_um=1.0,
-                    security_margin_um=0.0,
-                    clearance_um=0.0,
-                    port_open_radius_um=0.0,
-                    die_bbox=(0.0, 0.0, 30.0, 21.0),
-                ),
-                debug_dir=tmp_path,
-                debug_prefix="foreign_keepout_sibling_closed",
-                route_width_um=0.5,
-                allow_45_degree_turns=False,
-                bend_radius_um=3.0,
-                foreign_port_keepout_cells=3,
-                max_iterations=10_000,
-                defer_realization=True,
-            ),
-        )
-
-
-def test_route_nets_rust_dense_same_instance_keepout_does_not_open_raw_static_sibling(
+def test_route_nets_rust_dense_same_instance_does_not_open_raw_static_sibling(
     monkeypatch,
     tmp_path,
 ):
@@ -1092,7 +967,6 @@ def test_route_nets_rust_dense_same_instance_keepout_does_not_open_raw_static_si
                 route_width_um=0.5,
                 allow_45_degree_turns=False,
                 bend_radius_um=2.0,
-                foreign_port_keepout_cells=3,
                 max_iterations=10_000,
                 defer_realization=True,
             ),
@@ -1105,145 +979,6 @@ def test_route_nets_rust_dense_same_instance_keepout_does_not_open_raw_static_si
     opened_cells = _diagnostic_opened_cells(diag_text)
     assert sibling_static_cell not in opened_cells
     assert (13, corridor_y) not in opened_cells
-    assert "foreign_port_keepout_cells=3" in diag_text
-
-
-def test_route_nets_rust_foreign_port_keepout_uses_unified_self_opening_for_same_instance(
-    monkeypatch,
-    tmp_path,
-):
-    corridor_y = 10
-    blocked_cells = {(x, y) for x in range(30) for y in range(21) if y != corridor_y}
-
-    def fake_build_static_obstacle_map(_component, config=None):
-        _ = config
-        return _DummyObstacleData(
-            blocked_cells=blocked_cells,
-            raw_blocked_cells=blocked_cells,
-            width=30,
-            height=21,
-        )
-
-    def fake_get_port_from_instance(_layout, inst, port):
-        ports = {
-            ("left", "o1"): SimpleNamespace(center=(1.5, 10.5), orientation=0.0),
-            ("mid", "o1"): SimpleNamespace(center=(14.5, 10.5), orientation=180.0),
-        }
-        return ports[(inst, port)]
-
-    monkeypatch.setattr(
-        routing_obstacle_context, "build_static_obstacle_map", fake_build_static_obstacle_map
-    )
-    monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
-
-    schematic = _DummySchematic(
-        netlist=_DummyNetlist(
-            routes={
-                "to_mid": _DummyBundle(links={"left,o1": "mid,o1"}),
-            }
-        )
-    )
-
-    route_nets_rust(
-        _make_dummy_layout(),
-        schematic,
-        session_options(
-            obstacle_config=StaticObstacleMapConfig(
-                obstacle_mode="rasterized_polygons",
-                grid_size_um=1.0,
-                security_margin_um=0.0,
-                clearance_um=0.0,
-                port_open_radius_um=0.0,
-                die_bbox=(0.0, 0.0, 30.0, 21.0),
-            ),
-            debug_dir=tmp_path,
-            debug_prefix="foreign_keepout_opens",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            bend_radius_um=3.0,
-            foreign_port_keepout_cells=3,
-            max_iterations=10_000,
-            defer_realization=True,
-        ),
-    )
-
-    diag_path = tmp_path / "routes" / "foreign_keepout_opens_to_mid_diagnostics.txt"
-    diag_text = diag_path.read_text(encoding="utf-8")
-    assert "status=ok" in diag_text
-    assert "foreign_port_keepout_cells=3" in diag_text
-    assert int(_diagnostic_value(diag_text, "foreign_port_keepout_open_count")) == 0
-
-
-def test_route_nets_rust_removes_foreign_keepout_after_port_is_routed(
-    monkeypatch,
-    tmp_path,
-):
-    routed_lane_y = 10
-    released_lane_y = 12
-    blocked_cells = {
-        (x, y) for x in range(30) for y in range(21) if y not in {routed_lane_y, released_lane_y}
-    }
-
-    def fake_build_static_obstacle_map(_component, config=None):
-        _ = config
-        return _DummyObstacleData(
-            blocked_cells=blocked_cells,
-            raw_blocked_cells=blocked_cells,
-            width=30,
-            height=21,
-        )
-
-    def fake_get_port_from_instance(_layout, inst, port):
-        ports = {
-            ("left_a", "o1"): SimpleNamespace(center=(1.5, 10.5), orientation=0.0),
-            ("mid", "o1"): SimpleNamespace(center=(14.5, 10.5), orientation=180.0),
-            ("left_b", "o1"): SimpleNamespace(center=(1.5, 12.5), orientation=0.0),
-            ("right_b", "o1"): SimpleNamespace(center=(28.5, 12.5), orientation=180.0),
-        }
-        return ports[(inst, port)]
-
-    monkeypatch.setattr(
-        routing_obstacle_context, "build_static_obstacle_map", fake_build_static_obstacle_map
-    )
-    monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
-
-    schematic = _DummySchematic(
-        netlist=_DummyNetlist(
-            routes={
-                "connect_mid": _DummyBundle(links={"left_a,o1": "mid,o1"}),
-                "through_released_keepout": _DummyBundle(links={"left_b,o1": "right_b,o1"}),
-            }
-        )
-    )
-
-    route_nets_rust(
-        _make_dummy_layout(),
-        schematic,
-        session_options(
-            obstacle_config=StaticObstacleMapConfig(
-                obstacle_mode="rasterized_polygons",
-                grid_size_um=1.0,
-                security_margin_um=0.0,
-                clearance_um=0.0,
-                port_open_radius_um=0.0,
-                die_bbox=(0.0, 0.0, 30.0, 21.0),
-            ),
-            debug_dir=tmp_path,
-            debug_prefix="foreign_keepout_cleanup",
-            route_width_um=0.5,
-            allow_45_degree_turns=False,
-            foreign_port_keepout_cells=3,
-            max_iterations=10_000,
-            defer_realization=True,
-        ),
-    )
-
-    diag_path = (
-        tmp_path / "routes" / "foreign_keepout_cleanup_through_released_keepout_diagnostics.txt"
-    )
-    diag_text = diag_path.read_text(encoding="utf-8")
-    assert "status=ok" in diag_text
-    assert "route_static_blocked_overlap_count=0" in diag_text
 
 
 def test_route_nets_rust_static_stub_fanout_uses_virtual_source_anchor(
@@ -1308,7 +1043,6 @@ def test_route_nets_rust_static_stub_fanout_uses_virtual_source_anchor(
             route_width_um=0.5,
             allow_45_degree_turns=True,
             bend_radius_um=1.0,
-            foreign_port_keepout_cells=0,
             fanout_access_mode="static-stubs",
             max_iterations=20_000,
             defer_realization=True,
@@ -1596,7 +1330,6 @@ def test_route_nets_rust_same_instance_port_access_does_not_open_sibling_lane(
             route_width_um=0.5,
             allow_45_degree_turns=False,
             bend_radius_um=2.0,
-            foreign_port_keepout_cells=0,
             max_iterations=10_000,
             defer_realization=True,
         ),

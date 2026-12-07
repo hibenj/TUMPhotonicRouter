@@ -348,11 +348,8 @@ def _build_port_access(
     settings: SessionSettings,
     state: SessionState,
     dense_port_runway_length_by_spec: dict[str, int],
-) -> tuple[_PortAccess, dict[str, set[tuple[int, int]]]]:
+) -> _PortAccess:
     """Step 2: one footprint per port, and what the port's own net may open of it.
-
-    Returns the access tables and the raw footprint per port spec, which the
-    foreign keep-out reuses unchanged.
 
     Raises:
         RuntimeError: the loaded kernel has no `build_port_footprint_cells`.
@@ -422,9 +419,6 @@ def _build_port_access(
     # (Milestone 1's _resolve_port_footprint_cells plus the dense-runway
     # length override, matching the precedence the old code already used:
     # an explicit custom access rule wins over a dense-runway override).
-    # Self-opening and foreign-keepout both derive from this same dict
-    # below, so they can never drift out of sync with each other again --
-    # see .agent/execplans/2026-08-18-unify-port-access-region-computation.md.
     raw_footprint_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
     port_footprint_inputs: list[tuple[str, float, float, float | None, int, int]] = []
     for item in port_opening_inputs:
@@ -474,43 +468,12 @@ def _build_port_access(
         runway_cells_by_spec[port_spec] = set(raw_footprint_cells)
     timing.record_pipeline_timing(settings, state, "port_opening_batch", t_port_opening_batch_start)
 
-    return (
-        _PortAccess(
-            access_cells_by_spec,
-            access_candidate_cells_by_spec,
-            access_rule_by_spec,
-            runway_cells_by_spec,
-        ),
-        raw_footprint_cells_by_spec,
+    return _PortAccess(
+        access_cells_by_spec,
+        access_candidate_cells_by_spec,
+        access_rule_by_spec,
+        runway_cells_by_spec,
     )
-
-
-def _build_foreign_keepouts(
-    settings: SessionSettings,
-    state: SessionState,
-    raw_footprint_cells_by_spec: dict[str, set[tuple[int, int]]],
-) -> tuple[dict[str, set[tuple[int, int]]], dict[str, set[tuple[int, int]]]]:
-    """Step 3: the cells foreign nets must keep clear, per port spec and per instance."""
-    # Foreign-keepout reuses the exact same raw footprint each port already
-    # got for its own opening above -- a keepout region is the same shape,
-    # just unfiltered (no must-stay-blocked subtraction), since it exists to
-    # say "nothing else may enter here," not to describe what this port's
-    # own net may route through. foreign_port_keepout_cells now only gates
-    # whether keepout logic runs at all; it no longer controls size.
-    keepout_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
-    keepout_cells_by_instance: dict[str, set[tuple[int, int]]] = {}
-    if settings.foreign_port_keepout_cells > 0:
-        t_foreign_keepout_start = timing.pipeline_timer_start(settings)
-        for port_spec, raw_footprint_cells in raw_footprint_cells_by_spec.items():
-            instance_name = port_spec.split(",", 1)[0]
-            cells_for_spec = set(raw_footprint_cells)
-            keepout_cells_by_spec[port_spec] = cells_for_spec
-            keepout_cells_by_instance.setdefault(instance_name, set()).update(cells_for_spec)
-        timing.record_pipeline_timing(
-            settings, state, "foreign_port_keepout_batch", t_foreign_keepout_start
-        )
-
-    return keepout_cells_by_spec, keepout_cells_by_instance
 
 
 def _lateral_positions_by_angle(
@@ -566,7 +529,7 @@ def _build_dense_lateral_windows(
     dict[str, tuple[float, float, float, float, float]],
     dict[str, tuple[float, float, tuple[tuple[str, float], ...]]],
 ]:
-    """Step 4: the lateral room of each port in a dense group facing one way.
+    """Step 3: the lateral room of each port in a dense group facing one way.
 
     Returns the window per port spec and the owner group per port spec.
     """
@@ -625,7 +588,7 @@ def _endpoints_by_grid_state(
 def _assign_lane_offsets(
     state: SessionState, route_jobs: list[RouteJob]
 ) -> dict[tuple[str, bool], tuple[int, int]]:
-    """Step 5: spread the endpoints that would share one grid cell and heading."""
+    """Step 4: spread the endpoints that would share one grid cell and heading."""
     endpoint_ports_by_key = _endpoints_by_grid_state(state, route_jobs)
     lane_offsets: dict[tuple[str, bool], tuple[int, int]] = {}
     for (base_x, base_y, angle), endpoints in endpoint_ports_by_key.items():
@@ -677,16 +640,10 @@ def build_crossing_plan_and_port_footprints(
 
     Stores the crossing plan (`state.crossing_plan_info`, which later phases
     extend) and one `PortFootprints` (`state.ports`). Returns the jobs,
-    unchanged, and the foreign keep-out cells per instance, which phase 5
-    needs for the static handoff.
+    unchanged.
     """
     state.crossing_plan_info = _build_crossing_plan(settings, state, route_jobs)
-    access, raw_footprint_cells_by_spec = _build_port_access(
-        settings, state, dense_port_runway_length_by_spec
-    )
-    keepout_cells_by_spec, keepout_cells_by_instance = _build_foreign_keepouts(
-        settings, state, raw_footprint_cells_by_spec
-    )
+    access = _build_port_access(settings, state, dense_port_runway_length_by_spec)
     windows, owner_groups = _build_dense_lateral_windows(
         settings, state, endpoint_port_specs_by_instance
     )
@@ -699,9 +656,8 @@ def build_crossing_plan_and_port_footprints(
         access_rule_by_spec=access.rule_by_spec,
         runway_cells_by_spec=access.runway_cells_by_spec,
         normal_runway_cells=normal_runway_cells,
-        foreign_keepout_cells_by_spec=keepout_cells_by_spec,
         dense_lateral_windows=windows,
         dense_lateral_owner_groups=owner_groups,
         state_lane_offsets=_assign_lane_offsets(state, route_jobs),
     )
-    return PlannedJobs(route_jobs, keepout_cells_by_instance)
+    return PlannedJobs(route_jobs)

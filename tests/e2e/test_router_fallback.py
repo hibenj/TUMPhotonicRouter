@@ -24,7 +24,6 @@ def test_mixed_run_routes_a_forced_fallback_layer_with_the_guided_search(monkeyp
         crossing_mode="lidar-pure",
         preplaced_crossing_grids=True,
         fanout_access_mode="static-stubs",
-        foreign_port_keepout_cells=0,
         proactive_congestion_weight=4.0,
         proactive_congestion_radius_cells=3,
     )

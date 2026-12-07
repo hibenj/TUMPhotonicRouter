@@ -1276,7 +1276,6 @@ impl Router {
                 batch
                     .timings
                     .add_route_result_stats_if(collect_native_timing, &route);
-                remove_success_static_cleanup(&mut self.obstacle_map, job);
                 batch.attempts.push(NativeRouteAttempt {
                     bucket_name: "normal_route",
                     net_id: job.net_id,

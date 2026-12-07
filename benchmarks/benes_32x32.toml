@@ -9,7 +9,6 @@
 crossings = true
 crossing-mode = "lidar-pure"
 fanout-access-mode = "static-stubs"
-foreign-port-keepout-cells = 0
 proactive-congestion-weight = 4.0
 proactive-congestion-radius-cells = 3
 # Same reasoning as multiportmmi_32x32: stage-2 nets with 10+ mandatory

@@ -12,7 +12,6 @@
 crossings = true
 crossing-mode = "lidar-pure"
 fanout-access-mode = "static-stubs"
-foreign-port-keepout-cells = 0
 max-iterations = 20000000
 
 [config]

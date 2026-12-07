@@ -19,8 +19,6 @@ def test_benes_32x32_flat_defaults_are_the_papers() -> None:
         "lidar-pure",
         "--fanout-access-mode",
         "static-stubs",
-        "--foreign-port-keepout-cells",
-        "0",
         "--proactive-congestion-weight",
         "4.0",
         "--proactive-congestion-radius-cells",

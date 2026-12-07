@@ -124,9 +124,7 @@ class RouteNetsRustSession:
             jobs.endpoint_port_specs_by_instance,
             jobs.dense_port_runway_length_by_spec,
         )
-        final = handoff.finalize_route_jobs_and_static_handoff(
-            settings, state, planned.route_jobs, planned.foreign_port_keepout_cells_by_instance
-        )
+        final = handoff.finalize_route_jobs_and_static_handoff(settings, state, planned.route_jobs)
         stage_observer.notify("handoff", settings, state)
         dispatch.dispatch_native_routing(settings, state, final.route_jobs)
         stage_observer.notify("routed", settings, state)

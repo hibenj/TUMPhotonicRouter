@@ -32,10 +32,6 @@ pub struct NativeRouteJob {
     pub clearance_exempt_cells: Vec<(i32, i32)>,
     /// `clearance_exempt_cells` as packed cell keys.
     pub clearance_exempt_cell_keys: FxHashSet<CellKey>,
-    /// Static cells taken off the obstacle map once this net is routed and
-    /// committed, as packed keys (the `foreign_keepout_cleanup_cells` of
-    /// the Python `RouteJob`). Empty: nothing is removed.
-    pub static_cleanup_cell_keys: FxHashSet<CellKey>,
     /// Position of the source routing endpoint in um, `None` when the
     /// caller supplies none.
     pub source_port_um: Option<(f64, f64)>,
@@ -45,25 +41,19 @@ pub struct NativeRouteJob {
 }
 
 impl NativeRouteJob {
-    /// A job from its parts. The three cell lists are also packed into
-    /// their key sets; `static_cleanup_cells` is kept as keys only.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
+    /// A job from its parts. The two cell lists are also packed into
+    /// their key sets.
     pub fn new(
         net_id: u64,
         source: State,
         target: State,
         opened_cells: Vec<(i32, i32)>,
         clearance_exempt_cells: Vec<(i32, i32)>,
-        static_cleanup_cells: Vec<(i32, i32)>,
         source_port_um: Option<(f64, f64)>,
         target_port_um: Option<(f64, f64)>,
     ) -> Self {
         let opened_cell_keys = pack_cells(&opened_cells);
         let clearance_exempt_cell_keys = pack_cells(&clearance_exempt_cells);
-        let static_cleanup_cell_keys = pack_cells(&static_cleanup_cells);
         Self {
             net_id,
             source,
@@ -72,7 +62,6 @@ impl NativeRouteJob {
             opened_cell_keys,
             clearance_exempt_cells,
             clearance_exempt_cell_keys,
-            static_cleanup_cell_keys,
             source_port_um,
             target_port_um,
         }
@@ -320,7 +309,6 @@ mod tests {
             State::new(3, 4, 4),
             vec![(1, 2), (2, 2)],
             vec![(5, 5)],
-            vec![(6, 6), (6, 6)],
             Some((1.5, 2.5)),
             None,
         );
@@ -341,9 +329,6 @@ mod tests {
             State::new(3, 4, 4),
             vec![(1, 2), (2, 2)],
             vec![(5, 5)],
-            // The static-cleanup cells are kept only as keys, and the
-            // duplicate collapses there.
-            vec![(6, 6), (6, 6)],
             None,
             None,
         );
@@ -352,8 +337,6 @@ mod tests {
         assert!(job.opened_cell_keys.contains(&pack_xy(2, 2)));
         assert_eq!(job.clearance_exempt_cell_keys.len(), 1);
         assert!(job.clearance_exempt_cell_keys.contains(&pack_xy(5, 5)));
-        assert_eq!(job.static_cleanup_cell_keys.len(), 1);
-        assert!(job.static_cleanup_cell_keys.contains(&pack_xy(6, 6)));
     }
 
     #[test]
