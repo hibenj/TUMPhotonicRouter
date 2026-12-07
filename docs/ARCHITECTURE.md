@@ -384,7 +384,9 @@ the crossing report (`crossings/crossing_verification_report.py`). The JSON
 reports go to `build/verification/<benchmark>_{photonic,crossing}_verification.json`;
 their error count is the SUMMARY's `verifier_errors`. A failing verification
 does not write the GDS unless
-`PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set.
+`PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set. What
+of this is measured on geometry and what is read from the router's own
+data is listed in `PURPOSE.md` section 2.
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 

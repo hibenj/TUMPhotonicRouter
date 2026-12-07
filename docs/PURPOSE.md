@@ -54,6 +54,10 @@ What that verdict rests on, and what it does not:
   components, routes outside the chip, self-intersections. It measures
   geometry and not the router's grid bookkeeping; it does not read the
   shapes of the written GDS file.
+- That a route meets its two ports is checked against the port centres in
+  the router's record of the net, not against the ports of the layout. The
+  missing, extra and duplicate routes are found by comparing the records
+  with the netlist.
 - The crossing report judges the crossings the kernel recorded, with the
   kernel's data on each; it does not find crossings in the geometry.
 - The acceptance of a matched group compares lengths booked per route, before
