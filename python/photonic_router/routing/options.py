@@ -81,9 +81,6 @@ class CrossingOptions:
 class PortAccessOptions:
     """How routes leave and reach the ports of dense instances."""
 
-    #: extra keep-out, in cells, in front of every port that only the port's
-    #: own net (and same-instance fan-out) may open
-    foreign_port_keepout_cells: int = 0
     #: "legacy-runway" (staggered runway reservations, the default when None),
     #: "off", or "static-stubs" (pre-routed fan-out stubs to virtual anchors)
     fanout_access_mode: str | None = None

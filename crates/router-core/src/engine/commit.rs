@@ -4,7 +4,7 @@ use crate::geometry_realization::{
     compress_grid_waypoints as compress_grid_waypoints_rs,
     route_to_grid_path as route_to_grid_path_rs,
 };
-use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
+use crate::obstacle_map::{pack_xy, CellKey};
 use crate::search::state::RouteResult;
 use crate::static_obstacle_builder::{grid_cell_center, StaticGridSpec};
 
@@ -37,13 +37,6 @@ impl RealizedDynamicBlockers {
     pub(crate) fn allowed_overlap_cells(&self) -> Option<&FxHashSet<CellKey>> {
         (!self.shared_clear_cells.is_empty()).then_some(&self.shared_clear_cells)
     }
-}
-
-pub(crate) fn remove_success_static_cleanup(obstacle_map: &mut ObstacleMap, job: &NativeRouteJob) {
-    if job.static_cleanup_cell_keys.is_empty() {
-        return;
-    }
-    obstacle_map.remove_static_keys(&job.static_cleanup_cell_keys);
 }
 
 impl Router {

@@ -199,7 +199,6 @@ impl Router {
                 batch
                     .timings
                     .add_route_result_stats_if(args.collect_native_timing, &route);
-                remove_success_static_cleanup(&mut self.obstacle_map, job);
                 Ok(route)
             }
             Err(error) => {
@@ -233,7 +232,6 @@ impl Router {
         let normal_error = match reroute_result {
             Ok(route) => {
                 batch.timings.add_route_result_stats_if(timed, &route);
-                remove_success_static_cleanup(&mut self.obstacle_map, victim_job);
                 return Ok(route);
             }
             Err(normal_error) => normal_error,
@@ -250,7 +248,6 @@ impl Router {
         match repair_result {
             Ok(route) => {
                 batch.timings.add_route_result_stats_if(timed, &route);
-                remove_success_static_cleanup(&mut self.obstacle_map, victim_job);
                 Ok(route)
             }
             Err(error) => {
@@ -903,7 +900,6 @@ mod tests {
             State::new(20, 5, 0),
             Vec::new(),
             Vec::new(),
-            Vec::new(),
             None,
             None,
         );
@@ -922,7 +918,6 @@ mod tests {
             4,
             State::new(5, 30, 0),
             State::new(20, 30, 0),
-            Vec::new(),
             Vec::new(),
             Vec::new(),
             None,

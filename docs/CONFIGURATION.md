@@ -34,7 +34,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 78 `RoutingConfig` fields (78 with an overlay variable), 51 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 166 in total.
+Totals: 78 `RoutingConfig` fields (78 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 165 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -250,7 +250,6 @@ Contribution 2: the pre-placed crossing grid stage (stage 2b). `standard_router_
 | `enable_crossings` | `bool` | `False` | `--crossings` | -- |
 | `crossing_mode` | `str` | `'lidar-pure'` | `--crossing-mode` | -- |
 | `crossing_half_size_cells` | `int` | `0` | -- | -- |
-| `foreign_port_keepout_cells` | `int` | `6` | `--foreign-port-keepout-cells` | -- |
 | `fanout_access_mode` | `str \| None` | `'legacy-runway'` | `--fanout-access-mode` | -- |
 | `proactive_congestion_weight` | `float` | `0.0` | `--proactive-congestion-weight` | -- |
 | `proactive_congestion_radius_cells` | `int` | `0` | `--proactive-congestion-radius-cells` | -- |

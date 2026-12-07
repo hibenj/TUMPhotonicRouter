@@ -297,8 +297,6 @@ pub(crate) fn convert_result(
 
 /// The Python `RouteJob` objects as the loop's own jobs -- the one
 /// conversion the batch binding's jobs need before anything native runs.
-/// The `foreign_keepout_cleanup_cells` of the Python side are the
-/// `static_cleanup_cells` of `NativeRouteJob`.
 pub(crate) fn native_jobs_from_py(jobs: &[PyRef<'_, PyRouteJob>]) -> Vec<NativeRouteJob> {
     jobs.iter()
         .map(|job| {
@@ -308,7 +306,6 @@ pub(crate) fn native_jobs_from_py(jobs: &[PyRef<'_, PyRouteJob>]) -> Vec<NativeR
                 State::from(job.target),
                 job.opened_cells.clone(),
                 job.clearance_exempt_cells.clone(),
-                job.foreign_keepout_cleanup_cells.clone(),
                 job.source_port_um,
                 job.target_port_um,
             )

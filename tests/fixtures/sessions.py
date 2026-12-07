@@ -288,7 +288,6 @@ class Pipeline:
                 settings,
                 state,
                 planned.route_jobs,
-                planned.foreign_port_keepout_cells_by_instance,
             )
         if phase == 6:
             return dispatch_module.dispatch_native_routing(

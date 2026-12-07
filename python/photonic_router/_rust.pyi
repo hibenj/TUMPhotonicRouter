@@ -398,14 +398,11 @@ class RouteJob:
         target: Any,
         opened_cells: Any,
         clearance_exempt_cells: Any,
-        foreign_keepout_cleanup_cells: Any,
         source_port_um: Any = None,
         target_port_um: Any = None,
     ) -> None: ...
     @property
     def clearance_exempt_cells(self) -> Any: ...
-    @property
-    def foreign_keepout_cleanup_cells(self) -> Any: ...
     @property
     def net_id(self) -> Any: ...
     @property

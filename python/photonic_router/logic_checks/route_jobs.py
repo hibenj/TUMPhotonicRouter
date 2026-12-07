@@ -7,7 +7,7 @@ kernel was given. Cells are grid cells `(x, y)`.
 
 A cell is *static* when the obstacle map blocks it (cells, rectangles,
 keep-out band) or the hand-off reserved it (`StaticHandoffCells`: runways,
-foreign-port keep-outs, fan-out stubs). A net may enter a static cell only
+fan-out stubs). A net may enter a static cell only
 if it is one of the cells opened for that net.
 
 Errors:

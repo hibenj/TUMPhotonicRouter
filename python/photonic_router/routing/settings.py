@@ -86,7 +86,6 @@ class SessionSettings:
 
     # ---- fan-out and port access ----------------------------------------------
     # Consumed by the route-job builder and the static handoff.
-    foreign_port_keepout_cells: int
     fanout_access_mode_normalized: str
 
     # ---- repair ---------------------------------------------------------------
@@ -141,8 +140,6 @@ class SessionSettings:
         )
         if crossings.crossing_half_size_cells < 0:
             raise ValueError("crossing_half_size_cells must be non-negative")
-        if port_access.foreign_port_keepout_cells < 0:
-            raise ValueError("foreign_port_keepout_cells must be non-negative")
         raw_fanout_access_mode = (
             resolved_config.fanout.fanout_access_mode
             if resolved_config.fanout.fanout_access_mode is not None
@@ -237,7 +234,6 @@ class SessionSettings:
                 if crossings.crossing_guidance_net_names is not None
                 else None
             ),
-            foreign_port_keepout_cells=port_access.foreign_port_keepout_cells,
             fanout_access_mode_normalized=fanout_access_mode_normalized,
             ripup_reroute_config=options.ripup_reroute_config,
             route_width_um=realization.route_width_um,

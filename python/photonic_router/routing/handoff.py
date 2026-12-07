@@ -194,27 +194,6 @@ def _opened_cells_for_spec(
     )
 
 
-def foreign_keepout_open_cells_for_spec(
-    state: SessionState, port_spec: str
-) -> set[tuple[int, int]]:
-    """Return the foreign keep-out cells opened for a port spec, without the normal runway cells.
-
-    For a port in a source cluster these are the foreign keep-out cells of all ports
-    of the cluster. Otherwise they are the port's own, after the dense-port opening
-    filter.
-    """
-    cluster_specs = state.runways.source_cluster_specs_by_port_spec.get(port_spec)
-    if cluster_specs:
-        cells: set[tuple[int, int]] = set()
-        for cluster_port_spec in cluster_specs:
-            cells.update(state.ports.foreign_keepout_cells_by_spec.get(cluster_port_spec, set()))
-        return cells - state.ports.normal_runway_cells
-    return (
-        _opened_cells_for_spec(state, state.ports.foreign_keepout_cells_by_spec, port_spec)
-        - state.ports.normal_runway_cells
-    )
-
-
 def _topological_net_route_order(
     settings: SessionSettings, state: SessionState, jobs: list[RouteJob]
 ) -> list[RouteJob]:
@@ -402,7 +381,7 @@ def states_and_openings(
         The source state, the target state, the opened candidate cells (the access
         candidate cells of both ports plus the endpoint-bump cells), the opened cells
         (the access cells of both ports) and the opened cells as a sorted list. Both
-        cell sets also contain the opened foreign keep-out cells and the anchor cells,
+        cell sets also contain the anchor cells,
         and exclude the fan-out stub cells of other ports.
     """
     port1_spec = f"{job.inst1},{job.port1}"
@@ -434,19 +413,12 @@ def states_and_openings(
         }
     source_anchor_cell = (int(source_state.x), int(source_state.y))
     target_anchor_cell = (int(target_state.x), int(target_state.y))
-    endpoint_foreign_keepout_open_cells = set(
-        foreign_keepout_open_cells_for_spec(state, port1_spec)
-    )
-    endpoint_foreign_keepout_open_cells.update(
-        foreign_keepout_open_cells_for_spec(state, port2_spec)
-    )
     opened_candidate_cells = set(
         _opened_cells_for_spec(state, state.ports.access_candidate_cells_by_spec, port1_spec)
     )
     opened_candidate_cells.update(
         _opened_cells_for_spec(state, state.ports.access_candidate_cells_by_spec, port2_spec)
     )
-    opened_candidate_cells.update(endpoint_foreign_keepout_open_cells)
     opened_candidate_cells.update(original_anchor_cells)
     opened_candidate_cells.update({source_anchor_cell, target_anchor_cell})
 
@@ -456,7 +428,6 @@ def states_and_openings(
     opened_cells_set.update(
         _opened_cells_for_spec(state, state.ports.access_cells_by_spec, port2_spec)
     )
-    opened_cells_set.update(endpoint_foreign_keepout_open_cells)
     opened_cells_set.update(original_anchor_cells)
     opened_cells_set.update({source_anchor_cell, target_anchor_cell})
     if state.fanout.stub_static_cells:
@@ -538,7 +509,6 @@ def _in_routing_order(
 def _hand_static_cells_to_kernel(
     settings: SessionSettings,
     state: SessionState,
-    keepout_cells_by_instance: dict[str, set[tuple[int, int]]],
 ) -> StaticHandoffCells:
     """Step 2: give the kernel the static map, the port reservations and the die keep-out.
 
@@ -549,15 +519,10 @@ def _hand_static_cells_to_kernel(
     port_runway_static_cells: set[tuple[int, int]] = set()
     for cells in state.ports.runway_cells_by_spec.values():
         port_runway_static_cells.update(cells)
-    foreign_keepout_cells: set[tuple[int, int]] = set()
-    for cells in keepout_cells_by_instance.values():
-        foreign_keepout_cells.update(cells)
     debug_port_keepout_cells = set(port_runway_static_cells)
-    debug_port_keepout_cells.update(foreign_keepout_cells)
     debug_port_keepout_cells.update(state.fanout.stub_static_cells)
     blocked_cells_before_port_reservations = set(state.kernel.static.raw_static_cells)
     blocked_cells_before_port_reservations.update(port_runway_static_cells)
-    blocked_cells_before_port_reservations.update(foreign_keepout_cells)
     blocked_cells_before_port_reservations.update(state.fanout.stub_static_cells)
 
     t_static_handoff_start = timing.pipeline_timer_start(settings)
@@ -578,7 +543,7 @@ def _hand_static_cells_to_kernel(
         state.kernel.router.set_static_rects(blocked_static_rects)
     else:
         state.kernel.router.set_static_cells(sorted(state.kernel.static.raw_static_cells))
-    if port_runway_static_cells or foreign_keepout_cells or state.fanout.stub_static_cells:
+    if port_runway_static_cells or state.fanout.stub_static_cells:
         if not hasattr(state.kernel.router, "add_static_cells"):
             raise RuntimeError(
                 "The loaded photonic_router._rust extension does not expose "
@@ -586,9 +551,7 @@ def _hand_static_cells_to_kernel(
                 "`maturin develop --release`."
             )
         state.kernel.router.add_static_cells(
-            sorted(
-                port_runway_static_cells | foreign_keepout_cells | state.fanout.stub_static_cells
-            )
+            sorted(port_runway_static_cells | state.fanout.stub_static_cells)
         )
     # Chip-boundary keepout: the grid padding outside the routable die
     # (`StaticObstacleMapData.routable_bbox`) is static, so no route can
@@ -615,7 +578,6 @@ def _hand_static_cells_to_kernel(
     timing.record_pipeline_timing(settings, state, "static_map_handoff", t_static_handoff_start)
 
     return StaticHandoffCells(
-        foreign_keepout_cells=foreign_keepout_cells,
         debug_port_keepout_cells=debug_port_keepout_cells,
         blocked_cells_before_port_reservations=blocked_cells_before_port_reservations,
         blocked_rects_for_diagnostics=blocked_rects_for_diagnostics,
@@ -714,7 +676,6 @@ def finalize_route_jobs_and_static_handoff(
     settings: SessionSettings,
     state: SessionState,
     route_jobs: list[RouteJob],
-    foreign_port_keepout_cells_by_instance: dict[str, set[tuple[int, int]]],
 ) -> FinalJobs:
     """Phase 5: order the jobs, hand the static cells to the kernel, prepare the run.
 
@@ -726,9 +687,7 @@ def finalize_route_jobs_and_static_handoff(
     the caller measures covers it.
     """
     full_route_jobs = _in_routing_order(settings, state, route_jobs)
-    state.static_cells = _hand_static_cells_to_kernel(
-        settings, state, foreign_port_keepout_cells_by_instance
-    )
+    state.static_cells = _hand_static_cells_to_kernel(settings, state)
     route_jobs = _jobs_of_this_run(settings, full_route_jobs)
 
     route_order = [job.net_id for job in route_jobs]

@@ -276,8 +276,6 @@ class PortFootprints:
     runway_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: the union of all runways
     normal_runway_cells: set[tuple[int, int]]
-    #: cells kept clear of foreign nets per port; empty when the keep-out is off
-    foreign_keepout_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: per dense port: (lateral x, lateral y, lower, upper, lane margin in um)
     dense_lateral_windows: dict[str, tuple[float, float, float, float, float]]
     #: per dense port: the lateral direction and the ports sharing its window
@@ -288,7 +286,7 @@ class PortFootprints:
     @classmethod
     def empty(cls) -> PortFootprints:
         """The footprints of a session whose phase 4 has not run."""
-        return cls({}, {}, {}, {}, set(), {}, {}, {}, {})
+        return cls({}, {}, {}, {}, set(), {}, {}, {})
 
 
 class StateOpenings(NamedTuple):
@@ -310,9 +308,7 @@ class StateOpenings(NamedTuple):
 class StaticHandoffCells:
     """Phase 5: the static cells the kernel was given beyond the obstacle map."""
 
-    #: the foreign-port keep-out cells of all instances
-    foreign_keepout_cells: set[tuple[int, int]]
-    #: runways, foreign keep-outs and fan-out stubs, for the debug artifacts
+    #: runways and fan-out stubs, for the debug artifacts
     debug_port_keepout_cells: set[tuple[int, int]]
     #: the raw static cells plus those reservations
     blocked_cells_before_port_reservations: set[tuple[int, int]]
@@ -322,7 +318,7 @@ class StaticHandoffCells:
     @classmethod
     def empty(cls) -> StaticHandoffCells:
         """The cells of a session whose phase 5 has not run."""
-        return cls(set(), set(), set(), [])
+        return cls(set(), set(), [])
 
 
 @dataclass(frozen=True)
@@ -402,10 +398,9 @@ class RouteJobsResult:
 
 @dataclass(frozen=True)
 class PlannedJobs:
-    """Phase 4's product: the jobs after crossing planning, and the foreign keepouts."""
+    """Phase 4's product: the jobs after crossing planning."""
 
     route_jobs: list[RouteJob]
-    foreign_port_keepout_cells_by_instance: dict[str, set[tuple[int, int]]]
 
 
 @dataclass(frozen=True)

@@ -352,7 +352,6 @@ impl PyPhotonicRouter {
             State::from(target),
             opened_cells,
             clearance_exempt_cells.unwrap_or_default(),
-            Vec::new(),
             None,
             None,
         );

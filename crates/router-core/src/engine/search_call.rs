@@ -190,7 +190,6 @@ mod tests {
             State::new(3, 4, 4),
             Vec::new(),
             Vec::new(),
-            Vec::new(),
             None,
             None,
         )

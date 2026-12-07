@@ -61,7 +61,6 @@ from photonic_router.flow_config import (
     SCRIPT_ENABLE_PATH_LENGTH_MATCHING,
     SCRIPT_ENABLE_RIPUP_REROUTE,
     SCRIPT_FANOUT_ACCESS_MODE,
-    SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS,
     SCRIPT_GRID_SIZE_UM,
     SCRIPT_HEATER_CLEARANCE_UM,
     SCRIPT_INCLUDE_HEATER_OBSTACLES,
@@ -327,18 +326,6 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
             "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
             "search; unplanned ones keep the collision price) "
             f"(default: {SCRIPT_CROSSING_MODE})."
-        ),
-    )
-    parser.add_argument(
-        "--foreign-port-keepout-cells",
-        type=int,
-        default=SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS,
-        metavar="N",
-        help=(
-            "Additional larger port keepout in grid cells. Active endpoint "
-            "ports and dense multi-port fanout instances can open it; "
-            "unrelated nets are kept out "
-            f"(default: {SCRIPT_FOREIGN_PORT_KEEPOUT_CELLS})."
         ),
     )
     parser.add_argument(
@@ -880,7 +867,6 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
                 else (False if args.preplaced_crossing_grids else SCRIPT_ENABLE_CROSSINGS)
             ),
             crossing_mode=args.crossing_mode,
-            foreign_port_keepout_cells=args.foreign_port_keepout_cells,
             fanout_access_mode=args.fanout_access_mode,
             proactive_congestion_weight=args.proactive_congestion_weight,
             proactive_congestion_radius_cells=args.proactive_congestion_radius_cells,
