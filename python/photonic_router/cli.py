@@ -8,8 +8,8 @@ with - a `RoutingConfig` (through `photonic_router.config_loading.build_config`)
 and a `FlowOptions` - and calls `photonic_router.flow.route_benchmark`. Nothing
 else in the flow sees a command line.
 
-`--configuration {baseline,contribution1,contribution2}` names the three
-configurations the paper's rows were produced with (owner rule 2026-09-04:
+`--configuration {discover,guided,tiles}` names the three
+configurations (owner rule 2026-09-04:
 exactly one of them runs at a time). It expands to exactly the flags
 `scripts/results/reproduce_paper.sh` passes, inserted before the user's own
 flags so that an explicit flag always wins.
@@ -115,6 +115,12 @@ _CONFIGURATION_ALIASES: dict[str, str] = {
     "contribution2": "tiles",
 }
 _CONFIGURATION_CHOICES: tuple[str, ...] = (*_CONFIGURATION_FLAGS, *_CONFIGURATION_ALIASES)
+
+
+#: The name of the default crossing mode, as the help shows it.
+_SCRIPT_CROSSING_MODE_NAME = next(
+    name for name, mode in CROSSING_MODE_NAMES.items() if mode == SCRIPT_CROSSING_MODE
+)
 
 
 def _crossing_mode_argument(value: str) -> str:
@@ -369,7 +375,7 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
             "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
             "search; unplanned ones keep the collision price). 'lidar-pure' and "
             "'lidar-guided' are aliases of the two, in this order "
-            "(default: discover)."
+            f"(default: {_SCRIPT_CROSSING_MODE_NAME})."
         ),
     )
     parser.add_argument(

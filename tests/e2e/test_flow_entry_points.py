@@ -119,6 +119,24 @@ def test_an_older_name_of_a_crossing_mode_is_an_alias(alias: str, name: str) -> 
     assert cli.alias_notes(new) == []
 
 
+def test_a_crossing_mode_is_read_without_regard_to_case_and_outer_blanks() -> None:
+    parser = cli._build_arg_parser()
+
+    assert (
+        parser.parse_args(["x", "--crossing-mode", " Guided "]).crossing_mode
+        == parser.parse_args(["x", "--crossing-mode", "guided"]).crossing_mode
+    )
+
+
+def test_an_alias_in_the_stable_block_of_a_benchmark_is_noted() -> None:
+    """`cli.main` passes the stable flags of the benchmark file with the caller's."""
+    stable_flags = ["--crossings", "true", "--crossing-mode", "lidar-pure"]
+
+    assert cli.alias_notes([*stable_flags, "benes_8x8_flat"]) == [
+        "'--crossing-mode lidar-pure' is an alias of '--crossing-mode discover'"
+    ]
+
+
 def test_a_crossing_mode_that_is_no_name_and_no_alias_is_refused() -> None:
     with pytest.raises(SystemExit):
         cli._build_arg_parser().parse_args(["benes_8x8_flat", "--crossing-mode", "window"])
