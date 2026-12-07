@@ -1235,7 +1235,7 @@ the sources can decide and runs with the fast tests.
 11. **Tracing does not change results.** `--debug-meanders` changes what
     is printed, not a plan, a SUMMARY token or the acceptance decision; the
     kernel traces change output and time, not routes (`--verbose-routes` is
-    part of the the tile router configuration). *Checked by* the paper gate
+    part of the tile router configuration). *Checked by* the paper gate
     for one trace: its runs set `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and
     match the pinned numbers. No test compares a run with and without the
     other traces.
