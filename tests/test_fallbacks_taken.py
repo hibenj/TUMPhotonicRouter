@@ -6,6 +6,7 @@ the pipeline, and then a test takes it (`docs/adr/0005-unused-paths-and-dead-cod
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,7 +19,7 @@ from photonic_router.electrical.river_routing import ChannelRoutingResult
 from photonic_router.records import fallbacks
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_rust_types import RouteTimingBucket
-from photonic_router.routing import verify_repair
+from photonic_router.routing import dispatch, verify_repair
 from photonic_router.static_obstacle_builder import load_rust_backend
 
 from tests.fixtures.sessions import pipeline_for_test
@@ -68,10 +69,39 @@ def test_the_full_grid_search_routes_what_the_window_cannot() -> None:
     assert route.used_full_grid_fallback
     assert max(y for _, y in route.compressed_waypoints) >= 36
 
-    fallbacks.reset()
     bucket = RouteTimingBucket()
     bucket.record_route(0.0, route)
     assert bucket.full_grid_fallbacks == 1
+
+
+@pytest.mark.parametrize("collect_timing", [False, True])
+def test_the_dispatch_counts_the_full_grid_search_with_and_without_timing(
+    collect_timing: bool,
+) -> None:
+    """The fallback is counted where the route is taken, not in the timing bucket."""
+    backend = load_rust_backend()
+    assert backend is not None
+    route = _walled_router(backend, fallback_full_grid=True).route_single_net(
+        backend.State(5, 20, 0), backend.State(55, 20, 0)
+    )
+    assert route.used_full_grid_fallback
+    job = SimpleNamespace(
+        net_id=7, net_name="net_7", route_index=0, inst1="a", port1="o1", inst2="b", port2="o1"
+    )
+    state = SimpleNamespace(
+        run=SimpleNamespace(route_jobs_by_id={7: job}, collect_timing=collect_timing),
+        obstacles=SimpleNamespace(debug_path=None),
+        search=SimpleNamespace(timing_buckets={}, attempt_records=[]),
+    )
+    settings = SimpleNamespace(debug_route_indices=None, collect_attempt_diagnostics=False)
+    attempts = [
+        {"net_id": 7, "route": route, "failed": False, "bucket_name": "normal_route"},
+        {"net_id": 7, "route": None, "failed": True, "bucket_name": "normal_route"},
+    ]
+    fallbacks.reset()
+
+    dispatch._record_batch_attempts(settings, state, attempts, 0.0)  # type: ignore[arg-type]
+
     assert fallbacks.taken() == {"routing.full_grid_search": 1}
 
 
