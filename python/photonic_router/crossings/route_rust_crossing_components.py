@@ -181,8 +181,8 @@ def _crossing_component_rotation_deg(crossing: Mapping[str, object]) -> float:
 
 
 _SHARED_CROSSING_COMPONENT_POLICIES = {
-    "allowed_lidar_pure_cluster",
-    "allowed_lidar_pure_degraded_cluster",
+    "allowed_discover_cluster",
+    "allowed_discover_degraded_cluster",
 }
 
 

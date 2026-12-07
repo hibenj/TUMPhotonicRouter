@@ -39,7 +39,7 @@ def test_main_hands_the_built_config_to_the_flow_without_touching_os_environ(mon
     monkeypatch.setattr(
         cli,
         "_benchmark_stable_defaults",
-        lambda argv: (["--crossing-mode", "lidar-pure"], {WEIGHT: "0.05"}),
+        lambda argv: (["--crossing-mode", "discover"], {WEIGHT: "0.05"}),
     )
     captured: dict[str, object] = {}
 
@@ -56,6 +56,6 @@ def test_main_hands_the_built_config_to_the_flow_without_touching_os_environ(mon
     cli.main(["benes_4x4"])
 
     assert captured["benchmark"] == "benes_4x4"
-    assert captured["crossing_mode"] == "lidar-pure"
+    assert captured["crossing_mode"] == "discover"
     assert captured["config"].router.search.long_straight_congestion_weight == 0.05
     assert WEIGHT not in os.environ

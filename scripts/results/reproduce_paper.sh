@@ -1,6 +1,6 @@
 #!/bin/bash
 # Reproduce every row of ours in the paper results table, sequentially,
-# on this branch's engine (frozen kernel 8ddde83 + the contribution 2
+# on this branch's engine (frozen kernel 8ddde83 + the tile router
 # long-straight exemption, which routing_flow.py enables whenever pre-placed
 # crossing grids are on). Same benchmarks, arguments and caps as the archived
 # runs (see the provenance table in docs/reproduction/PAPER.md).
@@ -12,8 +12,8 @@
 # reported, not compared). Stop between rows with: touch results_paper/STOP
 # Usage: reproduce_paper.sh [all|benes|mesh|ladder|benes-large|mesh-base|c2-mesh|short]   (default all)
 #   short = Benes 4x4 / 8x8 and ADEPT 8x8 in all three configurations (nine cells, about two minutes): the gate
-#   ladder = Benes 4x4..32x32 x 3 configurations; benes-large = Benes 64/128 contribution 2;
-#   mesh-base = ADEPT 8x8..64x64 baseline + contribution 1; c2-mesh = ADEPT 8x8..128x128 contribution 2
+#   ladder = Benes 4x4..32x32 x 3 configurations; benes-large = Benes 64/128 the tile router;
+#   mesh-base = ADEPT 8x8..64x64 baseline + the guided router; c2-mesh = ADEPT 8x8..128x128 the tile router
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$R" || exit 1
 export RESULTS_ROOT="${RESULTS_ROOT:-$R/results_paper}"; mkdir -p "$RESULTS_ROOT"

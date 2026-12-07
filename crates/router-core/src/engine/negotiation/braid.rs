@@ -11,7 +11,7 @@ use crate::search::state::RouteResult;
 /// `unified_legality`) are state of the committed routes like the events
 /// and are restored with them. Left behind, the records of a discarded
 /// reroute surfaced in the Python verifier as crossings of routes that no
-/// longer exist (benes_32x32 contribution 1, net 851: 13 phantom
+/// longer exist (benes_32x32 with the guided router, net 851: 13 phantom
 /// crossings, three overlapping net 850's real ones).
 struct CommittedSnapshot {
     obstacle_map: ObstacleMap,
@@ -782,7 +782,7 @@ mod tests {
         // unified validation leaves one) must survive the failed passes
         // exactly like the events do -- the rip-up of net 4 drops it, the
         // rollback restores it. Before the fix the restore forgot the
-        // records (benes_32x32 contribution 1: 13 phantom crossings).
+        // records (benes_32x32 with the guided router: 13 phantom crossings).
         let rule = CrossingLegalityRule {
             half_size_cells: 2,
             bend_runout_cells: 1,

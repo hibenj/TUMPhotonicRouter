@@ -1,4 +1,4 @@
-"""Synthetic permutation layer for generality tests of contribution 2.
+"""Synthetic permutation layer for generality tests of the tile router.
 
 Two columns: ``m`` source bars on the left, each with ``k`` east-facing
 ports at pitch ``sp`` (a multiport-MMI-like dense group when ``sp`` is

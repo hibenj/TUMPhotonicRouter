@@ -7,7 +7,7 @@ layer is fully determined by the placement before routing starts (the
 information (its ``StageSchedule``: the bands with crossing events, left to
 right, each with its wall extent, wall orders and ``CrossingStagePlan``) into
 placed PDK crossing
-tiles -- one small tile per planned crossing (contribution 2, owner rule
+tiles -- one small tile per planned crossing (the tile router, owner rule
 2026-09-07) -- and derives a second schematic/layout pair in which those tiles
 are placed as ordinary instances and every crossing lane is split into
 crossing-free router nets between its tiles:

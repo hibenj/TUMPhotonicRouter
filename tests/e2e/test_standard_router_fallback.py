@@ -1,4 +1,4 @@
-"""Contribution 2 on a design that is not band-layered: the standard router routes it.
+"""The tile router on a design that is not band-layered: the standard router routes it.
 
 Pre-placed crossing grids need every net confined to a band. A design
 without that (the path-length-matching benchmarks) is routed as
@@ -34,7 +34,7 @@ def test_contribution_2_routes_a_plm_benchmark_as_the_standard_router_does(
     baseline = _summary(capsys.readouterr().out)
     assert _warnings(caplog) == []
 
-    cli.main(["cascade_8_compact", "--configuration", "contribution2"])
+    cli.main(["cascade_8_compact", "--configuration", "tiles"])
     output = capsys.readouterr().out
     assert _summary(output) == baseline
     assert "Placing placement-derived crossing grids" not in output
@@ -47,6 +47,6 @@ def test_contribution_2_routes_a_plm_benchmark_as_the_standard_router_does(
 def test_contribution_2_on_a_band_layered_design_does_not_fall_back(
     capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    cli.main(["benes_4x4_flat", "--configuration", "contribution2"])
+    cli.main(["benes_4x4_flat", "--configuration", "tiles"])
     assert "Placing placement-derived crossing grids" in capsys.readouterr().out
     assert _warnings(caplog) == []

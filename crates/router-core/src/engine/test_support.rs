@@ -121,7 +121,7 @@ pub(crate) fn empty_test_route() -> RouteResult {
 
 /// Milestone 1 kernel fixture of
 /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`:
-/// a small router, lidar-pure crossing mode enabled, with two
+/// a small router, discover crossing mode enabled, with two
 /// horizontal nets and one diagonal net committed through the middle
 /// of a 60x60 grid, plus a fourth (not yet routed) vertical job whose
 /// every possible path must cross the diagonal net non-perpendicularly.
@@ -252,7 +252,7 @@ pub(crate) fn crossing_conflict_fixture() -> (Router, Vec<NativeRouteJob>) {
     )
 }
 
-/// Router for the B1 kernel tests below: lidar-pure crossing mode
+/// Router for the B1 kernel tests below: discover crossing mode
 /// enabled (`enabled: true`, matching
 /// `crossing_conflict_fixture`), on a 60 x 60 grid at 1 um/cell, with no
 /// committed routes yet -- the caller inserts those directly.
@@ -512,7 +512,7 @@ pub(crate) fn crossing_partner_discovery_test_router() -> Router {
     router
 }
 
-/// A 60 x 60 router in lidar-pure crossing mode with the left and right
+/// A 60 x 60 router in discover crossing mode with the left and right
 /// margins closed off for their full height (grid columns [0, 5) and
 /// [55, 60), exactly as `crossing_conflict_fixture` closes them) and
 /// nothing committed at all -- the job lists of the negotiated loop's own

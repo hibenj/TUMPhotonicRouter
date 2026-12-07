@@ -1,7 +1,7 @@
 """Placement crossing demand vs the realized crossings of the last run of a benchmark
 (reads build/verification/<bench>_crossing_verification.json). Usage:
 .venv/bin/python scripts/path_investigation/plan_vs_realized_crossings.py benes_32x32
-(contribution 1 design measurement, 2026-09-04)."""
+(the guided router design measurement, 2026-09-04)."""
 
 from __future__ import annotations
 

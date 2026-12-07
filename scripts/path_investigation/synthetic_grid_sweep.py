@@ -1,7 +1,7 @@
-"""Generality sweep of contribution 2 on synthetic permutation layers.
+"""Generality sweep of the tile router on synthetic permutation layers.
 
 Runs `routing_flow.py permutation_synthetic --preplaced-crossing-grids true`
-(and the lidar-pure baseline as a control) over a grid of configurations and
+(and the discovering router as a control) over a grid of configurations and
 tabulates: structure chosen per layer, derivation rejections, router
 failures, verification errors, tiles vs planned crossings, and times.
 
@@ -162,7 +162,7 @@ def main() -> None:
     print()
     print(
         "| config | structure | planned | tiles | grid att/fail/rep | grid result | grid s "
-        "| lidar-pure result | lp att/fail/rep | lp s |"
+        "| discover result | lp att/fail/rep | lp s |"
     )
     print("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:

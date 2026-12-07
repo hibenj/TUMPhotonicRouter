@@ -2,7 +2,7 @@
 #
 # Stable crossing-router baseline (2026-09-03): the same block as
 # benes_16x16, so that a bare `python routing_flow.py benes_32x32` runs the
-# lidar-pure configuration the 32x32 baseline is defined on. Without it the
+# discover configuration the 32x32 baseline is defined on. Without it the
 # flow default (`--crossing-mode window`) is used, which is not the baseline.
 
 [flags]

@@ -24,7 +24,7 @@ def summarize(archive: Path) -> dict:
         out["expected_route_count"] = p.get("expected_route_count")
         grids = (p.get("metrics") or {}).get("preplaced_crossing_grids") or {}
         if grids:
-            # contribution 2: the crossings are the placed components
+            # the tile router: the crossings are the placed components
             out["crossing_count"] = grids.get("crossing_component_count")
             out["preplaced_expected_crossings"] = grids.get("expected_crossing_count")
     if crossing is not None:
@@ -68,7 +68,7 @@ def gds_lengths(archive: Path) -> dict:
     one length measure for every configuration). Routed waveguides are the
     polygons drawn directly into the top cell; crossing elements are the
     `crossing*` instances (the inline crossing components of the lidar modes,
-    the tiles, corners and static links of contribution 2). Length = polygon
+    the tiles, corners and static links of the tile router). Length = polygon
     area on the WG layer / the 0.5 um strip width, so wider crossing bodies
     count a little long, identically in every configuration. Benchmark
     components and static fan-out stubs are not counted."""
@@ -127,14 +127,14 @@ _LOG_PATTERNS = {
     "negotiated_probe_guided": r"native_negotiated_done .*?probe_guided=(\d+)",
     "negotiated_crossing_free": r"native_negotiated_done .*?crossing_free=(\d+)",
     "negotiated_wall_s": r"native_negotiated_done t=([0-9.]+)",
-    # contribution 2: `Grids: 209 placed, 209 crossing component(s) ... (7.63s)`
+    # the tile router: `Grids: 209 placed, 209 crossing component(s) ... (7.63s)`
     "preplaced_grid_count": r"Grids: (\d+) placed",
     "preplaced_crossing_components": r"Grids: \d+ placed, (\d+) crossing component",
     "preplaced_build_s": r"Grids: .*?\(([0-9.]+)s\)",
     # routing time of ours (owner rule 2026-09-19: both engines report the same
     # phase): `Optical routing stage time (net routing + PLM + realization)` =
     # obstacle map + search with repairs + path-length matching + route
-    # realization; contribution 2 adds the structure construction
+    # realization; the tile router adds the structure construction
     # (`preplaced_build_s`) in `routing_time_s` below. Excluded on both sides:
     # reading the benchmark, LiDAR's bitmap / our layout translation, the
     # verifier and the GDS export.
@@ -174,7 +174,7 @@ def lidar_routing_loop_seconds(text: str) -> float | None:
 def log_metrics(log_path: Path) -> dict:
     """Search-effort counters from the run log: attempts, failures, repairs,
     A* loop seconds (every run), the negotiated engine's rounds and rip-ups
-    (runs with PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG), contribution 2's grid
+    (runs with PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG), the tile router's grid
     counts and structure build time. Counters that occur several times
     (several routing batches) are summed; seconds too."""
     import re
@@ -201,7 +201,7 @@ def log_metrics(log_path: Path) -> dict:
         out["routing_time_s"] = round(out["routing_stage_s"] + out.get("preplaced_build_s", 0.0), 3)
     if "net_routing_phase_s" in out:
         # the paper's routing time (owner 2026-09-19: the actual routing time on
-        # both sides): the routing loop, for contribution 2 with the structure
+        # both sides): the routing loop, for the tile router with the structure
         # construction that replaces part of the search
         out["routing_loop_s"] = round(
             out["net_routing_phase_s"] + out.get("preplaced_build_s", 0.0), 3
@@ -222,7 +222,7 @@ def log_metrics(log_path: Path) -> dict:
         out["mean_length_um"] = round(sum(route_lengths) / len(route_lengths), 3)
         out["max_length_um"] = round(max(route_lengths), 3)
         out["length_source"] = "verbose_routes"
-    # contribution 2: `column-grid: ok, +14968 um, ...` / x-array lines carry the structure's waveguide length
+    # the tile router: `column-grid: ok, +14968 um, ...` / x-array lines carry the structure's waveguide length
     structure_um = [float(v) for v in re.findall(r"ok, \+([0-9.]+) um", text)]
     if structure_um:
         out["structure_length_um"] = round(sum(structure_um), 3)

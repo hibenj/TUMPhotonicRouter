@@ -1,4 +1,4 @@
-"""Crossing-structure selector for contribution 2 (2026-09-08).
+"""Crossing-structure selector for the tile router (2026-09-08).
 
 The crossing plan of the netlist graph says WHICH pairs of lanes cross in a
 layer (`photonic_router.crossings.crossing_plan`). This module decides HOW that layer's

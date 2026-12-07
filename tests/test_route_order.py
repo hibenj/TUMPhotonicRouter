@@ -1,4 +1,4 @@
-"""Net routing order (contribution 1, S3): pure ordering rules on synthetic jobs."""
+"""Net routing order (the guided router, S3): pure ordering rules on synthetic jobs."""
 
 from __future__ import annotations
 
@@ -156,11 +156,11 @@ def test_orders_require_their_inputs_and_reject_unknown_names():
 
 
 def test_default_net_order_is_span_only_for_preplaced_crossing_grids() -> None:
-    """Contribution 2 routes planar stubs (shortest span first); the
-    baseline and contribution 1 keep declaration order."""
+    """The tile router routes planar stubs (shortest span first); the
+    baseline and the guided router keep declaration order."""
     assert default_net_order(preplaced_crossing_grids=True) == "topological-span"
     assert default_net_order(preplaced_crossing_grids=False) == "topological"
-    # contribution 1: the hybrid order is its default (owner decision 2026-09-08)
+    # the guided router: the hybrid order is its default (owner decision 2026-09-08)
     assert default_net_order(preplaced_crossing_grids=False, guided=True) == "plan-crossings-hybrid"
     assert default_net_order(preplaced_crossing_grids=True, guided=True) == "topological-span"
     assert normalize_net_order(default_net_order(preplaced_crossing_grids=True)) in NET_ORDERS

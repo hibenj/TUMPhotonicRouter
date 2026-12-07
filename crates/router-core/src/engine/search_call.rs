@@ -89,8 +89,8 @@ pub struct SearchCall<'a> {
     /// `Some(weight)` replaces `AStarConfig::long_straight_congestion_weight`
     /// (the negotiated loop's exempt dense fan-out nets run at `Some(0.0)`).
     pub(crate) long_straight_weight_override: Option<f64>,
-    /// Contribution 1's crossing-free search for a net without any planned
-    /// crossing: the deferred lidar-pure crossing search is skipped, so a
+    /// The guided router's crossing-free search for a net without any planned
+    /// crossing: the deferred discover crossing search is skipped, so a
     /// failed simple probe falls through to the ordinary (crossing-free)
     /// search. A plain-call knob; the old repair body never read it, so a
     /// repair call always carries `false`.
@@ -103,7 +103,7 @@ pub struct SearchCall<'a> {
 
 impl<'a> SearchCall<'a> {
     /// A fresh/native search: plain attempt first, simple probe on, the
-    /// deferred lidar-pure crossing search if the plain attempt fails.
+    /// deferred discover crossing search if the plain attempt fails.
     pub fn plain(job: &'a NativeRouteJob, radii: SearchRadii) -> Self {
         SearchCall {
             job,

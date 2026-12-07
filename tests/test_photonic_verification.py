@@ -1350,12 +1350,12 @@ def test_realized_record_region_equals_component_path():
     exercises for real (not monkeypatched) plus every routed record of
     `heater_s_mod`.
 
-    `benes_4x4_flat --crossing-mode lidar-pure` (suggested by the plan for a
+    `benes_4x4_flat --crossing-mode discover` (suggested by the plan for a
     real crossing-clip record) took over 120 s to route inside this process
     and was dropped as too slow for this unit test; the crossing-clip branch
     is covered here by a synthetic clip carved out of a real router-realized
     bend polygon (below), and end to end by the byte-identical
-    `benes_16x16_flat --crossing-mode lidar-pure` verification report checked
+    `benes_16x16_flat --crossing-mode discover` verification report checked
     by this plan's validation harness.
     """
     route_width_um = 0.5

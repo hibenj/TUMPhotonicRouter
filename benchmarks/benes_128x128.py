@@ -25,7 +25,7 @@ INTERNAL_DELAYS_UM = benes_internal_delays_um(NETWORK_SIZE)
 # 1000 um). Same rule as the 64x64: the same room per swap level as the
 # 32x32 has at 1000 um (29.6 um); 63 levels need 63 * 29.6 + 556 um of
 # component width and margins = 2421 um, rounded up to 2500 um (30.9 um per
-# level). Only contribution 2 is run at this size (owner decision
+# level). Only the tile router is run at this size (owner decision
 # 2026-09-13); the loss-driven configurations time out already at 64x64
 # and are recorded as failed.
 STAGE_PITCH_UM = 2500.0

@@ -36,12 +36,12 @@ pub struct CrossingSearchPartner {
     pub net_id: NetId,
     pub waypoints: Vec<(i32, i32)>,
     pub target_terminal_bump_guard: Option<TerminalBumpGuard>,
-    /// Contribution 1 (crossing-guided search): the search price of one
+    /// The guided router (crossing-guided search): the search price of one
     /// crossing with THIS partner, replacing `CrossingSearchConfig::crossing_loss`
     /// when set. A planned pair (topology plan) gets its own, normally zero,
-    /// price; `None` keeps the baseline price, so lidar-pure is unchanged.
+    /// price; `None` keeps the baseline price, so discover mode is unchanged.
     pub crossing_loss_override: Option<f64>,
-    /// S2 of contribution 1: the plan predicts exactly ONE crossing per
+    /// S2 of the guided router: the plan predicts exactly ONE crossing per
     /// planned pair, so only the first crossing of this partner on a path
     /// gets `crossing_loss_override`; every further one (a braid) pays
     /// `CrossingSearchConfig::crossing_loss`. Tracked per partner in the
@@ -796,7 +796,7 @@ impl CrossingHookContext {
         // search freedoms of the kernel's grid, not free silicon; a hook that
         // read the kernel's grid instead (experiment of 2026-11-05/06, 27-cell
         // table) placed crossing candidates over port-open cells: Benes 32x32
-        // contribution 1 failed with a self-intersecting route, ADEPT 64x64
+        // the guided router failed with a self-intersecting route, ADEPT 64x64
         // baseline lost a net, Benes 32x32 baseline gained six crossings, while
         // eleven other cells got shorter by up to one percent
         // (experiments/crossing-hook-kernel-grid/).
@@ -887,7 +887,7 @@ pub(crate) fn unified_candidate_hits_active_local_crossing_reservation(
     // The candidate's witness cells (the current cell excluded). A handful
     // per primitive, so a membership test by linear scan beats building a
     // hash set per candidate (speed pass 2026-10-30: this function was 11 %
-    // of a lidar-pure run, most of it the set); same keys, same answer.
+    // of a discover run, most of it the set); same keys, same answer.
     let witnesses = primitive_crossing
         .witnesses
         .iter()
@@ -1619,7 +1619,7 @@ impl CrossingMove<'_> {
                 // diagonal halo. The partner-margin check already guarantees
                 // the partner is straight throughout the pending zone, so a
                 // second genuine intersection here is geometrically
-                // impossible -- this is the lidar-pure counterpart of the
+                // impossible -- this is the discover counterpart of the
                 // tracked-partner `continue` above.
                 if pending_before > 0.0
                     && partner_idx == usize::from(current_key.pending_after_crossing_partner_index)

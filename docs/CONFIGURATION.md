@@ -234,7 +234,7 @@ Waveguide geometry the layout and every routing stage must agree on. Read by the
 
 ### `preplaced_grids` -- `PreplacedCrossingGridOptions`
 
-Contribution 2: the pre-placed crossing grid stage (stage 2b). `standard_router_crossings` is `enable_crossings` of the standard router for this design: what the run uses when the design is not band-layered and the flow routes it with the standard router instead (`flow.STANDARD_ROUTER_FALLBACK`).
+The tile router: the pre-placed crossing grid stage (stage 2b). `standard_router_crossings` is `enable_crossings` of the standard router for this design: what the run uses when the design is not band-layered and the flow routes it with the standard router instead (`flow.STANDARD_ROUTER_FALLBACK`).
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
@@ -248,7 +248,7 @@ Contribution 2: the pre-placed crossing grid stage (stage 2b). `standard_router_
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
 | `enable_crossings` | `bool` | `False` | `--crossings` | -- |
-| `crossing_mode` | `str` | `'lidar-pure'` | `--crossing-mode` | -- |
+| `crossing_mode` | `str` | `'discover'` | `--crossing-mode` | -- |
 | `crossing_half_size_cells` | `int` | `0` | -- | -- |
 | `fanout_access_mode` | `str \| None` | `'legacy-runway'` | `--fanout-access-mode` | -- |
 | `proactive_congestion_weight` | `float` | `0.0` | `--proactive-congestion-weight` | -- |

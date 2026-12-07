@@ -113,7 +113,7 @@ impl PyPhotonicRouter {
         Ok(())
     }
 
-    /// Contribution 1 (crossing-guided search): planned pairs from the
+    /// The guided router (crossing-guided search): planned pairs from the
     /// topology plan and the search price of a planned crossing. Soft
     /// guidance only -- pricing in `crossing_search_config`; never a
     /// whitelist (unplanned crossings stay possible at `crossing_loss`).

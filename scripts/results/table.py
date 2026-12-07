@@ -1,6 +1,6 @@
 """Markdown table over the archived runs in results/: latest run per
 (benchmark, config). Columns: rc, wall, crossings, verifier errors, total
-waveguide length (contribution 2: routes plus the placed structures), mean length, search attempts/failures/repairs, negotiated
+waveguide length (the tile router: routes plus the placed structures), mean length, search attempts/failures/repairs, negotiated
 rounds and rip-ups. Usage: table.py [results_dir]"""
 
 from __future__ import annotations

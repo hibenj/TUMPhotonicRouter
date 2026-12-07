@@ -4,8 +4,8 @@ A stage is a set of lanes (routed edges) that enter in one order and leave in
 another; `build_crossing_plan` turns every stage's two orders into the
 adjacent-swap sequence of a bubble sort and records each swap as a
 `CrossingEvent` with a level (the swap round in which its two lanes are
-both free) and an order index. Contribution 2 places one crossing tile per
-event in that order, contribution 1 hands the unordered pairs to the router
+both free) and an order index. The tile router places one crossing tile per
+event in that order, the guided router hands the unordered pairs to the router
 as soft guidance.
 
 Since phase 4 slice C of the 2026-10 do-over the lane orders come from the
@@ -85,7 +85,7 @@ class CrossingStagePlan:
     indices* of the band's left and right wall (`Band.index`,
     `Band.index + 1` in `photonic_router.crossings.crossing_demand`), not the graph
     depths of the older topology analysis they were named for. The names stay
-    because contribution 2's tile names (`crossing_tile_stage<source_depth>_...`)
+    because the tile router's tile names (`crossing_tile_stage<source_depth>_...`)
     and its info records are built from them byte for byte.
     """
 

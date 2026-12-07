@@ -77,23 +77,23 @@ def test_the_guided_session_reads_the_flows_analysis_and_does_not_analyse_again(
         raise AssertionError("the session analysed a design the flow had analysed")
 
     monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", refuse)
-    info = _plan_info("lidar-guided", analysis, (SimpleNamespace(), SimpleNamespace()))
+    info = _plan_info("guided", analysis, (SimpleNamespace(), SimpleNamespace()))
     assert info["event_count"] == 16
     assert info["plan_text"] == analysis.crossing_demand.to_text()
 
 
 def test_a_session_entered_without_an_analysis_analyses_its_own_design(design) -> None:
-    info = _plan_info("lidar-guided", None, design)
+    info = _plan_info("guided", None, design)
     assert info["event_count"] == 16
 
 
 def test_the_baseline_never_reads_an_analysis(design, monkeypatch) -> None:
     def refuse(*_args: object) -> None:
-        raise AssertionError("lidar-pure must not be informed by a plan")
+        raise AssertionError("discover must not be informed by a plan")
 
     monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", refuse)
-    info = _plan_info("lidar-pure", analyze_placement(*design), design)
-    assert info["reason"] == "lidar_pure_mode_ignores_topology_plan"
+    info = _plan_info("discover", analyze_placement(*design), design)
+    assert info["reason"] == "discover_mode_ignores_topology_plan"
     assert info["event_count"] == 0 and "plan_text" not in info
 
 

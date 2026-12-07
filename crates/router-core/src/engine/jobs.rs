@@ -224,7 +224,7 @@ pub(crate) struct ProbeState {
     pub(crate) probe_crossing_events: Vec<CrossingEvent>,
     pub(crate) probe_realized_crossing_violations: Vec<InvalidCrossingIntersection>,
     pub(crate) candidate_blockers: Vec<u64>,
-    /// Crossings disabled (contribution 2, or crossings off): the
+    /// Crossings disabled (the tile router, or crossings off): the
     /// committed nets whose centerline the probe's free path geometrically
     /// intersects. Every one of them must move for this net to route, so
     /// `ripup_illegal_crossing_partners` rips them all (2026-09-16,

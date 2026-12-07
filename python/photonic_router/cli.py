@@ -35,7 +35,7 @@ from gdsfactory.component import Component
 
 from photonic_router.config_loading import build_config
 from photonic_router.crossings.crossing_modes import (
-    CROSSING_MODE_NAMES,
+    CROSSING_MODES,
     crossing_mode_alias_note,
     crossing_mode_from_name,
 )
@@ -115,12 +115,6 @@ _CONFIGURATION_ALIASES: dict[str, str] = {
     "contribution2": "tiles",
 }
 _CONFIGURATION_CHOICES: tuple[str, ...] = (*_CONFIGURATION_FLAGS, *_CONFIGURATION_ALIASES)
-
-
-#: The name of the default crossing mode, as the help shows it.
-_SCRIPT_CROSSING_MODE_NAME = next(
-    name for name, mode in CROSSING_MODE_NAMES.items() if mode == SCRIPT_CROSSING_MODE
-)
 
 
 def _crossing_mode_argument(value: str) -> str:
@@ -365,7 +359,7 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--crossing-mode",
         type=_crossing_mode_argument,
-        metavar="{" + ",".join(CROSSING_MODE_NAMES) + "}",
+        metavar="{" + ",".join(CROSSING_MODES) + "}",
         default=SCRIPT_CROSSING_MODE,
         help=(
             "Crossing search mode. 'discover' enables collision-driven crossing "
@@ -375,7 +369,7 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
             "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
             "search; unplanned ones keep the collision price). 'lidar-pure' and "
             "'lidar-guided' are aliases of the two, in this order "
-            f"(default: {_SCRIPT_CROSSING_MODE_NAME})."
+            f"(default: {SCRIPT_CROSSING_MODE})."
         ),
     )
     parser.add_argument(
@@ -683,15 +677,15 @@ def _add_search_engine_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Net routing order within the topological layers: 'topological' = "
-            "declaration order (default for the baseline); "
+            "declaration order (default for the discover configuration); "
             "'span' = shortest grid span first across the depth layers (nearest "
             "ports first; the detour-aware routing plan, 2026-10-06); "
             "'topological-span' = shortest grid span first (LiDAR-like; default "
             "for --preplaced-crossing-grids, whose planar stubs need it); "
             "'plan-crossings-desc' / 'plan-crossings-asc' = most / fewest "
-            "planned crossings first (contribution 1 S3, needs --crossing-mode "
-            "lidar-guided); 'plan-crossings-hybrid' = most planned crossings "
-            "first inside small layers (default for contribution 1). Applied "
+            "planned crossings first (needs --crossing-mode "
+            "guided); 'plan-crossings-hybrid' = most planned crossings "
+            "first inside small layers (default for the guided configuration). Applied "
             "only with --ripup-reroute true (the default); without repair the "
             "nets keep the order of their declaration."
         ),
@@ -790,8 +784,8 @@ _CROSSING_DISCOVERY_FLAGS: frozenset[str] = frozenset({"--crossings", "--crossin
 def stable_flags_for_configuration(
     stable_flags: list[str], *, preplaced_crossing_grids: bool
 ) -> list[str]:
-    """A benchmark's stable block describes its lidar-pure baseline; under
-    contribution 2 (pre-placed crossing grids) the crossing-discovery flags
+    """A benchmark's stable block describes its discover configuration; under
+    the tile router (pre-placed crossing grids) the crossing-discovery flags
     of that block (`--crossings`, `--crossing-mode`) are dropped and every
     other stable flag (fan-out access, congestion, iteration caps) stays.
     Without this, `--preplaced-crossing-grids true` alone would inherit
@@ -814,7 +808,7 @@ def stable_flags_for_configuration(
 def _standard_router_crossings(stable_flags: list[str]) -> bool:
     """`--crossings` of the benchmark's standard-router run: its stable flag, else the default.
 
-    Contribution 2 drops the flag from the stable block
+    The tile router drops the flag from the stable block
     (`stable_flags_for_configuration`); the flow needs it back when it
     routes a design that is not band-layered with the standard router.
     """

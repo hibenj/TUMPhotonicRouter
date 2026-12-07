@@ -64,7 +64,7 @@ impl CrossingPair {
     }
 }
 
-/// Contribution 1 (crossing-guided search): the topology plan's crossing
+/// The guided router (crossing-guided search): the topology plan's crossing
 /// pairs as SOFT guidance. Guidance only changes the search price of a
 /// crossing with a planned partner (`planned_crossing_loss`, normally 0);
 /// unplanned crossings stay possible at the configured `crossing_loss`, and

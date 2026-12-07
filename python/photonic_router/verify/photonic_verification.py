@@ -220,7 +220,7 @@ def verify_photonic_routing(
     # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): one router
     # for the whole verification pass instead of one per record. Profiling
     # attributed 13 s of `_realized_record_region`'s 26 s on Benes 64x64
-    # contribution 2 (5,824 records) to constructing a fresh
+    # the tile router (5,824 records) to constructing a fresh
     # `PyPhotonicRouter` per record, each allocating a whole-grid obstacle
     # map; every method the realization path calls on it takes `&self` and
     # touches no field a later call reads (see the plan's Milestone 4
@@ -431,7 +431,7 @@ def _realized_record_region(
     # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): the region
     # straight from the router's polygon, no scratch `Component`/`add_polygon`/
     # `get_polygons` round trip (was 12 s of the 26 s on Benes 64x64
-    # contribution 2). `realized_record_polygons` is proven bit-identical to
+    # the tile router). `realized_record_polygons` is proven bit-identical to
     # that round trip by
     # `tests/test_photonic_verification.py::test_realized_record_region_equals_component_path`.
     polygons = realized_record_polygons(
@@ -597,7 +597,7 @@ def _verify_cross_net_route_overlaps(
     # Performance pass 2026-09-25 (Milestone 3): candidate pairs come from a
     # `_BoxBucketIndex` over `bboxes` instead of a quadratic Python double
     # loop -- 209 million pair visits at N = 20,480 records (Benes 128x128
-    # contribution 2), almost all Python iteration paid before the cheap
+    # the tile router), almost all Python iteration paid before the cheap
     # bbox test below ever ran (a boolean is rare). Before the 2026-09-07
     # bounding-box prefilter this loop paid a region boolean on every pair
     # unconditionally: 663k pairs and 90 s on benes_32x32 in grid mode
@@ -665,7 +665,7 @@ class _BoxBucketIndex:
 
     Performance pass 2026-09-25 (Milestone 2): `_verify_route_obstacle_overlaps`
     used to boolean every route against the whole residue (thousands of
-    legal crossing-tile overlap polygons under contribution 2, on every
+    legal crossing-tile overlap polygons under the tile router, on every
     obstacle layer): 510 of 551 s of verification on Benes 64x64. This index
     lets that check ask only the residue polygons whose bounding box can
     possibly meet a route's bounding box; `_verify_cross_net_route_overlaps`

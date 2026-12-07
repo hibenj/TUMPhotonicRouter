@@ -49,7 +49,7 @@ def test_multiportmmi_8x8_unrouted_layout_instantiates():
         "expected_repair_count",
     ),
     [
-        (False, "lidar-pure", 31, 0, 0),
+        (False, "discover", 31, 0, 0),
         # attempts=39 (not 31), failures=8 (not 0), repairs=0: fixing
         # try_route_with_collision_crossings_using_primitives's
         # "collision_crossing_route_without_event_is_not_accepted" bug (a route
@@ -67,7 +67,7 @@ def test_multiportmmi_8x8_unrouted_layout_instantiates():
         # route_attempts dropped from 42 to 39 and repair_count from 1 to 0
         # after .agent/execplans/2026-08-24-crossing-cost-function-soundness.md's
         # Milestone 2, which stopped resetting bend_weight/heuristic_weight to
-        # their un-tuned defaults for nets routed under collision/lidar-pure
+        # their un-tuned defaults for nets routed under collision/discover
         # crossing mode. Previously, the plain-A* fallback attempt described
         # above ran with the un-boosted bend_weight, so one net's fallback
         # needed one rip-up/repair round to clean up a zig-zag path before
@@ -104,7 +104,7 @@ def test_multiportmmi_8x8_unrouted_layout_instantiates():
         # every net through the first-mmi fanin boundary routes on its first
         # attempt: 31 routes, 31 attempts, 0 failures, 0 repairs, with the
         # clean verification outcome unchanged.
-        (True, "lidar-pure", 31, 0, 0),
+        (True, "discover", 31, 0, 0),
     ],
 )
 def test_multiportmmi_8x8_routes_cleanly_through_first_mmi_fanin_boundary(

@@ -103,7 +103,7 @@ def test_electrical_width_defaults_are_centralized():
     assert SCRIPT_ELECTRICAL_WIRE_WIDTH_UM == DEFAULT_WIRE_WIDTH_UM
 
 
-def test_lidar_pure_uses_search_only_crossing_penalty_by_default():
+def test_discover_uses_search_only_crossing_penalty_by_default():
     assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,
@@ -153,7 +153,7 @@ def test_crossing_plan_keeps_physical_loss_separate_from_search_penalty():
         route_jobs=[],
         request=CrossingPlanRequest(
             enable_crossings=True,
-            crossing_mode="lidar-pure",
+            crossing_mode="discover",
             crossing_loss=0.0,
             crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
             crossing_half_size_cells=3,
@@ -414,7 +414,7 @@ def _route_heater_s_mod_sibling_pair(crossing_mode: str | None):
             collect_route_stats=True,
             include_heater_obstacles=True,
             enable_crossings=crossing_mode is not None,
-            crossing_mode=crossing_mode or "lidar-pure",
+            crossing_mode=crossing_mode or "discover",
             debug_stop_after_route_index=2,
             obstacle_config=StaticObstacleMapConfig(
                 grid_size_um=2.0,
@@ -430,11 +430,11 @@ def _route_heater_s_mod_sibling_pair(crossing_mode: str | None):
     )
 
 
-@pytest.mark.parametrize("crossing_mode", [None, "lidar-pure"])
+@pytest.mark.parametrize("crossing_mode", [None, "discover"])
 def test_heater_s_mod_sibling_ports_route_side_by_side_inside_the_clearance(crossing_mode):
     """Two nets serving ports closer together than the waveguide clearance must
     still both route, without rip-up: the first net's clearance halo is waived
-    in the second net's port run-in corridor (and, in lidar-pure mode, a
+    in the second net's port run-in corridor (and, in discover mode, a
     halo-only conflict must not be mistaken for a collision needing a
     crossing)."""
     result = _route_heater_s_mod_sibling_pair(crossing_mode)
@@ -1703,7 +1703,7 @@ def test_lidar_multiportmmi_yaml_benchmarks_load(
     assert len(schematic.netlist.routes) == expected_nets
 
 
-# --- contribution 1: crossing-guided search (`--crossing-mode lidar-guided`) ---
+# --- the guided router: crossing-guided search (`--crossing-mode guided`) ---
 
 
 def _fake_crossing_plan_router_and_backend(captured: dict[str, object]):
@@ -1760,8 +1760,8 @@ def _mm8_route_jobs() -> tuple[list[RouteJob], object, object]:
     return jobs, schematic, layout
 
 
-def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
-    """Contribution 1: the topology plan reaches the router ONLY as soft
+def test_guided_builds_the_plan_as_guidance_not_constraints():
+    """The guided router: the topology plan reaches the router ONLY as soft
     guidance (planned pairs + planned price); the router has no hard crossing
     constraints (phase 4 slice A), so nothing else in it can see the plan."""
     captured: dict[str, object] = {}
@@ -1776,7 +1776,7 @@ def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
         route_jobs=jobs,
         request=CrossingPlanRequest(
             enable_crossings=True,
-            crossing_mode="lidar-guided",
+            crossing_mode="guided",
             crossing_loss=0.0,
             crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
             crossing_half_size_cells=3,
@@ -1795,7 +1795,7 @@ def test_lidar_guided_builds_the_plan_as_guidance_not_constraints():
     )  # unplanned crossings keep the baseline search price
 
 
-def test_lidar_pure_still_ignores_the_topology_plan():
+def test_discover_still_ignores_the_topology_plan():
     captured: dict[str, object] = {}
     router, backend = _fake_crossing_plan_router_and_backend(captured)
     jobs, schematic, layout = _mm8_route_jobs()
@@ -1808,14 +1808,14 @@ def test_lidar_pure_still_ignores_the_topology_plan():
         route_jobs=jobs,
         request=CrossingPlanRequest(
             enable_crossings=True,
-            crossing_mode="lidar-pure",
+            crossing_mode="discover",
             crossing_loss=0.0,
             crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
             crossing_half_size_cells=3,
         ),
     )
 
-    assert info["reason"] == "lidar_pure_mode_ignores_topology_plan"
+    assert info["reason"] == "discover_mode_ignores_topology_plan"
     assert info["event_count"] == 0
     assert "guidance_pairs" not in captured
 
@@ -1876,7 +1876,7 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
         route_jobs=jobs,
         request=CrossingPlanRequest(
             enable_crossings=True,
-            crossing_mode="lidar-guided",
+            crossing_mode="guided",
             crossing_loss=0.0,
             crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
             crossing_half_size_cells=3,
@@ -1887,10 +1887,10 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
     assert captured["guidance_single"] is True
 
 
-def test_lidar_guided_shares_the_lidar_pure_search_penalty():
+def test_guided_shares_the_discover_search_penalty():
     # "Shares" is now structural rather than asserted per mode: since
     # Milestone 8 Slice C the price takes no crossing-mode argument at all,
-    # so lidar-guided cannot get a different one.
+    # so guided cannot get a different one.
     assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,
@@ -1898,10 +1898,10 @@ def test_lidar_guided_shares_the_lidar_pure_search_penalty():
 
 
 def test_flow_rejects_guided_search_combined_with_preplaced_crossing_grids():
-    """Owner rule: baseline lidar-pure, contribution 1 (guided A*) and
-    contribution 2 (preplaced crossing structures) are alternatives; exactly
+    """Owner rule: the discovering router, the guided router (guided A*) and
+    the tile router (preplaced crossing structures) are alternatives; exactly
     one runs at a time."""
-    with pytest.raises(ValueError, match="lidar-guided"):
+    with pytest.raises(ValueError, match="guided"):
         run_flow(
             "benes_4x4",
             show_unrouted=False,
@@ -1910,14 +1910,14 @@ def test_flow_rejects_guided_search_combined_with_preplaced_crossing_grids():
             enable_path_length_matching=False,
             path_length_match_outputs=False,
             enable_crossings=True,
-            crossing_mode="lidar-guided",
+            crossing_mode="guided",
             preplaced_crossing_grids=True,
         )
 
 
 def test_plan_crossing_net_order_needs_the_guided_mode():
     """S3: the plan-based orders read planned crossing counts, which only
-    lidar-guided builds; under lidar-pure (plan withheld) the flow must fail
+    guided builds; in discover mode (plan withheld) the flow must fail
     loudly instead of silently falling back to declaration order."""
     with pytest.raises(ValueError, match="topology plan"):
         run_flow(
@@ -1928,7 +1928,7 @@ def test_plan_crossing_net_order_needs_the_guided_mode():
             enable_path_length_matching=False,
             path_length_match_outputs=False,
             enable_crossings=True,
-            crossing_mode="lidar-pure",
+            crossing_mode="discover",
             net_order="plan-crossings-desc",
         )
 
@@ -1940,19 +1940,19 @@ class _StopAtRoutingStage(Exception):
 @pytest.mark.parametrize(
     ("preplaced_crossing_grids", "crossings", "explicit", "expected"),
     [
-        (True, ("lidar-pure", False), None, "topological-span"),
-        (False, ("lidar-pure", False), None, "topological"),
-        (False, ("lidar-pure", True), None, "topological"),
-        (False, ("lidar-guided", True), None, "plan-crossings-hybrid"),
-        (False, ("lidar-guided", True), "topological", "topological"),
-        (True, ("lidar-pure", False), "topological", "topological"),
+        (True, ("discover", False), None, "topological-span"),
+        (False, ("discover", False), None, "topological"),
+        (False, ("discover", True), None, "topological"),
+        (False, ("guided", True), None, "plan-crossings-hybrid"),
+        (False, ("guided", True), "topological", "topological"),
+        (True, ("discover", False), "topological", "topological"),
     ],
 )
 def test_flow_net_order_default_follows_the_configuration(
     monkeypatch, preplaced_crossing_grids, crossings, explicit, expected
 ):
-    """Contribution 2 routes planar stubs, so its default is span order;
-    contribution 1 (guided) defaults to the hybrid order; the baseline keeps
+    """The tile router routes planar stubs, so its default is span order;
+    the guided router defaults to the hybrid order; the baseline keeps
     declaration order; an explicit order always wins."""
     crossing_mode, enable_crossings = crossings
     from photonic_router import flow as routing_flow
@@ -1983,7 +1983,7 @@ def test_flow_net_order_default_follows_the_configuration(
 def test_stable_flags_drop_crossing_discovery_under_preplaced_grids():
     """`--preplaced-crossing-grids true` alone must be a complete
     contribution-2 configuration on a benchmark whose stable block routes
-    the lidar-pure baseline: the crossing-discovery flags are dropped, the
+    the discovering router: the crossing-discovery flags are dropped, the
     rest of the block stays."""
     from photonic_router.cli import stable_flags_for_configuration
 
@@ -1991,7 +1991,7 @@ def test_stable_flags_drop_crossing_discovery_under_preplaced_grids():
         "--crossings",
         "true",
         "--crossing-mode",
-        "lidar-pure",
+        "discover",
         "--fanout-access-mode",
         "static-stubs",
         "--max-iterations",

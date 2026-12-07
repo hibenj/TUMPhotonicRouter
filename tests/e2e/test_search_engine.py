@@ -25,7 +25,7 @@ def _config_with_engine(engine: str) -> RoutingConfig:
 
 
 def test_grid_dijkstra_engine_routes_benes_4x4_flat_end_to_end():
-    """Contribution 2 (pre-placed crossing structures) routes every net
+    """The tile router (pre-placed crossing structures) routes every net
     crossing-free, so the Dijkstra engine -- which serves no crossing
     request -- sees only requests it can answer, and the flow's own
     verifier has to accept the result."""
@@ -37,7 +37,7 @@ def test_grid_dijkstra_engine_routes_benes_4x4_flat_end_to_end():
         show_routed=False,
         show_static_obstacles_svg=False,
         enable_crossings=False,
-        crossing_mode="lidar-pure",
+        crossing_mode="discover",
         enable_path_length_matching=False,
         path_length_match_outputs=False,
     )

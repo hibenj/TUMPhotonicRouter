@@ -78,7 +78,7 @@ class ObstacleOptions:
 
 @dataclass(frozen=True)
 class PreplacedCrossingGridOptions:
-    """Contribution 2: the pre-placed crossing grid stage (stage 2b).
+    """The tile router: the pre-placed crossing grid stage (stage 2b).
 
     `standard_router_crossings` is `enable_crossings` of the standard router
     for this design: what the run uses when the design is not band-layered
@@ -95,7 +95,7 @@ class OpticalStageOptions:
     """`build_optical_routing_stage_config`: the optical routing stage."""
 
     enable_crossings: bool = False
-    crossing_mode: str = "lidar-pure"
+    crossing_mode: str = "discover"
     crossing_half_size_cells: int = 0
     fanout_access_mode: str | None = SCRIPT_FANOUT_ACCESS_MODE
     proactive_congestion_weight: float = SCRIPT_PROACTIVE_CONGESTION_WEIGHT

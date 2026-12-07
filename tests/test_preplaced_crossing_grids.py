@@ -270,7 +270,7 @@ def test_the_flow_stage_refuses_a_non_layered_design_before_placing_anything() -
     assert str(info.value) == (
         "pre-placed crossing grids need a band-layered design: 2 net(s) outside the "
         "band model (non_adjacent_walls: probe_skip; same_wall: probe_same_wall); "
-        "route with --crossing-mode lidar-pure or lidar-guided"
+        "route with --crossing-mode discover or guided"
     )
     assert isinstance(info.value.__cause__, ValueError)
 

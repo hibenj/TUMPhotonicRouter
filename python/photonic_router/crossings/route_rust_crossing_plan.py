@@ -71,7 +71,7 @@ def _ensure_debug_dir(path: Path) -> None:
 
 DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM = 200.0
 COLLISION_CROSSING_SEARCH_LOSS_ENV = "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM"
-# Contribution 1 (lidar-guided): search price of a crossing with a PLANNED
+# The guided router: search price of a crossing with a PLANNED
 # partner (topology plan). 0 = planned crossings are free in the search;
 # unplanned ones keep `COLLISION_CROSSING_SEARCH_LOSS`.
 DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM = 0.0
@@ -172,7 +172,7 @@ def effective_crossing_search_loss(
 
 
 def _effective_planned_crossing_search_loss(config: CrossingPlanConfig | None = None) -> float:
-    """Search price of a planned crossing in lidar-guided mode (config override)."""
+    """Search price of a planned crossing in guided mode (config override)."""
 
     config = config if config is not None else CrossingPlanConfig()
     if config.planned_crossing_search_loss_um is None:
@@ -317,7 +317,7 @@ def build_crossing_plan_info(
     placement_analysis: PlacementAnalysis | None = None,
     request: CrossingPlanRequest,
 ) -> dict[str, object]:
-    """Build the crossing plan info and hand contribution 1's guidance to the router.
+    """Build the crossing plan info and hand the guided router's guidance to the router.
 
     The plan is the `CrossingDemand` of the placement analysis (bands between
     the component columns, `photonic_router.placement_analysis`); its events
@@ -361,18 +361,18 @@ def build_crossing_plan_info(
     )
 
     if not is_guided_mode(request.crossing_mode):
-        # "lidar-pure" is the router-discovered crossing path: A* explores
+        # "discover" is the router-discovered crossing path: A* explores
         # and decides, live, whether a collision it finds can legally
         # become a crossing -- it must not be informed by a precomputed
         # topology plan at all, not even for reporting purposes that later
         # code might accidentally start relying on. See
         # .agent/ORCHESTRATOR.md's own standing rule ("Protect the current
-        # lidar-pure / router-discovered crossing path from topology-
+        # discover / router-discovered crossing path from topology-
         # precomputed crossing hints") and the 2026-08-25 investigation
         # that found this plan's constraints reaching the router
         # unconditionally, biasing the post-commit search cost through the
         # (since removed) crossing spacing history.
-        info["reason"] = "lidar_pure_mode_ignores_topology_plan"
+        info["reason"] = "discover_mode_ignores_topology_plan"
         return info
 
     try:
@@ -393,11 +393,11 @@ def build_crossing_plan_info(
         _plan_event_records(crossing_plan.events, jobs_by_edge, request.guidance_net_names)
     )
 
-    # Contribution 1 (the only path that reaches here): the plan reaches the
+    # The guided router (the only path that reaches here): the plan reaches the
     # router ONLY as soft guidance (planned pairs + planned search price). The
     # router has no hard crossing constraints (the API went with phase 4
     # slice A of the 2026-10 do-over; the modes that loaded them went on
-    # 2026-09-24), so the search keeps the lidar-pure mechanics and may still
+    # 2026-09-24), so the search keeps the discover mechanics and may still
     # add unplanned crossings at the full price.
     if not hasattr(router, "set_crossing_guidance"):
         raise RuntimeError(
