@@ -68,7 +68,7 @@ git checkout 418558f
 git am experiments/crossing-hook-kernel-grid/patches/0001-crossing-hook-on-the-kernel-grid.patch
 .venv/bin/maturin develop --release
 PHOTONIC_ROUTER_CROSSING_HOOK_KERNEL_GRID=1 RESULTS_ROOT=$PWD/results_hook scripts/results/reproduce_paper.sh all
-.venv/bin/python scripts/results/compare_paper.py results_hook docs/paper_table_sources.json
+.venv/bin/python scripts/results/compare_results.py results_hook docs/routed_results.json
 # the radius-only follow-up (a plain diff, not a mail patch)
 git checkout 1377ad6
 git apply experiments/crossing-hook-kernel-grid/patches/0002-hook-grid-radius-only-switch.patch

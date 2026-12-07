@@ -1,5 +1,5 @@
 {
-  "definition": "The numbers main is held to (design note 0002). Per benchmark and variant: crossing_count and gds_length_um (routed polygons and crossing instances on the waveguide layer of the routed GDS, area / 0.5 um) are compared by scripts/results/compare_results.py, the length to 0.01 um; verifier_errors is the number of photonic verifier errors, which must be 0. reference_routing_loop_s is the routing-loop time of the paper's archive on its machine; it is printed as a ratio and not compared. since names the change that set the numbers of the cell. A number changes only with the reason in the same commit (docs/standards/CHANGES.md).",
+  "definition": "The numbers main is held to (design note 0002). Per benchmark and variant: crossing_count and gds_length_um (routed polygons and crossing instances on the waveguide layer of the routed GDS, area / 0.5 um) are compared by scripts/results/compare_results.py, the length to 0.01 um; Every cell must route with zero verifier errors; the comparison requires that of each run and no entry repeats it. reference_routing_loop_s is the routing-loop time of the paper's archive on its machine; it is printed as a ratio and not compared. since names the change that set the numbers of the cell. A number changes only with the reason in the same commit (docs/standards/CHANGES.md).",
   "history": [
     "Cells with a `current` block: the engine's default changed on purpose after the paper and compare_paper.py checks against `current` instead of the paper's numbers. 2026-11-05 (speed pass S4): the window ladder is window 0 only (routing_window_max_expansions 0, no full-grid fallback); on the 27 paper cells every route ever found came from window 0, the three further expansions and the fallback only spent the budget tail of attempts already lost. 24 cells are unchanged; these three moved. The paper's ladder is restored with PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS=3 PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID=1 (ablation variant paper_ladder). 2026-11-05 (phase 4, decision 1): crossing legality is the one Rust predicate everywhere (search hook, commit check, post-commit validation, Python report); the paper's three legacy paths and the Python re-decision are deleted and live on at the tag date2027-results. 27-cell table of 2026-11-05/06 on cda-server-4 (results_unified_default, switch on at 60f4957; the switch-free head ce06082 is exact against it on the nine gate cells): 20 cells unchanged, seven moved and carry `since` = one crossing legality: Benes 32 baseline and contribution 1 +7.706 um each (416 crossings), ADEPT 8x8 baseline +11.289 um and contribution 1 +16.432 um (33 crossings), ADEPT 32 contribution 1 334827.361 -> 334811.783 um, ADEPT 64 baseline 213 -> 211 crossings and 1305375.37 -> 1305454.237 um, ADEPT 64 contribution 1 1302768.792 -> 1302746.103 um. Crossings never increase, 0 verifier errors."
   ],
@@ -8,21 +8,18 @@
       "baseline": {
         "crossing_count": 2,
         "gds_length_um": 9484.511,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 2.061,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution1": {
         "crossing_count": 2,
         "gds_length_um": 9475.187,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 0.394,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution2": {
         "crossing_count": 2,
         "gds_length_um": 9475.255,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 0.659,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -31,21 +28,18 @@
       "baseline": {
         "crossing_count": 16,
         "gds_length_um": 31418.224,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 22.259,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution1": {
         "crossing_count": 16,
         "gds_length_um": 31312.203,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 1.205,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution2": {
         "crossing_count": 16,
         "gds_length_um": 31348.89,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 1.821,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -54,21 +48,18 @@
       "baseline": {
         "crossing_count": 88,
         "gds_length_um": 92323.991,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 180.798,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution1": {
         "crossing_count": 88,
         "gds_length_um": 92106.172,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 39.327,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution2": {
         "crossing_count": 88,
         "gds_length_um": 93654.793,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 5.855,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -77,21 +68,18 @@
       "baseline": {
         "crossing_count": 416,
         "gds_length_um": 270835.316,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 1224.926,
         "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
       },
       "contribution1": {
         "crossing_count": 416,
         "gds_length_um": 270879.93,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 790.947,
         "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
       },
       "contribution2": {
         "crossing_count": 416,
         "gds_length_um": 277886.703,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 20.632,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -100,7 +88,6 @@
       "contribution2": {
         "crossing_count": 1824,
         "gds_length_um": 1159313.33,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 103.874,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -109,7 +96,6 @@
       "contribution2": {
         "crossing_count": 7680,
         "gds_length_um": 4938323.005,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 925.401,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -118,21 +104,18 @@
       "baseline": {
         "crossing_count": 33,
         "gds_length_um": 25171.624,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 9.26,
         "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
       },
       "contribution1": {
         "crossing_count": 33,
         "gds_length_um": 25090.058,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 3.771,
         "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
       },
       "contribution2": {
         "crossing_count": 33,
         "gds_length_um": 26319.97,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 2.076,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -141,21 +124,18 @@
       "baseline": {
         "crossing_count": 63,
         "gds_length_um": 90200.066,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 33.909,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution1": {
         "crossing_count": 63,
         "gds_length_um": 89586.04,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 12.156,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution2": {
         "crossing_count": 63,
         "gds_length_um": 96331.277,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 5.245,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -164,21 +144,18 @@
       "baseline": {
         "crossing_count": 121,
         "gds_length_um": 336038.575,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 311.885,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       },
       "contribution1": {
         "crossing_count": 121,
         "gds_length_um": 334811.783,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 182.276,
         "since": "2026-11-05 window-0 ladder (S4), then one crossing legality (phase 4 decision 1)"
       },
       "contribution2": {
         "crossing_count": 121,
         "gds_length_um": 360764.408,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 16.124,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -187,21 +164,18 @@
       "baseline": {
         "crossing_count": 211,
         "gds_length_um": 1305454.237,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 3265.555,
         "since": "2026-11-05 window-0 ladder (S4), then one crossing legality (phase 4 decision 1)"
       },
       "contribution1": {
         "crossing_count": 209,
         "gds_length_um": 1302746.103,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 969.206,
         "since": "2026-11-05 window-0 ladder (S4), then one crossing legality (phase 4 decision 1)"
       },
       "contribution2": {
         "crossing_count": 209,
         "gds_length_um": 1408033.109,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 61.757,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }
@@ -210,7 +184,6 @@
       "contribution2": {
         "crossing_count": 311,
         "gds_length_um": 5573562.981,
-        "verifier_errors": 0,
         "reference_routing_loop_s": 480.818,
         "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
       }

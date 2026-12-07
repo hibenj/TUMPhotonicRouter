@@ -125,5 +125,5 @@ the rip-up earlier; both are open.
 ```bash
 .venv/bin/python experiments/negotiation-budget-schedule/scripts/attempt_anatomy.py <results_root> --cells heavy
 RESULTS_ROOT=$PWD/results_merged scripts/results/reproduce_paper.sh all
-.venv/bin/python scripts/results/compare_paper.py results_merged docs/paper_table_sources.json
+.venv/bin/python scripts/results/compare_results.py results_merged docs/routed_results.json
 ```
