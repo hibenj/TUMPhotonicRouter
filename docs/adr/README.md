@@ -4,7 +4,9 @@ One file per decision of the repository owner: the context, the decision
 and what follows from it. A record that is accepted is not rewritten; a
 later record supersedes it and says so. Decisions made before 2026-12-01
 are in [`CHANGELOG.md`](../../CHANGELOG.md), with their date and number
-where they had one.
+where they had one; the ones the code still cites are listed in
+[`EARLIER.md`](EARLIER.md), each with where it is cited and whether the
+code does it.
 
 A record from 0006 on has four parts: **Context**, **Alternatives** (what
 else was possible and why it was not chosen), **Decision** and

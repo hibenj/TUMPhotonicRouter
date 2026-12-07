@@ -59,6 +59,10 @@ stage works gets a design note first
       the reasons the code cites, the fingerprint check (`B3-02`, `E2-01`,
       `E2-02`, `E1-01`).
 - [ ] The decisions in force as records (`E5-01`).
+      A list of the earlier decisions the code cites, with their state,
+      is [`../adr/EARLIER.md`](../adr/EARLIER.md) (2026-12-07). Open: one
+      cited decision is not the owner's, and decision 13 is recorded and
+      not built; the list is not a set of records.
 - [ ] The weights of the cost function: value, unit and what is known, in
       one place (`B3-03`, `B3-01`).
 - [ ] Why the electrical router is a router of its own (`B3-04`).
