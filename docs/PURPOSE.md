@@ -43,9 +43,28 @@ The verdict on a run is `ok=yes` in its SUMMARY line, and an exit code of
 0: the photonic verification counted no error, and path-length matching
 and heater wiring, where asked for, are in order
 (decision [0006](adr/0006-the-verdict-of-a-run.md), `ARCHITECTURE.md`
-section 2.16). `verifier_errors=0` is the photonic part of it: the
-verifier checks the realized polygons, not the router's own bookkeeping
+section 2.16). `verifier_errors=0` is the photonic part of it
 (`ARCHITECTURE.md` section 2.14).
+
+What that verdict rests on, and what it does not:
+
+- The verifier draws the polygon of each net again from the router's record
+  of that net, with the code that draws the layout, and measures on these
+  polygons: overlaps between nets, with components and with crossing
+  components, routes outside the chip, self-intersections. It measures
+  geometry and not the router's grid bookkeeping; it does not read the
+  shapes of the written GDS file.
+- The crossing report judges the crossings the kernel recorded, with the
+  kernel's data on each; it does not find crossings in the geometry.
+- The acceptance of a matched group compares lengths booked per route, before
+  the layout is drawn. The length of the drawn polygon is measured by the
+  logic harness and by one end-to-end test, not by a normal run.
+- Of the numbers the gates compare, the GDS length is measured on the
+  written file; the crossing count and the error counts are read from the
+  router's reports.
+
+A check that reads the written GDS back is not built
+([issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55)).
 
 ## 3. What the router has to route
 
