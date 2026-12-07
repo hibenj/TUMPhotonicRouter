@@ -7,7 +7,7 @@
 #
 # Archives land in RESULTS_ROOT (default results_paper/), never in results/,
 # so the paper's archives stay untouched. Afterwards:
-#   .venv/bin/python scripts/results/compare_paper.py results_paper <EXPERIMENTS_TABLE_SOURCES.json>
+#   .venv/bin/python scripts/results/compare_results.py results_paper docs/routed_results.json
 # compares crossings, GDS lengths and verifier errors cell by cell (times are
 # reported, not compared). Stop between rows with: touch results_paper/STOP
 # Usage: reproduce_paper.sh [all|benes|mesh|ladder|benes-large|mesh-base|c2-mesh|short]   (default all)

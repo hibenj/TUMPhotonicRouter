@@ -111,7 +111,7 @@ scripts/results/plm_gate.sh      # two PLM cells    -> "all PLM cells match"
 
 `gate_short.sh` compares the verdict of the run (`ok` of its SUMMARY line),
 crossings, GDS length and verifier errors of the
-nine smallest paper cells with `docs/paper_table_sources.json`;
+nine smallest paper cells with `docs/routed_results.json`;
 `plm_gate.sh` compares the path-length-matching quantities of `heater_s_mod`
 and `cascade_8_compact` with `docs/plm_baseline.json`. The full runs behind
 them are `scripts/results/reproduce_paper.sh` (27 cells, about 2.5 h) and

@@ -1,8 +1,8 @@
-"""`scripts/results/compare_paper.py` decides a cell by the verdict of its run.
+"""`scripts/results/compare_results.py` decides a cell by the verdict of its run.
 
 The archive of a run is `<root>/<benchmark>/<configuration>/<stamp>/` with
 `run.txt` (the exit code) and `metrics.json`. The tests build one cell of
-the paper's table with the pinned numbers and change one thing.
+`docs/routed_results.json` with the pinned numbers and change one thing.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SOURCES = REPO / "docs" / "paper_table_sources.json"
+PINS = REPO / "docs" / "routed_results.json"
 BENCHMARK, CONFIGURATION = "benes_4x4_flat", "lidar-pure"
 
 
@@ -28,9 +28,9 @@ def _run_compare(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts" / "results" / "compare_paper.py"),
+            str(REPO / "scripts" / "results" / "compare_results.py"),
             str(root),
-            str(SOURCES),
+            str(PINS),
             *options,
         ],
         capture_output=True,
@@ -41,9 +41,9 @@ def _run_compare(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
 
 def _compare(tmp_path: Path, *options: str, **changed: object) -> subprocess.CompletedProcess[str]:
     """The three cells of one benchmark with the pinned numbers; `changed` alters the baseline cell."""
-    cells = json.loads(SOURCES.read_text(encoding="utf-8"))["sources"]["benes_4x4"]
+    cells = json.loads(PINS.read_text(encoding="utf-8"))["cells"][BENCHMARK]
     for key, configuration in CONFIGURATIONS.items():
-        expected = cells[key].get("current") or cells[key]
+        expected = cells[key]
         metrics: dict[str, object] = {
             "ok": "yes",
             "photonic_error_count": 0,
@@ -109,8 +109,17 @@ def test_a_benchmark_that_is_not_named_is_not_compared(tmp_path: Path) -> None:
     assert "benes_8x8_flat" not in result.stdout
 
 
-def test_a_name_the_paper_sources_do_not_hold_is_an_error(tmp_path: Path) -> None:
+def test_a_name_the_pins_do_not_hold_is_an_error(tmp_path: Path) -> None:
     result = _run_compare(tmp_path, "--benchmarks", "benes_4x4_flat,no_such_benchmark")
 
     assert result.returncode == 2
     assert "no_such_benchmark" in result.stderr
+
+
+def test_the_pins_hold_27_cells_and_the_paper_sources_hold_no_number_of_main() -> None:
+    """A number main is held to is in one file (design note 0002)."""
+    cells = json.loads(PINS.read_text(encoding="utf-8"))["cells"]
+    paper = (REPO / "docs" / "paper_table_sources.json").read_text(encoding="utf-8")
+
+    assert sum(len(variants) for variants in cells.values()) == 27
+    assert '"current"' not in paper

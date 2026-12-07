@@ -122,7 +122,7 @@ git checkout 89fe1b1
 git am experiments/port-runways/patches/*.patch
 .venv/bin/maturin develop --release
 PHOTONIC_ROUTER_PORT_RUNWAYS=1 RESULTS_ROOT=$PWD/results_runways scripts/results/reproduce_paper.sh all
-.venv/bin/python scripts/results/compare_paper.py results_runways docs/paper_table_sources.json
+.venv/bin/python scripts/results/compare_results.py results_runways docs/routed_results.json
 ```
 
 The measurement scripts run from the repository root with the venv active

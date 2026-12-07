@@ -5,11 +5,11 @@ cells of one table run: per cell the benchmark, the configuration, the exit
 code, the wall seconds and the `metrics.json` of the run. The first argument
 is the reference; every further file is compared with it cell by cell on
 crossings, GDS length, verifier errors and wall time. With `--pins` the
-reference is the pinned table (`docs/paper_table_sources.json`, the `current`
-block where one exists) instead of a record file.
+reference is the pinned table (`docs/routed_results.json`) instead of a
+record file.
 
-Usage: experiments/table.py [--pins docs/paper_table_sources.json] <ref.json> <variant.json> ...
-       experiments/table.py --pins docs/paper_table_sources.json <variant.json> ...
+Usage: experiments/table.py [--pins docs/routed_results.json] <ref.json> <variant.json> ...
+       experiments/table.py --pins docs/routed_results.json <variant.json> ...
 
 A variant cell that did not finish (rc != 0 or no length) prints `fail` and
 is left out of the totals. The last rows are the number of cells identical
@@ -77,28 +77,22 @@ def load_records(path: Path) -> dict[tuple[str, str], Cell]:
 def load_pins(path: Path) -> dict[tuple[str, str], Cell]:
     """Cells of the pinned table, in the shape `load_records` returns.
 
-    Reads the `baseline`, `contribution1` and `contribution2` blocks of every
-    entry under `sources` and files them under the entry's `ours_benchmark`
-    and the configuration `PIN_KEYS` maps the block to. Crossings and length
-    come from the block's `current` sub-block where it has them, otherwise
-    from the block itself. A block that is missing or has no `gds_length_um`
-    gives no cell; every cell is `ok` with 0 errors and no rounds or wall
-    time. A block with a length has a `crossing_count`, its own or that of
-    `current`.
+    Reads the `baseline`, `contribution1` and `contribution2` entries of
+    every benchmark under `cells` of `docs/routed_results.json` and files
+    them under the benchmark and the configuration `PIN_KEYS` maps the entry
+    to. Every cell is `ok` with 0 errors and no rounds or wall time.
     """
     doc = json.loads(path.read_text())
     out: dict[tuple[str, str], Cell] = {}
-    for rec in doc["sources"].values():
-        bench = rec["ours_benchmark"]
+    for bench, variants in doc["cells"].items():
         for key, cfg in PIN_KEYS.items():
-            r = rec.get(key)
-            if not r or "gds_length_um" not in r:
+            pin = variants.get(key)
+            if pin is None:
                 continue
-            cur = r.get("current") or {}
             out[(bench, cfg)] = {
                 "ok": True,
-                "x": cur["crossing_count"] if "crossing_count" in cur else r["crossing_count"],
-                "len": cur["gds_length_um"] if "gds_length_um" in cur else r["gds_length_um"],
+                "x": pin["crossing_count"],
+                "len": pin["gds_length_um"],
                 "err": 0,
                 "rounds": None,
                 "wall": None,

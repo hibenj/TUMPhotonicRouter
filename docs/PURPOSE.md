@@ -50,7 +50,7 @@ verifier checks the realized polygons, not the router's own bookkeeping
 ## 3. What the router has to route
 
 - The 27 cells of the paper's results table, each with crossing count and
-  GDS length equal to `docs/paper_table_sources.json` and zero verifier
+  GDS length equal to `docs/routed_results.json` and zero verifier
   errors (`scripts/results/gate_short.sh` for nine of them,
   `reproduce_paper.sh` for all).
 - The 13 path-length-matching benchmarks with the standard router

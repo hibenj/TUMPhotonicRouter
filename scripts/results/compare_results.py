@@ -1,33 +1,36 @@
-"""Compare a reproduction of the paper table (archives written by
-scripts/results/reproduce_paper.sh) with the paper's sources, cell by cell.
+"""Compare routed results (archives written by
+scripts/results/reproduce_paper.sh) with the numbers main is held to,
+cell by cell.
 
-Usage: compare_paper.py <results_root> <EXPERIMENTS_TABLE_SOURCES.json>
+Usage: compare_results.py <results_root> <routed_results.json>
        [--benchmarks <name>,<name>,...]
        [--with-bounds [<crossing_bounds.json>]] [--archives-without-verdict]
 
-`--benchmarks` names the benchmarks that are compared, by the name they are
-routed under (the short gate names three, which are nine of the 27 cells);
-without it every cell the paper names is compared. A cell that is compared
-and has no run under <results_root> is `MISSING`, which is a mismatch: a
-results root without runs never matches. A name the paper sources do not
+<routed_results.json> is docs/routed_results.json: per benchmark and
+variant the pinned crossing count and GDS length. `--benchmarks` names the
+benchmarks that are compared (the short gate names three, which are nine of
+the 27 cells); without it every pinned cell is compared. A cell that is
+compared and has no run under <results_root> is `MISSING`, which is a
+mismatch: a results root without runs never matches. A name the pins do not
 hold is an error (exit code 2).
 
-For every cell of ours (baseline, contribution1, contribution2) that the
-paper sources name, the latest run under <results_root>/<benchmark>/<config>
-is read (scripts/results/table.py) and compared on the reproducible
-quantities: the verdict of the run (`ok` of its SUMMARY line, must be `yes`),
-crossing count, GDS waveguide length (um, exact to 0.01), verifier errors
-(must be 0), and rc. An archive written before 2026-12-02 has no verdict;
-it is a mismatch unless `--archives-without-verdict` says that such
-archives are compared without it, and its status then says so. Routing-loop time is printed as a ratio only:
-it varies with the machine and is not part of the comparison. Cells without
-a reproduction run are listed as missing. Exit code 1 on any mismatch.
+For every pinned cell (baseline, contribution1, contribution2) the latest
+run under <results_root>/<benchmark>/<config> is read
+(scripts/results/table.py) and compared on the reproducible quantities: the
+verdict of the run (`ok` of its SUMMARY line, must be `yes`), crossing
+count, GDS waveguide length (um, exact to 0.01), verifier errors (must be
+0), and rc. An archive written before 2026-12-02 has no verdict; it is a
+mismatch unless `--archives-without-verdict` says that such archives are
+compared without it, and its status then says so. Routing-loop time is
+printed as a ratio to the cell's `reference_routing_loop_s` only: it varies
+with the machine and is not part of the comparison. Exit code 1 on any
+mismatch.
 
 `--with-bounds` adds two columns: the placement-derived lower bound on
 crossings (band inversions, `scripts/results/crossing_lower_bound.py`, stored
-in docs/paper_crossing_bounds.json) and the excess of the reproduced count
+in docs/paper_crossing_bounds.json) and the excess of the routed count
 over it, "realised minus unavoidable". The bound is per benchmark, not per
-configuration, and is not part of the pass/fail comparison."""
+variant, and is not part of the pass/fail comparison."""
 
 from __future__ import annotations
 
@@ -71,20 +74,19 @@ def bound_columns(bounds: dict[str, dict] | None, benchmark: str, crossings: obj
 
 def main() -> int:
     root = Path(sys.argv[1])
-    sources = json.loads(Path(sys.argv[2]).read_text())["sources"]
+    pins = json.loads(Path(sys.argv[2]).read_text())["cells"]
     options = sys.argv[3:]
     named: set[str] | None = None
     if "--benchmarks" in options:
         index = options.index("--benchmarks")
         value = options[index + 1] if index + 1 < len(options) else ""
         named = {name for name in value.split(",") if name}
-        known = {cells.get("ours_benchmark", bench) for bench, cells in sources.items()}
-        unknown = sorted(named - known)
+        unknown = sorted(named - set(pins))
         if not named or unknown:
             print(
                 "--benchmarks: "
                 + (
-                    f"not in the paper sources: {', '.join(unknown)}"
+                    f"not in the pinned results: {', '.join(unknown)}"
                     if unknown
                     else "no name given"
                 ),
@@ -96,18 +98,17 @@ def main() -> int:
     runs = {(b, c): run for b, c, run in latest_runs(root)}
     bound_header = " bound | excess |" if bounds is not None else ""
     print(
-        "| benchmark | config | crossings paper/repro | GDS length um paper/repro | errors | t_loop ratio |"
+        "| benchmark | config | crossings pinned/run | GDS length um pinned/run | errors | t_loop ratio |"
         f"{bound_header} status |"
     )
     print("|---|---|---|---|---|---|" + ("---|---|" if bounds is not None else "") + "---|")
     bad = 0
-    for bench, cells in sources.items():
-        ours_bench = cells.get("ours_benchmark", bench)
+    for ours_bench, cells in pins.items():
         if named is not None and ours_bench not in named:
             continue
         for key, config in CONFIGS.items():
-            cell = cells.get(key) or {}
-            if cell.get("archive") is None:
+            cell = cells.get(key)
+            if cell is None:
                 continue
             run = runs.get((ours_bench, config))
             if run is None:
@@ -123,11 +124,6 @@ def main() -> int:
                 )
                 bad += 1
                 continue
-            # A cell with a `current` block is one whose engine default moved
-            # on purpose after the paper (the JSON's `current_note` says why):
-            # the expectation is the current result, the paper's numbers stay
-            # in the table for reference and the status says `(current)`.
-            expected = cell.get("current") or cell
             problems = []
             if m.get("rc") != "0":
                 problems.append(f"rc={m.get('rc')}")
@@ -142,22 +138,17 @@ def main() -> int:
                     problems.append("no verdict")
             elif verdict != "yes":
                 problems.append(f"ok={verdict}")
-            if m.get("crossing_count") != expected.get("crossing_count"):
+            if m.get("crossing_count") != cell["crossing_count"]:
                 problems.append("crossings")
             length = m.get("gds_length_um")
-            if (
-                length is None
-                or abs(float(length) - float(expected["gds_length_um"])) > LENGTH_TOL_UM
-            ):
+            if length is None or abs(float(length) - float(cell["gds_length_um"])) > LENGTH_TOL_UM:
                 problems.append("length")
             t_ratio = (
-                float(m["routing_loop_s"]) / float(cell["routing_loop_s"])
-                if m.get("routing_loop_s") and cell.get("routing_loop_s")
+                float(m["routing_loop_s"]) / float(cell["reference_routing_loop_s"])
+                if m.get("routing_loop_s") and cell.get("reference_routing_loop_s")
                 else None
             )
             status = "ok" if not problems else "MISMATCH " + ",".join(problems)
-            if "current" in cell:
-                status += " (current)"
             if verdict is None:
                 status += " (no verdict field)"
             bad += bool(problems)
