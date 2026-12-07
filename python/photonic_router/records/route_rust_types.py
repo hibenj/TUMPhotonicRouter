@@ -13,7 +13,6 @@ from typing import NamedTuple, SupportsIndex, SupportsInt
 from gdsfactory.component import Component
 from gdsfactory.typings import Port
 
-from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 
 PRIMITIVE_TRANSITION_CLASSES = (
@@ -624,7 +623,9 @@ class RouteTimingBucket:
         does not have, or a negative one, counts as 0. Mutates the bucket:
         counters are summed, ``max_heap_size`` and ``max_window_area_cells``
         keep the maximum, and a route that used the full-grid fallback
-        increments ``full_grid_fallbacks``.
+        increments ``full_grid_fallbacks``. The named fallback
+        ``routing.full_grid_search`` is counted by the dispatch, which sees
+        every route; a bucket exists only when the run collects timing.
         """
         self.record_elapsed(elapsed_s, failed=failed)
         if failed:
@@ -641,7 +642,6 @@ class RouteTimingBucket:
             _add_counter_dict(getattr(self, name), _get_route_counter_dict(route_obj, name))
         if bool(getattr(route_obj, "used_full_grid_fallback", False)):
             self.full_grid_fallbacks += 1
-            fallbacks.take("routing.full_grid_search")
 
 
 @dataclass(frozen=True)

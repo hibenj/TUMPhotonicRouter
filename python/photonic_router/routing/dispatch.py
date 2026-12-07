@@ -12,6 +12,7 @@ from typing import Any, NoReturn, TypedDict, cast
 from photonic_router.gds.route_rust_debug_artifacts import (
     ensure_dir,
 )
+from photonic_router.records import fallbacks
 from photonic_router.records.route_rust_geometry import (
     compress_centerline,
 )
@@ -374,6 +375,8 @@ def _record_batch_attempts(
 ) -> None:
     """Record every route attempt of a batch in ``state.search``.
 
+    A successful attempt whose route came from the full-grid search counts
+    the named fallback ``routing.full_grid_search``, in every run.
     With timing collected, each attempt is added to its timing bucket and
     gets an attempt record (with diagnostics when those are collected);
     ``per_attempt_elapsed_s`` is the batch time divided by the number of
@@ -416,6 +419,12 @@ def _record_batch_attempts(
                 route_obj,
                 suffix=f"_attempt{attempt_index}_{bucket_name}",
             )
+        if (
+            route_obj is not None
+            and not failed
+            and bool(getattr(route_obj, "used_full_grid_fallback", False))
+        ):
+            fallbacks.take("routing.full_grid_search")
         if state.run.collect_timing:
             bucket = state.search.timing_buckets.setdefault(
                 bucket_name,
