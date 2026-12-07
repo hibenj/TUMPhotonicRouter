@@ -38,7 +38,7 @@ record or against the pinned table:
 
 ```bash
 .venv/bin/python experiments/record_table.py results_variant experiments/<name>/tables/variant.json --commit <sha> --machine "cda-server-4 (shared)"
-.venv/bin/python experiments/table.py --pins docs/paper_table_sources.json experiments/port-runways/tables/d3a62fe.json
+.venv/bin/python experiments/table.py --pins docs/routed_results.json experiments/port-runways/tables/d3a62fe.json
 .venv/bin/python experiments/table.py experiments/window-ladder/tables/reference.json experiments/window-ladder/tables/window0_only.json
 ```
 

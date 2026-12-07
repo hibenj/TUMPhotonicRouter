@@ -126,8 +126,8 @@ both contributions close.
 ```bash
 scripts/results/gate_short.sh                    # nine smallest cells, about two minutes
 scripts/results/reproduce_paper.sh            # all 27 cells, about 2.5 h, into results_paper/
-.venv/bin/python scripts/results/compare_paper.py results_paper \
-  docs/paper_table_sources.json --with-bounds
+.venv/bin/python scripts/results/compare_results.py results_paper \
+  docs/routed_results.json --with-bounds
 scripts/results/plm_gate.sh                      # path-length matching: two cells
 scripts/results/plm_baseline.sh                  # all thirteen PLM cells, into results_plm/
 ```
@@ -135,10 +135,10 @@ scripts/results/plm_baseline.sh                  # all thirteen PLM cells, into 
 `gate_short.sh` ends with `all reproduced cells match` when every run says
 `ok=yes`, crossings and GDS length are exact and the verifier reports no
 error. An archive written before 2026-12-02 has no verdict; comparing one
-needs `compare_paper.py ... --archives-without-verdict`. Cells whose numbers moved
-on purpose after the paper carry a `current` block in
-`docs/paper_table_sources.json`; the comparison checks those cells against
-`current` and marks them `(current)`. Two engine decisions of 2026-11-05 did
+needs `compare_results.py ... --archives-without-verdict`. The comparison is
+with [`docs/routed_results.json`](docs/routed_results.json), the numbers
+this branch is held to; seven of its cells moved on purpose after the paper,
+and each says since when. Two engine decisions of 2026-11-05 did
 that: the search runs its first routing window only (the paper's window
 ladder never produced a route beyond window 0 on any cell; ADEPT 64x64
 baseline improves from 217 to 213 crossings, three lengths move by at most

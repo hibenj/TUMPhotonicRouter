@@ -22,6 +22,6 @@ of another; it points to it.
 not the code as it is.
 
 The JSON files in this folder are pinned data that scripts read
-(`paper_table_sources.json`, `paper_crossing_bounds.json`,
+(`routed_results.json`, `paper_table_sources.json`, `paper_crossing_bounds.json`,
 `plm_baseline.json`, `astar_quality_baseline.json`); the documents under
 `reproduction/` say where each comes from.

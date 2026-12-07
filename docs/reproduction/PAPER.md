@@ -97,7 +97,7 @@ the reference router via `scripts/results/lidar_12h*.sh` and the bridge in
 scripts/results/reproduce_paper.sh            # all rows of ours, sequential
 scripts/results/reproduce_paper.sh ladder     # Benes ladder only, all three configurations
 scripts/results/reproduce_paper.sh c2-mesh    # the five mesh contribution 2 rows
-.venv/bin/python scripts/results/compare_paper.py results_paper <path>/EXPERIMENTS_TABLE_SOURCES.json
+.venv/bin/python scripts/results/compare_results.py results_paper docs/routed_results.json
 ```
 
 Archives go to `results_paper/` (`RESULTS_ROOT`), never to `results/`, so
@@ -111,7 +111,7 @@ on the machine. `paper_table.py results_paper <main.tex>` would regenerate
 the table from a full reproduction (the LiDAR columns then need the LiDAR
 archives copied or linked into that root).
 
-`compare_paper.py ... --with-bounds` adds two columns: the
+`compare_results.py ... --with-bounds` adds two columns: the
 placement-derived lower bound on crossings (band inversions between the
 component columns, `scripts/results/crossing_lower_bound.py`, stored in
 `docs/paper_crossing_bounds.json`) and the excess of the reproduced count
@@ -186,6 +186,13 @@ The reproduction roots are not in git. The paper's run (`results_paper/`, produc
 Every other root named below was an intermediate re-verification whose numbers are recorded here; the roots themselves were deleted on 2026-09-25.
 
 ## Re-verification on the restructuring branch
+
+The entries below are records of their day. Up to 2026-12-07 the comparison
+was `compare_paper.py` against `docs/paper_table_sources.json`, in which a
+cell whose numbers had moved on purpose carried a `current` block. Since
+then the numbers this branch is held to are in `docs/routed_results.json`
+(the same numbers, the seven moved cells with their `since`), the script is
+`compare_results.py`, and the paper's file holds the paper's numbers only.
 
 - 2026-09-23, commit c57bf31 (Milestone 1 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`: every environment variable became a typed configuration field): all 27 cells exact on crossings and GDS length, 0 verifier errors, loop-time ratio 0.88-1.05 (`results_m1_check/`, 10:49-14:38).
 - 2026-09-23, commit 235be3f (Milestone 3: one `NetSearch` interface, the kernel split into `src/search/astar/`, the loop rewritten as `kernel::run`, the Dijkstra oracle engine): all 27 cells exact, 0 verifier errors, loop-time ratio 0.90-1.05 (`results_m3_check/`, 19:04-22:56).

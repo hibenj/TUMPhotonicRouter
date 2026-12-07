@@ -8,7 +8,7 @@ No routing runs: the benchmark's placed layout is built as the flow builds
 it and `photonic_router.crossings.crossing_demand.build_crossing_demand` counts the
 invariant crossing pairs of its bands (experiment 5e, 2026-10-29). The
 number is what a "realised minus unavoidable" column of
-`compare_paper.py` or `summarize_run.py` subtracts; this module is the
+`compare_results.py` or `summarize_run.py` subtracts; this module is the
 helper those scripts import (`lower_bound_for_benchmark`), the wiring into
 the table is a later slice.
 """
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="also write {benchmark: {bound, bands, outside, per_net}} to this file "
-        "(docs/paper_crossing_bounds.json is what compare_paper.py --with-bounds reads)",
+        "(docs/paper_crossing_bounds.json is what compare_results.py --with-bounds reads)",
     )
     args = parser.parse_args(argv)
     benchmarks = list(args.benchmarks)

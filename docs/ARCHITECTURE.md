@@ -917,13 +917,13 @@ result runs them.
   routes the nine smallest paper cells (Benes 4x4 and 8x8 flat, ADEPT 8x8;
   baseline, contribution 1, contribution 2) through
   `reproduce_paper.sh short` into a temporary root and compares them with
-  `compare_paper.py` against `docs/paper_table_sources.json`: the verdict
+  `compare_results.py` against `docs/routed_results.json`: the verdict
   of the run (`ok=yes`), crossing count and GDS length exact (to 0.01 um),
   zero verifier errors. It prints
   one `ok` row per cell and `all reproduced cells match`, and exits non-zero
   otherwise. The full 27 cells are `reproduce_paper.sh` (about 2.5 h, into
-  `results_paper/`, never `results/`) followed by `compare_paper.py
-  results_paper docs/paper_table_sources.json`; `--with-bounds` adds
+  `results_paper/`, never `results/`) followed by `compare_results.py
+  results_paper docs/routed_results.json`; `--with-bounds` adds
   the placement lower bound (`docs/paper_crossing_bounds.json`) and the
   excess per cell. [`docs/reproduction/PAPER.md`](reproduction/PAPER.md)
   records the provenance and every full re-verification.
@@ -1106,15 +1106,18 @@ repository names a foundry cell.
 | --- | --- | --- |
 | `docs/CONFIGURATION.md` | `scripts/generate_config_reference.py` | `--check`, `tests/test_config_reference.py` |
 | `python/photonic_router/_rust.pyi` | `scripts/generate_rust_stubs.py` (reads the built module) | `--check`, `tests/test_rust_stub.py` |
-| `docs/paper_crossing_bounds.json` | `scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | `compare_paper.py --with-bounds` reads it |
+| `docs/paper_crossing_bounds.json` | `scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | `compare_results.py --with-bounds` reads it |
 | `docs/plm_baseline.json` | `scripts/results/plm_table.py results_plm --json docs/plm_baseline.json` | `plm_gate.sh` |
 | `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | `scripts/test_baseline.sh` |
 | `tests/baselines/electrical_suite_metrics.json` | `scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | `--compare-baseline` |
 | `benchmarks/<slice>.py` + `.toml` | `scripts/make_mesh_slice_benchmark.py` | the slice's own tests |
 
 `docs/paper_table_sources.json` is the paper's `EXPERIMENTS_TABLE_SOURCES.json`
-(written by `scripts/results/paper_table.py` next to the paper's sources); it
-is the reference, not regenerated here.
+(written by `scripts/results/paper_table.py` next to the paper's sources): the
+paper's numbers, not regenerated here and compared with nothing on this
+branch. `docs/routed_results.json` holds the numbers this branch is held to:
+crossings and GDS length of the 27 cells, read by `compare_results.py` and
+changed by hand, with the reason in the same commit.
 
 
 ## 9. Switches for experiments
@@ -1139,8 +1142,8 @@ the defaults route the paper's numbers.
   drops them and the braid rollback restores them with the events. Python
   (`route_rust_crossing_verification.py`) classifies realized crossings from
   the verdicts and never re-decides them. The paper's three legacy paths
-  live on at the tag `date2027-results`; the cells whose numbers moved carry
-  a `current` block in `docs/paper_table_sources.json`.
+  live on at the tag `date2027-results`; the cells whose numbers moved say
+  so in the `since` of their entry in `docs/routed_results.json`.
 * **Negotiation switches** (`NegotiationConfig`, overlay
   `PHOTONIC_ROUTER_NEGOTIATED_*` and `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`):
   `disable_braid_repair`, `braid_escalation`, `crossing_free_unplanned`

@@ -48,13 +48,10 @@ def test_a_failed_reference_cell_is_left_out_of_the_mean_and_does_not_end_the_ta
     assert "2.0000 / 1.00" in lines[-1]
 
 
-def test_the_pins_take_the_current_block_where_it_has_a_value(tmp_path: Path) -> None:
+def test_the_pins_are_read_from_the_cells_of_the_routed_results(tmp_path: Path) -> None:
     pins = tmp_path / "pins.json"
-    source = {
-        "ours_benchmark": "b",
-        "baseline": {"gds_length_um": 10.0, "current": {"crossing_count": 3}},
-    }
-    pins.write_text(json.dumps({"sources": {"s": source}}), encoding="utf-8")
+    variants = {"baseline": {"gds_length_um": 10.0, "crossing_count": 3}}
+    pins.write_text(json.dumps({"cells": {"b": variants}}), encoding="utf-8")
 
     assert table.load_pins(pins)[("b", "lidar-pure")] == {
         "ok": True,
