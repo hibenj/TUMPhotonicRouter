@@ -2,7 +2,7 @@
 
 Pre-placed crossing grids need every net confined to a band. A design
 without that (the path-length-matching benchmarks) is routed as
-`--configuration baseline` routes it, and the run warns once (owner,
+`--configuration discover` routes it, and the run warns once (owner,
 2026-11-22).
 """
 
@@ -27,16 +27,16 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 @pytest.mark.e2e
-def test_contribution_2_routes_a_plm_benchmark_as_the_standard_router_does(
+def test_tiles_routes_a_plm_benchmark_as_the_standard_router_does(
     capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    cli.main(["cascade_8_compact", "--configuration", "baseline"])
-    baseline = _summary(capsys.readouterr().out)
+    cli.main(["cascade_8_compact", "--configuration", "discover"])
+    discover = _summary(capsys.readouterr().out)
     assert _warnings(caplog) == []
 
     cli.main(["cascade_8_compact", "--configuration", "tiles"])
     output = capsys.readouterr().out
-    assert _summary(output) == baseline
+    assert _summary(output) == discover
     assert "Placing placement-derived crossing grids" not in output
     [warning] = _warnings(caplog)
     assert warning.startswith(flow.STANDARD_ROUTER_FALLBACK)
@@ -44,7 +44,7 @@ def test_contribution_2_routes_a_plm_benchmark_as_the_standard_router_does(
 
 
 @pytest.mark.e2e
-def test_contribution_2_on_a_band_layered_design_does_not_fall_back(
+def test_tiles_on_a_band_layered_design_does_not_fall_back(
     capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
     cli.main(["benes_4x4_flat", "--configuration", "tiles"])

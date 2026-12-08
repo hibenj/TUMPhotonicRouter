@@ -1,6 +1,6 @@
 #!/bin/bash
 # The reproduction gate (ExecPlan 2026-09-22 Milestone 0): route the nine
-# smallest paper cells (Benes 4x4 / 8x8, ADEPT 8x8; baseline, the guided router,
+# smallest paper cells (Benes 4x4 / 8x8, ADEPT 8x8; discover, the guided router,
 # the tile router) into a fresh temporary root and compare the verdict of each
 # run (ok=yes), crossings, GDS length and verifier errors against the numbers
 # main is held to (docs/routed_results.json). The three benchmarks are named to the comparison, so a cell

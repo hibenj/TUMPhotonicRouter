@@ -66,16 +66,16 @@ the full stage before a slice is committed.
 `scripts/logic_check.py <benchmark>` (or `--all`) runs the logic harness:
 after each stage it tests what the stage hands on against statements that
 have to hold for the next stage to mean anything (docs/ARCHITECTURE.md
-section 8.1), once per router configuration (`baseline`, `contribution1`,
-`contribution2`). Its findings per public benchmark and configuration are
+section 8.1), once per router configuration (`discover`, `guided`,
+`tiles`). Its findings per public benchmark and configuration are
 pinned in `tests/baselines/logic_findings.json` and compared in the test
 baseline; a benchmark you add needs an entry (`--all --update --jobs 6`).
 `--route-wide` also routes the designs from 16 x 16 on, which the pin
 checks only up to the hand-off.
 What the router has to route without an error is `REQUIRED_CELLS` there:
 the paper's 27 cells (`--paper`) and the 13 path-length-matching benchmarks
-with the standard router (`--plm`); the two crossing contributions are made
-for the Benes and ADEPT designs.
+with the standard router (`--plm`); `guided` and `tiles` are made for the
+Benes and ADEPT designs.
 `python -m photonic_router <benchmark> --verify-stages` runs the same checks
 inside a normal run and ends it at the first stage that hands on an error.
 

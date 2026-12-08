@@ -186,8 +186,8 @@ like the violation counts: a commit that adds one says why in its message.
    `crates/router-core/src/config.rs`). *Tool for the generated reference
    (`scripts/generate_config_reference.py --check`), review for the rest;
    in force.*
-7. **The three paper configurations do not leak into each other.** The
-   baseline never receives a crossing plan. *Test, in force
+7. **The three variants do not leak into each other.** `discover` never
+   receives a crossing plan. *Test, in force
    (`tests/test_placement_analysis.py`).*
 8. **A fallback has a name and is counted.** A second way the router
    takes when the first did not work is named in
@@ -286,8 +286,8 @@ like the violation counts: a commit that adds one says why in its message.
    changes nothing. *Review, in force.*
 7. Every statement has a test in `tests/logic/` that breaks one thing in a
    real product and expects exactly that finding. *Review, in force.*
-8. The findings per public benchmark and router configuration (baseline,
-   contribution 1, contribution 2) are pinned in
+8. The findings per public benchmark and router configuration (`discover`,
+   `guided`, `tiles`) are pinned in
    `tests/baselines/logic_findings.json`; an error that stays in the code
    is named there per benchmark and configuration with what it is
    (`KNOWN_ERRORS`).

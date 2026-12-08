@@ -31,14 +31,14 @@ KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
         "this placement, written down in benchmarks/heater_single.py"
     ),
     ("heater_single", "guided", "routing.net_not_routed"): (
-        "as in the baseline: no path for gc_1,o1 -> mmi_0,o1"
+        "as in discover: no path for gc_1,o1 -> mmi_0,o1"
     ),
     ("heater_single", "tiles", "routing.net_not_routed"): (
-        "the design is not band-layered, so the standard router routes it: as in the baseline"
+        "the design is not band-layered, so the standard router routes it: as in discover"
     ),
     ("permutation_synthetic", "discover", "routing.net_not_routed"): (
         "the standard router does not converge on the random permutation within 10 "
-        "rounds; the design is made for the two contributions, which route it"
+        "rounds; the design is made for guided and tiles, which route it"
     ),
 }
 
@@ -155,8 +155,8 @@ def test_no_required_cell_has_a_known_error_or_is_refused() -> None:
         assert known == [], known
 
 
-def test_contribution_2_falls_back_to_the_standard_router_exactly_where_bands_are_missing() -> None:
-    """The fallback run has the findings of the baseline run and the note, nothing else."""
+def test_tiles_falls_back_to_the_standard_router_exactly_where_bands_are_missing() -> None:
+    """The fallback run has the findings of the discover run and the note, nothing else."""
     note = "fallback.flow.standard_router"
     for benchmark, by_configuration in PIN.items():
         pinned = dict(by_configuration["tiles"])

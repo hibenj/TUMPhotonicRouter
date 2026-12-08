@@ -5,7 +5,7 @@ Sequential routing pays a crossing on the LATER net of a pair, and the
 earlier net's greedy shortest path can seal a sibling's target pocket
 (2026-09-04 braid finding). The order is therefore a knob:
 
-- ``topological`` (default, the baseline): source-instance depth, then
+- ``topological`` (default, ``discover``): source-instance depth, then
   declaration order -- LiDAR's ``comp_dist`` primary key with declaration
   tiebreak.
 - ``topological-reverse``: depth, then declaration order reversed (the
@@ -31,8 +31,8 @@ earlier net's greedy shortest path can seal a sibling's target pocket
 Depth is derived from the batch's own net graph so every benchmark and
 every crossing mode has it (the plan is withheld in discover mode).
 
-The default depends on the configuration (``default_net_order``): the
-baseline routes in ``topological`` order, the guided router (guided crossing
+The default depends on the configuration (``default_net_order``):
+``discover`` routes in ``topological`` order, the guided router (guided crossing
 search) in ``plan-crossings-hybrid`` order; the tile router
 (pre-placed crossing grids, crossings off) routes in ``topological-span``
 order, because its stubs must fan into the grid planarly and planar nesting
@@ -82,7 +82,7 @@ def default_net_order(*, preplaced_crossing_grids: bool, guided: bool = False) -
     The guided router (guided crossing search, ``guided=True``) routes the
     planned-crossing-rich nets first inside small layers
     (``plan-crossings-hybrid``; owner decision 2026-09-08: strictly better
-    or identical on every benchmark). The baseline keeps the declaration
+    or identical on every benchmark). ``discover`` keeps the declaration
     order, which Benes crossing discovery in discover mode depends on
     (widest span first).
     """

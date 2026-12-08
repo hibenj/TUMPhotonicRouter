@@ -156,8 +156,8 @@ def test_orders_require_their_inputs_and_reject_unknown_names():
 
 
 def test_default_net_order_is_span_only_for_preplaced_crossing_grids() -> None:
-    """The tile router routes planar stubs (shortest span first); the
-    baseline and the guided router keep declaration order."""
+    """The tile router routes planar stubs (shortest span first);
+    `discover` and the guided router keep declaration order."""
     assert default_net_order(preplaced_crossing_grids=True) == "topological-span"
     assert default_net_order(preplaced_crossing_grids=False) == "topological"
     # the guided router: the hybrid order is its default (owner decision 2026-09-08)

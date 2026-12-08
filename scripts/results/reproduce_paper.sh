@@ -13,7 +13,7 @@
 # Usage: reproduce_paper.sh [all|benes|mesh|ladder|benes-large|mesh-base|c2-mesh|short]   (default all)
 #   short = Benes 4x4 / 8x8 and ADEPT 8x8 in all three configurations (nine cells, about two minutes): the gate
 #   ladder = Benes 4x4..32x32 x 3 configurations; benes-large = Benes 64/128 the tile router;
-#   mesh-base = ADEPT 8x8..64x64 baseline + the guided router; c2-mesh = ADEPT 8x8..128x128 the tile router
+#   mesh-base = ADEPT 8x8..64x64 discover + the guided router; c2-mesh = ADEPT 8x8..128x128 the tile router
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$R" || exit 1
 export RESULTS_ROOT="${RESULTS_ROOT:-$R/results_paper}"; mkdir -p "$RESULTS_ROOT"

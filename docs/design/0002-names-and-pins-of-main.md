@@ -1,7 +1,9 @@
 # 0002: The names and the pins of main, without the paper's division
 
-Status: **proposal** (2026-12-07). The owner agrees by merging this note;
-until then nothing is renamed. The decision it carries out is
+Status: **implemented** (2026-12-07; agreed with the merge of the note on
+the same day, carried out in five slices). `ARCHITECTURE.md` 6 and
+`reproduction/PAPER.md` describe the result; this note is the record of why
+and is not kept in step with later changes. The decision it carries out is
 [record 0007](../adr/0007-main-follows-code-decisions.md), which left three
 points open; this note proposes an answer to each.
 

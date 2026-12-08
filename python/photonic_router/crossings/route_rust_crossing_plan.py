@@ -204,8 +204,8 @@ class CrossingPlanRequest:
     crossing_half_size_cells: int
     guidance_net_names: frozenset[str] | None = None
     """When given, only plan events between two of these nets are loaded
-    (counts, guidance pairs); the others are dropped silently. Contribution
-    2's router fallback uses it so that the guided search only sees the
+    (counts, guidance pairs); the others are dropped silently. The router
+    fallback of `tiles` uses it so that the guided search only sees the
     layers it routes, not the tiled ones."""
     plan_config: CrossingPlanConfig | None = None
     """None is the default `CrossingPlanConfig`."""
