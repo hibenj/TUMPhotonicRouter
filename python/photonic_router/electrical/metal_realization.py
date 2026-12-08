@@ -52,7 +52,7 @@ def realize_electrical_metal(
 ) -> Component:
     """Return a copy of ``component`` with routed electrical metal polygons.
 
-    Milestone scope is intentionally simple: routes are drawn as constant-width
+    The scope is intentionally simple: routes are drawn as constant-width
     Manhattan wire rectangles, and assigned bondpads are drawn as rectangles.
     Empty pad slots remain abstract and are not realized.
     """

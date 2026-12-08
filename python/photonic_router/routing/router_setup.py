@@ -185,7 +185,8 @@ def configure_router_and_grid(
         settings.router_config.to_rust(rust_backend),
     )
     # The commit validation's parallel-overlap check needs the
-    # physical waveguide width (see py_router.rs `route_width_um`).
+    # physical waveguide width (`set_route_width_um` in
+    # `crates/router-core/src/engine/api.rs`).
     router.set_route_width_um(float(settings.route_width_um))
     timing.record_elapsed(settings, timings_s, "router_setup", t_router_setup_start)
 
