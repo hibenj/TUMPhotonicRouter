@@ -127,27 +127,25 @@ mod tests {
             "ripup_route must remove net 3's committed cells from the obstacle map"
         );
 
-        // NOTE (Milestone 2 implementation, 2026-09-14): the ExecPlan's own
-        // acceptance for this test additionally expects this second search
-        // to return `Routed`. Measured instead: it fails with "No legal
-        // LiDAR crossing route found" at `FIXTURE_CLEARANCE_RADIUS_CELLS =
-        // 1`, and this is unrelated to net 3 or to this milestone's rip-up
-        // logic -- rolling the fixture back to *only* net 1 and net 2
-        // committed (net 3 never routed at all) reproduces the identical
-        // failure, and relaxing the vertical job's own search to
+        // NOTE: this second search is not asserted to return `Routed`; its
+        // outcome is only printed. Measured on 2026-09-14: it fails with
+        // "No legal LiDAR crossing route found" at
+        // `FIXTURE_CLEARANCE_RADIUS_CELLS = 1`, and this is unrelated to
+        // net 3 or to the rip-up logic -- the fixture with *only* net 1 and
+        // net 2 committed (net 3 never routed at all) reproduces the
+        // identical failure, and relaxing the vertical job's own search to
         // `block_radius_cells = 0` turns it into a *different* failure
         // ("Failed to commit ... dynamic_overlap_owners=[1, 2]"). The
         // vertical job's endpoints are only 2 cells from net 1's and net
         // 2's crossing rows (y=0 to y=2, y=57 to y=59); this looks like the
         // same class of tight-margin issue this fixture's own
-        // `DIAGONAL_SETUP_BLOCK_RADIUS_CELLS` comment already flagged for
-        // net 3's own setup route, now hit by the vertical job crossing
-        // *two* committed nets instead of the diagonal's one. Reported to
-        // the lead rather than tuned (`block_radius_cells`, the fixture's
+        // `DIAGONAL_SETUP_BLOCK_RADIUS_CELLS` comment already flags for
+        // net 3's own setup route, here hit by the vertical job crossing
+        // *two* committed nets instead of the diagonal's one. The fixture
+        // is not tuned to hide it (`block_radius_cells`, the fixture's
         // geometry, or a special case in `ripup_illegal_crossing_partners`
-        // would all be exactly the kind of workaround the task's
-        // instructions say to avoid). The rip-up/removal behavior above --
-        // this milestone's actual new logic -- is verified and passes.
+        // would each be a workaround). The rip-up/removal behavior above
+        // is what this test verifies.
         let reroute_outcome = router.try_plain_normal_route(
             &mut batch,
             &SearchCall::plain(

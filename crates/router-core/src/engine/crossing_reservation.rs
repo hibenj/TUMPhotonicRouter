@@ -53,8 +53,7 @@ pub(crate) struct InvalidCrossingIntersection {
     pub(crate) reason: &'static str,
 }
 
-/// One realized intersection as the unified predicate assessed it
-/// (do-over phase 4 slice B):
+/// One realized intersection as the unified predicate assessed it:
 /// the point in um, the two grid waypoint segments the margins were read
 /// from (`None` when the grid route had no segment there), the candidate
 /// the predicate saw, the rule, and the verdict. Kept on the router
@@ -1122,7 +1121,7 @@ impl Router {
             .map(|(x, y)| (f64::from(x), f64::from(y)))
     }
 
-    /// Slice B-2, the search's view: the centres of the crossing elements
+    /// The search's view: the centres of the crossing elements
     /// registered on `partner_id` with nets other than `net_id` (the
     /// `nearest_registered` input of the unified predicate in the search
     /// hook).
@@ -1142,7 +1141,7 @@ impl Router {
             .collect()
     }
 
-    /// Slice B-2, the commit's and the validation's view: the centres of
+    /// The commit's and the validation's view: the centres of
     /// every crossing element registered by nets other than `net_id` (the
     /// route's own events, registered or not, are its same-route
     /// neighbours instead).
@@ -1225,7 +1224,7 @@ impl Router {
         best.map(|(_, near)| near)
     }
 
-    /// The unified crossing assessment of one route (phase 4 slice B): every
+    /// The unified crossing assessment of one route: every
     /// proper intersection of its realized centerline with a committed
     /// partner's, judged by `crossing_legality` with this router's rule, plus
     /// the collinear / parallel overlaps. The directions are the realized
@@ -1532,15 +1531,15 @@ impl Router {
                 partner_segment: partner_grid_segment,
                 candidate,
                 rule: self.crossing_legality_rule(),
-                // Judged in `judge_assessed_crossings` (slice B-2: the
-                // same-route neighbours).
+                // Judged in `judge_assessed_crossings`, which knows the
+                // same-route neighbours.
                 verdict: CrossingVerdict::Legal,
                 margins_from_grid,
             },
         }
     }
 
-    /// Slice B-2: the spacing inputs and the verdicts. A crossing's
+    /// The spacing inputs and the verdicts. A crossing's
     /// same-route neighbours are the route's other intersections (their
     /// reservation centres); its registered neighbours the elements of
     /// other nets already on the map. The route's own events, when they
@@ -1972,7 +1971,8 @@ mod tests {
         let centerline = crossing_diagonal_centerline();
 
         // require_registered_events = true: the post-commit context
-        // (coordinator decision, 2026-09-14).
+        // (decision of 2026-09-14, confirmed on 2026-12-08;
+        // `docs/adr/EARLIER.md`).
         let violations = violations_for_centerline(&router, 2, &centerline, true);
 
         assert_eq!(
@@ -2093,7 +2093,7 @@ mod tests {
         );
     }
 
-    /// Phase 4 slice B: the unified assessment on the diagonal fixture.
+    /// The unified assessment on the diagonal fixture.
     /// Net 2's 135-degree centerline crosses the 45-degree partner (net 1)
     /// at (30, 30); before the event is registered the verdict is
     /// `MissingEvent`, afterwards `Legal`, and the margins come from the
@@ -2242,7 +2242,7 @@ mod tests {
             .is_empty());
     }
 
-    /// Slice B-2: two perpendicular partners four cells apart give the
+    /// Two perpendicular partners four cells apart give the
     /// route two grid crossings whose 5x5 windows (half 2) share a column;
     /// the unified commit check calls the second one `too_close_same_route`
     /// (the legacy check has no spacing term of its own -- the collision
@@ -2322,7 +2322,7 @@ mod tests {
             .is_empty());
     }
 
-    /// Slice B-2, post-commit: the unified assessment judges a realized
+    /// Post-commit: the unified assessment judges a realized
     /// crossing against the other nets' registered elements; the route's
     /// own registered events are its same-route neighbours (the one at the
     /// point itself is skipped, so a legal single crossing stays legal after

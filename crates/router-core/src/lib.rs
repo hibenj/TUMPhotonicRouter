@@ -5,7 +5,7 @@
 //! negotiated rip-up-and-reroute loop, `crossings`/`geometry_realization`/
 //! `meander` the crossing, geometry and path-length-matching stages.
 //! The crate has no Python dependency; the PyO3 surface the Python package
-//! drives is the `router-py` crate (phase 8 slice B of the 2026-10 do-over).
+//! drives is the `router-py` crate.
 
 pub mod config;
 pub mod crossings;

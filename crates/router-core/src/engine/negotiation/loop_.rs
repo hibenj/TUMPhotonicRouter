@@ -524,13 +524,12 @@ impl Router {
         state.queue.requeue_braid_victims(&braid_ripped_victims);
     }
 
-    /// Mixed-case guidance for the post-rip-up search (2026-09-15 16:25
-    /// Decision Log entry, follow-up (2)): when the probe also reported
-    /// legal crossing partners, the search prices them at
-    /// `NEGOTIATED_PROBE_GUIDANCE_LOSS`, widened by source column (2026-09-15
-    /// 15:00, "Slice result 15:40": the probe's free path threads between
-    /// some lanes of a fan-out bundle rather than crossing all of them, so
-    /// the partners it names alone underprice the search) unless
+    /// Mixed-case guidance for the post-rip-up search: when the probe also
+    /// reported legal crossing partners, the search prices them at
+    /// `NEGOTIATED_PROBE_GUIDANCE_LOSS`, widened by source column (the
+    /// probe's free path threads between some lanes of a fan-out bundle
+    /// rather than crossing all of them, so the partners it names alone
+    /// underprice the search) unless
     /// `disable_source_column_widening`. A crossing-free net gets no
     /// guidance: it may cross nobody. Not covered by the 2026-10 ablation;
     /// `disable_post_ripup_guidance` is the switch for the next one.

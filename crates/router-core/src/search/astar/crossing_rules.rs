@@ -2,9 +2,7 @@
 //! from, the geometric crossing-move evaluator and its helpers, the
 //! `CrossingLegalityHook` trait with its `NoCrossingHook`/`LiveCrossingHook`
 //! implementations, `CrossingHookContext`, and the local-reservation checks
-//! the kernel's Tier-2 path calls. Moved out of `src/astar.rs` (Milestone 3,
-//! Slice 2, dissolving `mod unified_kernel`); pure code motion, no
-//! behaviour change.
+//! the kernel's Tier-2 path calls.
 
 use crate::engine::crossing_geometry::{
     crossing_legality, grid_angle_direction, nearest_crossing_neighbour, CrossingCandidate,
@@ -48,9 +46,8 @@ pub struct CrossingSearchPartner {
     /// search key (`crossed_mask`, one bit per budgeted partner, at most 64
     /// -- partners beyond that stay unbudgeted).
     pub single_discounted_crossing: bool,
-    /// Phase 4 slice B-2: the
-    /// centres, in grid coordinates (the snapped cell the reservation is
-    /// built around), of the crossing elements already registered on THIS
+    /// The centres, in grid coordinates (the snapped cell the reservation
+    /// is built around), of the crossing elements already registered on THIS
     /// partner with other nets. The unified predicate judges a candidate
     /// crossing's window against the nearest of them (`TooClose {
     /// Registered }`); the same elements are also static reservation
@@ -161,8 +158,8 @@ pub(crate) struct PrimitiveCrossingMetadata {
     /// `primitive_initial_straight_run_distance(primitive, primitive.start_angle)`
     /// and `primitive_terminal_straight_run_cells(primitive, primitive.end_angle)`,
     /// computed once per primitive instead of by a footprint walk per
-    /// candidate (speed pass 2026-11-05; the legality check and the hook's
-    /// no-contact path called both per move). Use through
+    /// candidate (the legality check and the hook's no-contact path need
+    /// both per move). Use through
     /// `initial_straight_run_distance`, which falls back to the walk when
     /// a caller's start angle is not the primitive's own.
     pub(crate) initial_straight_run_distance: f64,
@@ -886,8 +883,9 @@ pub(crate) fn unified_candidate_hits_active_local_crossing_reservation(
     }
     // The candidate's witness cells (the current cell excluded). A handful
     // per primitive, so a membership test by linear scan beats building a
-    // hash set per candidate (speed pass 2026-10-30: this function was 11 %
-    // of a discover run, most of it the set); same keys, same answer.
+    // hash set per candidate (measured on 2026-10-30: with the set this
+    // function was 11 % of a discover run, most of it the set); same keys,
+    // same answer.
     let witnesses = primitive_crossing
         .witnesses
         .iter()
@@ -1702,7 +1700,7 @@ impl CrossingMove<'_> {
             bend_runout_cells: crossing.bend_runout_cells,
         };
         let segment_is_terminal = route_segment_idx + 1 == primitive_segments.len();
-        // Slice B-2: the same-route neighbours the hook
+        // The same-route neighbours the hook
         // knows are this move's earlier intersections (the
         // kernel's chain check keeps the windows of earlier
         // moves disjoint; the search state carries no

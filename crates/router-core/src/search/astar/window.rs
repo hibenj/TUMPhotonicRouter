@@ -1,8 +1,7 @@
 //! Routing-window bookkeeping: the bounds type, the total-expansion-budget
 //! check, the per-attempt iteration cap, and the windowed search driver that
 //! tries progressively larger windows (falling back to the full grid)
-//! before giving up. Moved out of `src/astar.rs` (Milestone 3, Slice 2);
-//! pure code motion, no behaviour change.
+//! before giving up.
 
 use crate::obstacle_map::ObstacleMap;
 use crate::search::astar::config::AStarConfig;
@@ -133,8 +132,8 @@ where
         let effective_cap = effective_max_iterations(config, stats);
         let expanded_before = stats.expanded_states;
         let route = try_bounds(obstacle_map, Some(bounds), stats, effective_cap);
-        // Diagnostic only (speed pass B3 measurement, 2026-11-05): the
-        // verdict of the cell-level reachability test is logged in the kernel.
+        // Diagnostic only: the verdict of the cell-level reachability test
+        // is logged in the kernel.
         if config.diagnostics.window_reachability_diag {
             eprintln!(
                 "window-reachability-diag expansion_idx={} window={}x{} outcome={} expanded={} cap={}",

@@ -7,9 +7,9 @@ use crate::config::NegotiationConfig;
 /// runs them: the plain search, its fresh-net retry and the post-rip-up
 /// search. The braid passes that follow every committed route set
 /// `NEGOTIATED_BUDGET_BRAID` at their own call sites (`braid.rs`,
-/// `search_calls.rs`) and are not on this ladder. The probe-guided and
-/// direct-crossing steps were removed in phase 3 slice A of the 2026-10
-/// do-over after the 27-cell ablation found them inert.
+/// `search_calls.rs`) and are not on this ladder. There are no
+/// probe-guided and direct-crossing steps: the 27-cell ablation of 2026-10
+/// found them inert.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AttemptKind {
     First,

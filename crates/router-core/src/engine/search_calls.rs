@@ -127,9 +127,7 @@ impl Router {
     /// fail-fast `total_expansion_budget` and the long-straight weight are
     /// the call's own (`SearchCall::budget`,
     /// `SearchCall::long_straight_weight_override`), `None` outside the
-    /// negotiated loop. Until phase 3 slice B of the 2026-10 do-over the
-    /// last two were read from fields on `self` that the loop set and reset
-    /// around each search.
+    /// negotiated loop.
     pub fn astar_config(
         &self,
         ignore_dynamic_obstacles: Option<bool>,
@@ -438,10 +436,9 @@ impl Router {
         // `crossing_events` itself (`crossed_partner_ids`), so zero events
         // yields an empty
         // required set, which `crossing_events_satisfy_partner_constraints`'s
-        // own `partner_ids.is_empty() => true` case (itself correct and
-        // needed by an unrelated repair-probe caller, `src/py_router.rs`
-        // around line 9316, where "no partners required" legitimately means
-        // "trivially compliant") then vacuously satisfies -- exactly the bug
+        // own `partner_ids.is_empty() => true` case (itself correct: "no
+        // partners required" means "trivially compliant") then vacuously
+        // satisfies -- exactly the bug
         // traced to commit 9e0a927 and pinned by the regression test
         // `collision_crossing_route_without_event_is_not_accepted`.
         let satisfies = !crossing_events.is_empty()

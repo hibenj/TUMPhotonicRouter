@@ -203,7 +203,7 @@ impl Router {
         // The allowed partners and the grid violations stay here: the
         // first feeds the probe's crossing events and grid violations, the
         // second the candidate blockers (priority 1), and nothing
-        // downstream read either (phase 3 slice A, 2026-10).
+        // downstream reads either.
         let probe = ProbeState {
             probe_route,
             crossing_repair_enabled,
@@ -384,8 +384,7 @@ mod tests {
     use crate::engine::test_support::*;
     use crate::search::state::State;
 
-    /// Structural widening (2026-09-15 15:00 Decision Log entry, "Slice
-    /// result 15:40" paragraph): probe partners `{5}` where jobs 5, 6 and 7
+    /// Structural widening: probe partners `{5}` where jobs 5, 6 and 7
     /// share `source.x` 100 and job 8 has `source.x` 200. All of 5, 6 and 8
     /// are committed; 7 is not. The widened set must be `{5, 6}`: 7 is
     /// dropped for not being committed and 8 for being in a different

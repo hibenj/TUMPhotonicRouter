@@ -1,6 +1,5 @@
 //! The meander stage: analytic comb geometry, obstacle-aware search and
-//! the registered path-length-matching planner (phase 6 slice C of the
-//! 2026-10 do-over gathered the three former top-level files here).
+//! the registered path-length-matching planner.
 //!
 //! * `geometry` -- the analytic physical meander planner: a comb of
 //!   U-turns in a box, its exact inserted length and footprint.

@@ -1,8 +1,7 @@
 //! Grid-polyline geometry helpers shared by the simple-route candidates and
 //! the unified kernel's reconstruction step: waypoint
 //! compression, orientation/segment-intersection primitives and the
-//! self-intersection check. Moved out of `src/astar.rs` (Milestone 3, Slice
-//! 2); pure code motion, no behaviour change.
+//! self-intersection check.
 
 pub(crate) fn compress_grid_waypoints(path: &[(i32, i32)]) -> Vec<(i32, i32)> {
     if path.is_empty() {

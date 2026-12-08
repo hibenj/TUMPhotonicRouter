@@ -1,8 +1,6 @@
 //! Diagnostic tracing and ASCII-dump helpers gated by `KernelDiagnostics`:
 //! search-timeout tracing, per-net crossing-candidate/level1 tracing, and
 //! the failure-map/target-ring/probe-cells/best-crossing-path reports.
-//! Moved out of `src/astar.rs` (Milestone 3, Slice 2); pure code motion, no
-//! behaviour change.
 
 use crate::obstacle_map::{pack_xy, CellKey, NetId, ObstacleMap};
 use crate::primitives::Primitive;

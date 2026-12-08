@@ -81,8 +81,8 @@ pub(crate) fn trace_attempt(
 /// of the ladder it is, the budget it runs under, whether it runs
 /// crossing-free, and which partners -- if any -- are priced as guidance
 /// for it. The three constructors below are the loop's three plain
-/// searches (the legal-only probe-guided search was removed in phase 3
-/// slice A of the 2026-10 do-over after the ablation found it inert).
+/// searches (there is no legal-only probe-guided search: the ablation of
+/// 2026-10 found it inert).
 pub(crate) struct PlainAttempt<'a> {
     kind: AttemptKind,
     trace_kind: &'static str,

@@ -1,7 +1,5 @@
 //! Dense per-search grid storage (`DenseRoutingGrid`, `DenseSearchStorage`,
-//! `DenseBitset`, `DenseDynamicCoreOwnerGrid`) used by the A* kernel. Moved
-//! out of `src/astar.rs` (Milestone 3, Slice 2); pure code motion, no
-//! behaviour change.
+//! `DenseBitset`, `DenseDynamicCoreOwnerGrid`) used by the A* kernel.
 
 use crate::obstacle_map::{pack_xy, unpack_xy, CellKey, GridRect, NetId, ObstacleMap};
 use crate::search::astar::config::{BITSET_WORD_BITS, NO_DYNAMIC_OWNER, NO_GENERATION, NO_PARENT};
@@ -715,8 +713,8 @@ impl DenseRoutingGrid {
     /// blocked bitset instead of through the prefix sum: one bit per cell
     /// against four prefix loads plus the bounds arithmetic. Same answer
     /// (a cell outside the grid is blocked for `is_blocked` and makes the
-    /// prefix query `None`, so both report the run as not free). Speed pass
-    /// 2026-11-05: diagonal footprints and halos are rows of one or two
+    /// prefix query `None`, so both report the run as not free). Measured
+    /// on 2026-11-05: diagonal footprints and halos are rows of one or two
     /// cells, and the prefix path was 20 % of a discover run.
     const SHORT_RUN_CELLS: i32 = 3;
 
