@@ -13,19 +13,15 @@ use rustc_hash::FxHashSet;
 use router_core::crossings::{CrossingConfig, CrossingGuidance};
 use router_core::geometry_realization::{
     centerline_length_um as centerline_length_um_rs,
-    generate_waveguide_polygon as generate_waveguide_polygon_rs,
     realize_centerline_polygon_with_terminal_tangents as realize_centerline_polygon_with_terminal_tangents_rs,
     realize_route_polygon_from_auto_plan as realize_route_polygon_from_auto_plan_rs,
     realize_route_polygon_from_primitives as realize_route_polygon_from_primitives_rs,
     realize_route_polygon_with_endpoint_correction as realize_route_polygon_with_endpoint_correction_rs,
     route_to_port_corrected_centerline_with_options as route_to_port_corrected_centerline_with_options_rs,
-    route_to_primitive_centerline as route_to_primitive_centerline_rs,
-    splice_meander_into_centerline_range as splice_meander_into_centerline_range_rs,
-    GeometryGridSpec,
+    route_to_primitive_centerline as route_to_primitive_centerline_rs, GeometryGridSpec,
 };
 use router_core::meander::geometry::{
     actual_bend_radius_um_from_cells as actual_bend_radius_um_from_cells_rs, MeanderSide,
-    PhysicalPoint,
 };
 use router_core::meander::search::{
     cells_in_grid_rect as cells_in_grid_rect_rs,
@@ -794,42 +790,6 @@ impl PyPhotonicRouter {
             target_enabled,
         )
         .map_err(|err| PyValueError::new_err(err.to_string()))
-    }
-
-    #[pyo3(signature=(route,width_um,selected_run_start_index,selected_run_end_index,meander_centerline))]
-    pub(crate) fn realize_route_polygon_from_planned_auto_meander(
-        &self,
-        route: &PyRouteResult,
-        width_um: f64,
-        selected_run_start_index: usize,
-        selected_run_end_index: usize,
-        meander_centerline: Vec<(f64, f64)>,
-    ) -> PyResult<Vec<(f64, f64)>> {
-        if width_um <= 0.0 {
-            return Err(PyValueError::new_err("width_um must be > 0"));
-        }
-        let grid = GeometryGridSpec::new(
-            self.inner.grid.grid_size_um,
-            self.inner.grid.origin_x_um,
-            self.inner.grid.origin_y_um,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        let r = to_route_result(route);
-        let base_centerline = route_to_primitive_centerline_rs(&r, &self.inner.primitives, &grid)
-            .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        let meander_points: Vec<PhysicalPoint> = meander_centerline
-            .into_iter()
-            .map(|(x_um, y_um)| PhysicalPoint { x_um, y_um })
-            .collect();
-        let spliced = splice_meander_into_centerline_range_rs(
-            &base_centerline,
-            selected_run_start_index,
-            selected_run_end_index,
-            &meander_points,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        generate_waveguide_polygon_rs(&spliced, width_um)
-            .map_err(|err| PyValueError::new_err(err.to_string()))
     }
 
     #[pyo3(signature=(net_id,source,target,width_um,requested_extra_length_um,min_bend_radius_um=None,min_straight_um=0.0,max_bumps=8,max_meander_height_um=20.0,box_depth_um=20.0,min_segment_length_um=10.0,route_block_radius_cells=0,meander_clearance_radius_cells=0,side_policy="both",opened_cells=None,planning_mode="fill_box_multi_bump"))]

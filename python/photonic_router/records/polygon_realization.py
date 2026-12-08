@@ -42,18 +42,6 @@ class RealizationRouter(Protocol):
         """Return the polygon of a corrected centerline, its enabled ends on the route's tangents."""
         ...
 
-    def realize_route_polygon_from_planned_auto_meander(
-        self,
-        route: object,
-        width_um: float,
-        *,
-        selected_run_start_index: int,
-        selected_run_end_index: int,
-        meander_centerline: list[tuple[float, float]],
-    ) -> list[tuple[float, float]]:
-        """Return the polygon of ``route`` with the planned meander in place of the selected run."""
-        ...
-
 
 def build_realization_router(
     *,
@@ -192,35 +180,27 @@ def _record_realized_polygon(
                 for p in selected_meander_centerline
                 if isinstance(p, (tuple, list)) and len(p) == 2
             ]
-            if corrected_centerline:
-                # pure geometry, a static method of the planner class
-                realize_with_tangents = _require_rust_backend().MeanderPlanner.realize
-                try:
-                    return realize_with_tangents(
-                        corrected_centerline,
-                        float(route_width_um),
-                        record.route_obj,
-                        selected_run_start_index=as_int(selected_run_start_index, 0),
-                        selected_run_end_index=as_int(selected_run_end_index, 0),
-                        meander_centerline=meander_centerline,
-                        source_enabled=record.source_port_center_um is not None,
-                        target_enabled=record.target_port_center_um is not None,
+            # pure geometry, a static method of the planner class
+            realize_with_tangents = _require_rust_backend().MeanderPlanner.realize
+            try:
+                return realize_with_tangents(
+                    corrected_centerline,
+                    float(route_width_um),
+                    record.route_obj,
+                    selected_run_start_index=as_int(selected_run_start_index, 0),
+                    selected_run_end_index=as_int(selected_run_end_index, 0),
+                    meander_centerline=meander_centerline,
+                    source_enabled=record.source_port_center_um is not None,
+                    target_enabled=record.target_port_center_um is not None,
+                )
+            except ValueError as exc:
+                raise RuntimeError(
+                    format_port_endpoint_correction_error(
+                        record,
+                        exc,
+                        realization_grid_spec=realization_grid_spec,
                     )
-                except ValueError as exc:
-                    raise RuntimeError(
-                        format_port_endpoint_correction_error(
-                            record,
-                            exc,
-                            realization_grid_spec=realization_grid_spec,
-                        )
-                    ) from exc
-            return router.realize_route_polygon_from_planned_auto_meander(
-                record.route_obj,
-                float(route_width_um),
-                selected_run_start_index=as_int(selected_run_start_index, 0),
-                selected_run_end_index=as_int(selected_run_end_index, 0),
-                meander_centerline=meander_centerline,
-            )
+                ) from exc
         raise RuntimeError(
             f"meander plan of net {record.net_name!r} carries no selected meander "
             "centerline; the planner always stores one (phase 6 slice A removed the "

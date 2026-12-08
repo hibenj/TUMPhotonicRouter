@@ -2327,14 +2327,15 @@ fn validate_corrected_centerline_endpoint_candidate(
     Ok(())
 }
 
-fn insert_terminal_tangent_stubs(
-    centerline: &mut [(f64, f64)],
+/// Checks that an enabled end of `centerline` leaves or reaches its
+/// endpoint along the route's first or last heading. It changes nothing.
+fn validate_terminal_tangents(
+    centerline: &[(f64, f64)],
     route: &RouteResult,
-    _stub_len_um: f64,
     source_enabled: bool,
     target_enabled: bool,
 ) -> Result<(), GeometryError> {
-    if centerline.len() < 2 || route.states.is_empty() || !_stub_len_um.is_finite() {
+    if centerline.len() < 2 || route.states.is_empty() {
         return Err(GeometryError::DegenerateRoute);
     }
 
@@ -2367,11 +2368,12 @@ fn apply_endpoint_delta_mutation(
     }
 }
 
-fn terminal_tangent_stub_len_um(width_um: f64) -> Result<f64, GeometryError> {
+/// An error unless the width is finite and positive.
+fn require_valid_width(width_um: f64) -> Result<(), GeometryError> {
     if !width_um.is_finite() || width_um <= 0.0 {
         return Err(GeometryError::InvalidWidth(width_um));
     }
-    Ok((width_um * 0.25).max(EPS))
+    Ok(())
 }
 
 fn validate_source_tangent(
@@ -3250,17 +3252,17 @@ pub fn realize_route_polygon_with_endpoint_correction(
     source_port_um: Option<(f64, f64)>,
     target_port_um: Option<(f64, f64)>,
 ) -> Result<Vec<(f64, f64)>, GeometryError> {
-    let mut centerline = route_to_port_corrected_centerline(
+    let centerline = route_to_port_corrected_centerline(
         route,
         primitives,
         grid,
         source_port_um,
         target_port_um,
     )?;
-    insert_terminal_tangent_stubs(
-        &mut centerline,
+    require_valid_width(width_um)?;
+    validate_terminal_tangents(
+        &centerline,
         route,
-        terminal_tangent_stub_len_um(width_um)?,
         source_port_um.is_some(),
         target_port_um.is_some(),
     )?;
@@ -3277,15 +3279,9 @@ pub fn realize_centerline_polygon_with_terminal_tangents(
     source_enabled: bool,
     target_enabled: bool,
 ) -> Result<Vec<(f64, f64)>, GeometryError> {
-    let mut adjusted = centerline.to_vec();
-    insert_terminal_tangent_stubs(
-        &mut adjusted,
-        route,
-        terminal_tangent_stub_len_um(width_um)?,
-        source_enabled,
-        target_enabled,
-    )?;
-    generate_waveguide_polygon(&adjusted, width_um)
+    require_valid_width(width_um)?;
+    validate_terminal_tangents(centerline, route, source_enabled, target_enabled)?;
+    generate_waveguide_polygon(centerline, width_um)
 }
 
 /// Length of the centerline polyline in micrometers; an error for
@@ -4790,19 +4786,13 @@ mod tests {
             reached_target: State::new(1, 0, 0),
             stats: Default::default(),
         };
-        let mut realized_centerline = vec![(0.0, 0.0), (0.8, 0.1), (1.0, 0.11)];
+        let realized_centerline = vec![(0.0, 0.0), (0.8, 0.1), (1.0, 0.11)];
         assert!(!is_horizontal_segment(
             realized_centerline[realized_centerline.len() - 2],
             realized_centerline[realized_centerline.len() - 1]
         ));
-        let err = insert_terminal_tangent_stubs(
-            &mut realized_centerline,
-            &route,
-            terminal_tangent_stub_len_um(0.5).unwrap(),
-            false,
-            true,
-        )
-        .unwrap_err();
+        let err =
+            validate_terminal_tangents(&realized_centerline, &route, false, true).unwrap_err();
         assert!(matches!(
             err,
             GeometryError::PortEndpointCorrectionRequiresUnsupportedStub
