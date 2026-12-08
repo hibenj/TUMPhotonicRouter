@@ -12,8 +12,7 @@ crossings = true
 crossing-mode = "discover"
 fanout-access-mode = "static-stubs"
 # --routing-window-scale 0.35 removed 2026-08-31: the CLI default
-# 0.05 routes identically clean and 15-30% faster (heuristics-audit
-# experiments, .agent/execplans/2026-08-31-engine-performance-baseline.md).
+# 0.05 routes identically clean and 15-30% faster.
 
 [config]
 LONG_STRAIGHT_CONGESTION_WEIGHT = "0.05"

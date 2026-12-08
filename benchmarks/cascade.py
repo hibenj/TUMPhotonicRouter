@@ -9,10 +9,9 @@ cascade) to any even mode count >= 4, in two layouts:
 - "diagonal": one cascade MZI per column, keeping the folded layout's
   1000 um column pitch.
 - "compact": the diagonal at the smallest column pitch that routes clean
-  (`COMPACT_COLUMN_PITCH_UM`, measured by the sweep recorded in
-  `.agent/execplans/2026-10-05-compact-diagonal-cascades.md`).
+  (`COMPACT_COLUMN_PITCH_UM`, measured by the sweep its comment records).
 - "folded_compact": the fold at the smallest column pitch that routes
-  clean (`FOLDED_COMPACT_COLUMN_PITCH_UM`, same plan, Milestone 3).
+  clean (`FOLDED_COMPACT_COLUMN_PITCH_UM`, measured the same way).
   Every layout takes an explicit `column_pitch_um` too.
 
 Topology: state preparation (`N/2` lanes, each MMI, phase shifter, MMI,
@@ -21,9 +20,8 @@ phase shifter), a chain of `N-3` cascade MZIs each on the next mode pair
 MMI, phase shifter, MMI): `3N-3` heaters in total, 21 for N = 8 (the pad
 count of the handcrafted `heater_s_mod` reference layout).
 
-See `.agent/execplans/2026-09-28-cascade-benchmarks.md` for the geometry and
-net specification this module implements; the folded 8-mode output of
-`build_cascade_schematic(8, "folded")` is the generated twin of
+The folded 8-mode output of `build_cascade_schematic(8, "folded")` is the
+generated twin of
 `heater_s_mod.build_schematic()` (same instances, placements and net
 endpoint pairs; net names and order may differ).
 """

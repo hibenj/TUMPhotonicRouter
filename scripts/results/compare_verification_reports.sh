@@ -6,8 +6,8 @@
 # (<root>/<benchmark>/<config>/<timestamp>/), pairing the newest run of each
 # benchmark/config in <root_a> with the newest in <root_b>. The verifier's
 # reports carry no timing, so identical bytes mean identical verdicts and
-# identical issue lists; this is the acceptance of
-# .agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md.
+# identical issue lists. A change that only makes the verifier faster must
+# pass this comparison.
 # Exit 0 when every paired report is identical and no report is missing.
 set -u
 a="$1"; b="$2"; rc=0; n=0

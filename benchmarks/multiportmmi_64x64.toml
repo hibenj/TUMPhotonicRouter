@@ -5,8 +5,7 @@
 # crossings (e.g. net 156's legal 11-crossing thread) need between 5M and
 # 20M expansions in their saturated windows -- affordable since the
 # eager-completion fix, and cheaper than letting the repair cascade grind
-# (its constrained searches are provably empty on this net class). See
-# .agent/execplans/2026-09-01-forced-90-degree-route-degradation.md.
+# (its constrained searches are provably empty on this net class).
 
 [flags]
 crossings = true

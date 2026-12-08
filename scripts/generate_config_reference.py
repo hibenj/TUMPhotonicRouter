@@ -1,16 +1,15 @@
 #!/usr/bin/env python
 """Generate `docs/CONFIGURATION.md` from the configuration dataclasses.
 
-Milestone 7 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`:
-the configuration reference is generated, not written by hand, so it cannot
+The configuration reference is generated, not written by hand, so it cannot
 drift from the code. Everything in the document comes from four places in the
 repository and nothing is typed twice:
 
 * `python/photonic_router/config.py` -- the `RoutingConfig` tree (the router's
-  own settings, Milestone 1): field name, type annotation, default, and the
+  own settings): field name, type annotation, default, and the
   `#:` comment or trailing docstring next to the field.
 * `python/photonic_router/flow_options.py` -- the `FlowOptions` tree (the
-  flow-level choices, Milestone 5 Slice 3), same four things per field.
+  flow-level choices), same four things per field.
 * `python/photonic_router/env_overlay.py` -- `ENV_OVERLAY`, the one table
   mapping a `PHOTONIC_ROUTER_*` name to one field path of `RoutingConfig`,
   inverted here to print the overlay name next to its field.

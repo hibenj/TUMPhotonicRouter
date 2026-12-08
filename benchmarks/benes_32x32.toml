@@ -13,15 +13,13 @@ proactive-congestion-weight = 4.0
 proactive-congestion-radius-cells = 3
 # Same reasoning as multiportmmi_32x32: stage-2 nets with 10+ mandatory
 # crossings need 5M-20M expansions in their saturated windows; at the
-# 5M default net 59 hits the cap and the repair cascade grinds
-# (see .agent/execplans/2026-09-03-benes-32x32-lidar-pure-baseline.md).
+# 5M default net 59 hits the cap and the repair cascade grinds.
 max-iterations = 20000000
 
 [config]
-# 1.0 (not the 0.05 of the other benchmarks): experiment E1 of
+# 1.0 (not the 0.05 of the other benchmarks): measured on benes_32x32 on
 # 2026-09-03 -- with the same +-5-cell halo but this weight, stage nets
 # no longer lay long verticals 4 cells next to an existing one (which
 # made the pair uncrossable for every later net); the full 320-net run
-# then passes verification-clean in 15 min. See
-# .agent/execplans/2026-09-03-benes-32x32-lidar-pure-baseline.md.
+# then passes verification-clean in 15 min.
 LONG_STRAIGHT_CONGESTION_WEIGHT = "1.0"

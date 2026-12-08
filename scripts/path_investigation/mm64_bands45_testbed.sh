@@ -1,6 +1,5 @@
 #!/bin/bash
-# Two-band testbed for the multiportmmi_64x64 discover repair failure (ExecPlan
-# .agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md, Milestone 1).
+# Two-band testbed for the multiportmmi_64x64 discover repair failure.
 # Routes only net ids 192-319 (bands 4 and 5: mmi0_ps -> mmi0_multiport -> mmi0_ps) in the
 # stable discover order, hoisted to the front in that order, and stops after 128 routes.
 # Verification of the subset (2026-09-14): the 128 `Routing [i/128] <name>` lines equal positions
@@ -8,8 +7,6 @@
 # Acceptance of the testbed: the stderr trace contains
 #   native_repair_source_layer_center_out_start ... trigger_net=313 victim=231
 # i.e. the same trigger as the full 4 h run. 2 h cap. Logs go to $OUT (default: the invocation dir).
-# PHOTONIC_ROUTER_NEGOTIATED_REPAIR=1 used to select the negotiated engine -- gone, it is the
-# only engine since Milestone 8.
 OUT="${OUT:-$PWD}"
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 export PYTHONUNBUFFERED=1
