@@ -63,11 +63,9 @@ line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-# A deliberately moderate starting set, not ruff's maximal `select = ["ALL"]`
-# -- see the 2026-08-25 linting plan in the private agent-process layer (outside
-# the public tree since 2026-11-05) for why. Widen this over time (Milestone 4 of that plan) as
-# each newly-enabled category's findings are fixed or explicitly suppressed,
-# not enabled all at once.
+# A deliberately moderate set, not ruff's maximal `select = ["ALL"]`. It is
+# widened one category at a time, as each newly enabled category's findings
+# are fixed or explicitly suppressed.
 select = [
     "E",    # pycodestyle errors
     "F",    # pyflakes (undefined names, unused imports/variables, ...)
@@ -133,9 +131,8 @@ ban-relative-imports = "all"
 "benchmarks/**" = ["T201", "PLR0915", "PLR0913"]
 "experiments/*.py" = ["T201", "PLR0915", "PLR0913"]
 # The 2026-09 path-investigation harness is exploratory code kept as the
-# record of that investigation (PATH_INVESTIGATION_HARNESS.md in the private
-# agent-process layer); it is
-# not held to the package's naming and resource rules.
+# record of that investigation; it is not held to the package's naming and
+# resource rules.
 "scripts/path_investigation/*" = ["E741", "B007", "F841", "F821", "SIM115", "E731"]
 # Test fakes use plain class attributes as fixtures on purpose, and a
 # stub takes the parameters of what it stands in for.
