@@ -132,17 +132,27 @@ def _active_crossing_component() -> Component:
             ) from exc
 
 
+def _crossing_component_with_size_um() -> tuple[Component, float, float]:
+    """The crossing component of the active PDK with the width and height of its box, in um.
+
+    Raises `RuntimeError` when the component cannot be built or has no
+    usable bounding box. The plan and the realization both read it here.
+    """
+    component = _active_crossing_component()
+    size = _bbox_size_um(component)
+    if size is None:
+        raise RuntimeError(f"the crossing component {component.name!r} has no usable bounding box")
+    return component, float(size[0]), float(size[1])
+
+
 def crossing_component_bbox_size_um() -> tuple[str, float, float]:
     """Return (name, width, height) of the active PDK's crossing component, sizes in um.
 
     Raises `RuntimeError` when the component cannot be built or has no
     usable bounding box.
     """
-    component = _active_crossing_component()
-    size = _bbox_size_um(component)
-    if size is None:
-        raise RuntimeError(f"the crossing component {component.name!r} has no usable bounding box")
-    return str(component.name), float(size[0]), float(size[1])
+    component, width_um, height_um = _crossing_component_with_size_um()
+    return str(component.name), width_um, height_um
 
 
 def point_um_from_mapping(value: object) -> tuple[float, float] | None:
@@ -376,11 +386,8 @@ def place_realized_crossing_components(
         crossing_plan_info.realized_crossing_component_count = 0
         return []
 
-    component = _active_crossing_component()
-    component_size = _bbox_size_um(component)
-    component_bbox_um = (
-        [float(component_size[0]), float(component_size[1])] if component_size is not None else None
-    )
+    component, width_um, height_um = _crossing_component_with_size_um()
+    component_bbox_um = [width_um, height_um]
     component_name = str(component.name)
     placements: list[dict[str, object]] = []
     raw_crossing_list = _realized_crossing_records(crossing_plan_info)
@@ -424,8 +431,7 @@ def place_realized_crossing_components(
         footprint_polygon = crossing_footprint_polygon_metadata(raw_crossing)
         if footprint_polygon is not None:
             placement["crossing_footprint_polygon_um"] = footprint_polygon
-        if component_bbox_um is not None:
-            placement["component_bbox_um"] = list(component_bbox_um)
+        placement["component_bbox_um"] = list(component_bbox_um)
         placements.append(placement)
 
     crossing_plan_info.realized_crossing_components = placements

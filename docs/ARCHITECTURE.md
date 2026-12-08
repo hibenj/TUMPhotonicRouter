@@ -325,7 +325,9 @@ Realization turns every record into polygons
 (`records/route_rust_realization.py` over the Rust realization in
 `src/geometry_realization.rs`: centerline to one closed waveguide polygon)
 and places a PDK crossing component at every realized crossing
-(`crossings/route_rust_crossing_components.py`).
+(`crossings/route_rust_crossing_components.py`). With crossings enabled
+the component is built whether or not a crossing was realized; a PDK that
+builds none, or one without a bounding box, ends the run (2.17).
 
 Where it runs depends on the caller. The flow always defers it
 (`routing/api.py::route_match_and_realize` sets
