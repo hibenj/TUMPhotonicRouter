@@ -73,8 +73,8 @@ author's machine and on the runner, and the one test is still run where it
 can be.
 
 **The nightly run of the nine paper cells goes**, since every pull request
-runs them; the schedule stays for a weekly run of the same job against the
-newest packages, if choice 4.3 says so.
+runs them. A weekly run against the newest packages is a wish of the list
+of open points and not part of this note.
 
 ## 4. Alternatives considered, and three open choices
 
@@ -118,6 +118,7 @@ behind the marker; the commit says so.
 
 1. The marker and the pin without the marked test.
 2. The job; the nightly run removed.
-3. `docs/DEVELOPER_GUIDE.md` and `CONTRIBUTING.md`: what the job holds
-   and what only the author's full check holds (the private circuits, the
-   test with the outside file).
+3. `docs/DEVELOPER_GUIDE.md`, `CONTRIBUTING.md` and section 4 of
+   `docs/reviews/2026-12-02-open-points.md`: what the job holds and what
+   only the author's full check holds (the private circuits, the test
+   with the outside file).
