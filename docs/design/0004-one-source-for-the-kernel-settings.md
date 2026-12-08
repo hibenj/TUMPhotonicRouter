@@ -4,8 +4,7 @@ Status: **agreed by the repository owner on 2026-12-09**, with the
 decisions written in section 4: the crate `serde`, no environment
 variables, and three classes of settings. Written from
 [issue 48](https://github.com/hibenj/TUMPhotonicRouter/issues/48). Nothing
-of the design is on `main`; slice 1 (the check of the defaults) is
-prepared.
+of the design is on `main`.
 
 ## 1. Context
 
@@ -80,10 +79,10 @@ After that a setting is written in `config.py` (field and default) and in
 overlay of the environment goes (4.2), the default twice in place of three
 times, and the check names a difference.
 
-**The reference in two parts.** `generate_config_reference.py` writes the
-settings that change a result first and the diagnostics (`KernelDiagnostics`,
-`FlowDiagnostics`, the debug options of the flow) in a second part, each
-with a sentence that says which of the two it is.
+**The reference in three parts.** `generate_config_reference.py` writes a
+user's settings first, an expert's settings second and the diagnostics
+(`KernelDiagnostics`, `FlowDiagnostics`, the debug options of the flow)
+third, each with a sentence that says which it is (the classes of 4.3).
 
 ## 4. Alternatives considered, and three choices
 
@@ -107,8 +106,9 @@ with a sentence that says which of the two it is.
   cheapest step, and the first slice of this note in any case.
 
 **4.2 The environment.** Until now every kernel setting and many of the
-package could be set by a variable (`env_overlay.py`). A count of the
-names the package spells: 14 are set by a script or a benchmark of today,
+package could be set by a variable (`env_overlay.py`). Of the names of
+section 1, 51 are written out whole in the package (the others are put
+together from parts and are not in this count); of these 51: 14 are set by a script or a benchmark of today,
 6 by experiments only, 31 by nothing but tests. *Decided on 2026-12-09:
 the variables go.* A setting is set through the configuration in Python
 or on the command line: a setting a user chooses keeps its own flag, and
