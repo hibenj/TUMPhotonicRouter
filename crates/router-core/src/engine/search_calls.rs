@@ -21,16 +21,11 @@ use crate::engine::*;
 #[cfg(test)]
 use crate::static_obstacle_builder::StaticGridSpec;
 
-/// Milestone 2 of
-/// .agent/execplans/2026-08-19-restructure-crossing-partner-discovery.md:
-/// names the one real behavioral difference Milestone 0's divergence audit
-/// found between the then two route-and-commit bodies (native and repair,
-/// since phase 3 slice B of the 2026-10 do-over the `Plain` and `Repair`
-/// kinds of one `SearchCall`) -- both confirmed intentional by the
-/// repository owner and required to stay different, but previously implicit
-/// in each function's own, independently written control flow rather than
-/// named or documented anywhere. See
-/// `Router::upfront_collision_crossing_partner_ids`.
+/// The order in which one route-and-commit call tries the plain search
+/// and the collision-crossing search. This is the one behavioral
+/// difference between the `Plain` and `Repair` kinds of a `SearchCall`.
+/// Both orders are intentional (confirmed by the owner) and must stay
+/// different. See `Router::upfront_collision_crossing_partner_ids`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CollisionCrossingTryOrder {
     /// Try the plain, non-crossing A* attempt first; a discover
@@ -789,9 +784,7 @@ impl Router {
         // baseline for both. The history weight is the call's: 0.0 outside
         // the negotiated loop, which matches `AStarConfig`'s own baseline
         // (this codebase never constructs a router with a nonzero baseline
-        // `history_weight`). See
-        // `.agent/execplans/2026-08-25-negotiated-repair-engine.md`
-        // Milestone 6.
+        // `history_weight`).
         let mut cfg = self.astar_config(
             call.ignore_dynamic,
             (!call.simple_probe).then_some(false),
@@ -1191,8 +1184,7 @@ impl Router {
     }
 
     /// The diagnostic probe's search: static obstacles only, unbounded
-    /// (the probe never runs under a fail-fast budget, see Milestone 5 of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`),
+    /// (the probe never runs under a fail-fast budget),
     /// at the net's own long-straight weight override.
     pub(crate) fn route_single_net_ignore_dynamic_native(
         &self,
@@ -1371,8 +1363,6 @@ mod tests {
     use super::*;
     use crate::engine::test_support::*;
 
-    /// Milestone 5 of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`:
     /// `AStarConfig::total_expansion_budget` must stay `None` on every path
     /// the plain-routing entry points use to build a search config -- only
     /// `route_many_with_negotiated_repair_and_commit` ever passes a budget
@@ -1400,18 +1390,14 @@ mod tests {
         );
     }
 
-    /// 2026-09-15 11:54 trace finding
-    /// (`.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`):
-    /// before this fix, `try_braid_repair`'s two searches (the current
-    /// net's reroute and the partner's reroute, both issued via
+    /// `try_braid_repair`'s two searches (the current net's reroute and
+    /// the partner's reroute, both issued via
     /// `try_ripup_single_victim_and_reroute_with` -> `route_and_commit` ->
-    /// `astar_config`) ran with the router's default config because
-    /// `route_many_with_negotiated_repair_and_commit` never set a budget
-    /// around its `try_braid_repair` calls, so one failing partner reroute
-    /// could run the benchmark's full `max_iterations` (20 M) unbounded --
-    /// ~13 minutes on the 64x64 mesh. The fix gives each braid pass
-    /// `Some(NEGOTIATED_BUDGET_BRAID)` (`run_braid_repair_passes`, carried
-    /// by every `SearchCall` the pass builds); since both of
+    /// `astar_config`) must carry a budget. Without one, a failing partner
+    /// reroute runs the benchmark's full `max_iterations` (20 M) --
+    /// ~13 minutes on the 64x64 mesh (trace of 2026-09-15). Each braid
+    /// pass gets `Some(NEGOTIATED_BUDGET_BRAID)` (`run_braid_repair_passes`,
+    /// carried by every `SearchCall` the pass builds); since both of
     /// `try_braid_repair`'s searches share the exact same `astar_config`
     /// seam as every other native search, exercising that seam directly
     /// with the budget passed is the narrowest correct test -- a full
@@ -1450,8 +1436,7 @@ mod tests {
     /// temporary guidance installed by `with_probe_guided_guidance` must
     /// contain `(1, 2)`, `(4, 5)` and `(4, 6)` -- the union -- and once the
     /// closure returns, `crossing_context` must hold exactly the original
-    /// guidance again (see the 2026-09-15 15:00 Decision Log entry of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`).
+    /// guidance again.
     #[test]
     fn probe_guided_guidance_unions_existing_pairs_and_restores_after() {
         let mut router = small_test_router();

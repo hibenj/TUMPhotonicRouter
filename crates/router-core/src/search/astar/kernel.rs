@@ -352,16 +352,10 @@ impl OpenSet {
     }
 }
 
-// The single A* search kernel for single-net routing, replacing the two
-// independently-implemented kernels this repository used to carry (see
-// `.agent/execplans/2026-08-25-unify-astar-kernel-and-clean-repair-baseline.md`
-// for the full design history and migration record). Wired into every
-// production call site via `crate::search::AStarSearch`'s `NetSearch` impl,
-// plus the crate's own stable `route_single_net_with_config`-family entry
-// points (also above), both of which now delegate to this module's entry
-// points instead of the two old kernel functions -- which no longer exist;
-// the full benchmark ladder validated byte-identical route costs against
-// them before they were deleted.
+// The single A* search kernel for single-net routing. Every production
+// call site reaches it via `crate::search::AStarSearch`'s `NetSearch` impl;
+// the crate's own stable `route_single_net_with_config`-family entry
+// points delegate to it as well.
 //
 // Every step behaves exactly like a plain, crossing-unaware A* search --
 // dense-array `DenseSearchStorage`/`OpenSet` state, no extra bookkeeping --

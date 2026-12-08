@@ -194,14 +194,10 @@ pub(crate) fn crossing_search_fixture() -> (
     )
 }
 
-// The six deleted free functions (the old single-net search trait's
-// free-function twins, see Milestone 3 Slice 1 of
-// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`)
-// had dozens of test call sites below that exercised them by their old
-// signature. Rather than build a `SearchRequest`/`SearchEnvironment` by
-// hand at each one, these test-only helpers build the request once,
-// per shape, and keep the old signature so each call site's own
-// behaviour-under-test stays exactly as it was.
+// Dozens of tests call a single-net search with plain arguments. Rather
+// than build a `SearchRequest`/`SearchEnvironment` by hand at each call
+// site, these test-only helpers build the request once, per shape, and
+// take the arguments directly.
 
 pub(crate) fn test_route_single_net_with_config_reporting_stats(
     obstacle_map: &ObstacleMap,

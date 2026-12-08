@@ -137,16 +137,13 @@ impl Router {
     /// Systematic negotiated-congestion history cost: every successfully
     /// committed route penalizes the cells it used, unconditionally,
     /// matching LiDAR's `registar_net`/`updateHistoryMap`
-    /// (`drgridroute.py:443`/`703`). Replaces the previous mechanism of
-    /// penalizing a losing net's route right before ripping it up (3 narrow
-    /// call sites, only reachable mid-repair) -- that penalized *losers*,
-    /// discouraging an immediate identical retry; this penalizes *every*
-    /// user of a cell, discouraging future congestion on an already-popular
-    /// corridor regardless of who used it, which is the actual PathFinder-
-    /// family negotiated-congestion signal. `commit_history_increment` is 0
-    /// (a no-op) outside the negotiated repair loop, so a single-net
-    /// diagnostic commit never accumulates history. See
-    /// `.agent/execplans/2026-08-25-negotiated-repair-engine.md` Milestone 4.
+    /// (`drgridroute.py:443`/`703`). The penalty falls on *every* user of a
+    /// cell, not only on a net that loses a conflict. This discourages
+    /// future congestion on an already-popular corridor regardless of who
+    /// used it, which is the PathFinder-family negotiated-congestion
+    /// signal. `commit_history_increment` is 0 (a no-op) outside the
+    /// negotiated repair loop, so a single-net diagnostic commit never
+    /// accumulates history.
     pub(crate) fn add_repair_history_for_route(&mut self, route: &RouteResult) {
         if self.commit_history_increment == 0 {
             return;

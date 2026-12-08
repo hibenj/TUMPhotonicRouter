@@ -64,9 +64,7 @@ pub(crate) fn budget_exhausted(budget: Option<u64>, stats: &RouteSearchStats) ->
 /// cap. `budget_exhausted` already keeps an attempt from launching at all
 /// once no budget remains, so `remaining` here is always >= 1 in practice;
 /// `.max(1)` only guards against a caller skipping that check. `None`
-/// (no budget) leaves `config.max_iterations` unchanged. See
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-/// Milestone 5.
+/// (no budget) leaves `config.max_iterations` unchanged.
 pub(crate) fn effective_max_iterations(config: &AStarConfig, stats: &RouteSearchStats) -> usize {
     match config.total_expansion_budget {
         Some(budget) => {
@@ -401,8 +399,7 @@ mod tests {
     /// the same bounds twice (so the windowed loop's last-bounds dedup never
     /// skips an attempt) -- used by the `total_expansion_budget` tests below
     /// to exercise several real window attempts before the budget can stop
-    /// the loop between them. See Milestone 5 of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`.
+    /// the loop between them.
     fn wide_growth_window_config() -> (ObstacleMap, State, State, AStarConfig) {
         let map = ObstacleMap::new(1000, 20);
         let source = State::new(10, 10, 0);

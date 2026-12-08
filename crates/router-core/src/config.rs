@@ -1,12 +1,10 @@
-//! Typed configuration for the router, replacing `PHOTONIC_ROUTER_*`
-//! environment variables read directly inside the algorithms.
+//! Typed configuration for the router. The algorithms read these structs
+//! and never read a `PHOTONIC_ROUTER_*` environment variable themselves.
 //!
-//! Milestone 1 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`:
-//! every environment variable read in `src/astar.rs` and `src/py_router.rs`
-//! becomes a typed field here. Parsing of the `PHOTONIC_ROUTER_*` strings
-//! moves to Python (`photonic_router/env_overlay.py`); these structs are
-//! plain data with exactly today's defaults, one field per variable, no
-//! merging and no default changes.
+//! Python parses the `PHOTONIC_ROUTER_*` strings
+//! (`python/photonic_router/env_overlay.py`) and passes the values in.
+//! These structs are plain data: one field per variable, each with its
+//! default, and no merging.
 
 use crate::error::RouterError;
 

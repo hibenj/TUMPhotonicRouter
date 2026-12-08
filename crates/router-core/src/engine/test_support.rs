@@ -119,8 +119,7 @@ pub(crate) fn empty_test_route() -> RouteResult {
     }
 }
 
-/// Milestone 1 kernel fixture of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`:
+/// Fixture for the tests of the negotiated loop's rip-up rules:
 /// a small router, discover crossing mode enabled, with two
 /// horizontal nets and one diagonal net committed through the middle
 /// of a 60x60 grid, plus a fourth (not yet routed) vertical job whose
@@ -440,13 +439,11 @@ pub(crate) fn single_horizontal_crossing_fixture() -> (Router, RepairBatchState,
     (router, batch, vertical)
 }
 
-/// Milestone 3's own extension of `crossing_conflict_fixture`: a second
+/// An extension of `crossing_conflict_fixture`: a second
 /// vertical job (net 5) at a different x column, still within the
 /// diagonal net 3's span (x in [5, 54]), so it is blocked by net 3 in
 /// exactly the same non-perpendicular way as the first vertical job
-/// (net 4) -- see
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-/// Milestone 3. In the full negotiated loop this is the net that shows
+/// (net 4). In the full negotiated loop this is the net that shows
 /// why `global_ripup_round` is needed: once net 3 has already been
 /// ripped up once this epoch by net 4's local rip-up
 /// (`ripup_illegal_crossing_partners`'s once-per-epoch rule,

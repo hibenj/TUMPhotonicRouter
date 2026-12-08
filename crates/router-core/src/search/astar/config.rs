@@ -112,13 +112,10 @@ pub struct AStarConfig {
     // any single attempt's own `max_iterations` -- so a search that cannot
     // find a route stops well short of retrying every window at the full
     // per-window cap. `None` (the default) leaves every window/fallback
-    // attempt bounded only by `max_iterations`, as before this field
-    // existed. Only `route_many_with_negotiated_repair_and_commit` ever
-    // sets this (per search, via `SearchCall::budget`, applied by
-    // `Router::astar_config`); every other caller leaves it
-    // `None`. See
-    // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-    // Milestone 5.
+    // attempt bounded only by `max_iterations`. Only
+    // `route_many_with_negotiated_repair_and_commit` ever sets this (per
+    // search, via `SearchCall::budget`, applied by `Router::astar_config`);
+    // every other caller leaves it `None`.
     /// Cap on the expanded states of one search call, summed over all
     /// window attempts and the full-grid fallback. `None` means no such
     /// cap.
@@ -438,8 +435,6 @@ impl AStarConfig {
             // `route_many_with_negotiated_repair_and_commit` ever wants a
             // fail-fast budget, and it applies one per call via
             // `SearchCall::budget`/`astar_config`, not through this conversion.
-            // See Milestone 5 of
-            // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`.
             total_expansion_budget: None,
         })
     }

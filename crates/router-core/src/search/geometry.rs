@@ -236,9 +236,7 @@ mod tests {
         // verbatim via a temporary diagnostic print of `route_obj.cells`
         // for this exact net during a real reproduction run, not a
         // synthetic case -- and independently confirmed self-intersecting
-        // via `shapely.LineString(cells).is_simple` on this same list
-        // before this check existed. See
-        // `.agent/execplans/2026-08-25-negotiated-repair-engine.md`.
+        // via `shapely.LineString(cells).is_simple` on this same list.
         #[rustfmt::skip]
         let cells: Vec<(i32, i32)> = vec![
             (714, 149), (715, 149), (716, 149), (717, 149), (718, 148), (719, 147),

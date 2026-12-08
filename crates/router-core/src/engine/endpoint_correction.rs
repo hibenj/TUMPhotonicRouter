@@ -273,13 +273,10 @@ impl Router {
         // another net's already-committed geometry and try its next
         // candidate instead, rather than only being caught by this
         // function's own post-construction check below (which can only
-        // reject, not retry) -- confirmed via direct tracing
-        // (multiportmmi_16x16's n_196/n_203) that this exact strategy is
-        // what previously produced a colliding candidate with no
-        // alternative to fall back to. See
-        // .agent/execplans/2026-08-19-collision-avoiding-endpoint-correction.md.
-        // The post-construction check below is left unchanged and still
-        // runs as a defense-in-depth backstop.
+        // reject, not retry). Without this, that strategy can produce a
+        // colliding candidate with no alternative to fall back to (traced
+        // on multiportmmi_16x16's n_196/n_203). The post-construction
+        // check below still runs as a defense-in-depth backstop.
         let trace_net =
             self.router_config.diagnostics.trace_endpoint_correction_net == Some(net_id);
         let candidate_collision_check = |candidate: &[(f64, f64)]| -> bool {
@@ -402,14 +399,13 @@ impl Router {
         // cells is a genuine, un-anticipated collision, not a legitimate
         // crossing partner. `commit_route_with_clearance_and_allowed_core_overlap_cells`
         // exists precisely to allow overlap with an independently-known
-        // partner set (see its own doc comment); previously this call
-        // site built that allow-list by scanning the candidate's own
-        // cells for whoever already occupied them, which self-authorizes
-        // exactly the collision the check exists to catch (found via
-        // multiportmmi_16x16's n_196/n_197 cross_net_waveguide_overlap,
-        // .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md
-        // Milestone 0.5). Use the strict variant instead, matching the
-        // case-4 bump candidate loop below, which never allows overlap.
+        // partner set (see its own doc comment). An allow-list built by
+        // scanning the candidate's own cells for whoever already occupies
+        // them would self-authorize exactly the collision the check
+        // exists to catch (seen as multiportmmi_16x16's n_196/n_197
+        // cross_net_waveguide_overlap). Use the strict variant instead,
+        // matching the case-4 bump candidate loop below, which never
+        // allows overlap.
         let corrected_blocked_cells = inflate_route_cells(
             corrected_core_cells,
             correction.core_radius_cells,

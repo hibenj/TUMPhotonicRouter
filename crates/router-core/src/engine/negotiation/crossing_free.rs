@@ -1,8 +1,4 @@
 //! Which nets the negotiated loop searches crossing-free (the guided router).
-//!
-//! Extracted from `loop_.rs` unchanged (Milestone 4 Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! 2026-09-23).
 
 use rustc_hash::FxHashSet;
 
@@ -14,8 +10,7 @@ pub(crate) trait CrossingFreePolicy {
 }
 
 /// The guided router's crossing-free search for unplanned nets (owner decision
-/// 2026-09-16 00:10, Milestone 7 of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`):
+/// of 2026-09-16):
 /// under `guided`, a net that has no crossing at all in the topology
 /// plan (no planned pair of the crossing guidance names it) is searched
 /// crossing-free, and when that fails, every net the probe's free path

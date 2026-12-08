@@ -2604,8 +2604,8 @@ mod tests {
         assert_eq!(insufficient_margin[0].reason, "margin_short_route_before");
     }
 
-    /// Owner-requested check (2026-09-03, .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md):
-    /// after a crossing the search now inserts exactly `crossing_half_size_cells`
+    /// Owner-requested check (2026-09-03):
+    /// after a crossing the search inserts exactly `crossing_half_size_cells`
     /// of pure straight (the crossing element's own extent) and then lets a
     /// bend follow. This pins, at the realized level, that a 90-degree arc
     /// starting two cells after the crossing point yields a valid crossing
@@ -2658,9 +2658,8 @@ mod tests {
 
         // Pre-commit-style call (`require_registered_events = false`): this
         // test exercises bend/margin legality only, not the post-commit
-        // missing-crossing-event check (B1 of
-        // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`),
-        // so no crossing event is registered here.
+        // missing-crossing-event check, so no crossing event is registered
+        // here.
         let valid = violations_for_centerline(&router, 2, &route_with_bend_after(2), false);
         assert!(
             valid.is_empty(),

@@ -29,9 +29,6 @@
 //! Dynamic expansion *is* supported: its radius and clearance-exempt cells
 //! are arguments of the shared `build_search_grid`, so they cost nothing
 //! extra here.
-//!
-//! Milestone 3, Slice 4 (Decision Log D5) of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
 
 use crate::obstacle_map::ObstacleMap;
 use crate::primitives::PrimitiveLibrary;

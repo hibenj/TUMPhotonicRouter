@@ -74,13 +74,9 @@ pub(crate) fn push_native_repair_trace(
 /// Formats the `t=<seconds since batch start, one decimal> ` field led by
 /// every `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` trace line emitted by
 /// `route_many_with_negotiated_repair_and_commit` and its helpers --
-/// `""` when `start` is `None` (outside that loop, as it was for a trace
-/// line shared with the older repair chain, deleted in Milestone 8 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`), so
-/// a caller can always write `eprintln!("{}native_repair_...", trace_t(start))`
-/// without a branch. See
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-/// Milestone 5.
+/// `""` when `start` is `None` (outside that loop), so a caller can always
+/// write `eprintln!("{}native_repair_...", trace_t(start))` without a
+/// branch.
 pub(crate) fn trace_t(start: Option<Instant>) -> String {
     match start {
         Some(start) => format!("t={:.1} ", start.elapsed().as_secs_f64()),
@@ -90,9 +86,7 @@ pub(crate) fn trace_t(start: Option<Instant>) -> String {
 
 /// Formats a `native_negotiated_search` trace line's `budget=` field:
 /// the expansion cap as a plain integer, or `full` for `None` (the
-/// benchmark's own `max_iterations`, unbounded by this milestone's fail-fast
-/// budget). See Milestone 5 of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`.
+/// benchmark's own `max_iterations`, with no fail-fast budget below it).
 pub(crate) fn trace_budget_str(budget: Option<u64>) -> String {
     match budget {
         Some(budget) => budget.to_string(),

@@ -194,10 +194,9 @@ impl MeanderTurnModel {
     /// where `q` is the quarter-arc length *as realized* (a polyline of
     /// chords, `sampled_quarter_arc_length_um`; `pi * r / 2` minus ~1 nm at
     /// r = 10 um), so the booked length is the one the GDS will measure.
-    /// (Until 2026-08-28 this booked `u_turns * A + ...`, one amplitude short:
-    /// every planned meander was physically `A - r` longer than the group
-    /// needed -- see
-    /// `.agent/execplans/2026-08-28-plm-geometry-arc-sampling-and-meander-length-model.md`.)
+    /// The amplitude counts once per leg, not once per U-turn: with
+    /// `u_turns * A` every planned meander would be physically longer than
+    /// the group needs.
     pub fn fixed_extra_length_term_um(self, bend_radius_um: f64) -> f64 {
         let quarter_arc_um =
             crate::geometry_realization::sampled_quarter_arc_length_um(bend_radius_um);

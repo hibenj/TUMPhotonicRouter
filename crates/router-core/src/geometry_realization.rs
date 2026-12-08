@@ -723,13 +723,11 @@ pub fn route_to_port_corrected_centerline_with_options(
 /// additional, optional collision check consulted by any strategy in this
 /// chain that already tries multiple candidates before picking one
 /// (currently just `try_apply_45_degree_endpoint_delta_correction`). See
-/// that function's own doc comment for what the check must do and why it
-/// exists (2026-08-19,
-/// .agent/execplans/2026-08-19-collision-avoiding-endpoint-correction.md).
-/// `None` reproduces `route_to_port_corrected_centerline_with_options`'s
-/// exact prior behavior; every caller except
-/// `route_port_corrected_centerline_checked_and_commit_native`
-/// (`src/py_router.rs`) passes `None`.
+/// that function's own comment for what the check must do and why it
+/// exists.
+/// `None` gives exactly `route_to_port_corrected_centerline_with_options`;
+/// every caller except the engine's checked endpoint correction
+/// (`engine/endpoint_correction.rs`) passes `None`.
 pub fn route_to_port_corrected_centerline_with_options_and_collision_check(
     route: &RouteResult,
     primitives: &PrimitiveLibrary,
@@ -1987,21 +1985,17 @@ fn try_apply_45_degree_endpoint_delta_correction(
     // with another net's already-committed geometry) and false when the
     // candidate should be rejected so this function's existing "try the
     // next candidate" loop moves on, exactly the same way a failed
-    // `validate_corrected_endpoint_candidate` already does. This function
-    // was identified (2026-08-19,
-    // .agent/execplans/2026-08-19-collision-avoiding-endpoint-correction.md,
-    // Milestone 1) as the actual strategy that produced
-    // `multiportmmi_16x16`'s n_196/n_203 collisions: it already tries
-    // multiple candidates (the axis-only absorption, then every
-    // (source_adjustment, target_adjustment) pair below) and accepts the
-    // first one that is internally consistent, but had no way to know one
-    // of those candidates physically overlapped a different net until the
-    // caller checked the final, already-chosen answer after the fact, too
-    // late to try another candidate. Only the caller
-    // (`route_port_corrected_centerline_checked_and_commit_native`,
-    // `src/py_router.rs`) has the obstacle-map access needed to build a
-    // real check; every other caller of this function passes `None`,
-    // preserving today's behavior exactly.
+    // `validate_corrected_endpoint_candidate` already does. The check
+    // exists because this function tries multiple candidates (the
+    // axis-only absorption, then every (source_adjustment,
+    // target_adjustment) pair below) and accepts the first one that is
+    // internally consistent. On its own it cannot know that a candidate
+    // physically overlaps a different net; a caller that checks only the
+    // final answer is too late to try another candidate (this produced
+    // `multiportmmi_16x16`'s n_196/n_203 collisions). Only the engine's
+    // checked endpoint correction (`engine/endpoint_correction.rs`) has
+    // the obstacle-map access needed to build a real check; every other
+    // caller of this function passes `None`.
     if !directional_runs.iter().any(|run| run.angle % 2 == 1) {
         return Ok(false);
     }
@@ -4414,8 +4408,8 @@ mod tests {
 
     #[test]
     fn port_corrected_45_degree_delta_correction_retries_a_rejected_candidate() {
-        // Regression test for the collision-avoidance fix in
-        // .agent/execplans/2026-08-19-collision-avoiding-endpoint-correction.md:
+        // Regression test for collision avoidance in the endpoint
+        // correction:
         // try_apply_45_degree_endpoint_delta_correction (via this fixture's
         // (0.25, 0.55) delta, the same fixture and delta the sibling test
         // above uses) has more than one internal way to reach a valid
@@ -4423,13 +4417,13 @@ mod tests {
         // pairs, each with its own residual-absorption attempt). This test
         // rejects whichever candidate it picks by default via a
         // caller-supplied collision_check and asserts a *different*, still
-        // fully valid centerline comes back, proving the new collision_check
+        // fully valid centerline comes back, proving the collision_check
         // parameter makes this function retry rather than being limited to
         // "accept the first internally-consistent candidate or fail
-        // outright" -- the limitation that previously let the caller-side
-        // check in route_port_corrected_centerline_checked_and_commit_native
-        // (src/py_router.rs) only ever reject a collision, never route
-        // around it.
+        // outright". Without the retry, the caller-side check in
+        // route_port_corrected_centerline_checked_and_commit_native
+        // (engine/endpoint_correction.rs) can only reject a collision,
+        // never route around it.
         let lib = test_lib();
         let straight_ne = primitive_id_for(&lib, 1, |p| {
             p.start_angle == 1 && p.end_angle == 1 && p.dx == 4 && p.dy == 4

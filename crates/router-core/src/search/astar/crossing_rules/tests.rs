@@ -517,8 +517,7 @@ fn crossing_move_detects_offset_diagonal_halo_contact() {
 /// partner's centerline crosses the route half a cell PAST this move's
 /// end, so no in-move intersection exists, but the diagonal halo
 /// (`compact_diagonal_halo_cells`: end+(dx,0) and end+(0,dy)) already
-/// touches the partner. Owner decision 2026-09-03 (see
-/// .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md): this
+/// touches the partner. Owner decision of 2026-09-03: this
 /// approach move is REJECTED as contact without a crossing -- no defer, no
 /// eager extension -- and the move that contains the X (one cell later,
 /// same fixture) records the crossing. The search reaches the X through
@@ -1759,11 +1758,11 @@ fn crossing_move_rejects_bend_arm_non_perpendicular_intersection() {
     assert_eq!(stats.crossing_reject_non_straight, 1);
 }
 
-/// Re-pinned 2026-09-03 (owner decision, .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md):
+/// Owner decision of 2026-09-03:
 /// the straight-after debt is the crossing element's own straight and is
 /// paid by pure straights only. A bend's first arm equals the bend radius
 /// and is ARC when realized (`make_turn`), so it never pays -- even when
-/// the arm is as long as the remaining debt (the old rule accepted that).
+/// the arm is as long as the remaining debt.
 /// Once the debt is zero the same bend is accepted.
 #[test]
 fn crossing_pending_rejects_bend_while_debt_open() {
@@ -2006,12 +2005,12 @@ fn crossing_move_rejects_internal_bend_kink_before_after_margin() {
     assert_eq!(stats.crossing_reject_non_straight, 1);
 }
 
-/// Re-pinned 2026-09-03 (owner decision, .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md):
+/// Owner decision of 2026-09-03:
 /// a bend never pays the straight-after debt, whatever its arm length --
-/// the arm is arc when realized. Previously a three-cell diagonal arm was
-/// allowed to satisfy a three-cell pending margin; now both the
-/// too-short (4 pending) and the exactly-matching (3 pending) cases are
-/// rejected, and only a zero debt lets the bend move.
+/// the arm is arc when realized. A three-cell diagonal arm does not
+/// satisfy a three-cell pending margin: both the too-short (4 pending)
+/// and the exactly-matching (3 pending) cases are rejected, and only a
+/// zero debt lets the bend move.
 #[test]
 fn crossing_pending_rejects_bend_regardless_of_diagonal_arm_length() {
     let map = ObstacleMap::new(16, 16);
