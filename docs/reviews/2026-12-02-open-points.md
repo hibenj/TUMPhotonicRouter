@@ -79,8 +79,11 @@ stage works gets a design note first
       the one cited decision that was not theirs.
       [Record 0008](../adr/0008-the-meander-fallback-nothing-took.md)
       holds the removal of the meander fallback that nothing took.
-- [ ] The weights of the cost function: value, unit and what is known, in
+- [x] The weights of the cost function: value, unit and what is known, in
       one place (`B3-03`, `B3-01`).
+      [`../COST_WEIGHTS.md`](../COST_WEIGHTS.md) (2026-12-08). For most
+      values the answer is "no derivation recorded"; an experiment per
+      weight is a decision of its own.
 - [ ] Why the electrical router is a router of its own (`B3-04`).
 
 **Code that does nothing** (summary point 4)
