@@ -411,6 +411,11 @@ impl Router {
     /// Validate a route of the collision-crossing search at both levels:
     /// its events against the partner constraints and the grid, its
     /// realized centerline against the crossing rule.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct and the tuple type is not yet named"
+    )]
     fn validate_collision_crossing_route(
         &self,
         net_id: u64,
@@ -564,6 +569,10 @@ impl Router {
     /// verdict with its parts, then the sub-conditions of
     /// `crossing_events_satisfy_partner_constraints`, so a post-search
     /// reject names its rule (harness step 5).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     fn trace_collision_crossing_validation(
         &self,
         net_id: u64,
@@ -842,6 +851,10 @@ impl Router {
     }
 
     /// The cells a route commits and its core cells, at the call's radii.
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     fn commit_cells_of(
         &self,
         setup: &SearchSetup<'_>,

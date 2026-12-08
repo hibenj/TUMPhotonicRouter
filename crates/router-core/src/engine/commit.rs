@@ -172,6 +172,10 @@ impl Router {
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
     )]
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     pub(crate) fn route_commit_and_core_cells(
         &self,
         route: &RouteResult,

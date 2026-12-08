@@ -1214,6 +1214,10 @@ fn expand_state<H: CrossingLegalityHook>(
 /// A move the legality hook accepted: complete its post-crossing corridor
 /// when it leaves a straight run owed, then key the state it leads to and
 /// push it on the Tier-2 heap. `None` abandons the search.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn push_tier2_move<H: CrossingLegalityHook>(
     env: &ExpansionEnv<'_, H>,
     frontier: &mut Frontier,
@@ -1306,6 +1310,10 @@ struct DiagSwitches {
 /// Key the end of a completed post-crossing corridor and push it on the
 /// Tier-2 heap, unless its state is closed or booked at a cost no higher.
 /// `None` is the generation overflow, which abandons the search.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn push_completed_corridor<H: CrossingLegalityHook>(
     env: &ExpansionEnv<'_, H>,
     frontier: &mut Frontier,
@@ -1452,6 +1460,10 @@ pub(crate) fn route_result_from_step_chain(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub(crate) fn reconstruct_route_unified(
     source_idx: usize,
     reached: UnifiedOpenRef,

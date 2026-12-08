@@ -246,9 +246,11 @@ like the violation counts: a commit that adds one says why in its message.
 
 1. `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings`.
    *Tool, in force.*
-2. The two workspace-level allows (`too_many_arguments`, `type_complexity`)
-   are debt, not policy: new code does not rely on them. *Review, in force;
-   removing the allows is proposed.*
+2. A function takes at most seven arguments and spells out no tuple type
+   clippy calls complex (`too_many_arguments`, `type_complexity`). Until
+   2026-12-08 the workspace allowed both for all code; since then each
+   place that needs the exception carries it (section 2), so new code
+   cannot rely on it. *Tool, in force.*
 3. Library code in `router-core` does not call `unwrap()`. An invariant is
    stated with `expect("why this cannot fail")`; a failure the caller can
    act on is a `Result`. *Tool (`clippy::unwrap_used` in the workspace
@@ -355,6 +357,13 @@ denies `clippy::allow_attributes` and
 `clippy::allow_attributes_without_reason`, so an `#[allow]` or an exception
 without a reason does not compile under `scripts/lint.sh`. The 34 disappear
 when the functions are reworked.
+
+On 2026-12-08 the two workspace-level allows of rule 5.2 were removed. The
+36 places they had covered without a mark (24 functions with more than
+seven arguments, 12 with a complex tuple type; 26 of them in `router-core`)
+carry an `#[expect]` with a reason, so `rust_workspace_debt_allows` fell
+from 2 to 0 and `rust_exceptions` rose from 31 to 57. The debt is the same;
+it is counted where it is.
 
 **Ratchet.** Until a proposed Tool rule holds everywhere, its count is
 pinned and may only fall. `scripts/quality_ratchet.py` (run by

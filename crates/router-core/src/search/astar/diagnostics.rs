@@ -398,6 +398,10 @@ pub(crate) fn current_search_seq() -> u64 {
     CURRENT_SEARCH_SEQ.with(|c| c.get())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub(crate) fn trace_crossing_level1_intersection(
     crossing: &CrossingSearchConfig,
     partner_net_id: u64,

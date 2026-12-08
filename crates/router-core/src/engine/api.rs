@@ -114,6 +114,10 @@ impl Router {
     /// cells where other nets' clearance halos are ignored for that net: a
     /// box of `commit_radius_cells` around each endpoint and a run-in
     /// corridor of at least `min_run_in_length_cells` along the port axis.
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     pub fn build_dynamic_clearance_exempt_cells_for_routes(
         &self,
         jobs: Vec<(u64, State, State, Vec<(i32, i32)>)>,

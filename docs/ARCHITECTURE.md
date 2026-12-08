@@ -816,9 +816,8 @@ checked-in file differs from a fresh generation.
 
 The root `Cargo.toml` is the workspace: members `crates/router-core` and
 `crates/router-py`, shared package fields and dependency versions
-(`pyo3 0.22` with `abi3-py38`, `rustc-hash 2`), and two workspace-wide clippy
-allows (`too_many_arguments`, `type_complexity`) that name the debt they
-stand for. `rust-toolchain.toml` selects `stable`.
+(`pyo3 0.22` with `abi3-py38`, `rustc-hash 2`), and the clippy lints of the
+workspace. `rust-toolchain.toml` selects `stable`.
 
 ### 7.2 `crates/router-core` (about 50,000 lines, tests included)
 

@@ -250,6 +250,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(jobs,commit_radius_cells,min_run_in_length_cells))]
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     pub(crate) fn build_dynamic_clearance_exempt_cells_for_routes(
         &self,
         jobs: Vec<(u64, PyState, PyState, Vec<(i32, i32)>)>,
@@ -319,6 +323,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(net_id,source,target,block_radius_cells=0,opened_cells=None,commit_radius_cells=None,clearance_exempt_cells=None,core_radius_cells=None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn route_single_net_and_commit(
         &mut self,
         py: Python<'_>,
@@ -522,6 +530,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(net_id,route,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn route_port_corrected_centerline_checked_and_commit(
         &mut self,
         py: Python<'_>,
@@ -561,6 +573,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(net_id,route,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn route_port_corrected_centerline_checked(
         &mut self,
         py: Python<'_>,
@@ -600,6 +616,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(jobs,width_um,core_radius_cells,allow_unchecked_fallback=true))]
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     pub(crate) fn apply_checked_endpoint_corrections_and_commit(
         &mut self,
         py: Python<'_>,
@@ -668,6 +688,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(jobs,width_um,core_radius_cells,allow_unchecked_fallback=true))]
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     pub(crate) fn apply_checked_endpoint_corrections(
         &mut self,
         py: Python<'_>,
@@ -793,6 +817,10 @@ impl PyPhotonicRouter {
     }
 
     #[pyo3(signature=(net_id,source,target,width_um,requested_extra_length_um,min_bend_radius_um=None,min_straight_um=0.0,max_bumps=8,max_meander_height_um=20.0,box_depth_um=20.0,min_segment_length_um=10.0,route_block_radius_cells=0,meander_clearance_radius_cells=0,side_policy="both",opened_cells=None,planning_mode="fill_box_multi_bump"))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn route_single_net_with_auto_meander_and_commit(
         &mut self,
         py: Python<'_>,
@@ -1008,6 +1036,10 @@ impl PyPhotonicRouter {
         Ok(d.into())
     }
     #[pyo3(signature=(net_id,centerline,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn centerline_port_corrected_checked(
         &mut self,
         py: Python<'_>,
