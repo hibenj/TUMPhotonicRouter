@@ -63,12 +63,15 @@ stage works gets a design note first
       the reasons the code cites, the fingerprint check (`B3-02`, `E2-01`,
       `E2-02`, `E1-01`).
       Done of `B3-02` (2026-12-08, pull requests 83 to 85 and 87 to 89):
-      no comment of the code, the tests, the scripts or the benchmark
-      files cites a file under `.agent/` or speaks in the words of a plan
-      ("Milestone 3", "Slice 2"); each gives its reason in its own words.
-      Where a comment only pointed to a plan, the reason was taken from
-      it. Open: the reasons that were in no comment, and the fingerprint
-      check (`E2-01`).
+      under `crates/`, `python/`, `tests/`, `scripts/` and `benchmarks/`
+      no comment cites a file under `.agent/`, and the comments that
+      spoke in the words of a plan ("Milestone 3", "Slice 2") give their
+      reason in their own words. Where a comment only pointed to a plan,
+      the reason was taken from it. Open: the comments of `Cargo.toml`,
+      `rustfmt.toml` and `pyproject.toml`, which still cite plans; the
+      folder `experiments/`, whose patches are kept as they were made;
+      plan words in strings the program prints; the reasons that were in
+      no comment; and the fingerprint check (`E2-01`).
 - [ ] The decisions in force as records (`E5-01`).
       A list of the earlier decisions the code cites, with their state,
       is [`../adr/EARLIER.md`](../adr/EARLIER.md) (2026-12-07). Open: the list is not a set of
