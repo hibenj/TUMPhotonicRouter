@@ -28,8 +28,9 @@ stage works gets a design note first
       `B6-16`).
 - [ ] The clauses of the output contract without a check: a check each, or
       the clause marked as held by construction (`B1-01`).
-- [ ] Say in `PURPOSE.md` what the verifier measures and what it takes
-      from the router (`B1-02`, `B5-04`, `D2-01`).
+- [x] Say in `PURPOSE.md` what the verifier measures and what it takes
+      from the router (`B1-02`, `B5-04`, `D2-01`): section 2. The check
+      that reads the written GDS is issue 55.
 
 **Checks that can pass when they should not** (summary point 2)
 
