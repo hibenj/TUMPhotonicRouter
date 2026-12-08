@@ -1147,7 +1147,10 @@ def _meander_search_config(
     """The search policy (straights, box depths, endpoint insets) as Rust defines it."""
     backend = rust_backend if rust_backend is not None else load_rust_backend()
     if backend is None:
-        raise RuntimeError("Rust router backend unavailable for meander analysis.")
+        raise RuntimeError(
+            "Rust router backend unavailable for meander analysis. Build it with "
+            "`maturin develop --release` so photonic_router._rust can be imported."
+        )
     raw_config = backend.auto_meander_search_config_rs(
         float(bend_radius_um),
         min_candidate_straight_length_um=float(
@@ -1858,7 +1861,10 @@ def analyze_meander_insertion_for_requirements(
     """
     rust_backend = load_rust_backend()
     if rust_backend is None:
-        raise RuntimeError("Rust router backend unavailable for meander analysis.")
+        raise RuntimeError(
+            "Rust router backend unavailable for meander analysis. Build it with "
+            "`maturin develop --release` so photonic_router._rust can be imported."
+        )
     rust_backend = cast(MeanderRustBackendLike, rust_backend)
     context = _build_planner_context(
         rust_backend=rust_backend,

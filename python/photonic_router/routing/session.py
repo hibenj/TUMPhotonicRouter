@@ -69,8 +69,8 @@ class RouteNetsRustSession:
         rust_backend = load_rust_backend()
         if rust_backend is None:
             raise RuntimeError(
-                "Rust router backend is not available. Build it with `cargo build` "
-                "or `maturin develop` so photonic_router._rust can be imported."
+                "Rust router backend is not available. Build it with "
+                "`maturin develop --release` so photonic_router._rust can be imported."
             )
 
         self._rust_backend = rust_backend
