@@ -79,10 +79,7 @@ class CrossingPlanInfo:
 
     # ---- optional, `build_crossing_plan_info` (phase 4) ------------------
     reason: str | None = None
-    """Why no plan was built (discover mode, or the demand could not be built). w:4"""
-
-    error: str | None = None
-    """The topology error message when the plan could not be built. w:4"""
+    """Why no plan was built (discover mode). w:4"""
 
     stage_count: int | None = None
     """Stages in the topology plan. w:4"""

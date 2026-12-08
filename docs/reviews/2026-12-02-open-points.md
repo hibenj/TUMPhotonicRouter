@@ -112,6 +112,8 @@ stage works gets a design note first
       Done too: `B4-05` (the lateral windows of dense ports and their
       margin of 0 are removed; the owner groups decide alone, as they did
       in every run).
+      Of `B5-02`: the field `error` of the plan record, which lost its
+      writer with `B6-04`, is removed.
 
 **Second ways** (summary point 5)
 
