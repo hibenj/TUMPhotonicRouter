@@ -22,7 +22,7 @@ pub(crate) struct NetQueue {
 
 impl NetQueue {
     /// The batch's nets in the caller's order (`_topological_net_route_order`
-    /// of the package), nothing failed yet.
+    /// of the package's `routing/handoff.py`), nothing failed yet.
     pub(crate) fn new(net_ids: impl IntoIterator<Item = u64>) -> Self {
         NetQueue {
             order: net_ids.into_iter().collect(),

@@ -19,9 +19,9 @@ use crate::engine::*;
 use super::budget::{first_attempt_runs_at_retry_budget, retry_after_failed_first};
 
 /// The batch's jobs plus the three lookup tables the loop's steps read:
-/// the caller's net order (`_topological_net_route_order` of the package),
-/// the jobs by id, and the job indices by source column (the source-column
-/// widening of the post-rip-up guidance).
+/// the caller's net order (`_topological_net_route_order` of the package's
+/// `routing/handoff.py`), the jobs by id, and the job indices by source
+/// column (the source-column widening of the post-rip-up guidance).
 struct NetTables {
     jobs: Vec<NativeRouteJob>,
     order_by_id: FxHashMap<u64, usize>,
