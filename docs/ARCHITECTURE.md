@@ -931,7 +931,7 @@ PYO3_PYTHON="$PWD/.venv/bin/python" cargo test --release -p router-py
 .venv/bin/python -m pytest -q -m "not e2e" tests
 .venv/bin/python -m pytest -q tests             # with the end-to-end runs
 scripts/test_baseline.sh                        # both suites against tests/baselines/test_baseline.txt
-scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy
+scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy, cargo doc
 scripts/check.sh --full                         # all of the above, the two gates and the electrical suite, in one command
 ```
 

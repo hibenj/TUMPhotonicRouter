@@ -180,7 +180,7 @@ today:
 
 - Python: `ruff format` and the `ruff check` rules in `pyproject.toml`. A new
   ignore carries a comment with its reason.
-- Rust: `cargo fmt`, `cargo clippy -D warnings`. A crate- or workspace-level
+- Rust: `cargo fmt`, `cargo clippy -D warnings`, `cargo doc` without warnings. A crate- or workspace-level
   `allow` names the debt it stands for.
 - Comments explain why, not what. Parameters that travel together become a
   dataclass or struct. One implementation per concern: before adding a
