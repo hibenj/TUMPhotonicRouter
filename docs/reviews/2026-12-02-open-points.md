@@ -192,8 +192,9 @@ stage works gets a design note first
       Corrected in pull requests 23, 27, 30 and 38: all but `B2-10`
       and `B2-14` (a move of code, not a correction of the text). Of
       `B2-10` the two sections are corrected (the one window, the merged
-      first attempt, the price of a crossing); its four comments in the
-      kernel that cite what does not exist stay for issue 52.
+      first attempt, the price of a crossing), and its comments in the
+      kernel no longer cite a function or a check that does not exist
+      (2026-12-08). Open: `B2-14`.
 
 ## 2. After the code: the documentation
 

@@ -46,8 +46,6 @@ impl SearchRadii {
 ///   baseline config with simple routes off (baseline history weight);
 /// - a failed ordinary search reports the bare `"No route found"` and does
 ///   not record `last_search_expanded_states`;
-/// - no `"fallback route contains unreserved crossings"` check after an
-///   upfront collision-crossing attempt;
 /// - no retry with the rejected commit's keepout (the retry *is* a repair
 ///   call, see [`SearchCall::as_repair_retry`]);
 /// - no `trace_plain_route ... stage=ordinary_search` line.

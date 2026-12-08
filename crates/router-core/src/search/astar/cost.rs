@@ -111,10 +111,8 @@ pub(crate) fn bend_cost(primitive: &Primitive, bend_weight: f64) -> f64 {
 }
 
 /// `SearchHeuristic::estimate`, named for symmetry with `step_cost` at
-/// the loop's call sites; the hook's own `heuristic_bonus` is a separate,
-/// pluggable term the loop still adds itself (unchanged: not every call
-/// site added it even before this slice -- Tier 1's own neighbour push
-/// never did, only the source seed and every Tier 2 push do).
+/// the loop's call sites. It is the whole heuristic: the crossing hook
+/// adds no term of its own to it.
 #[inline]
 pub(crate) fn heuristic_estimate(heuristic: &SearchHeuristic, state: State) -> f64 {
     heuristic.estimate(state)
