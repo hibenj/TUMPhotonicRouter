@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
+from photonic_router import static_obstacle_builder
 from photonic_router.static_obstacle_builder import load_rust_backend
 
 
@@ -212,3 +213,16 @@ def test_route_debug_svg_can_use_obstacle_snapshot():
         'fill="#d93025" opacity="0.38" />'
     ) in snapshot_svg
     assert '<rect x="3" y="23" width="1" height="1" fill="#1a73e8" />' in snapshot_svg
+
+
+def test_without_the_installed_extension_there_is_no_kernel(monkeypatch):
+    """Review of 2026-12-02, B6-06: a library under `target/` was loaded instead, without a word."""
+
+    def not_installed(name: str) -> None:
+        raise ImportError(name)
+
+    monkeypatch.setattr(static_obstacle_builder, "import_module", not_installed)
+
+    assert load_rust_backend() is None
+    with pytest.raises(ImportError, match="maturin develop --release"):
+        static_obstacle_builder._require_rust_backend()
