@@ -1,10 +1,10 @@
 # 0005: The full check as a job of every pull request
 
-Status: **proposal** (2026-12-08; not agreed). Written from
+Status: **agreed by the repository owner on 2026-12-09**, with the
+decisions written in section 4. Written from
 [issue 53](https://github.com/hibenj/TUMPhotonicRouter/issues/53) and
-finding `D3-01` of the review of 2026-12-02. Section 4 holds three choices
-that are open. The measurement of section 1 was made; nothing of the
-design is built.
+finding `D3-01` of the review of 2026-12-02. The measurement of section 1
+was made; nothing of the design is built.
 
 ## 1. Context
 
@@ -76,7 +76,13 @@ can be.
 runs them. A weekly run against the newest packages is a wish of the list
 of open points and not part of this note.
 
-## 4. Alternatives considered, and three open choices
+## 4. Alternatives considered, and three choices
+
+Decided on 2026-12-09: the outside file is copied into the repository,
+with the reference router named and linked where the file lies (4.1); the
+job runs on every push of a pull request (4.2); it is advisory and not
+required for a merge (4.3). Section 3 is read with 4.1: the marker is not
+needed, and the pinned count stays one number.
 
 **4.1 The outside file.**
 
@@ -85,7 +91,8 @@ of open points and not part of this note.
   numbers to move with every new test.
 - *Copy the file into the repository.* Not decided here: it belongs to
   the reference router and its licence decides. If it may be copied, this
-  is the simplest way and the marker is not needed. *Open.*
+  is the simplest way and the marker is not needed. *Decided: copied, with the source named and
+  linked.*
 
 **4.2 When the job runs.**
 
@@ -95,18 +102,17 @@ of open points and not part of this note.
   runs. Rejected for now: the minutes cost nothing, and a check that has
   to be asked for is forgotten.
 - *Split the tests over two runners.* Halves the wait. Possible later; it
-  needs the pinned count to be summed over the parts. *Open: whether 27
+  needs the pinned count to be summed over the parts. *Decided: 27
   minutes is acceptable.*
 
 **4.3 Whether the job is required for a merge.** Today nothing is
-required: `main` has no protection rule. *Open, the owner's to decide:*
+required: `main` has no protection rule. *Decided: advisory.* The choice was:
 keep it advisory, or make the job a required check of `main`.
 
 ## 5. Effect on the pins
 
-None on the routed results. `python_passed` in
-`tests/baselines/test_baseline.txt` falls by one, for the test that moves
-behind the marker; the commit says so.
+None. With the file in the repository the test runs everywhere and the
+pinned count stays as it is.
 
 ## 6. Checks
 
@@ -116,9 +122,9 @@ behind the marker; the commit says so.
 
 ## 7. Slices
 
-1. The marker and the pin without the marked test.
+1. The file of the reference router in the repository, with its source
+   and licence beside it; the test reads it there.
 2. The job; the nightly run removed.
 3. `docs/DEVELOPER_GUIDE.md`, `CONTRIBUTING.md` and section 4 of
    `docs/reviews/2026-12-02-open-points.md`: what the job holds and what
-   only the author's full check holds (the private circuits, the test
-   with the outside file).
+   only the author's full check holds (the private circuits).
