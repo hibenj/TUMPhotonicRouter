@@ -133,8 +133,10 @@ stage works gets a design note first
       (`B2-01` to `B2-15`), each with the pull request that touches its
       stage.
       Corrected in pull requests 23, 27, 30 and 38: all but `B2-10`
-      (not yet read against the code) and `B2-14` (a move of code, not a
-      correction of the text).
+      and `B2-14` (a move of code, not a correction of the text). Of
+      `B2-10` the two sections are corrected (the one window, the merged
+      first attempt, the price of a crossing); its four comments in the
+      kernel that cite what does not exist stay for issue 52.
 
 ## 2. After the code: the documentation
 
