@@ -552,8 +552,8 @@ class _TileDerivation:
         width minus ``band_margin_um`` on each side; the crossing of the
         lanes in slots ``s`` and ``s + 1`` sits at the midpoint of those
         lanes' source rows. Raises `ValueError` when the lanes are not
-        ordered top to bottom by their source rows or the band is too
-        narrow for its levels.
+        ordered top to bottom by their source rows. The caller places a
+        band here only after `evaluate_x_array` accepted its width.
         """
         lanes = list(stage_plan.initial_edge_order)
         rows: list[float] = []
