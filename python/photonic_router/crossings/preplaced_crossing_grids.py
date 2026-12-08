@@ -100,10 +100,6 @@ class CrossingGridGeometry:
     # route as a net.
     column_pitch_um: float = 16.0
     column_lead_um: float = 14.0
-    # a layer without a feasible pre-placed alignment keeps its original nets
-    # and is routed by the guided search (router fallback); False makes such
-    # a layer stop the run instead.
-    router_fallback: bool = True
     # 9 um: crossing half-extent (4) + straight window (4) + the start of a
     # 45-degree bend; 12 um rejected one multiportmmi_32x32 pair whose
     # anchor row is 9 um from a heater row, 9 um routes and verifies clean.
@@ -683,8 +679,8 @@ def _derive_crossing_tiles(
     Per band of the schedule (only bands with events, left to right) the
     structure is chosen (`select_layer_structure`): the X array
     (`_TileDerivation.add_x_array`), the column grid (`add_column_grid`),
-    or the band stays with the router. Raises `ValueError` when a band
-    fits no structure and ``geometry.router_fallback`` is off.
+    or the band stays with the router: a band that fits no structure
+    keeps its original nets (the named fallback `crossings.layer_to_router`).
     """
     from photonic_router.crossings.crossing_structures import (
         COLUMN_GRID,
@@ -746,11 +742,6 @@ def _derive_crossing_tiles(
             derivation.add_column_grid(stage_plan, plus_tile, anchors)
         else:
             derivation.add_x_array(band.key, stage_plan, tile)
-    if fallback_layers and not geometry.router_fallback:
-        raise ValueError(
-            "no pre-placed crossing structure fits: "
-            + " | ".join(d.describe() for d in fallback_layers)  # type: ignore[attr-defined]
-        )
     if fallback_layers:
         _LOGGER.info(
             f"      - crossing structure: {len(fallback_layers)} layer(s) with "

@@ -100,7 +100,13 @@ stage works gets a design note first
 - [ ] The smaller ones: `B4-01`, `B4-05`, `B4-12`, `B4-14`, `B6-02`,
       `B6-03`, the fields without a reader (`B5-01` to `B5-03`, `B4-03`).
       Done: `B4-01` (the pitch check of the tile array is removed; the
-      evaluator of the structure holds the bound).
+      evaluator of the structure holds the bound); `B6-03` (the switch
+      that made a band without a structure an error is removed: nothing
+      could set it). `B6-02` stays as it is: the stage's refusal of a
+      design outside the band model is its precondition and a test holds
+      it; the flow asks the same question before and takes
+      `flow.standard_router`, and `ARCHITECTURE.md` 2.3 says which of the
+      two a run reaches.
 
 **Second ways** (summary point 5)
 
