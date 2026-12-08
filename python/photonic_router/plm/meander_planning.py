@@ -752,9 +752,8 @@ class _MeanderPlannerContext:
                 edge_calls,
                 planning_mode,
             )
-        # Counted here, where the plan is taken: a split before an edge that
-        # then fails is not a fallback that produced the result.
-        _count_planning_mode(planning_mode)
+        # The fallback is counted by the caller, where a plan of this result
+        # is taken: a split before an edge that then fails produces none.
         plans: list[PlannedEdgeInsertion] = []
         for raw_plan, input_index in zip(raw_plans, plan_input_indices, strict=True):
             edge_key = edge_keys[input_index]
@@ -1549,6 +1548,12 @@ def _plan_and_commit_final_physical_meanders(
         final_failure_by_edge[final_edge_keys[0]] = (
             "Rust registered PLM planner could not prepare final aggregate input"
         )
+
+    if final_plan_by_edge:
+        # Counted when a plan of the final pass is taken. A split edge is
+        # refused above; the other edges of the same result are taken, and
+        # they come from the pass that plans edge by edge.
+        _count_planning_mode(final_planning_mode)
 
     total_inserted = _settle_requirements_with_final_plans(
         selected_requirements, final_plan_by_edge, final_failure_by_edge

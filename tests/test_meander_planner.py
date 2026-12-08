@@ -559,6 +559,8 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
         )
     ]
 
+    fallbacks.reset()
+
     updated, report = analyze_meander_insertion_for_requirements(
         records,
         [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0)],
@@ -580,6 +582,87 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
         "the final pass split the edge into 3 meanders; a net can carry one"
     )
     assert report.results[0].unmatched_length_um == pytest.approx(120.0)
+    # nothing of the split result is taken, so the fallback is not counted
+    assert fallbacks.taken() == {}
+
+
+def test_a_split_result_is_counted_when_another_edge_of_it_is_taken(monkeypatch):
+    """The final pass plans two edges one by one: the first only as a split,
+    the second as one meander. The split edge is refused, the other is taken
+    from the same result, and the fallback `plm.meander_split` counts once."""
+
+    class _RouteObj:
+        def __init__(self) -> None:
+            self.cells = [(1, 1), (2, 2)]
+
+    def _plan_requests(
+        _candidate_geometry_indices: list[list[int]],
+        candidate_requested_extra_lengths_um: list[list[float]],
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        requested = float(candidate_requested_extra_lengths_um[0][0])
+        return planned_result(
+            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
+        )
+
+    def _plan_final(
+        _geometry_indices: list[int],
+        requested_extra_lengths_um: list[float],
+        _min_insertable_extra_length_um: float,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        chunk = float(requested_extra_lengths_um[0]) / 3.0
+        plans = [planned_meander(chunk, (10 * part, 10 * part, 1, 1)) for part in (1, 2, 3)]
+        plans.append(planned_meander(float(requested_extra_lengths_um[1]), (60, 60, 1, 1)))
+        return planned_result(
+            plans,
+            planning_mode="rust_registered_split_route_runs",
+            plan_input_indices=[0, 0, 0, 1],
+        )
+
+    backend = fake_backend(
+        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
+        plan_requests=_plan_requests,
+        plan_final=_plan_final,
+    )
+    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
+    edges = [
+        RoutedEdgeKey(
+            net_name=f"src{index}_to_gate{index}",
+            source=PortRef(instance=f"src{index}", port="o1"),
+            target=PortRef(instance=f"gate{index}", port="i0"),
+        )
+        for index in (0, 1)
+    ]
+    records = [
+        RoutedNetRecord(
+            net_name=edge.net_name,
+            source=edge.source,
+            target=edge.target,
+            route_obj=_RouteObj(),
+            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
+            total_length_um=100.0,
+        )
+        for edge in edges
+    ]
+    fallbacks.reset()
+
+    _updated, report = analyze_meander_insertion_for_requirements(
+        records,
+        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0) for edge in edges],
+        config=MeanderInsertionConfig(
+            min_candidate_straight_length_um=2.0,
+            auto_meander_endpoint_inset_um=4.0,
+        ),
+        space=MeanderPlanningSpace(
+            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
+            allow_45_degree_turns=True,
+            bend_radius_cells=4,
+        ),
+    )
+
+    assert [result.status for result in report.results] == ["no_candidate", "planned"]
+    assert fallbacks.taken() == {"plm.meander_split": 1}
 
 
 def test_a_split_before_a_failing_edge_is_not_counted_as_taken(monkeypatch):
