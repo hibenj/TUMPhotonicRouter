@@ -87,8 +87,8 @@ scripts/lint.sh --fix    # apply ruff's and clippy's safe fixes
 ```
 
 It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
-`mypy` on the whole package, the quality ratchet, `cargo fmt --all -- --check` and `cargo clippy --workspace
---all-targets -- -D warnings`. CI (`.github/workflows/ci.yml`) runs the same
+`mypy` on the whole package, the quality ratchet, `cargo fmt --all -- --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
 checks, the Rust tests and the fast Python suite on every push, and the paper
 gate nightly.
 
@@ -180,7 +180,7 @@ today:
 
 - Python: `ruff format` and the `ruff check` rules in `pyproject.toml`. A new
   ignore carries a comment with its reason.
-- Rust: `cargo fmt`, `cargo clippy -D warnings`. A crate- or workspace-level
+- Rust: `cargo fmt`, `cargo clippy -D warnings`, `cargo doc` without warnings. A crate- or workspace-level
   `allow` names the debt it stands for.
 - Comments explain why, not what. Parameters that travel together become a
   dataclass or struct. One implementation per concern: before adding a

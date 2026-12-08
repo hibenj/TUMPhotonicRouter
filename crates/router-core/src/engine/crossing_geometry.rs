@@ -421,7 +421,7 @@ impl CrossingNeighbour {
     }
 }
 
-/// The one verdict of [`crossing_legality`]: legal, or the single reason the
+/// The one verdict of `crossing_legality`: legal, or the single reason the
 /// candidate is not. The reasons are tested in the order listed and the
 /// first failing one is the verdict, so a non-perpendicular candidate is
 /// `NotPerpendicular` whatever its margins.
@@ -697,7 +697,7 @@ impl CrossingCandidate {
 
 /// The one perpendicularity test: the normalised dot product of the two
 /// directions is at most 1e-6 in magnitude. Grid angles map onto it through
-/// [`grid_angle_direction`]; a zero-length direction is never perpendicular.
+/// `grid_angle_direction`; a zero-length direction is never perpendicular.
 pub fn directions_are_perpendicular(a: (f64, f64), b: (f64, f64)) -> bool {
     let len_a = (a.0 * a.0 + a.1 * a.1).sqrt();
     let len_b = (b.0 * b.0 + b.1 * b.1).sqrt();
