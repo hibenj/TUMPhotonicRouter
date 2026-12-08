@@ -1,5 +1,10 @@
 # TUMPhotonicRouter
 
+[![CI](https://github.com/hibenj/TUMPhotonicRouter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hibenj/TUMPhotonicRouter/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Rust stable](https://img.shields.io/badge/rust-stable-orange.svg)
+
 A grid-based waveguide router for photonic integrated circuits. It takes a
 placed [gdsfactory](https://gdsfactory.github.io/gdsfactory/) schematic
 (instances, placements, nets between ports) and writes a routed GDS in which
