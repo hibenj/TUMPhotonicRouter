@@ -4,8 +4,6 @@ on:
   push:
     branches: [main, "do-over/**", "restructure/**"]
   pull_request:
-  schedule:
-    - cron: "17 3 * * *" # nightly: the nine-cell reproduction gate
   workflow_dispatch:
 
 env:
@@ -78,11 +76,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - run: python3 scripts/pin_reasons.py --base "origin/${{ github.base_ref }}"
 
-  reproduction-gate:
-    name: Nine-cell paper reproduction (nightly)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  # What the author's full check holds, on a machine that is not the
+  # author's (docs/design/0005-the-full-check-in-ci.md): the end-to-end
+  # tests with the pinned counts, the nine paper cells, the two path-length
+  # cells and the electrical suite. About 25 minutes. The private circuits
+  # are not in a checkout of the runner; their stage says so and passes.
+  full-check:
+    name: Full check (without the private circuits)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -90,9 +93,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: |
+      - name: Install the package and the development tools
+        run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev]" pytest
-      - run: scripts/results/gate_short.sh
+          .venv/bin/pip install -e ".[dev]" pytest maturin
+      # The check of the generated stubs reads the installed kernel.
+      - run: .venv/bin/maturin develop --release
+      - run: scripts/check.sh --full

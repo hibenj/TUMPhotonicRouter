@@ -268,8 +268,12 @@ is tracked.
 
 ## 4. After the code: CI runs that may make sense
 
-Today a pull request runs lint, types, the ratchet, the Rust tests and the
-unit tests; nightly, the nine paper cells (`D3-01`).
+A pull request runs lint, types, the ratchet, the Rust tests and the unit
+tests, and since 2026-12-09 `scripts/check.sh --full` as a job of its own
+(`D3-01`, [design note 0005](../design/0005-the-full-check-in-ci.md)): the
+end-to-end tests, the two gates and the electrical suite, in about 25
+minutes. The nightly run of the nine paper cells went with it. The first
+two rows and the row of the electrical suite are thereby done.
 
 | Run | When | About | What it would hold |
 | --- | --- | --- | --- |
