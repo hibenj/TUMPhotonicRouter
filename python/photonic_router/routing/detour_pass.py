@@ -1,6 +1,5 @@
 """Phase 7b: rip up every routed net that detoured, and route those nets again together.
 
-Detour-aware routing plan (`.agent/execplans/2026-10-06-detour-aware-routing.md`).
 The negotiated loop (`src/engine/negotiation/loop_.rs`) accepts any legal
 path, however long, and never revisits a routed net unless a later net rips
 it up as a blocker. A net that had to go around a route which a later repair

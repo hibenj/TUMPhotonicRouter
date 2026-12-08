@@ -988,19 +988,18 @@ def _verify_self_intersecting_routes(
 ) -> int:
     """A single net's own realized centerline must not cross itself.
 
-    Complements the router-side rejection (`src/astar.rs`'s
-    `polyline_self_intersects`, applied to the raw grid-cell search
-    result before it can ever be committed) as defense in depth: this
+    Complements the router-side rejection (`polyline_self_intersects` in
+    `crates/router-core/src/search/geometry.rs`, applied to the raw
+    grid-cell search result) as defense in depth: this
     checks the *final*, post-endpoint-correction physical centerline, so
     it also catches a self-crossing introduced downstream of the search
     (e.g. by endpoint correction's own centerline splicing), not just one
     produced by the search itself. Found necessary by a real bug: a net
     negotiating several closely-spaced crossings produced a route whose
-    own path looped back and crossed itself, which no existing check
+    own path looped back and crossed itself. The other checks
     (cross-*net* overlap, obstacle overlap, crossing-component overlap)
-    was positioned to catch, since all of them compare a route against
-    something else, never against its own earlier segments. See
-    `.agent/execplans/2026-08-25-negotiated-repair-engine.md`.
+    cannot catch that, since all of them compare a route against
+    something else, never against its own earlier segments.
     """
     self_intersecting_route_count = 0
     for record in records:

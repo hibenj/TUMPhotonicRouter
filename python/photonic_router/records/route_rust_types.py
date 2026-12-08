@@ -330,14 +330,11 @@ class RouteJob:
 class EndpointCorrectionCategory(enum.Enum):
     """Which of the endpoint-correction passes, if any, treats a given net.
 
-    This names the classification that was previously implicit in three
-    separate, duplicated guard-clause chains across
-    ``_apply_checked_endpoint_corrections_for_net_ids``,
+    The passes are ``_apply_checked_endpoint_corrections_for_net_ids``,
     ``_apply_checked_fanout_stub_endpoint_corrections_for_net_ids``, and
     ``_apply_crossing_aware_endpoint_corrections_for_net_ids`` in
-    ``python/photonic_router/routing/finalize.py``. See
-    ``.agent/execplans/2026-08-19-restructure-port-endpoint-correction.md``
-    for the full classification table this enum names.
+    ``python/photonic_router/routing/finalize.py``. Each member below says
+    which nets it covers and which pass treats them.
     """
 
     ALREADY_CORRECTED_NO_OP = "already_corrected_no_op"
@@ -390,24 +387,15 @@ class NetEndpointCorrectionClassification:
 class RipupRerouteConfig:
     """Whether route repair runs at all, and the A* history prices it uses.
 
-    Resolved 2026-08-25 (`.agent/execplans/2026-08-25-negotiated-repair-engine.md`
-    Milestone 6): `enabled` is not really a general-purpose user choice --
-    every benchmark needs repair to run (even `benes_4x4`/`benes_8x8` fail
-    immediately without it), confirmed unchanged by that plan's Milestone 5/6
-    work. Its one legitimate use is isolating repair *out* for a diagnostic/
-    test baseline (e.g. `test_benchmarks_route_with_astar_only`, which
-    deliberately wants to see what plain A* alone can do). It is kept as a
-    real config field rather than replaced with an explicit test-only bypass.
+    `enabled` is not a general-purpose user choice: every benchmark needs
+    repair to run (even `benes_4x4`/`benes_8x8` fail immediately without it).
+    Its one use is to switch repair off for a diagnostic or test baseline
+    (e.g. `test_benchmarks_route_with_astar_only`, which wants to see what
+    plain A* alone can do). It is a real config field, not a test-only bypass.
 
-    Since Milestone 8 of
-    `.agent/execplans/2026-09-22-modular-readable-router-restructure.md` the
-    negotiated-congestion loop
-    (`route_many_with_negotiated_repair_and_commit`) IS the sole repair
-    mechanism -- the dispatch-chain repair this config was written for is
-    gone, and with it the two round/victim budgets it owned (a per-net
-    repair-round cap and a per-round victim cap, removed in Slice C
-    together with their two command-line flags). The negotiated loop's
-    own round budget is `NEGOTIATED_MAX_ROUNDS`
+    The negotiated-congestion loop
+    (`route_many_with_negotiated_repair_and_commit`) is the only repair
+    mechanism. Its round budget is `NEGOTIATED_MAX_ROUNDS`
     (`python/photonic_router/routing/dispatch.py`); `enabled=False` selects the
     no-repair mode (that loop with one round and `no_ripup=True`).
     """

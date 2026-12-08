@@ -167,10 +167,7 @@ def component_with_square_port_obstacle(name: str) -> Component:
 # 90-degree arcs at a 10 um bend radius on the default 0.5 um grid: the two
 # arcs consume 10 um of lateral travel each, so at 20.0 um there is no room
 # left for a straight between them (one cell less, 19.0 um, does not route at
-# all with 45-degree turns disabled). This is the geometry the deleted
-# `test_toy_ten_um_bend_radius_does_not_backtrack_on_one_cell_short_s_bend`
-# covered through the TOY toy benchmark (Milestone 0 note of
-# `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`).
+# all with 45-degree turns disabled).
 TIGHT_S_BEND_OFFSET_UM = 20.0
 TIGHT_S_BEND_BEND_RADIUS_UM = 10.0
 TIGHT_S_BEND_SPAN_UM = 200.0
@@ -247,16 +244,11 @@ def path_length_schematic() -> Schematic:
 
 # --- heater layouts for the electrical router (tests/test_electrical_routing.py) ---
 
-# `tests/test_electrical_routing.py` used to take its layouts from the toy
-# benchmarks `mmi_heater`, `mmi_heater_8x4` and `mmi_heater_8x4_ripup_reroute`,
-# which Milestone 6, Slice 3 replaced with synthetic builders here and Milestone
-# 8, Slice D of
-# `.agent/execplans/2026-09-22-modular-readable-router-restructure.md` deleted.
-# Those synthetic layouts are now the benchmark modules `heater_single`,
-# `heater_lanes_20` and `heater_lanes_ripup` -- the three cases of
-# `scripts/benchmark_electrical.py` -- so the placements, the die outlines and
-# the reasoning behind them live there, in one place, and this section only names
-# them for the tests. `benchmarks/heater_lanes_20.py::heater_only_schematic` is
+# The heater layouts of `tests/test_electrical_routing.py` are the benchmark
+# modules `heater_single`, `heater_lanes_20` and `heater_lanes_ripup` -- the
+# three cases of `scripts/benchmark_electrical.py` -- so the placements, the die
+# outlines and the reasoning behind them live there, in one place, and this
+# section only names them for the tests. `benchmarks/heater_lanes_20.py::heater_only_schematic` is
 # the shared builder of the two heater-only layouts.
 
 

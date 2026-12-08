@@ -535,9 +535,7 @@ def apply_crossing_aware_endpoint_correction_to_record(
     # nothing else. If that did not produce an accepted result, this net
     # fails endpoint correction honestly instead of silently accepting a
     # candidate whose geometry was never actually verified against the real
-    # port (see .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md's
-    # Decision Log for why the previous, unchecked fallback tier was
-    # removed).
+    # port.
     return _with_correction_error(
         record, "crossing-aware endpoint correction produced no realizable centerline", setup
     )

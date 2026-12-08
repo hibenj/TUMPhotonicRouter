@@ -4,12 +4,7 @@ The two functions are the routing session's only timers: both feed the
 per-phase pipeline breakdown the flow reports (`route_nets_timings_s`). Each is
 gated by `collect_pipeline_timing`, so the tests below cover both the on and the
 off state of the gate -- when the gate is off the function must not read the
-clock or touch the state at all. (Milestone 8 Slice C removed the third timer,
-`record_elapsed`, which no phase reached, and its tests with it.)
-
-Added by Milestone 6, Slice 3 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md` (the
-module had no direct test).
+clock or touch the state at all.
 """
 
 from __future__ import annotations

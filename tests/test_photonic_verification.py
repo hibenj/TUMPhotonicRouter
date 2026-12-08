@@ -166,9 +166,7 @@ def _perpendicular_crossing_route_regions(record, **_kwargs) -> kdb.Region:
     """Two 0.5 um wide waveguides crossing perpendicularly at the origin,
     with no legal-overlap region: n1 runs along x, n2 along y, so their
     route polygons overlap on exactly a 0.5 x 0.5 um square (0.25 um2) --
-    the case B2 of
-    `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-    says the old `min_route_overlap_area_um2 = 2.0` default hid.
+    an overlap that a `min_route_overlap_area_um2` threshold of 2.0 hides.
     """
     if record.net_name == "n1":
         return _box_region(-10_000, -250, 10_000, 250)
@@ -1316,16 +1314,10 @@ def _component_path_region(
 ) -> kdb.Region:
     """Oracle for `test_realized_record_region_equals_component_path`.
 
-    A verbatim copy of `_realized_record_region`
-    (`python/photonic_router/verify/photonic_verification.py`) as it read before Milestone 4
-    step 2 of `.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md`:
-    realize the record into a scratch `Component` and read the layer back as
-    a region. `realize_routed_net_records`'s outward behaviour for a given
-    router is unchanged by Milestone 4 (step 1 only adds an optional
-    pre-built router; step 2 only extracts the per-record polygon
-    computation into a helper it already called inline), so calling today's
-    `realize_routed_net_records` here still exercises the pre-Milestone-4
-    Component/add_polygon/get_polygons path byte for byte.
+    The slow path that `_realized_record_region`
+    (`python/photonic_router/verify/photonic_verification.py`) must equal:
+    realize the record into a scratch `Component` with
+    `realize_routed_net_records` and read the layer back as a region.
     """
     temp = Component()
     realize_routed_net_records(

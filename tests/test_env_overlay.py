@@ -1,8 +1,7 @@
-"""Tests for `photonic_router.env_overlay` (Milestone 1 Slice 1 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`): one
-test per parser rule, a test that the overlay table covers every Rust-read
-`PHOTONIC_ROUTER_*` name of the inventory, a `RouterConfig().to_rust`
-round-trip, and the environment-driven examples the milestone calls out."""
+"""Tests for `photonic_router.env_overlay`: one test per parser rule, a test
+that the overlay table covers every `PHOTONIC_ROUTER_*` name of the inventory
+below, a `RouterConfig().to_rust` round-trip, and examples driven by an
+environment mapping."""
 
 from __future__ import annotations
 

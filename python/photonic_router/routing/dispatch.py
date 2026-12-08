@@ -39,16 +39,9 @@ from photonic_router.routing.state import SessionState
 _LOGGER = logging.getLogger(__name__)
 
 # `route_many_with_negotiated_repair_and_commit`'s own round budget --
-# LiDAR's `runNRR` default (`.agent/execplans/2026-09-14-lidar-style-
-# negotiated-ripup-endgame.md`, Milestone 3). This is the only round budget
-# left: the older repair chain's own two budgets (a per-net repair-round cap
-# on `RipupRerouteConfig`, default 4, and a per-round victim cap) counted a
-# per-net repair-set retry, a different thing from the negotiated engine's
-# "round" (a whole-queue pass
-# with a global rip-up at the end, LiDAR's `ripupfailedNets`), which is why
-# the chain's smaller default never carried over; Milestone 8 of
-# .agent/execplans/2026-09-22-modular-readable-router-restructure.md deleted
-# that chain in Slice A and both knobs with it in Slice C.
+# LiDAR's `runNRR` default. It is the only round budget. A round is a pass
+# over the whole queue with a global rip-up at the end (LiDAR's
+# `ripupfailedNets`).
 NEGOTIATED_MAX_ROUNDS = 10
 
 
@@ -155,8 +148,7 @@ def _fanout_stubbed_centerline(
     correction resolve it the same way it would for any ordinary port,
     and `_append_target_fanout_stubs_after_correction` appends the
     fixed, pre-built anchor-to-true-port segment once that correction
-    has completed. See
-    `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
+    has completed.
     """
     source_anchor = state.fanout.anchor_by_port_spec.get(f"{job.inst1},{job.port1}")
     if source_anchor is None:
@@ -553,13 +545,9 @@ def dispatch_native_routing(
     timing.record_pipeline_timing(settings, state, "batch_job_pack", t_batch_job_pack_start)
 
     batch_start = timing_start(state)
-    # The LiDAR-style negotiated rip-up loop of
-    # .agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md
-    # (the only engine that routes the 64x64 mesh), the default since
-    # 2026-09-16 (owner decision, baseline freeze) and the only repair
-    # engine since Milestone 8 of
-    # .agent/execplans/2026-09-22-modular-readable-router-restructure.md
-    # deleted the older 17-strategy chain and its engine switch.
+    # The LiDAR-style negotiated rip-up loop, the only batch routing and
+    # repair engine (made the default by the owner on 2026-09-16; the
+    # older repair chain is gone).
     raw_batch_result = state.kernel.router.route_many_with_negotiated_repair_and_commit(
         batch_jobs,
         state.kernel.radii.block_radius_cells,

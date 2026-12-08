@@ -50,60 +50,13 @@ def test_multiportmmi_8x8_unrouted_layout_instantiates():
     ),
     [
         (False, "discover", 31, 0, 0),
-        # attempts=39 (not 31), failures=8 (not 0), repairs=0: fixing
-        # try_route_with_collision_crossings_using_primitives's
-        # "collision_crossing_route_without_event_is_not_accepted" bug (a route
-        # with zero crossing events against its requested partner was being
-        # vacuously accepted as a successful collision-crossing result) means
-        # some of these first 31 nets no longer get a free pass on their first,
-        # non-crossing collision-crossing attempt: that attempt is now correctly
-        # counted as a failed attempt (failed_attempts), and the net falls
-        # through to a second, plain-A* attempt (route_attempts) that still
-        # routes it cleanly -- exactly the "a failed local collision-crossing
-        # attempt must not make the whole net unroutable" fallback this
-        # function's own caller already documents and relies on. See
-        # .agent/execplans/2026-08-19-fix-collision-crossing-zero-event-acceptance.md.
-        #
-        # route_attempts dropped from 42 to 39 and repair_count from 1 to 0
-        # after .agent/execplans/2026-08-24-crossing-cost-function-soundness.md's
-        # Milestone 2, which stopped resetting bend_weight/heuristic_weight to
-        # their un-tuned defaults for nets routed under collision/discover
-        # crossing mode. Previously, the plain-A* fallback attempt described
-        # above ran with the un-boosted bend_weight, so one net's fallback
-        # needed one rip-up/repair round to clean up a zig-zag path before
-        # settling; with the corrected, uniformly-tuned bend_weight that
-        # fallback now finds a clean route directly, needing three fewer total
-        # attempts and zero repair rounds. failed_attempts (8) is unchanged --
-        # it counts the first, collision-crossing attempt described above,
-        # which this plan's Milestone 2 does not touch. The result is still
-        # fully clean (success=True, error_count=0, 31/31 routed) either way.
-        #
-        # route_attempts 39 -> 45 and repair_count 0 -> 2 with the admissible
-        # default (heuristic_weight min 1.25 -> 1.0 plus the parallel-diagonal
-        # legality fixes,
-        # .agent/execplans/2026-08-31-admissible-astar-heuristic-45-degree.md):
-        # admissible A* explores more, a few of the first 31 nets take extra
-        # attempts, and two nets resolve through a repair round instead of a
-        # (previously legal, physically overlapping) parallel-diagonal path;
-        # failed_attempts (8) and the fully-clean outcome are unchanged.
-        #
-        # route_attempts 45 -> 51 and failed_attempts 8 -> 14 with the
-        # orthogonal repair fallback disabled by default
-        # (.agent/execplans/2026-09-01-forced-90-degree-route-degradation.md):
-        # the attempts the fallback used to absorb now count as failed
-        # attempts before the diagonal-capable chain converges -- it converts
-        # every time, the fully-clean outcome is unchanged, and the resulting
-        # repair-path routes carry 45-degree bends again instead of
-        # pure-orthogonal staircase geometry.
-        # Re-pinned 2026-09-02 (was 51/14/2 since the orthogonal-fallback
-        # removal): with clean zero-crossing-event results from the
-        # collision-crossing search now ACCEPTED on the main routing path
-        # (owner decision, `accept_clean_zero_event` in
-        # `try_route_with_collision_crossings`), the o13/o14 fan-in class no
-        # longer burns failed crossing attempts and repair rounds at all --
-        # every net through the first-mmi fanin boundary routes on its first
-        # attempt: 31 routes, 31 attempts, 0 failures, 0 repairs, with the
-        # clean verification outcome unchanged.
+        # With crossings on, the pinned counts are the same as with crossings
+        # off: 31 attempts, 0 failures, 0 repairs. A clean result of the
+        # collision-crossing search with zero crossing events is accepted on
+        # the main routing path (owner decision of 2026-09-02,
+        # `accept_clean_zero_event` in `try_route_with_collision_crossings`),
+        # so every net through the first-mmi fanin boundary routes on its
+        # first attempt.
         (True, "discover", 31, 0, 0),
     ],
 )

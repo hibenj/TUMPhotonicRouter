@@ -1,7 +1,6 @@
 """`docs/CONFIGURATION.md` is the generated configuration reference.
 
-Milestone 7 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`:
-the document is generated from the configuration dataclasses by
+The document is generated from the configuration dataclasses by
 `scripts/generate_config_reference.py`, so a new field, a changed default, a
 renamed overlay variable or a renamed command-line flag makes this test fail
 until the document is regenerated:

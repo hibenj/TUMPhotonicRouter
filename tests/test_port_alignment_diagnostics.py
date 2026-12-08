@@ -786,8 +786,7 @@ def test_crossing_aware_endpoint_correction_succeeds_via_checked_native_method()
     # When the checked, per-segment native correction (tier 1) is
     # available and returns a result for both terminal segments, the net
     # is corrected through it directly -- there is no separate, weaker
-    # fallback strategy to fall through to (see
-    # .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md).
+    # fallback strategy to fall through to.
     updated = apply_crossing_aware_endpoint_correction_to_record(
         _simple_record(),
         router=_FakeCheckedEndpointRouter(),
@@ -815,10 +814,7 @@ def test_crossing_aware_endpoint_correction_fails_honestly_when_the_kernel_rejec
     # A crossing net whose checked, per-segment correction cannot produce
     # a result must fail with endpoint_correction_error -- it must not
     # silently fall through to an unchecked strategy that was never
-    # verified to actually reach the real port (the exact soundness gap
-    # .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md
-    # closes; see that plan's Decision Log for the n_67/n_68 evidence
-    # that motivated removing the old fallback tier entirely).
+    # verified to actually reach the real port.
     fallbacks.reset()
     updated = apply_crossing_aware_endpoint_correction_to_record(
         _simple_record(),
@@ -933,14 +929,12 @@ def test_checked_no_bump_endpoint_correction_allows_own_route_middle_static_cont
 
 
 def test_checked_no_bump_endpoint_correction_rejects_other_net_dynamic_overlap():
-    # Regression test for the src/py_router.rs fix in
-    # .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md
-    # Milestone 0.5: the no-bump-candidate branch of
-    # route_port_corrected_centerline_checked_and_commit_native used to scan
-    # its own corrected candidate's cells for whichever other net already
-    # occupied them and unconditionally allow that overlap, self-authorizing
-    # the exact collision the check exists to catch (this is what produced
-    # multiportmmi_16x16's n_196/n_197 cross_net_waveguide_overlap). Net 7's
+    # Regression test: the no-bump-candidate branch of
+    # route_port_corrected_centerline_checked_and_commit_native must not
+    # allow its own corrected candidate to overlap cells that another net
+    # already occupies. An earlier version allowed exactly that overlap
+    # (this is what produced multiportmmi_16x16's n_196/n_197
+    # cross_net_waveguide_overlap). Net 7's
     # corrected diagonal centerline passes through grid cell (5, 5); net 8 is
     # given that cell first via a route that is never committed for net 7
     # (route_single_net, not route_single_net_and_commit) so the only

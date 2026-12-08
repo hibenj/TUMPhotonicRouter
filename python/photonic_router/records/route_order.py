@@ -1,5 +1,4 @@
-"""Net routing order rules (the guided router, S3 -- see
-`.agent/execplans/2026-09-04-crossing-guided-search.md`).
+"""Net routing order rules.
 
 Sequential routing pays a crossing on the LATER net of a pair, and the
 earlier net's greedy shortest path can seal a sibling's target pocket
@@ -60,10 +59,10 @@ NET_ORDERS: tuple[str, ...] = (
 )
 
 # span: the one rule without the depth key -- the nets with the nearest
-# ports first across the whole net graph (owner, 2026-10-06, after the
-# second Clements mesh's spiral: a coupler net of depth 0 routed first ran
+# ports first across the whole net graph (owner decision of 2026-10-06, after
+# the second Clements mesh's spiral: a coupler net of depth 0 routed first ran
 # through an MZI interior and the MZI's 44 um feeds, depth 1, had to go
-# around it; see .agent/execplans/2026-10-06-detour-aware-routing.md).
+# around it).
 
 # plan-crossings-hybrid: most planned crossings first inside a depth layer
 # with at most this many nets, declaration order in larger layers. The S3

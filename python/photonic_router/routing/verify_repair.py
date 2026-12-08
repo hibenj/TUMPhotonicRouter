@@ -2,13 +2,10 @@
 
 The repair calls the kernel's negotiated repair loop
 (`route_many_with_negotiated_repair_and_commit`, `NEGOTIATED_MAX_ROUNDS`
-rounds), the repository's only batch routing entry point. It called the
-legacy repair loop until Milestone 8 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-re-pointed it here (question D8, owner decision 2026-09-24); no paper cell
-has ever reached the repair, so the gate cannot see the difference. A
-second pass, the issue-group repair, is named in older texts; it does not
-exist any more."""
+rounds), the repository's only batch routing entry point; that the repair
+runs this loop is an owner decision of 2026-09-24. No paper cell takes the
+repair; it stays as a step of the pipeline
+(`docs/adr/0003-final-crossing-repair.md`)."""
 
 from __future__ import annotations
 

@@ -1054,13 +1054,9 @@ def test_route_nets_rust_static_stub_fanout_uses_virtual_source_anchor(
     assert "status=ok" in diag_text
     assert "fanout_access_mode=static-stubs" in diag_text
     assert "source_fanout_anchor=True" in diag_text
-    # Recalibrated 2026-08-20: this scenario's actual runway-cells value is 6,
-    # not the previously-asserted 9. Confirmed by direct reproduction and
-    # cross-referenced against .agent/execplans/2026-08-18-dense-port-runway-clearance-reach.md,
-    # which recalibrated _dense_source_port_runway_lengths's static-stubs
-    # branch (the exact code path this scenario exercises via
-    # fanout_access_mode="static-stubs") -- this assertion was never updated
-    # for that change.
+    # The value 6 comes from the static-stubs branch of
+    # _dense_source_port_runway_lengths, the code path this scenario
+    # exercises via fanout_access_mode="static-stubs".
     assert "source_dense_port_runway_cells=6" in diag_text
     assert int(_diagnostic_value(diag_text, "fanout_anchor_port_count")) == 3
     assert int(_diagnostic_value(diag_text, "fanout_stub_static_cell_count")) > 0
@@ -1084,17 +1080,14 @@ def test_route_nets_rust_static_stub_fanout_uses_virtual_source_anchor(
 def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_sides_fanout_net(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # Until 2026-08-27 a net with fanout stubs on both sides was skipped by
-    # this pass entirely, on the (then true) premise that every stub was
-    # eagerly pre-stitched. Target stubs stopped being pre-stitched with
-    # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`
-    # (the record's target is the anchor's exact point and the search's grid
-    # state still has to be corrected to it), so the skip left such a net's
-    # target at the raw cell center and realization then rejected the
-    # slanted spliced stub. The pass must now submit a correction job for
+    # A net with fanout stubs on both sides must not be skipped by this
+    # pass. Only source stubs are pre-stitched; a target stub is not (the
+    # record's target is the anchor's exact point and the search's grid
+    # state still has to be corrected to it). Skipping the net leaves its
+    # target at the raw cell center, and realization then rejects the
+    # slanted spliced stub. The pass must submit a correction job for
     # the net with the source side left alone (pre-stitched) and the target
-    # resolved through `routing_endpoint_center_um` (the anchor). See
-    # `.agent/execplans/2026-08-27-router-fixes-for-crossing-grid-stubs.md`.
+    # resolved through `routing_endpoint_center_um` (the anchor).
     net_id = 1
     record = SimpleNamespace(
         corrected_centerline_um=((0.0, 0.0), (1.0, 0.0)),
