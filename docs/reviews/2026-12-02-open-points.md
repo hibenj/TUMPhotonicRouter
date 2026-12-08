@@ -233,8 +233,9 @@ The standards ask for more than exists (`docs/standards/CODING.md` rule
       `tests/test_documents_cite_what_exists.py` holds the links, their
       anchors and the files and folders a living document names;
       `tests/test_names_of_the_variants.py` holds the results table of the
-      README to its pin. Open: the names of functions and settings a
-      sentence cites, and the other numbers that are also pins.
+      README to its pin. The same file holds every cited name with an
+      underscore (a function, a setting, a field) to the words of the
+      code (2026-12-08). Open: the other numbers that are also pins.
 - [ ] Decide whether the documents are also published as a site (GitHub
       Pages) or stay Markdown in the repository.
 

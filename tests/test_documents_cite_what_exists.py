@@ -1,10 +1,11 @@
-"""A document cites only what exists: links, anchors, files and folders.
+"""A document cites only what exists: links, anchors, files, folders, names.
 
 Review of 2026-12-02, `E6-01`: nothing held a document to the tree it
-describes. Three tests do: every relative link of every Markdown file leads
-to a file, every anchor of such a link is a heading of its target, and every
+describes. Four tests do: every relative link of every Markdown file leads
+to a file, every anchor of such a link is a heading of its target, every
 file or folder that a living document names in backticks is in the
-repository. A record of an earlier day (history, reviews, design notes,
+repository, and every name with an underscore that it cites (a function, a
+setting, a field) is a word of the code. A record of an earlier day (history, reviews, design notes,
 decision records, experiments, the changelog) may name what is gone.
 """
 
@@ -43,10 +44,23 @@ NOT_IN_THE_REPOSITORY = {
     "reproduce.txt": "written by a run",
 }
 
+#: A name with an underscore a living document may cite although no code has it.
+NOT_IN_THE_CODE = {
+    "LLVM_ENABLE_ASSERTIONS": "a setting of LLVM, cited as an example (CODING.md)",
+    "LLVM_ENABLE_EXPENSIVE_CHECKS": "a setting of LLVM, cited as an example (CODING.md)",
+    "RUSTUP_TOOLCHAIN": "a variable of rustup (WINDOWS_RUST_TOOLCHAIN.md)",
+}
+
+#: Where a cited name is looked for.
+CODE_ENDINGS = (".py", ".pyi", ".rs", ".sh", ".toml", ".json", ".yml", ".yaml", ".cff")
+THIS_FILE = "tests/test_documents_cite_what_exists.py"
+
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 CITED = re.compile(r"`([\w./\-]+)`")
 FILE_ENDING = re.compile(r"\.(py|rs|md|json|toml|sh|txt|yml|cff)$")
 FENCE = re.compile(r"```.*?```", re.DOTALL)
+CITED_NAME = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?`")
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _tracked() -> list[str]:
@@ -145,9 +159,36 @@ def test_a_living_document_names_only_files_and_folders_that_exist() -> None:
     assert not missing, "\n".join(missing)
 
 
+def test_a_living_document_cites_only_names_the_code_has() -> None:
+    """A cited name with an underscore is a word of a tracked file of code.
+
+    A name of one word is not held: it is as often a word of the language
+    as a name. The check finds a function, setting or field that was
+    renamed or removed; it does not find one that moved to another meaning,
+    and a name that only a test or a script still spells counts as present.
+    """
+    words: set[str] = set()
+    for name in _tracked():
+        if name.endswith(CODE_ENDINGS) and name != THIS_FILE:
+            words.update(WORD.findall((REPO / name).read_text(encoding="utf-8", errors="replace")))
+    missing = []
+    for name in _living_documents():
+        lines = FENCE.sub("", (REPO / name).read_text(encoding="utf-8")).splitlines()
+        for line in lines:
+            for cited in CITED_NAME.findall(line):
+                if "_" not in cited or cited in NOT_IN_THE_CODE:
+                    continue
+                if cited not in words:
+                    missing.append(f"{name}: {cited}")
+
+    assert not missing, "\n".join(sorted(set(missing)))
+
+
 def test_the_exceptions_are_still_needed() -> None:
     """An exception that no living document cites any more is removed."""
     text = "\n".join((REPO / name).read_text(encoding="utf-8") for name in _living_documents())
-    unused = [cited for cited in NOT_IN_THE_REPOSITORY if f"`{cited}`" not in text]
+    unused = [
+        cited for cited in (*NOT_IN_THE_REPOSITORY, *NOT_IN_THE_CODE) if f"`{cited}`" not in text
+    ]
 
     assert not unused, "\n".join(unused)
