@@ -12,12 +12,12 @@ import numpy as np
 from gdsfactory.component import Component
 from shapely.geometry import LineString, Point
 
-from photonic_router.records.route_rust_realization import (
+from photonic_router.records.polygon_realization import (
     RealizationRouter,
     build_realization_router,
     realized_record_polygons,
 )
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 
 Layer = tuple[int, int]
 PortEndpoint = tuple[str, str]

@@ -24,7 +24,7 @@ from photonic_router.flow_reporting import (
     report_partial_debug_artifacts,
     route_attempt_as_dict,
 )
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     RouteRustPipelineResult,
     RouteSearchSummary,
     RustRouteDebugArtifacts,

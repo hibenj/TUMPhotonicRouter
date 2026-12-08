@@ -549,7 +549,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         optional_int,
     ),
     # --- Python-side RoutingConfig fields ---------------------------------
-    # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
+    # Crossing plan (python/photonic_router/crossings/crossing_plan_record.py)
     EnvVar(
         _PREFIX + "COLLISION_CROSSING_SEARCH_LOSS_UM",
         ("crossing_plan", "collision_crossing_search_loss_um"),
@@ -666,7 +666,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("search", "long_straight_exempt_dense_fanout"),
         exact_one,
     ),
-    # Flow diagnostics (python/photonic_router/routing/, route_rust_endpoint_correction.py)
+    # Flow diagnostics (python/photonic_router/routing/, endpoint_correction.py)
     EnvVar(
         _PREFIX + "DEBUG_EXECUTION_LIMIT",
         ("diagnostics", "debug_execution_limit"),

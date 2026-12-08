@@ -18,7 +18,7 @@ from photonic_router.electrical import (
 from photonic_router.electrical.river_routing import ChannelRoutingResult
 from photonic_router.records import fallbacks
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.records.route_rust_types import RouteTimingBucket
+from photonic_router.records.route_types import RouteTimingBucket
 from photonic_router.routing import dispatch, verify_repair
 from photonic_router.static_obstacle_builder import load_rust_backend
 

@@ -214,7 +214,7 @@ two products (`SessionState.after_setup`), and the later phases read them as
 ### 2.6 Phase 3: route jobs
 
 `routing/route_jobs.py` turns every net into a `RouteJob`
-(`records/route_rust_types.py`): the net's id and name, its two instances
+(`records/route_types.py`): the net's id and name, its two instances
 and ports, and the two `Port` records. The job holds no grid state and no
 opened cell; the endpoint states (cell plus heading), the opened cells and
 the clearance-exempt cells are computed in phase 5 (2.8). For dense
@@ -295,13 +295,13 @@ state (`routing/diagnostics.py` writes them up under the debug options).
 `routing/finalize.py` builds one `RoutedNetRecord` per net from the kernel's
 results and the native crossing events. A grid route starts and ends on cell
 centres; endpoint correction splices its centerline onto the exact physical
-port (`verify/route_rust_endpoint_correction.py` for the crossing-aware
+port (`verify/endpoint_correction.py` for the crossing-aware
 splice, the Rust pass `src/engine/endpoint_correction.rs` for the checked
 grid-to-port correction). The flow calls the variant that tests a
 correction against the obstacle map and does not commit it
 (`apply_checked_endpoint_corrections`): the corrected centerline is written
 into the record, the map keeps the grid route. `EndpointCorrectionCategory`
-(`records/route_rust_types.py`) names which pass treats which net (fan-out
+(`records/route_types.py`) names which pass treats which net (fan-out
 stubs, crossing nets, plain nets).
 
 Phase 7b, only with `--detour-pass-factor F > 0` (`routing/detour_pass.py`):
@@ -313,7 +313,7 @@ passes while the set shrinks (SUMMARY `detours=`).
 ### 2.11 Phase 8: final repair and verification of the crossings
 
 `routing/verify_repair.py` checks the realized crossings of the records
-(`crossings/route_rust_crossing_verification.py`). Illegal ones go to the
+(`crossings/crossing_verification.py`). Illegal ones go to the
 final crossing repair, which closes a square around each, rips up the nets
 of the crossing and routes them again with the same negotiated loop, for up
 to twelve rounds; no paper cell reaches it. What stays illegal is handed to
@@ -322,10 +322,10 @@ phase 9 and reported.
 ### 2.12 Phase 9: realization
 
 Realization turns every record into polygons
-(`records/route_rust_realization.py` over the Rust realization in
+(`records/polygon_realization.py` over the Rust realization in
 `src/geometry_realization.rs`: centerline to one closed waveguide polygon)
 and places a PDK crossing component at every realized crossing
-(`crossings/route_rust_crossing_components.py`). With crossings enabled
+(`crossings/crossing_components.py`). With crossings enabled
 the component is built whether or not a crossing was realized; a PDK that
 builds none, or one without a bounding box, ends the run (2.17).
 
@@ -355,7 +355,7 @@ stage, `flow_optical.py`, calls) continues after the session when
    needs how much, per matching group and, with `--path-length-match-outputs
    true`, at the outputs) and the delay-insertion candidates upstream of a
    requiring edge, found by structure.
-3. `plm/route_rust_meanders.py` turns that into request vectors for one
+3. `plm/meander_planning.py` turns that into request vectors for one
    `MeanderPlanner` (`crates/router-py/src/meander_py.rs`): `register` /
    `register_geometries` once per pass, `plan_requests` per requirement,
    `plan_final` once, `reserve_rect` per committed plan. Rust
@@ -467,7 +467,7 @@ way; a case that is in neither column is a defect
 | stage | statements (8.1) | second way, by its name | ends the run |
 | --- | --- | --- | --- |
 | reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y` |
-| placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`route_rust_crossing_plan.py`) |
+| placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`crossing_plan_record.py`) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that cannot be built |
@@ -500,7 +500,7 @@ Known gaps, as of 2026-12-01:
   required cell and no private circuit reaches them.
 * A split in the final meander pass cannot be drawn. The kernel plans it
   (one plan per chunk for the same edge), but a net's record carries one
-  meander; `plm/route_rust_meanders.py` refuses such an edge and its
+  meander; `plm/meander_planning.py` refuses such an edge and its
   requirement ends as `no_candidate`, which fails the run unless the group
   is declared unmatched. `plm.meander_split` is still counted when the
   kernel reports the mode. Drawing several meanders on one net is open.
@@ -556,7 +556,7 @@ an overflow map of second and later owners, and per-net cell lists
 alone. Static obstacles and committed nets are separate, so a net can be
 ripped up and rerouted without rebuilding the layout geometry.
 
-**Route jobs.** Python's `RouteJob` (`records/route_rust_types.py`) is the
+**Route jobs.** Python's `RouteJob` (`records/route_types.py`) is the
 per-net input; the binding's `#[pyclass] RouteJob`
 (`crates/router-py/src/types.rs`, keyword-only, read-only) carries the net
 id, source and target `State`, the opened and the clearance-exempt
@@ -895,10 +895,10 @@ Sub-packages:
 | package | files, lines | responsibility |
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
-| `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan, components and verification (`route_rust_crossing_*`, 560 for verification), `crossing_verification_report.py` |
-| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `route_rust_meanders.py` (1,910) |
-| `verify/` | 3, 2,140 | `photonic_verification.py` (1,310, the geometry verifier), `route_rust_endpoint_correction.py` (830) |
-| `records/` | 11, 3,820 | `route_rust_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_rust_records.py`, `route_rust_geometry.py`, `route_rust_realization.py`, `route_rust_obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
+| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,910) |
+| `verify/` | 3, 2,140 | `photonic_verification.py` (1,310, the geometry verifier), `endpoint_correction.py` (830) |
+| `records/` | 11, 3,820 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,600 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 
@@ -1167,7 +1167,7 @@ the defaults route the paper's numbers.
   footprint (no third net's dynamic cell in the window) and, post-commit,
   the registered event. The verdict records are committed state: a rip-up
   drops them and the braid rollback restores them with the events. Python
-  (`route_rust_crossing_verification.py`) classifies realized crossings from
+  (`crossing_verification.py`) classifies realized crossings from
   the verdicts and never re-decides them. The paper's three legacy paths
   live on at the tag `date2027-results`; the cells whose numbers moved say
   so in the `since` of their entry in `docs/routed_results.json`.

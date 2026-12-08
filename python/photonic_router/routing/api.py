@@ -12,13 +12,14 @@ from typing import Any
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.crossings.route_rust_crossing_components import (
+from photonic_router.crossings.crossing_components import (
     place_realized_crossing_components,
 )
-from photonic_router.crossings.route_rust_crossing_plan import (
+from photonic_router.crossings.crossing_plan_record import (
     write_crossing_debug_artifacts,
 )
-from photonic_router.plm import route_rust_meanders as _meander_impl
+from photonic_router.plm import meander_planning as _meander_impl
+from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
     analysis_to_info_dict,
     format_path_length_acceptance_failure,
@@ -36,19 +37,18 @@ from photonic_router.plm.path_length_requirements import (
     minimum_four_bend_extra_length_um,
     requirement_to_dict,
 )
-from photonic_router.plm.route_rust_meanders import MeanderPlanningSpace
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
-from photonic_router.records.route_rust_obstacle_config import (
+from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
     with_obstacle_mode,
 )
-from photonic_router.records.route_rust_realization import (
+from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realize_routed_net_records,
 )
-from photonic_router.records.route_rust_records import build_port_alignment_diagnostics
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_records import build_port_alignment_diagnostics
+from photonic_router.records.route_types import (
     MeanderInsertionConfig,
     MeanderInsertionReport,
     OpticalRouteClearancePolicy,

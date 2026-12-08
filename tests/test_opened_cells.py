@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 import gdsfactory as gf
 from gdsfactory.gpdk import get_generic_pdk
-from photonic_router.records.route_rust_types import EndpointCorrectionCategory
+from photonic_router.records.route_types import EndpointCorrectionCategory
 from photonic_router.routing import crossing_plan_stage as routing_crossing_plan_stage
 from photonic_router.routing import diagnostics as routing_diagnostics
 from photonic_router.routing import finalize as routing_finalize

@@ -4,18 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 from gdsfactory.component import Component
+from photonic_router.crossings.crossing_components import (
+    place_realized_crossing_components,
+)
+from photonic_router.crossings.crossing_plan_record import (
+    augment_insertion_loss_report_from_realized_intersections,
+)
 from photonic_router.crossings.crossing_verification_report import (
     build_crossing_verification_report,
 )
-from photonic_router.crossings.route_rust_crossing_components import (
-    place_realized_crossing_components,
-)
-from photonic_router.crossings.route_rust_crossing_plan import (
-    augment_insertion_loss_report_from_realized_intersections,
-)
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 from photonic_router.records.route_keys import PortRef
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 
 
 def _record(
@@ -300,7 +300,7 @@ def _unified_plan_info() -> CrossingPlanInfo:
 
 def test_an_event_without_a_verdict_of_the_kernel_is_refused():
     """Every crossing has to be validated by the kernel: an event alone is not a legal crossing."""
-    from photonic_router.crossings.route_rust_crossing_verification import (
+    from photonic_router.crossings.crossing_verification import (
         populate_realized_intersections_from_native_crossing_events,
     )
 
@@ -325,7 +325,7 @@ def test_an_event_without_a_verdict_of_the_kernel_is_refused():
 
 
 def test_unified_native_events_path_reports_the_verdict_and_unmatched_verdicts():
-    from photonic_router.crossings.route_rust_crossing_verification import (
+    from photonic_router.crossings.crossing_verification import (
         populate_realized_intersections_from_native_crossing_events,
     )
 

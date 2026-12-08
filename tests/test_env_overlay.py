@@ -343,7 +343,7 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
 # `LAYER_ORDER` comment mention are deliberately excluded.
 PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
     {
-        # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
+        # Crossing plan (python/photonic_router/crossings/crossing_plan_record.py)
         "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM",
         "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM",
         "PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET",
@@ -372,7 +372,7 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_MIN_BEND_WEIGHT",
         "PHOTONIC_ROUTER_HEAP_TIE_BREAKER",
         "PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT",
-        # Flow diagnostics (python/photonic_router/routing/, route_rust_endpoint_correction.py)
+        # Flow diagnostics (python/photonic_router/routing/, endpoint_correction.py)
         "PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT",
         "PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_INSTANCE",
         "PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_NETS",

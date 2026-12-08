@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
-from photonic_router.records.route_rust_obstacle_config import resolve_obstacle_config
+from photonic_router.records.obstacle_config import resolve_obstacle_config
 from photonic_router.routing_layers import get_routing_obstacle_layers
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 

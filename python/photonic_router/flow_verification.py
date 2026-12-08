@@ -11,14 +11,14 @@ from typing import Any, cast
 
 from gdsfactory.component import Component
 
+from photonic_router.crossings.crossing_components import (
+    legal_crossing_component_footprints,
+    legal_crossing_overlap_polygons,
+)
 from photonic_router.crossings.crossing_verification_report import (
     RouteCostTerms,
     build_crossing_verification_report,
     route_cost_terms_from_mapping,
-)
-from photonic_router.crossings.route_rust_crossing_components import (
-    legal_crossing_component_footprints,
-    legal_crossing_overlap_polygons,
 )
 from photonic_router.flow_component_info import component_info
 from photonic_router.flow_stats import FlowRun

@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, cast
 
-from photonic_router.records.route_rust_types import int_of
+from photonic_router.records.route_types import int_of
 from photonic_router.static_obstacle_builder import floor_snap_to_grid
 
 if TYPE_CHECKING:

@@ -19,8 +19,8 @@ from pathlib import Path
 
 from photonic_router.config import RoutingConfig
 from photonic_router.placement_analysis import PlacementAnalysis
-from photonic_router.records.route_rust_obstacle_config import ObstacleConfigInput
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.obstacle_config import ObstacleConfigInput
+from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MAX_HEIGHT_UM,
     RipupRerouteConfig,
 )

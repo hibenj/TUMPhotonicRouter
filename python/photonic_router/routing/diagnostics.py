@@ -15,18 +15,18 @@ from collections.abc import Mapping
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
-from photonic_router.gds.route_rust_debug_artifacts import (
+from photonic_router.gds.debug_artifacts import (
     cells_bbox,
     ensure_dir,
     rect_cell_count,
     rect_overlap_cell_count,
     route_cells_bbox,
 )
-from photonic_router.records.route_rust_geometry import (
+from photonic_router.records.grid_geometry import (
     format_illegal_crossing_root_causes_line,
     format_native_repair_trace_lines,
 )
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     RouteJob,
     as_float,
 )

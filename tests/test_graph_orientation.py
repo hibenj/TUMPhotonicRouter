@@ -26,7 +26,7 @@ from photonic_router.plm.path_length_requirements import (
 )
 from photonic_router.port_roles import component_port_role, generic_port_roles, no_port_roles
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 
 COMPONENTS = {
     "gc_in": "grating_coupler_te",
