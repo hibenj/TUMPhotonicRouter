@@ -250,7 +250,8 @@ like the violation counts: a commit that adds one says why in its message.
    clippy calls complex (`too_many_arguments`, `type_complexity`). Until
    2026-12-08 the workspace allowed both for all code; since then each
    place that needs the exception carries it (section 2), so new code
-   cannot rely on it. *Tool, in force.*
+   cannot rely on it; `rust_workspace_debt_allows` holds the workspace
+   at none. *Tool, in force.*
 3. Library code in `router-core` does not call `unwrap()`. An invariant is
    stated with `expect("why this cannot fail")`; a failure the caller can
    act on is a `Result`. *Tool (`clippy::unwrap_used` in the workspace
