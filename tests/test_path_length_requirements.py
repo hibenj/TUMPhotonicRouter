@@ -19,7 +19,7 @@ from photonic_router.plm.path_length_requirements import (
     minimum_four_bend_extra_length_um,
 )
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 from photonic_router.schematic_protocols import SchematicLike
 
 from tests.fixtures.path_length import (

@@ -9,7 +9,7 @@ from photonic_router.electrical import (
     DEFAULT_PAD_PITCH_UM,
     DEFAULT_WIRE_WIDTH_UM,
 )
-from photonic_router.records.route_rust_types import DEFAULT_MEANDER_MAX_HEIGHT_UM
+from photonic_router.records.route_types import DEFAULT_MEANDER_MAX_HEIGHT_UM
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DebugSvgSelector = bool | int | str | range | set[int] | list[int] | tuple[int, ...]

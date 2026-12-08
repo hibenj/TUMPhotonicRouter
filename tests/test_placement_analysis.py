@@ -5,8 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from photonic_router.crossings import route_rust_crossing_plan
-from photonic_router.crossings.route_rust_crossing_plan import (
+from photonic_router.crossings import crossing_plan_record
+from photonic_router.crossings.crossing_plan_record import (
     CrossingPlanRequest,
     build_crossing_plan_info,
 )
@@ -76,7 +76,7 @@ def test_the_guided_session_reads_the_flows_analysis_and_does_not_analyse_again(
     def refuse(*_args: object) -> None:
         raise AssertionError("the session analysed a design the flow had analysed")
 
-    monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", refuse)
+    monkeypatch.setattr(crossing_plan_record, "analyze_placement", refuse)
     info = _plan_info("guided", analysis, (SimpleNamespace(), SimpleNamespace()))
     assert info["event_count"] == 16
     assert info["plan_text"] == analysis.crossing_demand.to_text()
@@ -95,7 +95,7 @@ def test_a_design_that_cannot_be_analysed_is_an_error_of_the_guided_session(
     def fail(*_args: object) -> None:
         raise KeyError("net n0: port a,o1 is not in the layout")
 
-    monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", fail)
+    monkeypatch.setattr(crossing_plan_record, "analyze_placement", fail)
     with pytest.raises(
         ValueError, match=r"guided: the crossing plan .* port a,o1 is not in the layout"
     ):
@@ -106,7 +106,7 @@ def test_discover_never_reads_an_analysis(design, monkeypatch) -> None:
     def refuse(*_args: object) -> None:
         raise AssertionError("discover must not be informed by a plan")
 
-    monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", refuse)
+    monkeypatch.setattr(crossing_plan_record, "analyze_placement", refuse)
     info = _plan_info("discover", analyze_placement(*design), design)
     assert info["reason"] == "discover_mode_ignores_topology_plan"
     assert info["event_count"] == 0 and "plan_text" not in info

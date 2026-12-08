@@ -17,7 +17,7 @@ from photonic_router.plm.path_length_requirements import (
     edge_key_to_dict,
     requirement_to_dict,
 )
-from photonic_router.records.route_rust_types import MeanderEdgeReport, MeanderInsertionReport
+from photonic_router.records.route_types import MeanderEdgeReport, MeanderInsertionReport
 
 #: Tolerance for the realized (bookkept-by-physical-edge) arrival spread of a
 #: group, in um: one nanometre, the database unit; the planned check keeps

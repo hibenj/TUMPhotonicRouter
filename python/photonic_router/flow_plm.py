@@ -7,7 +7,7 @@ import logging
 from gdsfactory.component import Component
 
 from photonic_router.flow_stats import RoutingFlowStats
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     MeanderEdgeReport,
     MeanderInsertionReport,
     MeanderPlanningProfile,

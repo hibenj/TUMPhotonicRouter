@@ -16,7 +16,7 @@ from gdsfactory.component import Component
 
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.gds.gds_write_options import gds_save_options
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     RouteRustPipelineResult,
     RouteSearchSummary,
     RustRouteDebugArtifacts,

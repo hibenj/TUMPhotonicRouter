@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from photonic_router.crossings.route_rust_crossing_components import (
+from photonic_router.crossings.crossing_components import (
     legal_crossing_component_footprints,
     legal_crossing_overlap_polygons,
 )

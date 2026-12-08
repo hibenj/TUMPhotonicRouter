@@ -9,14 +9,14 @@ from typing import Any, cast
 import pytest
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import PortRef
-from photonic_router.records.route_rust_records import (
+from photonic_router.records.route_records import (
     apply_port_endpoint_corrections,
     build_port_alignment_diagnostics,
 )
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 from photonic_router.routing.options import CircuitMetadata, MatchingOptions
 from photonic_router.static_obstacle_builder import load_rust_backend
-from photonic_router.verify.route_rust_endpoint_correction import (
+from photonic_router.verify.endpoint_correction import (
     EndpointCorrectionSetup,
     apply_crossing_aware_endpoint_correction_to_record,
 )

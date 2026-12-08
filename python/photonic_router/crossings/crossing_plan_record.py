@@ -15,14 +15,14 @@ from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
 from photonic_router.config import CrossingPlanConfig
-from photonic_router.crossings.crossing_modes import is_guided_mode
-from photonic_router.crossings.route_rust_crossing_components import (
+from photonic_router.crossings.crossing_components import (
     crossing_component_bbox_size_um,
 )
+from photonic_router.crossings.crossing_modes import is_guided_mode
 from photonic_router.placement_analysis import PlacementAnalysis, analyze_placement
 from photonic_router.records.route_keys import RoutedEdgeKey
-from photonic_router.records.route_rust_records import route_edge_key
-from photonic_router.records.route_rust_types import RoutedNetRecord, RouteJob
+from photonic_router.records.route_records import route_edge_key
+from photonic_router.records.route_types import RoutedNetRecord, RouteJob
 
 if TYPE_CHECKING:
     from photonic_router.records.crossing_plan_info import CrossingPlanInfo
@@ -64,9 +64,9 @@ class NativeCrossingEventNets(TypedDict):
 
 def _ensure_debug_dir(path: Path) -> None:
     """Create the directory; the import is local because `gds` imports this module."""
-    from photonic_router.gds.route_rust_debug_artifacts import ensure_dir as route_rust_ensure_dir
+    from photonic_router.gds.debug_artifacts import ensure_dir
 
-    route_rust_ensure_dir(path)
+    ensure_dir(path)
 
 
 DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM = 200.0

@@ -9,16 +9,16 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, TypedDict, cast
 
-from photonic_router.crossings.route_rust_crossing_verification import (
+from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
-from photonic_router.records.route_rust_geometry import compress_centerline
-from photonic_router.records.route_rust_records import (
+from photonic_router.records.grid_geometry import compress_centerline
+from photonic_router.records.route_records import (
     EndpointCorrectionRouter,
     center_of_port_um,
     centerline_tuple,
 )
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     EndpointCorrectionCategory,
     NetEndpointCorrectionClassification,
     RoutedNetRecord,
@@ -36,7 +36,7 @@ from photonic_router.routing.products import RoutedRecords
 from photonic_router.routing.route_jobs import state_cell_center_um
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
-from photonic_router.verify.route_rust_endpoint_correction import (
+from photonic_router.verify.endpoint_correction import (
     EndpointClearance,
     EndpointCorrectionScope,
     EndpointCorrectionSetup,
@@ -196,7 +196,7 @@ def _fail_endpoint_correction(
         # still process it and no reason to withhold recording this
         # failure. The error stored below is what geometry realization
         # reports when it stops on a record without a corrected centerline
-        # (python/photonic_router/records/route_rust_realization.py).
+        # (python/photonic_router/records/polygon_realization.py).
         record = replace(record, corrected_centerline_um=())
     state.search.bookkeeping.records_by_id[net_id] = replace(
         record, endpoint_correction_error=message

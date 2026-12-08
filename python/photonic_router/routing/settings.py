@@ -21,11 +21,11 @@ from gdsfactory.schematic import Schematic
 
 from photonic_router.config import RouterConfig, RoutingConfig
 from photonic_router.crossings.crossing_modes import normalize_crossing_mode
-from photonic_router.crossings.route_rust_crossing_plan import effective_crossing_search_loss
+from photonic_router.crossings.crossing_plan_record import effective_crossing_search_loss
 from photonic_router.placement_analysis import PlacementAnalysis
+from photonic_router.records.obstacle_config import ObstacleConfigInput
 from photonic_router.records.route_order import normalize_net_order
-from photonic_router.records.route_rust_obstacle_config import ObstacleConfigInput
-from photonic_router.records.route_rust_types import RipupRerouteConfig
+from photonic_router.records.route_types import RipupRerouteConfig
 from photonic_router.routing.options import SessionOptions
 
 

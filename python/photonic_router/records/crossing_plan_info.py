@@ -9,7 +9,7 @@ crossing debug JSON / the verification reports only carry the keys that were
 actually written, so a key that was never set must not appear. `None` is that
 "not written yet" marker for every optional field, `to_dict()` drops those
 fields, and `from_dict()` restores exactly what it was given. The ten fields
-`photonic_router.crossings.route_rust_crossing_plan.build_crossing_plan_info` always writes
+`photonic_router.crossings.crossing_plan_record.build_crossing_plan_info` always writes
 are therefore not optional and are always emitted.
 
 `to_dict()` emits the keys in this class's declaration order, which is the

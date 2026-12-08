@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import SupportsFloat, SupportsIndex
 
-from photonic_router.records.route_rust_types import int_or_none
+from photonic_router.records.route_types import int_or_none
 
 Point = tuple[float, float]
 

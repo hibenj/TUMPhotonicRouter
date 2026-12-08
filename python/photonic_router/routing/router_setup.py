@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from photonic_router.records.route_rust_obstacle_config import grid_origin_xy
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.obstacle_config import grid_origin_xy
+from photonic_router.records.route_types import (
     OpticalRouteClearancePolicy,
     as_float,
     bend_radius_cells_from_um,
@@ -62,7 +62,7 @@ def _tune_search(settings: SessionSettings, astar_cfg: Any) -> None:
         # A* from spending work on short zig-zag variants. This applies
         # uniformly regardless of crossing_mode -- crossing-awareness only
         # changes whether/what a *crossing* costs (see crossing_loss,
-        # python/photonic_router/crossings/route_rust_crossing_plan.py), not how bends are priced.
+        # python/photonic_router/crossings/crossing_plan_record.py), not how bends are priced.
         # The floor is a configuration field (`search.min_bend_weight`,
         # default 12.0) so that an experiment can try other values without
         # a code edit. The value 12.0 has no recorded derivation.

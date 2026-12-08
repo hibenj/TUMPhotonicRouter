@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from photonic_router.records.route_rust_types import OpticalRouteClearancePolicy
+from photonic_router.records.route_types import OpticalRouteClearancePolicy
 
 
 @pytest.mark.parametrize("clearance_um", [math.nan, math.inf])

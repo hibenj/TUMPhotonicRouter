@@ -11,7 +11,7 @@ A port is not a grid point. `port_to_grid_state` floor-snaps the port centre
 plus one cell outward into the 2 um cell, so the search endpoint sits up to
 1 um beside the port axis and the stage closes the gap afterwards: the
 endpoint correction (`engine/endpoint_correction.rs`,
-`verify/route_rust_endpoint_correction.py`, most of `routing/finalize.py`,
+`verify/endpoint_correction.py`, most of `routing/finalize.py`,
 the two pre-search snaps in `handoff.py`), about 3,000 lines that bend the
 realized centerline after the search. The dense fan-out groups already do
 it the other way round (`fanout_access_mode = static-stubs`): a static stub

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from photonic_router import cli, flow
-from photonic_router.crossings import crossing_demand, route_rust_crossing_plan
+from photonic_router.crossings import crossing_demand, crossing_plan_record
 
 
 @pytest.mark.parametrize(
@@ -33,7 +33,7 @@ def test_one_analysis_per_design_that_needs_one(configuration, analyses, monkeyp
 
     counted(crossing_demand, "build_crossing_demand", "demand")
     counted(flow, "analyze_placement", "flow")
-    counted(route_rust_crossing_plan, "analyze_placement", "session")
+    counted(crossing_plan_record, "analyze_placement", "session")
 
     routed = cli.main(["benes_4x4_flat", "--configuration", configuration])
 

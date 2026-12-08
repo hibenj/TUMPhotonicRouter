@@ -11,14 +11,14 @@ import photonic_router.verify.photonic_verification as photonic_verification_mod
 import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
-from photonic_router.records.route_keys import PortRef
-from photonic_router.records.route_rust_realization import (
+from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     build_realization_router,
     realize_routed_net_records,
     realized_record_polygons,
 )
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_keys import PortRef
+from photonic_router.records.route_types import RoutedNetRecord
 from photonic_router.routing.options import CircuitMetadata, MatchingOptions
 from photonic_router.static_obstacle_builder import load_rust_backend
 from photonic_router.verify.photonic_verification import (

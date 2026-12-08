@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 from photonic_router import benchmark_metadata
 from photonic_router.cli import _build_arg_parser
-from photonic_router.crossings.route_rust_crossing_plan import (
+from photonic_router.crossings.crossing_plan_record import (
     COLLISION_CROSSING_SEARCH_LOSS_ENV,
     DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
     CrossingPlanRequest,
@@ -43,7 +43,7 @@ from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.flow_verification import _verification_status_metadata
 from photonic_router.plm.path_length_requirements import analyze_path_length_matching
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     DEFAULT_BEND_RADIUS_UM,
     DEFAULT_MEANDER_MAX_HEIGHT_UM,
     MeanderInsertionConfig,
@@ -1817,7 +1817,7 @@ def test_discover_still_ignores_the_topology_plan():
 
 def test_planned_crossing_search_loss_env_override(monkeypatch):
     from photonic_router.config import RoutingConfig
-    from photonic_router.crossings.route_rust_crossing_plan import (
+    from photonic_router.crossings.crossing_plan_record import (
         PLANNED_CROSSING_SEARCH_LOSS_ENV,
         _effective_planned_crossing_search_loss,
     )
@@ -1835,7 +1835,7 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
     """`PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET=0` (default, owner 2026-09-04) =
     every crossing of a planned partner discounted (S1); `1` = one per pair (S2)."""
     from photonic_router.config import RoutingConfig
-    from photonic_router.crossings.route_rust_crossing_plan import (
+    from photonic_router.crossings.crossing_plan_record import (
         PLANNED_CROSSING_BUDGET_ENV,
         _effective_single_discounted_crossing_per_pair,
     )

@@ -42,7 +42,7 @@ def single_rectangle_schematic(placement: Placement) -> Schematic:
     return schematic
 
 
-# --- dummy schematic (tests/test_route_rust_opened_cells.py) --------------
+# --- dummy schematic (tests/test_opened_cells.py) --------------
 
 
 @dataclass
@@ -154,7 +154,7 @@ def component_with_square_port_obstacle(name: str) -> Component:
     return component
 
 
-# --- two-instance S-bend layout (tests/test_route_rust_geometry.py) --------
+# --- two-instance S-bend layout (tests/test_grid_geometry.py) --------
 
 # The lateral offset of the tightest S-bend the router can build out of two
 # 90-degree arcs at a 10 um bend radius on the default 0.5 um grid: the two

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Protocol, cast
 
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     RouteAttemptRecord,
     RoutedNetRecord,
     RouteJob,

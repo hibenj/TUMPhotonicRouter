@@ -46,7 +46,7 @@ _E2E_NODE_IDS = {
     "tests/electrical/test_individual_topology.py::test_bundle_route_side_follows_the_ports",
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_pass0_characterizes_current_port_alignment",
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_route_match_uses_corrected_records_for_realization",
-    "tests/test_route_rust_geometry.py::test_rust_routed_layout_uses_waveguide_geometry",
+    "tests/test_grid_geometry.py::test_rust_routed_layout_uses_waveguide_geometry",
 }
 
 # Integration tests named by node id, the same mechanism as `_E2E_NODE_IDS`
@@ -86,7 +86,7 @@ _INTEGRATION_FILE_STEMS = {
     "test_benes_benchmark",
     "test_graph_analysis_context",
     "test_clements_benchmark_alignment",
-    "test_route_rust_opened_cells",
+    "test_opened_cells",
     "test_routing_stages",
     "test_static_obstacle_builder",
 }
@@ -131,7 +131,7 @@ def single_rectangle_schematic():
 @pytest.fixture
 def dummy_schematic():
     """Factory: the `DummySchematic` dataclass used by
-    `tests/test_route_rust_opened_cells.py`, e.g.
+    `tests/test_opened_cells.py`, e.g.
     `dummy_schematic(netlist=DummyNetlist(routes={...}))`."""
     return DummySchematic
 
