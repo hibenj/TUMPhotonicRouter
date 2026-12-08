@@ -186,8 +186,10 @@ is tracked.
       GitHub, the owner's to make).
 - [ ] **A picture at the top of the README**: one routed layout, and a
       small figure of the three configurations on the same circuit.
-- [ ] **Badges**: CI, licence, the Python and Rust versions that are
-      supported.
+- [x] **Badges**: CI, licence, the Python and Rust versions that are
+      supported. At the top of the README (2026-12-08): the CI of `main`,
+      MIT, Python 3.12 (the version CI runs) and Rust stable
+      (`rust-toolchain.toml`).
 - [ ] **A short README**: what it is, the picture, install, one command
       that routes, where the documents are; the list of features and the
       reproduction move behind links.
