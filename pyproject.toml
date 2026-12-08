@@ -9,10 +9,9 @@ description = "Grid-based photonic waveguide router for gdsfactory schematics: A
 readme = "README.md"
 # CI runs 3.12 only; the CLI uses tomllib (3.11+).
 requires-python = ">=3.12"
-# TODO owner: authors (names, e-mail addresses, affiliation).
-authors = [{ name = "TODO owner" }]
-# MIT (owner decision 20, 2026-11-05); LICENSE names the authors collectively --
-# TODO owner: set the legal copyright holder there.
+# Benjamin Hien, Technical University of Munich (owner, 2026-12-08).
+authors = [{ name = "Benjamin Hien", email = "benjamin.hien@tum.de" }]
+# MIT (owner decision 20, 2026-11-05); LICENSE names the holder.
 license = "MIT"
 keywords = [
     "photonics",

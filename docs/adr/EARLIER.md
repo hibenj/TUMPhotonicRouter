@@ -40,7 +40,7 @@ in `python/` and `crates/` on 2026-12-07.
 | 10 | Path-length matching together with the crossing-aware search is not supported; the flow warns when both are asked for. | `CHANGELOG.md`; the warning is in `flow.py` | in force |
 | 11 | A benchmark names the groups it leaves unmatched on purpose. A residual there is reported (`plm_over_tolerance`) and the run finishes; a residual in any other group fails the run. | `routing/api.py`, `flow_options.py` | in force |
 | 12 | The trait `RegisteredMeanderPlanner` and its one implementation are deleted; the free functions of `meander/plan.rs` are the planner. | `CHANGELOG.md` | in force |
-| 13 | A reroute as feedback when no meander candidate is found. | `CHANGELOG.md` | **recorded, not built**: none of the 13 pinned cells reaches the case |
+| 13 | A reroute as feedback when no meander candidate is found. | `CHANGELOG.md` | **withdrawn** by the owner on 2026-12-08, never built: none of the 13 pinned cells reaches the case. Whether a reroute is the answer is looked at in the rework of the path-length matching ([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40)) |
 
 ## Electrical routing
 
@@ -56,13 +56,17 @@ in `python/` and `crates/` on 2026-12-07.
 | 21 (2026-11-05) | The agent layer (`.agent/`, `.claude/`, `AGENTS.md`) is not part of the public tree. | `.gitignore` | in force |
 | 24 (2026-11-05) | The venue of the paper is not named in file names and texts while the review is double-blind. | `CHANGELOG.md` | in force |
 
-## Cited as a decision, not the owner's
+## Cited as a decision of the agent workflow, confirmed by the owner
 
 `engine/crossing_reservation.rs` (a test, "coordinator decision,
 2026-09-14") cites a decision of the agent workflow: after a commit, a
 crossing without a registered event is a violation
-(`require_registered_events`). The code does it. Whether it is a decision
-of the owner is open; the owner confirms it or the comment is reworded.
+(`require_registered_events`). The code does it. The owner confirmed it as
+a decision on 2026-12-08: a crossing that the bookkeeping does not know
+would make the reported number of crossings wrong without a word. The
+comment in the kernel still names the coordinator; it is reworded with the
+other comments of the kernel
+([issue 52](https://github.com/hibenj/TUMPhotonicRouter/issues/52)).
 
 ## What this list does not hold
 
