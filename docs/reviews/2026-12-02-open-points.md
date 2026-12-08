@@ -139,8 +139,9 @@ stage works gets a design note first
       Of `B4-12`: the function that checks the two end directions is
       named for that and lost its unused length; the unreachable branch
       of the realization is removed, and with it the method of the
-      binding only that branch called. Open: the realization router,
-      which is built whole for a method that reads none of its state.
+      binding only that branch called. The realization router is gone
+      too: the kernel's method is a static method, and the verifier and
+      the realization call it on the class and build no router.
       Of `B4-03`: the field `backend` of the obstacle map, which no code
       read, is removed.
 

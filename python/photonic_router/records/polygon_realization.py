@@ -7,7 +7,7 @@ import logging
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 import klayout.db as kdb
 from gdsfactory.component import Component
@@ -43,17 +43,12 @@ class RealizationRouter(Protocol):
         ...
 
 
-def build_realization_router(
-    *,
-    realization_grid_spec: tuple[int, int, float, float, float],
-    allow_45_degree_turns: bool = True,
-    bend_radius_cells: int = 4,
-) -> RealizationRouter:
-    """Build the backend router used to realize routed records into polygons.
+def realization_router() -> RealizationRouter:
+    """Return what realizes a corrected centerline when no router is at hand.
 
-    A separate function so that a caller that realizes many records (the
-    verifier) can build one router and reuse it, instead of paying for a
-    fresh grid-sized obstacle map and primitive library on every record.
+    The kernel's method reads nothing of a router (it is a static method),
+    so its class serves. Until 2026-12-08 a whole router with a grid-sized
+    obstacle map was built for it.
     """
     rust_backend = load_rust_backend()
     if rust_backend is None:
@@ -61,22 +56,7 @@ def build_realization_router(
             "Rust router backend is not available. Build it with "
             "`maturin develop --release` so photonic_router._rust can be imported."
         )
-
-    width, height, grid_size_um, origin_x_um, origin_y_um = realization_grid_spec
-    grid_spec = rust_backend.GridSpec(
-        int(width),
-        int(height),
-        float(grid_size_um),
-        float(origin_x_um),
-        float(origin_y_um),
-    )
-    primitive_cfg = rust_backend.PrimitiveLibraryConfig(
-        grid_size_um=float(grid_size_um),
-        bend_radius_cells=int(bend_radius_cells),
-        allow_45_degree_turns=allow_45_degree_turns,
-    )
-    astar_cfg = rust_backend.AStarConfig(max_iterations=1)
-    return rust_backend.PyPhotonicRouter(grid_spec, primitive_cfg, astar_cfg)
+    return cast(RealizationRouter, rust_backend.PyPhotonicRouter)
 
 
 @dataclass(frozen=True)
@@ -87,8 +67,6 @@ class RealizationGeometry:
     """(width, height, cell size in um, origin x, origin y)."""
     route_width_um: float = 0.5
     route_layer: tuple[int, int] = (1, 0)
-    allow_45_degree_turns: bool = True
-    bend_radius_cells: int = 4
 
 
 def realize_routed_net_records(
@@ -103,17 +81,11 @@ def realize_routed_net_records(
     route_width_um = geometry.route_width_um
     route_layer = geometry.route_layer
     realization_grid_spec = geometry.realization_grid_spec
-    allow_45_degree_turns = geometry.allow_45_degree_turns
-    bend_radius_cells = geometry.bend_radius_cells
     if route_width_um <= 0:
         raise ValueError("route_width_um must be > 0")
 
     if router is None:
-        router = build_realization_router(
-            realization_grid_spec=realization_grid_spec,
-            allow_45_degree_turns=allow_45_degree_turns,
-            bend_radius_cells=bend_radius_cells,
-        )
+        router = realization_router()
     dbu = _component_dbu(routed_layout)
     crossing_clip_regions_by_net_id = _crossing_clip_regions_by_net_id(
         crossing_plan_info,

@@ -796,9 +796,12 @@ impl PyPhotonicRouter {
         centerline_length_um_rs(&centerline).map_err(|err| PyValueError::new_err(err.to_string()))
     }
 
+    /// The polygon of a corrected centerline. A static method: it reads
+    /// nothing of a router, so the verifier calls it on the class and
+    /// builds no router for it.
+    #[staticmethod]
     #[pyo3(signature=(centerline,width_um,route,source_enabled=true,target_enabled=true))]
     pub(crate) fn realize_centerline_polygon_with_terminal_tangents(
-        &self,
         centerline: Vec<(f64, f64)>,
         width_um: f64,
         route: &PyRouteResult,
