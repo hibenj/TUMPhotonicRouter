@@ -176,7 +176,8 @@ is tracked.
       reproduction move behind links.
 - [ ] **The paper**: the citation (`CITATION.cff` exists), a link to the
       paper once it is public, the tag of the frozen results as a release.
-- [ ] **Templates for issues**, and a line on how questions are asked.
+- [x] **Templates for issues**, and a line on how questions are asked
+      (`.github/ISSUE_TEMPLATE/`, `CONTRIBUTING.md` "Issues and questions").
 - [ ] **Branches**: the fifteen merged ones removed (`E4-01`); a
       protection of `main` that asks for the checks of a pull request.
 - [ ] A social preview picture.

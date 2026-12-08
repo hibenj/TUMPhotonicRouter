@@ -200,6 +200,18 @@ Keep `benchmarks/private/` and any foundry GDS out of the repository; the
 extraction scripts work on files read in place. Results roots
 (`results*/`) are not versioned.
 
+## Issues and questions
+
+An issue is opened from one of three forms (`.github/ISSUE_TEMPLATE/`):
+
+| Form | For |
+| --- | --- |
+| Wrong result or failure | a run that fails, or that reports `ok=yes` for a layout that is not; with the complete command, the commit and the SUMMARY line |
+| Idea | something the router could do, whose code changes are not yet known (label `idea`; `docs/standards/DESIGN_NOTES.md` section 3) |
+| Question | how something works or is used; asked as an issue, so that the answer can be found again |
+
+A confidential circuit is described in an issue and never attached.
+
 ## Where things go
 
 | What | Where |
