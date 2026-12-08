@@ -64,13 +64,11 @@ Non-goals:
 request:** install, `maturin develop --release`, `scripts/check.sh --full`.
 The stage of the private circuits already passes where there are none.
 
-**The test that needs the outside file gets a marker, and the pin counts
-without it.** `tests/test_clements_benchmark_alignment.py` is marked
-`needs_reference_router`; `scripts/test_baseline.sh` deselects the marker
-for the pinned count, on every machine, and then runs the marked tests on
-their own where the file exists. The pin is then the same number on the
-author's machine and on the runner, and the one test is still run where it
-can be.
+**The file the one test needs lies in the repository.** It is copied from
+the reference router (the LiDAR repository, MIT licence), with a note
+beside it that names the source, links it and carries the licence;
+`tests/test_clements_benchmark_alignment.py` reads it there. The test
+then runs on every machine and the pinned count is one number.
 
 **The nightly run of the nine paper cells goes**, since every pull request
 runs them. A weekly run against the newest packages is a wish of the list
@@ -81,18 +79,17 @@ of open points and not part of this note.
 Decided on 2026-12-09: the outside file is copied into the repository,
 with the reference router named and linked where the file lies (4.1); the
 job runs on every push of a pull request (4.2); it is advisory and not
-required for a merge (4.3). Section 3 is read with 4.1: the marker is not
-needed, and the pinned count stays one number.
+required for a merge (4.3).
 
 **4.1 The outside file.**
 
-- *A marker and a pin without the marked test (proposed).*
+- *Copy the file into the repository (decided).* The reference router is
+  public and under the MIT licence; the source is named and linked where
+  the file lies.
+- *A marker on the test and a pin that counts without it.* The proposal
+  before the decision; not needed with the file in the repository.
 - *A second pinned number for a checkout without the file.* Rejected: two
   numbers to move with every new test.
-- *Copy the file into the repository.* Not decided here: it belongs to
-  the reference router and its licence decides. If it may be copied, this
-  is the simplest way and the marker is not needed. *Decided: copied, with the source named and
-  linked.*
 
 **4.2 When the job runs.**
 
@@ -117,8 +114,8 @@ pinned count stays as it is.
 ## 6. Checks
 
 - The job itself.
-- `scripts/test_baseline.sh` fails when a marked test fails where the
-  file exists, as today.
+- The test of the copied file no longer skips: a skip of it fails the
+  pinned count.
 
 ## 7. Slices
 
