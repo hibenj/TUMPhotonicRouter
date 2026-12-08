@@ -37,13 +37,13 @@ def _snap_nearly_collinear_states(
 
     Two ports facing the same way whose centers differ by at most two grid
     cells across the heading are joined by snapping the target onto the
-    source's line. A snapped state must stay inside its port's dense-port
-    lateral window (`_filter_dense_port_opening`): the two inputs of an MMI
-    sit 2 um apart and each opens only its own half of the runway, so a
+    source's line. A snapped state must stay inside its port's share of a
+    dense group's opening (`_filter_dense_port_opening`): the two inputs of
+    an MMI sit 2 um apart and each opens only its own half of the runway, so a
     target moved into the neighbour's half can never be reached (the
     sender-and-receiver cut-out, 2026-10-06: a coupler 1 um above an MMI
     input). Then the source is snapped onto the target's line instead, if
-    its own window allows; otherwise neither moves.
+    its own share allows; otherwise neither moves.
     """
 
     source_cell = (int(source_state.x), int(source_state.y))
@@ -152,7 +152,6 @@ def _filter_dense_port_opening(
     owner_group = state.ports.dense_lateral_owner_groups.get(port_spec)
     if owner_group is not None and cells:
         lateral_x, lateral_y, owners = owner_group
-        grid_size = float(state.obstacles.grid.grid_size_um)
         filtered: set[tuple[int, int]] = set()
         for cell_x, cell_y in cells:
             center_x, center_y = grid_cell_center(cell_x, cell_y, state.obstacles.grid)
@@ -165,21 +164,7 @@ def _filter_dense_port_opening(
                 filtered.add((cell_x, cell_y))
         return filtered
 
-    window = state.ports.dense_lateral_windows.get(port_spec)
-    if window is None or not cells:
-        return set(cells)
-    lateral_x, lateral_y, lower, upper, lane_margin_um = window
-    grid_size = float(state.obstacles.grid.grid_size_um)
-    lower -= lane_margin_um
-    upper += lane_margin_um
-    eps = max(1.0e-9, grid_size * 1.0e-9)
-    filtered = set()
-    for cell_x, cell_y in cells:
-        center_x, center_y = grid_cell_center(cell_x, cell_y, state.obstacles.grid)
-        lateral_position = center_x * lateral_x + center_y * lateral_y
-        if lower - eps <= lateral_position <= upper + eps:
-            filtered.add((cell_x, cell_y))
-    return filtered
+    return set(cells)
 
 
 def _opened_cells_for_spec(

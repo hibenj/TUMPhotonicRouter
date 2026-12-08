@@ -25,7 +25,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
-from photonic_router.routing import crossing_plan_stage as crossing_plan_stage_module
 from photonic_router.routing import products
 from photonic_router.routing.products import KernelSetup, RawStaticGeometry
 
@@ -228,15 +227,6 @@ def test_phase4_stores_the_port_footprints_as_one_frozen_record(pipeline: Pipeli
     assert ports.normal_runway_cells == set().union(*ports.runway_cells_by_spec.values())
     with pytest.raises(FrozenInstanceError):
         ports.state_lane_offsets = {}  # type: ignore[misc]
-
-
-def test_a_dense_port_window_reaches_halfway_to_each_neighbour() -> None:
-    window = crossing_plan_stage_module._window_between_neighbours
-
-    assert window([0.0, 4.0, 10.0], 1) == (2.0, 7.0)
-    # at the ends the open side is as wide as the side of the one neighbour
-    assert window([0.0, 4.0, 10.0], 0) == (-2.0, 2.0)
-    assert window([0.0, 4.0, 10.0], 2) == (7.0, 13.0)
 
 
 def test_the_kernel_setup_indexes_its_static_rectangles_by_row(pipeline: Pipeline) -> None:
