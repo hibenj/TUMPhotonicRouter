@@ -324,7 +324,12 @@ def build_crossing_plan_info(
     are the invariant crossing pairs in the bubble-sort order of each band.
     ``placement_analysis`` is the flow's; without one (a session entered
     directly) the design is analysed here.
-    ``request`` holds the crossing settings of the run."""
+    ``request`` holds the crossing settings of the run.
+
+    Raises:
+        ValueError: the guided mode was asked for and the design cannot be
+            analysed (a port of a net that is not in the layout, for one).
+    """
     config = request.plan_config if request.plan_config is not None else CrossingPlanConfig()
     info: dict[str, object] = {
         "enabled": bool(request.enable_crossings),
@@ -375,14 +380,16 @@ def build_crossing_plan_info(
         info["reason"] = "discover_mode_ignores_topology_plan"
         return info
 
-    try:
-        if placement_analysis is None:
+    if placement_analysis is None:
+        try:
             placement_analysis = analyze_placement(schematic, unrouted_layout)
-        demand = placement_analysis.crossing_demand
-    except (KeyError, ValueError) as exc:
-        info["reason"] = "invalid_crossing_demand"
-        info["error"] = str(exc)
-        return info
+        except (KeyError, ValueError) as exc:
+            # Review of 2026-12-02, B6-04: the guided search then ran without
+            # a plan and said so in a field of the report only.
+            raise ValueError(
+                f"guided: the crossing plan of the placement cannot be built: {exc}"
+            ) from exc
+    demand = placement_analysis.crossing_demand
     crossing_plan = demand.plan
     info["event_count"] = len(crossing_plan.events)
     info["stage_count"] = len(crossing_plan.stages)

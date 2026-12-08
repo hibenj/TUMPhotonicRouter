@@ -87,6 +87,21 @@ def test_a_session_entered_without_an_analysis_analyses_its_own_design(design) -
     assert info["event_count"] == 16
 
 
+def test_a_design_that_cannot_be_analysed_is_an_error_of_the_guided_session(
+    design, monkeypatch
+) -> None:
+    """Review of 2026-12-02, B6-04: the session ran on without a plan."""
+
+    def fail(*_args: object) -> None:
+        raise KeyError("net n0: port a,o1 is not in the layout")
+
+    monkeypatch.setattr(route_rust_crossing_plan, "analyze_placement", fail)
+    with pytest.raises(
+        ValueError, match=r"guided: the crossing plan .* port a,o1 is not in the layout"
+    ):
+        _plan_info("guided", None, design)
+
+
 def test_discover_never_reads_an_analysis(design, monkeypatch) -> None:
     def refuse(*_args: object) -> None:
         raise AssertionError("discover must not be informed by a plan")
