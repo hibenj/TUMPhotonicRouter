@@ -63,11 +63,9 @@ def build_realization_router(
 ) -> RealizationRouter:
     """Build the backend router used to realize routed records into polygons.
 
-    Extracted from ``realize_routed_net_records`` (Milestone 4 of
-    ``.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md``) so a
-    caller that realizes many records (the verifier) can build one router and
-    reuse it, instead of paying for a fresh grid-sized obstacle map and
-    primitive library on every record.
+    A separate function so that a caller that realizes many records (the
+    verifier) can build one router and reuse it, instead of paying for a
+    fresh grid-sized obstacle map and primitive library on every record.
     """
     rust_backend = load_rust_backend()
     if rust_backend is None:
@@ -278,9 +276,7 @@ def realized_record_polygons(
 ) -> list[kdb.Polygon]:
     """Realize one record straight into database-unit ``kdb.Polygon`` objects.
 
-    2026-09-25, Milestone 4 of
-    ``.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md``: the
-    same polygon and the same clip as ``realize_routed_net_records`` plus
+    The same polygon and the same clip as ``realize_routed_net_records`` plus
     ``_add_route_polygon`` would produce through a scratch ``Component``, but
     without building one. Bit-identical to that path, proven by
     ``tests/test_photonic_verification.py::test_realized_record_region_equals_component_path``.

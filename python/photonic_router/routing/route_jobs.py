@@ -711,28 +711,15 @@ def _straight_static_stub_centerline_um(
     movement a route still needs happens in the main A* search after
     it reaches this anchor, not baked into the stub geometry.
 
-    Two things were tried and rejected before this one, both recorded
-    in `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`
-    Surprises & Discoveries: (1) reusing the two-bend, laterally
-    offsetting source-stub geometry for target ports too caused a real
-    regression (nearby target stubs ended up on different lateral
-    lanes, producing near-duplicate diagonal candidate paths for
-    adjacent nets that then illegally collided); (2) keeping the
-    anchor's geometric Y exactly at the port's own Y (a perfectly
-    straight, unbent line) and deferring the resulting sub-cell offset
-    to the ordinary checked-endpoint-correction pass did not work --
-    that pass left the route's raw grid endpoint essentially untouched
-    rather than reconciling it, for reasons not yet root-caused. What
-    this version does is below: the returned centerline is the plain
-    straight two-point line from the port to a NOT grid-snapped anchor
-    that keeps the port's exact cross-axis coordinate, and that exact
-    point is what `record_route`'s `target_port_center_um_override`
-    hands to checked endpoint correction. (An earlier version instead
-    absorbed the offset locally with a small real-bend-radius arc; the
-    helpers that built it, `_fanout_stub_centerline_um` and
-    `_append_circular_stub_bend`, were unreachable and were removed in
-    Milestone 8 Slice C of
-    `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.)
+    The two-bend, laterally offsetting source-stub geometry is not used
+    for target ports: it put nearby target stubs on different lateral
+    lanes, which produced near-duplicate diagonal candidate paths for
+    adjacent nets that then illegally collided. The returned centerline
+    is the plain straight two-point line from the port to a NOT
+    grid-snapped anchor that keeps the port's exact cross-axis
+    coordinate, and that exact point is what `record_route`'s
+    `target_port_center_um_override` hands to checked endpoint
+    correction.
     """
     step_x, step_y = angle_to_step(int(physical_angle) % 8)
     if abs(step_x) + abs(step_y) != 1:
@@ -758,8 +745,7 @@ def _straight_static_stub_centerline_um(
     # axis. Keep the port's exact Y throughout (a truly straight line,
     # X-only) and let this exact point be what standard, ordinary
     # checked-endpoint-correction resolves against -- see
-    # `RouteBookkeeping.record_route`'s `target_port_center_um_override`
-    # and `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
+    # `RouteBookkeeping.record_route`'s `target_port_center_um_override`.
     anchor_point_um = (
         float(port_center_um[0])
         + float(step_x) * float(forward_cells) * float(state.obstacles.grid.grid_size_um),
@@ -1074,12 +1060,8 @@ def _build_static_fanout_target_anchors(
 
     Unlike `_build_static_fanout_anchors` (the source-side equivalent),
     this deliberately does NOT reuse the two-bend, laterally-offsetting
-    stub geometry: a first implementation attempt did reuse it, and that
-    turned out to actively cause a regression on `multiportmmi_8x8`
-    (`n_24` newly failed to route) -- see
-    `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`
-    Surprises & Discoveries for the full trace evidence. Laterally
-    offsetting each target port onto a different lane produced
+    stub geometry: with it, `n_24` of `multiportmmi_8x8` failed to
+    route. Laterally offsetting each target port onto a different lane produced
     near-duplicate diagonal candidate paths for adjacent nets, which
     then illegally collided (non-perpendicular / collinear-overlap
     crossings) with each other. A target port does not need lateral

@@ -1,6 +1,4 @@
-"""`RouterConfig.search.engine`, the Rust-side `NetSearch` selection
-(Milestone 3 Slice 4 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`): the
+"""`RouterConfig.search.engine`, the Rust-side `NetSearch` selection: the
 second engine routes a whole benchmark end to end, and an unknown engine
 name is refused where the configuration crosses into Rust."""
 

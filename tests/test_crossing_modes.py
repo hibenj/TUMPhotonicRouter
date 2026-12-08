@@ -40,8 +40,8 @@ def test_a_caller_may_give_a_mode_by_its_older_name():
 
 @pytest.mark.parametrize("removed_mode", ["window", "collision"])
 def test_the_removed_modes_are_rejected(removed_mode):
-    """`window` and `collision` were removed on 2026-09-24 (Milestone 8 of
-    .agent/execplans/2026-09-22-modular-readable-router-restructure.md)."""
+    """`window` and `collision` are not crossing modes; the error names the
+    two modes that exist."""
 
     with pytest.raises(ValueError) as excinfo:
         normalize_crossing_mode(removed_mode)

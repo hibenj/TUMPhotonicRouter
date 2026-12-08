@@ -1,7 +1,6 @@
-"""The one environment-variable overlay loader (owner decision D4 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`): every
-`PHOTONIC_ROUTER_*` name from the Milestone 1 inventory -- Rust-side
-(Slice 1) and Python-side (Slice 2) -- maps to one field of
+"""The one environment-variable overlay loader (owner decision): every
+`PHOTONIC_ROUTER_*` name -- the ones that set a field of the Rust kernel's
+configuration and the ones that set a Python-side field -- maps to one field of
 `photonic_router.config.RoutingConfig` (`PHOTONIC_ROUTER_MOVE_DIAG` to two:
 its presence and its cell pair), applied here and only here.
 Everything else in the codebase takes a `RoutingConfig` (or, at the
@@ -11,12 +10,12 @@ scripts, and ad-hoc experiments.
 
 Each entry of `ENV_OVERLAY` is one `(name, path, parse)` triple: `path` is
 an arbitrary-depth chain of group names into `RoutingConfig` ending in a
-leaf field name (Slice 1's Rust-boundary entries are all rooted at
-`("router", ...)`), and `parse` turns the raw string value into the field's
-value. A variable is applied only when present in the environ mapping --
-`apply_env_overlay` never reads an absent name -- which is how the "unset
-differs from any value" trap (2026-09-07 repository memory) is respected:
-an unset field keeps its dataclass default, not a parsed "empty" value.
+leaf field name (the entries of the Rust kernel's configuration are all
+rooted at `("router", ...)`), and `parse` turns the raw string value into the
+field's value. A variable is applied only when present in the environ mapping
+-- `apply_env_overlay` never reads an absent name -- because an unset variable
+differs from any value: an unset field keeps its dataclass default, not a
+parsed "empty" value.
 
 `PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS`/`_S` (precedence + unit conversion) and
 `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT` (validated, raises) are not

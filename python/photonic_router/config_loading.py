@@ -1,13 +1,11 @@
-"""Build the routing configuration for one run (Milestone 1, Slice 3 of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`).
+"""Build the routing configuration for one run.
 
 Precedence, lowest to highest: the dataclass defaults, the benchmark's
-``[config]`` table of ``benchmarks/<name>.toml``, the process environment. That is exactly what
-the CLI did before through ``os.environ.setdefault`` (a variable already in
-the environment beat the benchmark's block); the block is now applied through
-the same overlay table as the environment, and the process environment is
-never written. Command-line flags are separate: ``cli.py`` turns them into
-the ``FlowOptions`` of ``flow_options.py``.
+``[config]`` table of ``benchmarks/<name>.toml``, the process environment (a
+variable already in the environment beats the benchmark's block). The block
+is applied through the same overlay table as the environment, and the process
+environment is never written. Command-line flags are separate: ``cli.py``
+turns them into the ``FlowOptions`` of ``flow_options.py``.
 """
 
 from __future__ import annotations

@@ -63,17 +63,16 @@ def _tune_search(settings: SessionSettings, astar_cfg: Any) -> None:
         # uniformly regardless of crossing_mode -- crossing-awareness only
         # changes whether/what a *crossing* costs (see crossing_loss,
         # python/photonic_router/crossings/route_rust_crossing_plan.py), not how bends are priced.
-        # Experiment gate for the heuristics audit
-        # (.agent/execplans/2026-08-31-heuristics-inventory.md): the
-        # magnitude 12.0 has no recorded derivation; the env var lets the
-        # neutral-value ladder run without a code edit. Default unchanged.
+        # The floor is a configuration field (`search.min_bend_weight`,
+        # default 12.0) so that an experiment can try other values without
+        # a code edit. The value 12.0 has no recorded derivation.
         min_bend_weight = float(settings.config.search.min_bend_weight)
         astar_cfg.bend_weight = max(float(astar_cfg.bend_weight), min_bend_weight)
     effective_heap_tie_breaker = str(settings.heap_tie_breaker)
     if settings.allow_45_degree_turns and effective_heap_tie_breaker == "smaller_g":
         effective_heap_tie_breaker = "larger_g"
-    # Experiment gate (same audit): the 45-degree-only tie-break flip is
-    # unjustified in-repo; an explicit env value overrides the outcome.
+    # The tie-break flip for 45-degree turns has no recorded derivation
+    # either; an explicit `search.heap_tie_breaker` overrides the outcome.
     env_tie_breaker = settings.config.search.heap_tie_breaker
     if env_tie_breaker is not None:
         effective_heap_tie_breaker = env_tie_breaker
@@ -119,9 +118,9 @@ def configure_router_and_grid(
     t_router_setup_start = timing.pipeline_timer_start(settings)
     origin_x_um, origin_y_um = grid_origin_xy(context.grid)
     if settings.config.diagnostics.trace_grid:
-        # Path-investigation harness: the grid<->um mapping must come from
-        # the tool, never from a hand conversion (see
-        # .agent/PATH_INVESTIGATION_HARNESS.md). um = origin + (cell + 0.5) * grid_size.
+        # For path investigations: the grid<->um mapping must come from
+        # the tool, never from a hand conversion.
+        # um = origin + (cell + 0.5) * grid_size.
         _LOGGER.info(
             f"      - grid: origin=({origin_x_um:.3f}, {origin_y_um:.3f}) um "
             f"size={float(context.grid.grid_size_um):.3f} um "

@@ -95,10 +95,9 @@ def _resolve_port_footprint_cells(
     # position as a dense source port with one: the stub's own committed
     # waveguide already protects the approach, so the generic port-lane
     # reservation below would only be redundant. Reuse the same
-    # stub-scoped knobs (still real, still overridable via the same
+    # stub-scoped knobs (overridable via the same
     # `PHOTONIC_ROUTER_STUB_PORT_LANE_*` environment variables) rather
-    # than introducing separate target-only ones -- see
-    # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
+    # than introducing separate target-only ones.
     if f"{instance_name},{port_name}" in state.fanout.anchor_by_port_spec:
         return int(state.kernel.lanes.stub_port_lane_length_cells), int(
             state.kernel.lanes.stub_port_lane_half_width_cells

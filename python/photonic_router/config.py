@@ -1,8 +1,7 @@
 """Typed configuration mirroring the Rust `RouterConfig` (`src/config.rs`).
 
-Milestone 1 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`:
-every `PHOTONIC_ROUTER_*` environment variable the Rust kernel used to read
-directly becomes a typed field here, passed explicitly into
+The Rust kernel reads no environment variable. Every setting of the kernel
+is a typed field here, passed explicitly into
 `rust_backend.PyPhotonicRouter`. These frozen dataclasses mirror the Rust
 structs field-for-field and default-for-default; `RouterConfig.to_rust`
 builds the flat-keyword `rust_backend.RouterConfig` the binding expects, and

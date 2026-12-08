@@ -58,15 +58,11 @@ def _endpoint_correction_crossing_net_ids(
     """Net ids involved in any crossing, per `router.crossing_events()`.
 
     Shared by `_apply_checked_endpoint_corrections_for_net_ids` and
-    `_apply_checked_fanout_stub_endpoint_corrections_for_net_ids`,
-    which previously each re-derived this identical set inline
-    (Milestone 1 of
-    .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md).
+    `_apply_checked_fanout_stub_endpoint_corrections_for_net_ids`.
     Not used by `_apply_crossing_aware_endpoint_corrections_for_net_ids`,
     which uses a separate, independently-derived notion of "has a
     crossing" (`_current_crossing_points_by_net_id()`) that carries
-    actual crossing points, not just event membership; unifying the
-    two is out of this milestone's additive scope.
+    actual crossing points, not just event membership.
     """
     crossing_net_ids: set[int] = set()
     if settings.enable_crossings:
@@ -204,15 +200,9 @@ def _fail_endpoint_correction(
         # crossing handling above (crossing_net_ids), regardless of
         # settings.enable_crossings, so there is no later pass that will
         # still process it and no reason to withhold recording this
-        # failure. Withholding it here used to leave
-        # corrected_centerline_um empty with endpoint_correction_error
-        # still None, which made geometry realization's own fallback
-        # (_physical_port_centerline, python/photonic_router/records/route_rust_realization.py)
-        # silently re-derive uncorrected, collision-unchecked geometry
-        # instead of surfacing the rejection -- found while confirming
-        # the Milestone 0.5 fix in
-        # .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md
-        # actually took effect end to end.
+        # failure. The error stored below is what geometry realization
+        # reports when it stops on a record without a corrected centerline
+        # (python/photonic_router/records/route_rust_realization.py).
         record = replace(record, corrected_centerline_um=())
     state.search.bookkeeping.records_by_id[net_id] = replace(
         record, endpoint_correction_error=message
@@ -925,8 +915,8 @@ def _crossing_correction_scope_and_clearance(
     clearance_exempt_cells = clearance_exempt_cells_for_job(state, job)
     scope = EndpointCorrectionScope(
         correct_source=not source_has_fanout_stub,
-        # Unlike a source fanout stub (still always eagerly,
-        # fully pre-stitched to the true port by
+        # Unlike a source fanout stub (always eagerly, fully
+        # pre-stitched to the true port by
         # `_fanout_stubbed_centerline`, so its side never needs
         # further correction), a TARGET fanout stub's own
         # `record.target_port_center_um` is deliberately pointed
@@ -934,12 +924,7 @@ def _crossing_correction_scope_and_clearance(
         # (see `RouteBookkeeping.record_route`'s
         # `target_port_center_um_override`) -- so the target side
         # of a crossing-aware net always still needs correction
-        # too, regardless of whether it has a fanout stub. Always
-        # correcting here (instead of `not target_has_fanout_stub`,
-        # which assumed the old eager-stitch design where the
-        # target was already fully corrected) is what actually
-        # closes that gap; see
-        # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
+        # too, regardless of whether it has a fanout stub.
         correct_target=True,
         prefer_corrected_baseline=(record_has_fanout_stub and bool(record.corrected_centerline_um)),
     )
@@ -988,16 +973,13 @@ def _apply_crossing_aware_endpoint_corrections_for_net_ids(
             # `record.target_port_center_um` was deliberately pointed at
             # the stub anchor's own exact position (not the true port)
             # specifically so THIS correction machinery would reconcile
-            # it, but skipping here means nothing ever does -- see
-            # `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`
-            # Surprises & Discoveries for the concrete trace that found
-            # this. `apply_crossing_aware_endpoint_correction_to_record`
+            # it, but skipping here means nothing ever does.
+            # `apply_crossing_aware_endpoint_correction_to_record`
             # already has its own correct, generic handling for empty
             # `crossing_points` (falls back to plain
             # `apply_port_endpoint_corrections`), so only nets that
-            # actually need it are let through here, keeping every other
-            # net's existing behavior (and this function's own
-            # early-return-on-nothing-to-do intent) unchanged.
+            # actually need it are let through here; every other net
+            # without a realized crossing point is skipped.
             if net_id not in state.fanout.anchor_net_ids:
                 continue
         record = state.search.bookkeeping.records_by_id.get(net_id)
@@ -1055,20 +1037,13 @@ def apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids(
     fanout-stub-partial corrector, whichever `_classify_net_for_endpoint_correction`
     calls for; a net involved in a crossing is left untouched here (see
     `_apply_all_endpoint_corrections_for_net_ids` below for where that
-    net gets handled). Both existing passes already self-filter safely
-    by classification, so calling both with the same, unfiltered
-    `net_ids` list is exactly equivalent to today's behavior, just
-    expressed as one call instead of two.
+    net gets handled). Both passes filter by classification themselves,
+    so both are called with the same, unfiltered `net_ids` list.
 
-    This is also, deliberately, as far as consolidation goes for the
-    two mid-repair call sites in the batch-repair methods (around what were
-    lines 5638-5645 and 6019-6028 before this milestone): repair runs
-    before the run's final crossing plan is
-    settled, so those call sites only ever need this pair, never the
-    crossing-aware pass, and always did -- this method exists to give
-    that pre-existing two-call pattern one name instead of leaving it
-    duplicated verbatim in two places (Milestone 3 of
-    .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md).
+    The callers that route nets again after the first routing (the
+    crossing repair of `verify_repair.py` and the detour pass of
+    `detour_pass.py`) call this pair for the rerouted nets, not the
+    crossing-aware pass.
     """
     net_id_list = [int(net_id) for net_id in net_ids]
     failed_net_ids = list(
@@ -1107,19 +1082,11 @@ def _apply_all_endpoint_corrections_for_net_ids(
     above); every net involved in a crossing instead gets the separate,
     checked, per-segment crossing-aware corrector, which either succeeds
     or fails honestly with `RoutedNetRecord.endpoint_correction_error`
-    set -- there is no unchecked fallback strategy (see
-    .agent/execplans/2026-08-24-endpoint-correction-cascade-soundness.md).
-    Replaces `run()`'s three separate, independently-ordered
-    calls with one (Milestone 3 of
-    .agent/execplans/2026-08-19-restructure-port-endpoint-correction.md).
+    set -- there is no unchecked fallback strategy.
 
-    This function is not used by the two mid-repair call sites, which
-    only ever need the first two passes (see
-    `apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids`'s
-    own docstring for why) -- calling this one there would run the
-    crossing-aware pass mid-repair, before the run's final crossing
-    plan is settled, which is not equivalent to today's behavior and
-    was deliberately not attempted as part of this additive milestone.
+    This function is not used by the crossing repair and the detour
+    pass, which call only the first two passes (see
+    `apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids`).
     """
     net_id_list = [int(net_id) for net_id in net_ids]
     failed_net_ids = apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids(
@@ -1145,7 +1112,7 @@ def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
     `record_route`/`RouteBookkeeping.record_route` pointed any
     target-anchored net's own `target_port_center_um` at the anchor's
     exact position (not the true physical port) specifically so that
-    the endpoint-correction pass just run in `_finalize_routing_results`
+    the endpoint-correction pass just run in `finalize_routing_results`
     would resolve the search's grid state to that exact point using
     the same machinery every ordinary port already relies on. Now that
     correction is done, append the fixed, pre-built stub segment
@@ -1153,7 +1120,6 @@ def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
     no further correction needed for it) to reach the true port, and
     restore `target_port_center_um` to the true port so downstream
     verification and reporting see the net's real, declared endpoint.
-    See `.agent/execplans/2026-08-26-target-side-static-stubs-for-dense-mmi-ports.md`.
     """
     for net_id, record in list(state.search.bookkeeping.records_by_id.items()):
         target_spec = f"{record.target.instance},{record.target.port}"

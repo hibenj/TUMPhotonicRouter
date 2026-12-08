@@ -149,10 +149,8 @@ def effective_crossing_search_loss(
     The crossings are discovered by collision during the search, so they also
     need a non-physical search cost, so that A* tries a clean same-net route
     before probing route-route collisions. The price does not depend on the
-    crossing mode -- both remaining modes discover crossings by collision --
-    so the mode is not a parameter (the unused keyword was dropped in
-    Milestone 8 Slice C of
-    `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`).
+    crossing mode -- both modes discover crossings by collision -- so the mode
+    is not a parameter.
     """
     config = config if config is not None else CrossingPlanConfig()
     physical_loss = float(crossing_loss)
@@ -364,13 +362,9 @@ def build_crossing_plan_info(
         # and decides, live, whether a collision it finds can legally
         # become a crossing -- it must not be informed by a precomputed
         # topology plan at all, not even for reporting purposes that later
-        # code might accidentally start relying on. See
-        # .agent/ORCHESTRATOR.md's own standing rule ("Protect the current
-        # discover / router-discovered crossing path from topology-
-        # precomputed crossing hints") and the 2026-08-25 investigation
-        # that found this plan's constraints reaching the router
-        # unconditionally, biasing the post-commit search cost through the
-        # (since removed) crossing spacing history.
+        # code might accidentally start relying on. An investigation of
+        # 2026-08-25 found this plan's constraints reaching the router in
+        # every mode and biasing the search cost.
         info["reason"] = "discover_mode_ignores_topology_plan"
         return info
 
