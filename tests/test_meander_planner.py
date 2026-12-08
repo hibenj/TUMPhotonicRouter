@@ -582,6 +582,84 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
     assert report.results[0].unmatched_length_um == pytest.approx(120.0)
 
 
+def test_a_split_before_a_failing_edge_is_not_counted_as_taken(monkeypatch):
+    """The final pass can split one edge and then fail on the next. The kernel
+    reports the split mode with the status `no_candidate`; nothing is taken,
+    so the fallback `plm.meander_split` is not counted."""
+
+    class _RouteObj:
+        def __init__(self) -> None:
+            self.cells = [(1, 1), (2, 2)]
+
+    def _plan_requests(
+        _candidate_geometry_indices: list[list[int]],
+        candidate_requested_extra_lengths_um: list[list[float]],
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        requested = float(candidate_requested_extra_lengths_um[0][0])
+        return planned_result(
+            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
+        )
+
+    def _plan_final(
+        _geometry_indices: list[int],
+        _requested_extra_lengths_um: list[float],
+        _min_insertable_extra_length_um: float,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        return {
+            "status": "no_candidate",
+            "planning_mode": "rust_registered_split_route_runs",
+            "selected_candidate_index": None,
+            "plans": [],
+            "plan_input_indices": [],
+            "candidate_results": [
+                {"candidate_index": 0, "status": "no_candidate", "reason": "the next edge fails"}
+            ],
+        }
+
+    backend = fake_backend(
+        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
+        plan_requests=_plan_requests,
+        plan_final=_plan_final,
+    )
+    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
+    edge = RoutedEdgeKey(
+        net_name="src_to_gate",
+        source=PortRef(instance="src", port="o1"),
+        target=PortRef(instance="gate", port="i0"),
+    )
+    records = [
+        RoutedNetRecord(
+            net_name=edge.net_name,
+            source=edge.source,
+            target=edge.target,
+            route_obj=_RouteObj(),
+            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
+            total_length_um=100.0,
+        )
+    ]
+    fallbacks.reset()
+
+    _updated, report = analyze_meander_insertion_for_requirements(
+        records,
+        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0)],
+        config=MeanderInsertionConfig(
+            min_candidate_straight_length_um=2.0,
+            auto_meander_endpoint_inset_um=4.0,
+        ),
+        space=MeanderPlanningSpace(
+            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
+            allow_45_degree_turns=True,
+            bend_radius_cells=4,
+        ),
+    )
+
+    assert report.results[0].status == "no_candidate"
+    assert report.results[0].reason == "the next edge fails"
+    assert fallbacks.taken() == {}
+
+
 def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     class _RouteObj:
         def __init__(self, name: str):

@@ -130,6 +130,8 @@ stage works gets a design note first
       and discarded it; the parameter is removed, and with it the field
       `EndpointClearance.radius_cells`, which only carried the value
       there).
+      Of `B6-15`: the fallback `plm.meander_split` is counted where its
+      plan is taken, not before the status of the result is read.
 
 **Second ways** (summary point 5)
 

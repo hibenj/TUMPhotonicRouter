@@ -729,7 +729,6 @@ class _MeanderPlannerContext:
         if self.profile is not None:
             self.profile.add_rust_profiles(result)
         planning_mode = str(result.get("planning_mode", "rust_registered_final_requests"))
-        _count_planning_mode(planning_mode)
         edge_calls = _candidate_edge_calls(result)
         if result.get("status") != "planned":
             return (
@@ -753,6 +752,9 @@ class _MeanderPlannerContext:
                 edge_calls,
                 planning_mode,
             )
+        # Counted here, where the plan is taken: a split before an edge that
+        # then fails is not a fallback that produced the result.
+        _count_planning_mode(planning_mode)
         plans: list[PlannedEdgeInsertion] = []
         for raw_plan, input_index in zip(raw_plans, plan_input_indices, strict=True):
             edge_key = edge_keys[input_index]
