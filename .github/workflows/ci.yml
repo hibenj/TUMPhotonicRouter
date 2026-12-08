@@ -92,7 +92,7 @@ jobs:
       - run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev]" pytest
+          .venv/bin/pip install -e ".[dev]" pytest maturin
       # The stages of scripts/check.sh --full; the private circuits are
       # not in the repository, and their stage says so and passes.
       - run: scripts/check.sh --full
