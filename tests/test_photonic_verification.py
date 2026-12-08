@@ -348,8 +348,8 @@ def _oracle_verify_cross_net_route_overlaps(
     legal_overlap_regions_by_net_id_pair=None,
     min_overlap_area_um2=0.0,
 ):
-    """Verbatim copy of the pre-Milestone-3 `_verify_cross_net_route_overlaps`
-    double loop: visits every pair (i, j), i < j, in record order with a
+    """The plain double loop that `_verify_cross_net_route_overlaps` was before it
+    got its index: visits every pair (i, j), i < j, in record order with a
     bounding-box prefilter, and no spatial index. Used as the correctness
     oracle for the `_BoxBucketIndex`-based candidate query.
     """
@@ -1020,8 +1020,8 @@ def _oracle_verify_route_obstacle_overlaps(
     legal_overlap_regions_by_layer=None,
     min_overlap_area_um2=0.0,
 ):
-    """Verbatim copy of the pre-Milestone-2 `_verify_route_obstacle_overlaps`
-    per-route loop: intersects each route directly with the FULL residue,
+    """The plain per-route loop that `_verify_route_obstacle_overlaps` was before
+    it got its index: intersects each route directly with the FULL residue,
     with no bounding-box index. Used as the correctness oracle for
     `_BoxBucketIndex`.
     """

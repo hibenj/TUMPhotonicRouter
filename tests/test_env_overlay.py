@@ -459,7 +459,7 @@ def test_router_config_to_rust_encodes_specific_net_names():
     assert rust_cfg.diag_trace_endpoint_bump_nets == ["n1", "n2"]
 
 
-# --- from_environment examples the milestone calls out -------------------
+# --- from_environment examples -------------------------------------------
 
 
 def test_the_window_reachability_trace_is_switched_by_the_value_1_and_reaches_the_kernel():
