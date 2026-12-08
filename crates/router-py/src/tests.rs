@@ -1,7 +1,6 @@
 //! The binding tests that need a Python interpreter (`PYO3_PYTHON`):
 //! the ones that read a Python result dictionary or a Python exception.
-//! Moved from `router-core` in phase 8 slice B of the 2026-10 do-over;
-//! every other engine test runs there without Python.
+//! Every other engine test runs in `router-core` without Python.
 
 use pyo3::types::PyDict;
 

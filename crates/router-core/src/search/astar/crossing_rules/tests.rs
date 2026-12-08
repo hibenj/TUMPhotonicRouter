@@ -1,9 +1,6 @@
 //! Tests for `crossing_rules.rs`: the crossing-move evaluator, its
 //! helpers, and the `CrossingLegalityHook` dispatch into the kernel.
 //! Sibling file because the flat test module exceeds 2,000 lines.
-//! Moved out of `src/astar.rs`'s `mod tests` (and the smaller
-//! `mod unified_kernel::tests`, folded in below as
-//! `kernel_hook_dispatch`); pure code motion, no behaviour change.
 
 use super::*;
 use crate::config::KernelDiagnostics;
@@ -1115,7 +1112,7 @@ fn vertical_descent_crosses_two_partners_five_cells_apart() {
     assert_eq!(stats.crossing_reject_reservation_overlap, 0);
 }
 
-/// Slice B-2, the search hook: a crossing element already registered on
+/// The search hook: a crossing element already registered on
 /// the partner three cells beside the straight descent (`(33, 40)` against
 /// the crossing at `(30, 40)`, half 2: windows [28, 32] and [31, 35] share
 /// two columns) is `TooClose { Registered }`; this map has no static
@@ -2835,15 +2832,6 @@ mod kernel_hook_dispatch {
         };
         (route, stats)
     }
-
-    // A parity test against the old plain kernel lived here through
-    // Milestones 2-4; it served its purpose (it is what caught
-    // Milestone 4's real `straight_run_cells` bug against the benchmark
-    // ladder) and its comparison target no longer exists now that
-    // Milestone 4 has deleted the old kernel. The unified kernel's own
-    // behavior remains covered by the dozens of pre-existing tests in
-    // `mod tests` below that call `route_single_net_with_config` and
-    // friends directly -- those now run on the unified kernel too.
 
     fn crossing_fixture() -> (
         ObstacleMap,

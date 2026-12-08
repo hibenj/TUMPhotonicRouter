@@ -5,13 +5,10 @@
 //! history, long-straight-congestion and proactive lateral-congestion
 //! terms (`history_cost_in_local_rect`, `congestion_cost_in_local_rect`
 //! and their footprint-summing callers, `primitive_lateral_congestion`),
-//! moved here from `DenseRoutingGrid` (which keeps its storage and
-//! legality queries) as free functions over `&DenseRoutingGrid`.
-//! `step_cost` sums the per-move terms in exactly the order the kernel
-//! loop's four near-identical inline blocks used to (Milestone 3, Slice
-//! 3); `heuristic_estimate` names the `SearchHeuristic::estimate` call.
-//! No default, constant or floating-point operation order changes from
-//! the pre-Slice-3 inline code.
+//! as free functions over `&DenseRoutingGrid` (which keeps its storage
+//! and legality queries). `step_cost` sums the per-move terms in one
+//! fixed order, so every call site adds them in the same floating-point
+//! order; `heuristic_estimate` names the `SearchHeuristic::estimate` call.
 
 #[cfg(test)]
 use crate::obstacle_map::pack_xy;
@@ -185,9 +182,7 @@ pub(crate) fn step_cost(
 
 /// The summed history value of a local rectangle of a `DenseRoutingGrid`,
 /// via its 2D prefix sum, `None` if the rectangle falls outside the grid
-/// or the grid never built a history layer. Moved from
-/// `DenseRoutingGrid::history_cost_in_local_rect` (Milestone 3, Slice 3);
-/// no behaviour change.
+/// or the grid never built a history layer.
 #[inline]
 pub(crate) fn history_cost_in_local_rect(
     grid: &DenseRoutingGrid,
@@ -220,9 +215,7 @@ pub(crate) fn history_cost_in_local_rect(
 }
 
 /// The summed congestion value of a local rectangle, the congestion-layer
-/// twin of `history_cost_in_local_rect`. Moved from
-/// `DenseRoutingGrid::congestion_cost_in_local_rect` (Milestone 3, Slice
-/// 3); no behaviour change.
+/// twin of `history_cost_in_local_rect`.
 #[inline]
 pub(crate) fn congestion_cost_in_local_rect(
     grid: &DenseRoutingGrid,
@@ -257,9 +250,7 @@ pub(crate) fn congestion_cost_in_local_rect(
 /// A primitive footprint's total history cost at one origin: the fast
 /// rectangle path via `history_cost_in_local_rect` when the footprint's
 /// collision profile is a full rectangle, else a per-cell sum over the
-/// grid's history layer (0 if the grid never built one). Moved from
-/// `DenseRoutingGrid::primitive_footprint_history_with_profile`
-/// (Milestone 3, Slice 3); no behaviour change.
+/// grid's history layer (0 if the grid never built one).
 #[inline]
 pub(crate) fn primitive_footprint_history_with_profile(
     grid: &DenseRoutingGrid,
@@ -324,8 +315,6 @@ pub(crate) fn primitive_footprint_history_with_profile(
 
 /// A primitive footprint's total congestion cost at one origin, the
 /// congestion-layer twin of `primitive_footprint_history_with_profile`.
-/// Moved from `DenseRoutingGrid::primitive_footprint_congestion_with_profile`
-/// (Milestone 3, Slice 3); no behaviour change.
 #[inline]
 pub(crate) fn primitive_footprint_congestion_with_profile(
     grid: &DenseRoutingGrid,
@@ -390,9 +379,7 @@ pub(crate) fn primitive_footprint_congestion_with_profile(
 
 /// The proactive lateral-congestion term: how many already-blocked cells
 /// lie within `radius_cells` to either side (perpendicular to `angle`) of
-/// every footprint cell, deduplicated. Moved from
-/// `DenseRoutingGrid::primitive_lateral_congestion` (Milestone 3, Slice
-/// 3); no behaviour change.
+/// every footprint cell, deduplicated.
 /// Reference implementation kept for the equivalence test of the
 /// precomputed band (`lateral_band_matches_the_per_move_scan`).
 #[cfg(test)]
@@ -608,7 +595,7 @@ mod tests {
 
     /// The precomputed band counts exactly what the per-move scan counted,
     /// for every heading, radius 1..=4, L-shaped and diagonal footprints,
-    /// on a grid with scattered blockers (speed pass 2026-10-30).
+    /// on a grid with scattered blockers.
     #[test]
     fn lateral_band_matches_the_per_move_scan() {
         let mut map = ObstacleMap::new(24, 24);

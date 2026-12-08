@@ -1,12 +1,8 @@
-//! The unified A* kernel loop: `run` (formerly
-//! `route_single_net_with_bounds_unified`), generic over a
+//! The unified A* kernel loop: `run`, generic over a
 //! `CrossingLegalityHook`, plus its open-set/node types and
 //! route reconstruction. This is the single search kernel the whole crate
-//! runs single-net routing through, whether crossings are enabled or not
-//! (see the module doc comment below, kept from `mod unified_kernel`).
-//! Moved out of `src/astar.rs` (Milestone 3, Slice 2, dissolving `mod
-//! unified_kernel`); pure code motion, no behaviour change. Slice 3
-//! rewrote the loop body into named steps: the kernel entry point is
+//! runs single-net routing through, whether crossings are enabled or not.
+//! The loop body is a sequence of named steps: the kernel entry point is
 //! `run`, and the expansion, insert-or-improve and eager post-crossing
 //! completion steps live in `expansion.rs`.
 
@@ -430,17 +426,16 @@ pub(crate) struct UnifiedExtendedNode {
     /// `NO_RESERVATION_ANCESTOR` when no node up to the Tier-1 root does.
     /// The two parent-chain walks (own-window re-entry, own window
     /// overlap) follow these links, so they visit only the key-bearing
-    /// nodes of a chain instead of every node (speed pass 2026-11-05: the
-    /// two walks were 41 % of a discover run's instructions because
-    /// every chain below a crossing kept the old cumulative flag; the
-    /// predecessor of this link, a cumulative bool, came from the perf pass
-    /// of 2026-09-03). Same nodes checked, same answers.
+    /// nodes of a chain instead of every node (measured on 2026-11-05:
+    /// with a cumulative flag per node instead of this link, the two walks
+    /// were 41 % of a discover run's instructions, because every chain
+    /// below a crossing kept the flag). Same nodes checked, same answers.
     pub(crate) reservation_ancestor: u32,
     /// Bounding box of `active_local_reservation_keys` (empty when the list
     /// is). The own-window re-entry check tests a candidate's witness cells
     /// against this box before scanning the keys, so a chain of several
     /// reservation windows costs a few comparisons per candidate instead of
-    /// keys x witnesses (speed pass 2026-11-05: that product was 17 % of
+    /// keys x witnesses (measured on 2026-11-05: that product was 17 % of
     /// the instructions of a discover run). Pure prefilter, same answers.
     pub(crate) active_key_bounds: KeyBounds,
 }
@@ -1522,7 +1517,7 @@ pub(crate) fn reconstruct_route_unified(
     )
 }
 
-/// Diagnostic only (speed pass B3 measurement, 2026-11-05). Necessary
+/// Diagnostic only. Necessary
 /// condition for a window to contain a route: an 8-connected path of cells
 /// inside the dense grid from the source cell to a cell within the target
 /// tolerance whose intermediate cells are passable. A cell is impassable

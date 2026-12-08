@@ -1,8 +1,7 @@
-//! The error type of the core's fallible entry points that used to return
-//! a Python exception directly (phase 8 slice B of the 2026-10 do-over).
+//! The error type of the core's fallible entry points. The core has no
+//! Python dependency, so it cannot return a Python exception itself.
 //! Each variant names the Python exception the binding raises for it
-//! (`impl From<RouterError> for PyErr` in `router-py`); the message is
-//! carried unchanged.
+//! (`py_err` in `router-py`); the message is carried unchanged.
 
 use std::fmt;
 

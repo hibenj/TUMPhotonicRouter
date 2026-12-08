@@ -27,13 +27,8 @@
 //! any cell with nonzero congestion cost (the kernel prices congestion, it
 //! does not forbid it), and the expanded query checks only core cells for a
 //! segment's own cells (`core_cell_free`, which ignores the expansion
-//! radius) plus a diagonal halo on 45-degree segments. Kept as is in phase 2;
-//! unification with the kernel's rules is a phase 5 item.
-//!
-//! Merged in phase 2 slice F from `src/simple_routes.rs` (candidate
-//! generation, the query trait, the grid geometry) and
-//! `src/search/astar/simple.rs` (the adapter to `RouteResult`); no behaviour
-//! change.
+//! radius) plus a diagonal halo on 45-degree segments. The two rule sets
+//! are not unified.
 
 use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
 use crate::primitives::{PrimitiveGeometry, PrimitiveLibrary};

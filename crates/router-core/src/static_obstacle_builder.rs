@@ -715,7 +715,7 @@ fn rasterize_polygon_into_exhaustive(
 /// cell center contains no center at all and rasterizes to nothing. Callers
 /// that need to know which cells a *realized route* passes through union the
 /// centerline's sampled cells with the polygon rasterization -- see
-/// `centerline_core_cells` in `py_router.rs`.
+/// `centerline_core_cells` in `engine/endpoint_correction.rs`.
 pub fn sample_polyline_cells(points: &[Point], grid: &StaticGridSpec) -> FxHashSet<CellKey> {
     let mut cells = FxHashSet::default();
     if grid.width <= 0 || grid.height <= 0 || grid.grid_size_um <= 0.0 {

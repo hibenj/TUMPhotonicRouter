@@ -1,11 +1,9 @@
 //! One search-and-commit of one net, fully described as a value.
 //!
-//! Until phase 3 slice B of the 2026-10 do-over the engine had two
-//! copy-pasted route-and-commit bodies (`route_single_net_and_commit_native`
-//! and `..._repair_native`, 12 and 13 positional parameters) whose per-attempt
-//! knobs travelled as four fields on `Router` that the negotiated
-//! loop set before a search and reset after it. [`SearchCall`] carries all of
-//! that; `Router::route_and_commit` is the one body it drives.
+//! [`SearchCall`] carries the job, the radii and every per-attempt knob of
+//! one search, so that no knob is a field on `Router` that the negotiated
+//! loop sets before a search and resets after it. `Router::route_and_commit`
+//! is the one body it drives.
 
 use crate::engine::*;
 

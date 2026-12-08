@@ -33,18 +33,19 @@ pub struct NegotiationConfig {
     pub crossing_free_unplanned: bool,
     /// `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`: presence.
     pub disable_braid_repair: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch (do-over phase 1):
-    /// in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners)
-    /// price only the legal partners the probe named, without the source-column widening.
+    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch:
+    /// in the post-rip-up guided search (the mixed case: the probe reported legal and illegal
+    /// partners) price only the legal partners the probe named, without the source-column
+    /// widening.
     pub disable_source_column_widening: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch (do-over phase 3,
-    /// for the next ablation): run the post-rip-up search unguided even when the probe reported legal
-    /// partners, so the mixed-case guidance can be measured like the two tactics slice A removed.
+    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch:
+    /// run the post-rip-up search unguided even when the probe reported legal partners, so
+    /// the effect of the mixed-case guidance can be measured.
     pub disable_post_ripup_guidance: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch (do-over phase 1):
+    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch:
     /// skip the engine's straight/L/Z probe before the A* search.
     pub disable_simple_route_probe: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch (do-over phase 1):
+    /// `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch:
     /// weight the history cost on every attempt, not only after a net has failed once.
     pub history_on_first_attempt: bool,
 }
@@ -74,7 +75,7 @@ pub const SEARCH_ENGINE_GRID_DIJKSTRA: &str = "grid-dijkstra";
 /// Search-kernel overrides
 /// (`PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS`/`_S`, `PHOTONIC_ROUTER_MAX_DENSE_STATES`,
 /// `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT`,
-/// `PHOTONIC_ROUTER_SEARCH_ENGINE`), read in `src/py_router.rs`. The three
+/// `PHOTONIC_ROUTER_SEARCH_ENGINE`). The three
 /// numeric ones are unset-sensitive: `None` means "no override", not any
 /// particular value.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,10 +135,9 @@ pub enum NetNameTrace {
     Names(Vec<String>),
 }
 
-/// Every diagnostic/trace `PHOTONIC_ROUTER_*` variable read in
-/// `src/astar.rs` and `src/py_router.rs`. All are off/unset by default,
-/// except `trace_crossing_candidate_max` (default 120, matching today's
-/// `unwrap_or(120)`).
+/// Every diagnostic/trace `PHOTONIC_ROUTER_*` variable of the search
+/// kernel and the engine. All are off/unset by default, except
+/// `trace_crossing_candidate_max` (default 120).
 #[derive(Clone, Debug, PartialEq)]
 pub struct KernelDiagnostics {
     /// `PHOTONIC_ROUTER_NATIVE_PROGRESS`: presence.
@@ -241,9 +241,8 @@ impl Default for KernelDiagnostics {
     }
 }
 
-/// Top-level configuration tree passed explicitly from Python, replacing
-/// every `PHOTONIC_ROUTER_*` environment variable read inside
-/// `src/astar.rs` and `src/py_router.rs`.
+/// Top-level configuration tree passed explicitly from Python; the Rust
+/// code reads no `PHOTONIC_ROUTER_*` environment variable itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RouterConfig {
     /// Parameters of the negotiated-repair engine.

@@ -1,5 +1,4 @@
 //! SVG export of a routed net over its obstacle map, for debugging.
-//! Moved out of `src/astar.rs` (Milestone 3, Slice 2); pure code motion.
 
 use crate::obstacle_map::{unpack_xy, CellKey, ObstacleMap};
 use crate::search::state::RouteResult;

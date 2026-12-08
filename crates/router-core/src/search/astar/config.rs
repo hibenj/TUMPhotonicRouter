@@ -1,8 +1,7 @@
 //! `AStarConfig` and the small enums/constants that parameterise a search:
 //! primitive ordering, heuristic and heap tie-break modes, and the
 //! primitive-transition-class and heap-position sentinels used across the
-//! kernel. Moved out of `src/astar.rs` (Milestone 3, Slice 2); pure code
-//! motion, no behaviour change.
+//! kernel.
 
 use crate::config::RouterConfig;
 use crate::error::RouterError;
@@ -144,7 +143,7 @@ impl Default for AStarConfig {
             // nets need 22-28 M states for their routing windows and every
             // window failed silently (`dense_storage_cap` diagnostic).
             // `PHOTONIC_ROUTER_MAX_DENSE_STATES` overrides it at router
-            // construction (`configured_max_dense_states` in py_router.rs).
+            // construction (`max_dense_states` of `config::SearchOverrides`).
             max_dense_states: 100_000_000,
             max_dense_obstacle_cells: 10_000_000,
             enable_simple_routes: true,
@@ -255,7 +254,7 @@ impl Default for AStarParams {
             use_routing_window: true,
             routing_window_min_margin_cells: 12,
             routing_window_scale: 0.35,
-            // Window 0 only since 2026-11-05 (speed pass S4, owner decision):
+            // Window 0 only (owner decision of 2026-11-05):
             // on the 27 paper cells every route ever found came from the
             // first window; the three further expansions and the full-grid
             // fallback only spent the budget tail of attempts already lost.

@@ -1,10 +1,9 @@
 //! Primitive-move expansion helpers: the footprint collision profile, the
 //! primitive transition-class/ordering helpers used to iterate moves in a
 //! consistent order, the target-biased primitive score, and the compact
-//! diagonal halo used by the Tier-1 collision gate. Slice 3 of Milestone 3
-//! adds the expansion functions extracted from the kernel loop. Moved out
-//! of `src/astar.rs` (Milestone 3, Slice 2); pure code motion, no behaviour
-//! change.
+//! diagonal halo used by the Tier-1 collision gate, and the named steps of
+//! the kernel loop: candidate moves, the legality of a move, the goal test,
+//! the two insert-or-improve paths and the eager post-crossing completion.
 
 use crate::obstacle_map::{pack_xy, CellKey, NetId, ObstacleMap};
 use crate::primitives::{Primitive, PrimitiveGeometry, PrimitiveLibrary, DIRECTIONS};
@@ -1314,7 +1313,7 @@ pub(crate) struct PrimitiveTables<'a> {
     /// cell shifted 1..=radius cells to either side of the start heading,
     /// deduplicated. Precomputed once so `step_cost` counts blocked cells
     /// over a fixed list instead of rebuilding the band and a hash set per
-    /// move (speed pass 2026-10-30; same cells, same count). Empty lists
+    /// move (same cells, same count). Empty lists
     /// when the radius is 0.
     pub(crate) lateral: Vec<Vec<Vec<(i32, i32)>>>,
     /// Angle-preserving straight primitives per angle, longest first,
@@ -2098,8 +2097,8 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // Milestone 3, Slice 3 step 4: the goal test, the two
-    // insert-or-improve paths and the eager completion chain.
+    // The goal test, the two insert-or-improve paths and the eager
+    // completion chain.
     // ---------------------------------------------------------------
 
     fn slice3_config() -> AStarConfig {

@@ -327,7 +327,7 @@ pub(crate) fn crossing_diagonal_centerline() -> Vec<(f64, f64)> {
 /// [`ProbeState`] for the vertical job (net 4) the same way
 /// `crossing_conflict_fixture_blocks_the_vertical_net_with_a_non_perpendicular_crossing`
 /// does, and returns the router, batch, order map and probe for the
-/// Milestone 2 `ripup_illegal_crossing_partners` tests below.
+/// `ripup_illegal_crossing_partners` tests.
 pub(crate) fn crossing_conflict_probe_fixture(
 ) -> (Router, RepairBatchState, NativeRouteJob, ProbeState) {
     let (mut router, jobs) = crossing_conflict_fixture();
@@ -461,10 +461,9 @@ pub(crate) fn second_vertical_job_blocked_by_diagonal() -> NativeRouteJob {
     )
 }
 
-/// Shared `RepairBatchState` literal for the Milestone 3
-/// `global_ripup_round` tests below -- identical to the literal used
-/// throughout the Milestone 1/2 fixtures above, factored out because
-/// these tests build several of them (one per hand-built scenario).
+/// Shared `RepairBatchState` literal for the `global_ripup_round` tests,
+/// factored out because these tests build several of them (one per
+/// hand-built scenario).
 pub(crate) fn fresh_repair_batch_state() -> RepairBatchState {
     RepairBatchState {
         final_routes: FxHashMap::default(),
@@ -481,7 +480,7 @@ pub(crate) fn fresh_repair_batch_state() -> RepairBatchState {
 /// from `router.obstacle_map` via `get_net_cells`), for
 /// `global_ripup_round` tests that need `add_repair_history_for_route`
 /// to bump history on the net's actual former footprint -- unlike
-/// `empty_test_route()`, which the Milestone 1/2 tests above use as a
+/// `empty_test_route()`, which the rip-up tests use as a
 /// membership-only stand-in (`ripup_illegal_crossing_partners` never
 /// reads a `final_routes` entry's cells, only whether the id is
 /// present), `global_ripup_round` does read them.

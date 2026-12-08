@@ -1,8 +1,6 @@
 //! The A* heuristic: plain and diagonal distance estimates, the minimum
 //! unavoidable bend cost, and the heading-aware `SearchHeuristic` (terminal
-//! approach acceptance rings and target-angle acceptance). Moved out of
-//! `src/astar.rs` (Milestone 3, Slice 2); pure code motion, no behaviour
-//! change.
+//! approach acceptance rings and target-angle acceptance).
 
 use crate::primitives::{PrimitiveLibrary, DIRECTIONS};
 use crate::search::astar::config::{AStarConfig, HeuristicMode, SearchHeuristicMode};

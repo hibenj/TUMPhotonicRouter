@@ -526,7 +526,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
 }
 
 /// The same-edge split a requirement falls back to when none of its
-/// candidates plans (phase 6 slice B: the requiring edge's geometry, its whole
+/// candidates plans (the requiring edge's geometry, its whole
 /// request, the smallest legal chunk and the most parts to try). It is the
 /// selection-pass twin of the final pass's direct -> split cascade.
 #[derive(Clone, Copy, Debug, PartialEq)]

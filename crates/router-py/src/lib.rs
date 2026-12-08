@@ -54,8 +54,8 @@ pub(crate) use meander_py::*;
 pub(crate) use static_obstacle::*;
 pub(crate) use types::*;
 
-/// The Python exception of each core error kind (phase 8 slice B of the
-/// 2026-10 do-over): the kinds and messages the core raised directly before.
+/// The Python exception of each core error kind; the message is carried
+/// unchanged.
 /// A function, not `impl From<RouterError> for PyErr`: both types are
 /// foreign to this crate, so the orphan rule forbids that impl here.
 pub(crate) fn py_err(err: RouterError) -> PyErr {
@@ -165,12 +165,12 @@ impl PyPhotonicRouter {
     }
 
     /// The unified predicate's verdict for every realized intersection the
-    /// post-commit validation assessed (do-over phase 4 slice B). One dict per
+    /// post-commit validation assessed. One dict per
     /// (net, partner, point): the point in um, the two grid segments, `legal`,
     /// `reason` (`legal`, `not_perpendicular`, `margin_short_<side>`,
     /// `too_close_<other>`, `footprint_blocked`, `missing_event`),
     /// `perpendicular`, the four straight runs and the two required margins
-    /// in grid cells, the spacing inputs (slice B-2: `required_spacing_cells`,
+    /// in grid cells, the spacing inputs (`required_spacing_cells`,
     /// `nearest_same_route_cells` / `nearest_registered_cells` as Chebyshev
     /// centre distances or `None`, `too_close_other` as `same_route` /
     /// `registered` / `None`), `footprint_blocked`, `event_registered`, and

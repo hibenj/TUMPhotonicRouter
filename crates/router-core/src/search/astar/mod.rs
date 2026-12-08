@@ -37,9 +37,8 @@ use super::{anchor_open_cells, NetSearch, SearchEnvironment, SearchOutcome, Sear
 pub struct AStarSearch;
 
 impl NetSearch for AStarSearch {
-    /// One call into `run_search`, the single body the four old
-    /// unified-kernel wrappers collapsed into (Milestone 3, Slice 3,
-    /// Step 6).
+    /// One call into `run_search`, the single body every kind of request
+    /// runs through.
     fn search(&self, env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome {
         run_search(env, request)
     }
@@ -351,18 +350,15 @@ mod tests {
         );
     }
 
-    /// Milestone 3, Slice 3's determinism pin: routes the four
-    /// `net_search_*_request_*` fixtures above and checks `RouteSearchStats`
-    /// counters plus the route's own cost and waypoint count against
-    /// literals recorded on commit 5a5edb8 (Milestone 3, Slice 2, the last
-    /// commit before Slice 3's kernel-loop rewrite began), by temporarily
-    /// stashing the Slice 3 working tree and re-running this fixture set
-    /// on that commit. Kept passing unchanged through the whole rewrite,
-    /// it is the independent check that the extraction never changed a
-    /// comparison, a tie-break or a floating-point operation's order. Since
-    /// phase 2 slice B the base fixture enters the kernel too (the
-    /// simple-route shortcut lives in the engine), so its block pins only
-    /// the route cost and waypoint count.
+    /// The determinism pin: routes the four `net_search_*_request_*`
+    /// fixtures above and checks `RouteSearchStats` counters plus the
+    /// route's own cost and waypoint count against literals recorded on
+    /// commit 5a5edb8, where the kernel loop was still one inline body. It
+    /// is the independent check that the loop's named steps keep every
+    /// comparison, tie-break and floating-point operation order. The base
+    /// fixture enters the kernel too (the simple-route shortcut lives in
+    /// the engine), so its block pins only the route cost and waypoint
+    /// count.
     #[test]
     fn determinism_pin_matches_commit_5a5edb8() {
         {
@@ -381,10 +377,9 @@ mod tests {
             };
             let outcome = search::AStarSearch.search(&env, &request);
             let route = outcome.route.expect("base fixture should route");
-            // Phase 2 slice B: the plain request enters the kernel (the
-            // simple-route shortcut moved to the engine), so the counters
-            // are no longer zero; the route it finds is the same straight
-            // run at the same cost.
+            // The plain request enters the kernel (the simple-route
+            // shortcut lives in the engine), so the counters are not zero;
+            // the route it finds is the straight run.
             assert!(outcome.stats.expanded_states > 0, "base expanded_states");
             assert!(outcome.stats.heap_pops > 0, "base heap_pops");
             assert_eq!(route.total_cost, 7.0, "base total_cost");

@@ -1,7 +1,6 @@
 //! The router's plain-data operations: static cells and rectangles, port
 //! openings, net cells and the raw obstacle views. The Python
-//! `PyPhotonicRouter` methods of the same names forward here (phase 8
-//! slice B of the 2026-10 do-over moved the bodies out of the bindings).
+//! `PyPhotonicRouter` methods of the same names forward here.
 
 use crate::error::RouterError;
 use crate::obstacle_map::{unpack_xy, GridRect};

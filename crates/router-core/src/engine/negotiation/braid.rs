@@ -7,7 +7,7 @@ use crate::search::state::RouteResult;
 /// obstacle map, the committed centerlines, guards and opened cells, the
 /// crossing events with their verdict records, and the batch's routes.
 ///
-/// Slice B-2: the verdict records (`crossing_verdicts()`, filled under
+/// The verdict records (`crossing_verdicts()`, filled under
 /// `unified_legality`) are state of the committed routes like the events
 /// and are restored with them. Left behind, the records of a discarded
 /// reroute surfaced in the Python verifier as crossings of routes that no
@@ -390,8 +390,11 @@ impl Router {
     ///
     /// Returns `None` when no eligible partner was found (braid repair
     /// disabled, no partner with >=2 crossings, or the pair was skipped);
-    /// otherwise `Some((partner_id, kept))` reporting which partner was
-    /// tried and whether the swapped result was kept.
+    /// otherwise `Some(outcome)`, a `BraidRepairOutcome` that carries the
+    /// id of the partner that was tried: `Kept` when the swapped result was
+    /// kept, `VictimRipped` when `escalate_victim` is set and the net holds
+    /// a braid-free route while the partner stays ripped for the caller to
+    /// requeue, `Failed` when the committed state was restored.
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -477,15 +480,17 @@ impl Router {
     /// one partner crossed twice or more per call, so a net double-crossing
     /// several committed neighbours after a single commit (net 80 against
     /// three neighbours, only one repaired) needs more than one call. Each
-    /// pass either repairs a partner (`Some((_, true))` -- another partner
+    /// pass either repairs a partner (`Some(Kept(_))` -- another partner
     /// may still be braided, so the loop tries again) or fails one
-    /// (`Some((partner, false))` -- inserted into `braid_failed_pairs` so
+    /// (`Some(Failed(partner))` -- inserted into `braid_failed_pairs` so
     /// `try_braid_repair`'s own skip check will not pick the same doomed
     /// pair again, and the loop continues since a different partner may
-    /// still be eligible) or finds nothing left to try (`None` -- stop).
-    /// Bounded by `NEGOTIATED_BRAID_MAX_PASSES` regardless, so one commit
-    /// can never turn into an unbounded chain of reroute searches. Returns
-    /// the number of passes that ended `keep=true`.
+    /// still be eligible) or leaves the partner ripped
+    /// (`Some(VictimRipped(partner))` -- pushed onto `ripped_victims` for
+    /// the caller to requeue, and the loop continues) or finds nothing left
+    /// to try (`None` -- stop). Bounded by `NEGOTIATED_BRAID_MAX_PASSES`
+    /// regardless, so one commit can never turn into an unbounded chain of
+    /// reroute searches. Returns the number of passes that ended `Kept`.
     pub(crate) fn run_braid_repair_passes(
         &mut self,
         batch: &mut RepairBatchState,
@@ -773,7 +778,7 @@ mod tests {
             },
         ]);
         router.add_crossing_events(events);
-        // Slice B-2: a verdict record of the committed net 4 (as the
+        // A verdict record of the committed net 4 (as the
         // unified validation leaves one) must survive the failed passes
         // exactly like the events do -- the rip-up of net 4 drops it, the
         // rollback restores it. Before the fix the restore forgot the

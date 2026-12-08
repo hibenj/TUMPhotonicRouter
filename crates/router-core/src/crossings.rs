@@ -69,8 +69,7 @@ impl CrossingPair {
 /// crossing with a planned partner (`planned_crossing_loss`, normally 0);
 /// unplanned crossings stay possible at the configured `crossing_loss`, and
 /// nothing else in the router consults it. The router has no hard crossing
-/// constraints (no whitelist, no per-net expectations) since phase 4 slice A
-/// of the 2026-10 do-over.
+/// constraints (no whitelist, no per-net expectations).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CrossingGuidance {
     planned_pairs: FxHashSet<CrossingPair>,
@@ -121,7 +120,7 @@ impl CrossingGuidance {
 
     /// The plan's pairs as `(net_id, net_id)` tuples, in no particular
     /// order. Exists only so a caller can rebuild a union guidance (e.g.
-    /// the probe-guided search in `py_router.rs`'s negotiated engine,
+    /// the guided search of the negotiated engine,
     /// unioning the topology plan's pairs with a probe's own crossing
     /// partners) via `CrossingGuidance::new` -- nothing else needs to
     /// enumerate the set.

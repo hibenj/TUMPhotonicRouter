@@ -145,9 +145,7 @@ pub struct Router {
     /// Bumped whenever the obstacle map changes (every commit, rip-up,
     /// static-cell edit: `invalidate_meander_base_prefix`). A
     /// `MeanderPlanner` on this router rebuilds its dense occupancy prefix
-    /// when the counter moved since it built the prefix; before phase 6
-    /// slice C the prefix lived here and the same call sites set it to
-    /// `None`.
+    /// when the counter moved since it built the prefix.
     pub obstacle_generation: u64,
     /// Bumped by `clear_static_cells`, which also dropped the registered
     /// routes and reserved cells while they lived here; a `MeanderPlanner`
@@ -305,9 +303,7 @@ impl Router {
     }
 }
 
-/// The helpers the bindings and the engine share (phase 3 slice E of the
-/// 2026-10 do-over put them outside the `#[pymethods]` block; phase 8
-/// slice B moved them here with the engine).
+/// The helpers the bindings and the engine share.
 impl Router {
     /// The bend radius in um the grid realizes: for `None` the radius of
     /// the primitive library, for `Some(r)` the smallest grid radius of at

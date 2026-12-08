@@ -3589,8 +3589,7 @@ mod tests {
     }
 
     /// The production planner on a route: its primitive centerline, the dense
-    /// occupancy prefix of the obstacle map, one box depth (what the former
-    /// route-level wrapper did before phase 6 slice A deleted it).
+    /// occupancy prefix of the obstacle map, one box depth.
     fn plan_auto_for_route(
         route: &RouteResult,
         lib: &PrimitiveLibrary,

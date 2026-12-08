@@ -399,8 +399,7 @@ impl MarginSide {
     }
 }
 
-/// Whose crossing element the candidate's window overlaps (phase 4 slice
-/// B-2).
+/// Whose crossing element the candidate's window overlaps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrossingNeighbour {
     /// Another crossing of the route being judged (an earlier or later one
@@ -533,7 +532,7 @@ impl CrossingVerdict {
 /// demanding `required_margin_cells` after the crossing discards
 /// kernel-legal, realized-clean routes).
 ///
-/// Spacing (phase 4 slice B-2): two crossing elements never share a grid
+/// Spacing: two crossing elements never share a grid
 /// cell. Each crossing owns the reservation window of every cell within
 /// `half_size` of its centre on both axes (`reservation_window_span`, the
 /// window `crossing_reservation_window_keys` builds); the windows of two
@@ -714,15 +713,15 @@ pub(crate) fn grid_angle_direction(angle: u8) -> (f64, f64) {
     (f64::from(dx), f64::from(dy))
 }
 
-/// THE crossing-legality predicate (do-over phase 4 slice B; the only one
-/// since 2026-11-05). The search hook, the commit
-/// check and the post-commit validation all call it with the same rule, so
+/// THE crossing-legality predicate, the only one. The search hook, the
+/// commit check and the post-commit validation all call it with the same
+/// rule, so
 /// the search never produces a crossing the commit rejects. Tests, in
 /// order: perpendicular; route before >= `required_margin_cells`; route
 /// after >= `required_after_cells`; partner on both sides >=
 /// `required_margin_cells`; reservation window disjoint from the nearest
 /// same-route crossing's and from the nearest registered crossing's
-/// (`TooClose`, slice B-2); footprint not blocked; event registered when
+/// (`TooClose`); footprint not blocked; event registered when
 /// the caller knows (`Some(false)` is `MissingEvent`, `None` skips the
 /// test). Margins compare with a 1e-9 tolerance, as every legacy path did.
 pub(crate) fn crossing_legality(
@@ -1147,7 +1146,7 @@ mod tests {
         );
     }
 
-    /// Slice B-2: two crossings of one route exactly `2 * half + 1` = 5
+    /// Two crossings of one route exactly `2 * half + 1` = 5
     /// cells apart own disjoint 5x5 windows ([18, 22] and [23, 27]) and
     /// pass; one cell closer the windows share the column x = 22 and the
     /// verdict is `TooClose { SameRoute }` with the centre distance.
@@ -1197,7 +1196,7 @@ mod tests {
         assert!(crossing_legality(&offset, &RULE).is_legal());
     }
 
-    /// Slice B-2: another net's registered crossing element inside the
+    /// Another net's registered crossing element inside the
     /// candidate's window is `TooClose { Registered }`; it is tested after
     /// the same-route neighbour and before the footprint.
     #[test]

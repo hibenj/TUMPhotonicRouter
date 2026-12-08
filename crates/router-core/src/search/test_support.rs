@@ -1,10 +1,7 @@
 //! Fixtures and helper functions shared by several of the search test
-//! modules under `src/search/`: primitive libraries, route/stats
-//! equivalence assertions, and the six test-only wrappers over the four
-//! `unified_kernel` wrappers that give the pre-Slice-1 free-function call
-//! sites their old signatures back (see the comment on the wrapper group
-//! below). Moved out of `src/astar.rs`'s single `mod tests` (Milestone 3,
-//! Slice 2); pure code motion, no behaviour change.
+//! modules under `src/search/`: primitive libraries, the `NetSearch`
+//! request fixtures, and the six test-only helpers that run a single-net
+//! search from plain arguments (see the comment on that group below).
 
 use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
 use crate::primitives::{
@@ -94,11 +91,10 @@ pub(crate) fn pack_cells_for_test(cells: &[(i32, i32)]) -> FxHashSet<CellKey> {
     cells.iter().map(|&(x, y)| pack_xy(x, y)).collect()
 }
 
-// The three `NetSearch` request fixtures. Introduced for the `net_search_*`
-// tests in `src/search/astar/mod.rs` (Milestone 3, Slice 3) and moved here
-// in Slice 4 so the second engine's tests (`src/search/grid_dijkstra.rs`)
-// run the same geometry against the same A* settings rather than a copy of
-// it.
+// The three `NetSearch` request fixtures. They live here so that the
+// `net_search_*` tests in `src/search/astar/mod.rs` and the second engine's
+// tests (`src/search/grid_dijkstra.rs`) run the same geometry against the
+// same A* settings rather than a copy of it.
 
 /// An empty 12x5 map and a straight, unobstructed source-to-target pair:
 /// the fixture of `net_search_plain_request_takes_the_shortcut_path`.

@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// (LiDAR's `ripuplocalnets` once-per-epoch rule), and each net's most
 /// recent probe blockers (what `global_ripup_round` rips at round end).
 /// Every reader goes through a method; `global_ripup_round` takes the whole
-/// queue (phase 3 slice D of the 2026-10 do-over).
+/// queue.
 pub(crate) struct NetQueue {
     order: VecDeque<u64>,
     failed_counts: FxHashMap<u64, u32>,

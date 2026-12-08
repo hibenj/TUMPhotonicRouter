@@ -602,8 +602,8 @@ fn extract_route_results<'py>(
     Ok(out)
 }
 
-/// The path-length-matching planner of one router (phase 6 slice C of the
-/// 2026-10 do-over): the routes registered as occupied cells with each
+/// The path-length-matching planner of one router: the routes registered
+/// as occupied cells with each
 /// route's own cells open to its meanders, the route geometries, the cells
 /// the planned meanders reserve, and the two caches the planning calls
 /// rebuild on demand -- the router's dense occupancy prefix and the sparse
@@ -1089,8 +1089,8 @@ impl PyMeanderPlanner {
         Ok(d.into())
     }
 
-    /// Plan one path-length requirement from its request vector (phase 6
-    /// slice B): `candidate_geometry_indices[i]` is the i-th candidate bundle
+    /// Plan one path-length requirement from its request vector:
+    /// `candidate_geometry_indices[i]` is the i-th candidate bundle
     /// of registered geometries and `candidate_requested_extra_lengths_um[i]`
     /// its requested extra length per edge (the edge's new total where it
     /// already carries a planned meander). The candidates are tried in order
