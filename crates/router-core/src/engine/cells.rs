@@ -414,8 +414,7 @@ pub(crate) fn cells_with_other_dynamic_owner(
         .collect()
 }
 
-/// Unit tests for the cell-set helpers, Milestone 6 Slice 3 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+/// Unit tests for the cell-set helpers.
 /// Every expectation is a literal cell set hand-computed on a 5x5 grid of
 /// 1 um cells whose origin is (0, 0), so a change in any of these
 /// functions' geometry shows up as a changed list, not a changed count.

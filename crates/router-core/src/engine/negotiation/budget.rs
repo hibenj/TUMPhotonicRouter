@@ -1,10 +1,5 @@
 //! The negotiated loop's search-budget ladder: which expansion budget each
 //! attempt of a net's per-round sequence runs under.
-//!
-//! Extracted from `loop_.rs` unchanged (Milestone 4 Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! 2026-09-23); the numbers are exactly the ones the loop used at every
-//! call site before the extraction.
 
 use crate::config::NegotiationConfig;
 
@@ -62,9 +57,8 @@ pub(crate) fn negotiated_search_budget(
     }
 }
 
-/// The ladder the negotiated loop has run since 2026-09-15 (owner decision
-/// 01:30, `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-/// Milestone 5): the plain searches -- first try, fresh-net retry and the
+/// The ladder the negotiated loop runs (owner decision of 2026-09-15):
+/// the plain searches -- first try, fresh-net retry and the
 /// post-rip-up try -- follow `negotiated_search_budget` and are unbounded
 /// in the last round. The braid budget is a constant set at the braid call
 /// sites themselves (`braid.rs`, `search_calls.rs`), not from here.

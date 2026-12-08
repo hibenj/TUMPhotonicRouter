@@ -734,7 +734,7 @@ fn name_footprint_blocker(
     }
 }
 
-/// Compact diagonal halo (see `.agent/WORKFLOW.md`): a one-cell-wide
+/// Compact diagonal halo: a one-cell-wide
 /// diagonal piece can have a completely free footprint while a
 /// committed route runs through the *adjacent* diagonal cells;
 /// the realized bends of the two waveguides then overlap even

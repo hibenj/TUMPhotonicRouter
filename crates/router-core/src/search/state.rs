@@ -1,9 +1,6 @@
 //! Search state and result types: `State` (grid position plus heading),
 //! `RouteResult`, `RouteSearchStats`, and the small helper that looks up a
 //! primitive by id.
-//! Moved out of `src/astar.rs` (Milestone 3, Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`);
-//! pure code motion, no behaviour change.
 
 use crate::obstacle_map::NetId;
 use crate::primitives::PrimitiveLibrary;
@@ -306,9 +303,7 @@ pub(crate) fn find_primitive(
         .find(|p| p.id == primitive_id)
 }
 
-/// Unit tests for `State` and the search-statistics defaults, Milestone 6
-/// Slice 3 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+/// Unit tests for `State` and the search-statistics defaults.
 #[cfg(test)]
 mod tests {
     use super::*;

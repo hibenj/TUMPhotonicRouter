@@ -364,15 +364,11 @@ impl PyPhotonicRouter {
     }
 
     /// The negotiated rip-up-and-repair loop, the repository's only batch
-    /// routing entry point since Milestone 8 of
-    /// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-    /// (2026-09-24) removed the non-repair batch binding and the older
-    /// 17-strategy repair chain.
+    /// routing entry point.
     ///
     /// `no_ripup = True` switches the LiDAR-style local rip-up rule off, so
     /// a blocked net simply fails instead of displacing committed nets. With `max_rounds = 1` that is the no-repair mode
-    /// (`RipupRerouteConfig(enabled=False)`), which used to be the separate
-    /// non-repair binding; every other caller leaves it at its default.
+    /// (`RipupRerouteConfig(enabled=False)`); every other caller leaves it at its default.
     #[pyo3(signature=(jobs,block_radius_cells=0,commit_radius_cells=None,core_radius_cells=None,max_rounds=8,history_weight=2.0,history_increment=1,no_ripup=false))]
     #[expect(
         clippy::too_many_arguments,

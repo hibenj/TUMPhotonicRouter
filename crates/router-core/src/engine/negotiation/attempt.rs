@@ -1,10 +1,6 @@
 //! One attempt of the negotiated loop's per-net sequence: the search it
 //! runs, the budget and guidance it runs under, and the
 //! `native_negotiated_search` trace line it reports.
-//!
-//! Extracted from `loop_.rs` unchanged (Milestone 4 Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! 2026-09-23): same searches, same order, same trace text.
 
 use std::io::Write;
 use std::time::Instant;
@@ -247,12 +243,9 @@ impl Router {
     }
 }
 
-/// Unit tests for the `native_negotiated_search` trace line, Milestone 6
-/// Slice 3 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
-/// [`trace_attempt`] gained a `&mut dyn Write` first parameter so the line
-/// can be read back here; production passes `std::io::stderr()`, so the
-/// text is unchanged.
+/// Unit tests for the `native_negotiated_search` trace line.
+/// [`trace_attempt`] takes a `&mut dyn Write` first parameter so the line
+/// can be read back here; production passes `std::io::stderr()`.
 #[cfg(test)]
 mod tests {
     use super::*;

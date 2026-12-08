@@ -1,5 +1,4 @@
-//! One interface for a single-net search: `NetSearch`. See Milestone 3 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+//! One interface for a single-net search: `NetSearch`.
 //!
 //! # Search engines
 //!

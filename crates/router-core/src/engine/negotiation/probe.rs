@@ -4,10 +4,8 @@ use crate::search::state::RouteResult;
 
 use crate::engine::*;
 
-/// Widens a probe-guided search's priced-at-zero partner set structurally
-/// (2026-09-15 15:00 Decision Log entry of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`,
-/// "Slice result 15:40" paragraph): `probe_partners` alone crosses only
+/// Widens a probe-guided search's priced-at-zero partner set
+/// structurally: `probe_partners` alone crosses only
 /// some lanes of a fan-out bundle a real route must cross (the probe's
 /// free path, routed with every committed net removed, can thread between
 /// the rest), so the search keeps sweeping the unpriced remainder. Returns
@@ -48,12 +46,9 @@ pub(crate) fn widen_probe_partners_by_source_column(
     result
 }
 
-/// Splits a probe's crossing partners into legal and illegal sets, so the
-/// negotiated loop's legal-only probe-guided step and its mixed-case
-/// post-rip-up guided step (2026-09-15 16:25 Decision Log entry of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`,
-/// "Slice result 16:25" paragraph, follow-up (2)) agree on what counts as
-/// "legal" for the same probe. `illegal` is the deduplicated partner ids of
+/// Splits a probe's crossing partners into legal and illegal sets. The
+/// negotiated loop's post-rip-up guided step builds its guidance set from
+/// the legal ones. `illegal` is the deduplicated partner ids of
 /// `probe.probe_realized_crossing_violations`, in first-appearance order;
 /// `legal` is the deduplicated partner ids of `probe.probe_crossing_events`
 /// that are not in `illegal`, also in first-appearance order -- a partner
@@ -504,13 +499,10 @@ mod tests {
         assert!(widened.is_empty());
     }
 
-    /// 2026-09-15 16:25 Decision Log entry of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`,
-    /// follow-up (2): a probe with crossing events against {5, 6, 7} and a
-    /// realized violation against 7 must split into legal {5, 6} and
-    /// illegal {7} -- the negotiated loop's legal-only probe-guided step
-    /// and its mixed-case post-rip-up guided step both build their
-    /// guidance set from this split, so they must agree on it.
+    /// A probe with crossing events against {5, 6, 7} and a realized
+    /// violation against 7 must split into legal {5, 6} and illegal {7}.
+    /// The negotiated loop's post-rip-up guided step builds its guidance
+    /// set from the legal part of this split.
     #[test]
     fn split_probe_partners_separates_legal_from_illegal_partners() {
         let events: Vec<CrossingEvent> = [5u64, 6, 7]

@@ -607,12 +607,11 @@ pub struct PyRouteResult {
     pub reconstruction_time_us: u64,
 }
 
-/// Binding for `router_core::config::RouterConfig` (Milestone 1 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`):
-/// every field the Python side used to set via a `PHOTONIC_ROUTER_*`
-/// environment variable, now passed explicitly. Field names are flat,
-/// prefixed by group (`negotiation_*`, `search_*`, `crossing_*`,
-/// `diag_*`), and every default equals today's environment-unset default.
+/// Binding for `router_core::config::RouterConfig`: the settings the
+/// Python side passes explicitly, one field per `PHOTONIC_ROUTER_*`
+/// environment variable. Field names are flat, prefixed by group
+/// (`negotiation_*`, `search_*`, `crossing_*`, `diag_*`), and every
+/// default equals the default of the unset variable.
 #[pyclass(name = "RouterConfig")]
 #[derive(Clone)]
 pub struct PyRouterConfig {

@@ -1417,8 +1417,7 @@ impl CrossingMove<'_> {
             // is paid (or leaves the pending direction) is rejected. Without
             // this, a debt larger than the longest straight primitive is
             // unpayable whenever the crossing lands in the last cell of its
-            // move -- the multiportmmi_32x32 fan wall (see
-            // .agent/execplans/2026-09-03-eager-diagonal-crossing-insertion.md).
+            // move -- the multiportmmi_32x32 fan wall.
             // The debt is the crossing element's own straight (+-half_size around
             // the point) and is paid ONLY by pure straight primitives in the
             // pending direction, partially if the primitive is shorter than the

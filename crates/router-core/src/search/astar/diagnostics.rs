@@ -608,12 +608,10 @@ pub(crate) fn print_probe_success_report(
     print_probe_landing_lines(out, env.search_seq, env.probe_cells, probe_ring);
 }
 
-/// Unit tests for the two report entry points, Milestone 6 Slice 3 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
-/// Both (and the five helpers they call) gained a `&mut dyn Write` first
+/// Unit tests for the two report entry points.
+/// Both (and the helpers they call) take a `&mut dyn Write` first
 /// parameter so the report can be read back here; production passes
-/// `std::io::stderr()`, so every line is byte-for-byte what the kernel
-/// printed before.
+/// `std::io::stderr()`.
 #[cfg(test)]
 mod tests {
     use super::*;

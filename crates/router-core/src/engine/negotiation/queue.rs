@@ -1,9 +1,5 @@
 //! The negotiated loop's work queue and the per-net bookkeeping that
-//! lives beside it across rounds.
-//!
-//! Extracted from `loop_.rs` unchanged (Milestone 4 Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! 2026-09-23): the same four pieces of state, with the loop's own
+//! lives beside it across rounds: four pieces of state, with the loop's
 //! requeue orders as named methods.
 
 use std::collections::VecDeque;

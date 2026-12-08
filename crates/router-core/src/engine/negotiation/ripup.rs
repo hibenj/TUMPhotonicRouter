@@ -1,12 +1,6 @@
 //! The negotiated loop's local rip-up rule: which committed nets are ripped
-//! when a net's own searches have failed.
-//!
-//! Extracted from `loop_.rs` unchanged (Milestone 4 Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! 2026-09-23). The `RipUpPolicy` trait that wrapped the function here, with
-//! its `NoRipUp` implementation that returned no victims, was a plain
-//! `if no_ripup` in disguise and went in phase 3 slice D of the 2026-10
-//! do-over; the loop's `no_ripup` branch is that `if`.
+//! when a net's own searches have failed. The loop's `no_ripup` branch
+//! switches the rule off.
 
 use rustc_hash::FxHashSet;
 
@@ -14,9 +8,7 @@ use crate::engine::*;
 
 impl Router {
     /// LiDAR-style local rip-up rule (`ripuplocalnets` in
-    /// `drgridroute.py`) for Milestone 2 of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`:
-    /// given a probe that could not resolve `net_id`'s own search, rip up
+    /// `drgridroute.py`): given a probe that could not resolve `net_id`'s own search, rip up
     /// the distinct partner nets behind its realized illegal crossings
     /// (each net ripped at most once per history-reset epoch, tracked by
     /// `ripped_once`), falling back to the probe's first not-yet-ripped

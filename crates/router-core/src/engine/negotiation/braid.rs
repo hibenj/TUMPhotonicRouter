@@ -386,9 +386,7 @@ impl Router {
     /// ended with `keep=false`: a pair already in it is skipped outright
     /// (`None`, before any snapshot/rip-up/trace), so the same doomed pair
     /// is not retried every time either net routes again in the same
-    /// round. The older repair chain's own call site passed `None`; that
-    /// chain was deleted in Milestone 8 of
-    /// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+    /// round.
     ///
     /// Returns `None` when no eligible partner was found (braid repair
     /// disabled, no partner with >=2 crossings, or the pair was skipped);
@@ -475,9 +473,7 @@ impl Router {
     }
 
     /// Loops [`Self::try_braid_repair`] over every braided partner of one
-    /// commit, not just the first (2026-09-15 16:25 Decision Log entry of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`,
-    /// "Slice result 16:25" paragraph): `try_braid_repair` finds and treats
+    /// commit, not just the first: `try_braid_repair` finds and treats
     /// one partner crossed twice or more per call, so a net double-crossing
     /// several committed neighbours after a single commit (net 80 against
     /// three neighbours, only one repaired) needs more than one call. Each
@@ -644,10 +640,9 @@ mod tests {
         );
     }
 
-    /// 2026-09-15 16:25 Decision Log entry of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-    /// (net 80 committed with double crossings against three neighbours,
-    /// only one repaired by a single `try_braid_repair` call): a fixture
+    /// The case behind `run_braid_repair_passes` (net 80 committed with
+    /// double crossings against three neighbours, only one repaired by a
+    /// single `try_braid_repair` call): a fixture
     /// with two committed nets (1 and 3, both borrowed from
     /// `crossing_conflict_fixture`, present in `batch.final_routes` as
     /// membership placeholders the same way

@@ -1,8 +1,4 @@
-//! The negotiated rip-up-and-repair loop (Milestone 5 of
-//! `.agent/execplans/2026-08-25-negotiated-repair-engine.md`, rebuilt
-//! LiDAR-style in
-//! `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`,
-//! brought to this shape in phase 3 slice D of the 2026-10 do-over):
+//! The negotiated rip-up-and-repair loop, in LiDAR's style:
 //! `run_negotiated_batch` is the rounds, `route_net_this_round` is one net's
 //! turn, `global_ripup_round` is LiDAR's `ripupfailedNets` at round end.
 //! Each rule the loop applies lives in its own module: the budget ladder in
@@ -110,11 +106,7 @@ pub struct NegotiationParams {
     pub history_increment: u32,
     /// `true` switches the local rip-up rule off: nothing is ripped for a
     /// blocked net and it just fails its round. With `max_rounds = 1` this
-    /// is the no-repair mode (`RipupRerouteConfig(enabled=False)`), which
-    /// reached the deleted separate non-repair batch binding this loop
-    /// replaced in Milestone 8 of
-    /// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-    /// (2026-09-24).
+    /// is the no-repair mode (`RipupRerouteConfig(enabled=False)`).
     pub no_ripup: bool,
 }
 
@@ -576,9 +568,7 @@ impl Router {
         widened
     }
 
-    /// LiDAR's `ripupfailedNets` (Milestone 3 of
-    /// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`):
-    /// called once at the end of every round. Every net that ended the
+    /// LiDAR's `ripupfailedNets`: called once at the end of every round. Every net that ended the
     /// round still unrouted (`round_failed`) is ripped up together with the
     /// blockers its most recent probe reported (`queue.last_blockers`) that
     /// are still committed; history cost is bumped on a ripped blocker's
@@ -591,13 +581,13 @@ impl Router {
     /// Exactly once per batch -- on the call where the global rip-up
     /// counter reaches 2, and never again, however many further global
     /// rip-ups follow -- the history map and the local rip-up rule's
-    /// once-per-epoch set are cleared: this is this milestone's own epoch
-    /// boundary, independent of (and able to coincide with) the loop's
-    /// "two rounds without progress" reset.
+    /// once-per-epoch set are cleared: this is the global rip-up's own
+    /// epoch boundary, independent of (and able to coincide with) the
+    /// loop's "two rounds without progress" reset.
     ///
     /// This once-per-batch reset is the behaviour the paper's runs used
-    /// (D7 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-    /// decided 2026-09-24: the code stands, the comment is corrected).
+    /// (decision of 2026-09-24: the reset stays at exactly the second
+    /// global rip-up).
     pub(crate) fn global_ripup_round(
         &mut self,
         batch: &mut RepairBatchState,

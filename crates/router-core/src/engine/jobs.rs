@@ -251,9 +251,7 @@ pub(crate) enum VictimRerouteOutcome {
 
 /// Result of one `try_braid_repair` pass: the pair was repaired (`Kept`),
 /// rolled back to the braid (`Failed`), or -- the negotiated engine's
-/// escalation (2026-09-15 fan-out analysis, Milestone 8 of
-/// `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`)
-/// -- the net now holds its braid-free route and the partner stays ripped
+/// escalation -- the net now holds its braid-free route and the partner stays ripped
 /// for the caller to re-queue (`VictimRipped`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BraidRepairOutcome {
@@ -292,9 +290,7 @@ pub(crate) const NEGOTIATED_BRAID_MAX_PASSES: u32 = 4;
 
 pub(crate) const NEGOTIATED_PROBE_GUIDANCE_LOSS: f64 = 0.0;
 
-/// Unit tests for the job and batch-state constructors, Milestone 6
-/// Slice 3 of
-/// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+/// Unit tests for the job and batch-state constructors.
 #[cfg(test)]
 mod tests {
     use super::*;

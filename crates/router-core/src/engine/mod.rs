@@ -109,13 +109,10 @@ pub struct Router {
     /// `astar_cfg` resolved against `router_config` at construction, or the
     /// message every search call returns when a setting is invalid.
     pub astar_cfg_cached: Result<AStarConfig, String>,
-    // Typed configuration tree replacing the `PHOTONIC_ROUTER_*`
-    // environment variables read inside `src/astar.rs` and
-    // `src/py_router.rs` (Milestone 1 of
-    // `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`).
     // Set once at construction from the optional `router_config` argument
-    // of `PyPhotonicRouter::new` (`RouterConfig::default()` when omitted)
-    // and read wherever this module used to read the environment directly.
+    // of `PyPhotonicRouter::new` (`RouterConfig::default()` when omitted).
+    // The engine reads its settings from here and reads no
+    // `PHOTONIC_ROUTER_*` environment variable itself.
     /// The typed configuration tree, set once at construction.
     pub router_config: RouterConfig,
     /// The static obstacles, the committed routes and the history and
@@ -162,12 +159,10 @@ pub struct Router {
     // own `history_increment`/`block_radius_cells` arguments, reset
     // to 0 (a no-op amount) when the batch finishes. Read unconditionally by
     // the successful-commit chokepoint (`add_post_commit_guidance_for_route`,
-    // `commit.rs`) so every
-    // committed route -- not just 3 narrow repair call sites -- accumulates
-    // history cost, matching LiDAR's `registar_net`/`updateHistoryMap`
+    // `commit.rs`) so every committed route accumulates history cost,
+    // matching LiDAR's `registar_net`/`updateHistoryMap`
     // (`drgridroute.py:443`/`703`, unconditional on every successful
-    // commit). See `.agent/execplans/2026-08-25-negotiated-repair-engine.md`
-    // Milestone 4.
+    // commit).
     /// History cost every successful commit adds to the cells of its route;
     /// 0 (none) outside a negotiated batch.
     pub commit_history_increment: u32,
@@ -187,14 +182,7 @@ pub struct Router {
     // (`route_many_with_negotiated_repair_and_commit`) started, `None`
     // outside it. Used only to timestamp `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`
     // trace lines (`trace_t`): set to `Some(Instant::now())` at the top of
-    // that loop and back to `None` before it returns. One of its helpers
-    // (`probe_net_for_repair`) was shared with the older repair chain,
-    // deleted in Milestone 8 of
-    // `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-    // which never set this field, so its trace lines printed no `t=`
-    // field there. See
-    // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-    // Milestone 5.
+    // that loop and back to `None` before it returns.
     /// When the running negotiated batch started, `None` outside one;
     /// timestamps the trace lines.
     pub negotiated_batch_start: Option<Instant>,
@@ -217,9 +205,7 @@ pub struct Router {
     // `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` trace lines, to print a real
     // `expanded=` count for `outcome=failed` instead of `expanded=?`. Not
     // reset between calls, so it always holds the last search's count
-    // regardless of which kind (plain/post_ripup_plain) ran it. See
-    // `.agent/execplans/2026-09-14-lidar-style-negotiated-ripup-endgame.md`
-    // Milestone 5.
+    // regardless of which kind (plain/post_ripup_plain) ran it.
     /// Expanded states of the most recent ordinary search of a plain
     /// `route_and_commit`, found or failed; not reset between calls.
     pub last_search_expanded_states: u64,
@@ -229,13 +215,11 @@ pub struct Router {
     /// attempt would also have failed at `budget_first`, i.e. whether today's
     /// retry would be the identical search again (`budget::retry_after_failed_first`).
     pub attempt_max_heap_pops: std::sync::atomic::AtomicU64,
-    // The single-net search algorithm every production call site now
-    // reaches through `NetSearch::search` instead of the deleted
-    // four-method single-net-search trait. Set once at construction from
+    // Every production call site reaches the single-net search through
+    // `NetSearch::search`. Set once at construction from
     // `RouterConfig::search.engine` (`search_engine_for` below) and never
     // reassigned: `AStarSearch` by default, `GridDijkstraSearch` for
-    // `"grid-dijkstra"`. See Milestone 3, Slices 1 and 4 of
-    // `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`.
+    // `"grid-dijkstra"`.
     /// The single-net search algorithm, chosen at construction from
     /// `router_config.search.engine`.
     pub search_engine: Box<dyn NetSearch + Send + Sync>,

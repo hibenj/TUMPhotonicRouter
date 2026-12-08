@@ -6,13 +6,6 @@
 //! `crossing_rules`, `window`, `dense`, `kernel`, `simple_route`, `svg`,
 //! `diagnostics`; `state` and `geometry` live one level up in
 //! `crate::search` since they are shared with a future second engine.
-//!
-//! Moved out of `src/astar.rs` (Milestone 3, Slice 2 of
-//! `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`,
-//! continuing Slice 1's `src/search/astar_engine.rs`); the four
-//! unified-kernel wrappers it carried (plain, dynamic-expansion,
-//! collision-crossing, crossing-config) were unified into `run_search` in
-//! Slice 3, Step 6, behaviour-preserving.
 
 pub mod config;
 pub(crate) mod cost;

@@ -451,12 +451,7 @@ impl PyPhotonicRouter {
     /// Batch-result serialization for `route_many_with_negotiated_repair_and_commit`:
     /// the Python-level result shape
     /// (`status`/`failed_net_id`/`error`/`routes`/`attempts`/`repair_trace`/
-    /// `long_straight_congestion`/`timings_s`). It was shared with the older
-    /// repair chain, so that the two engines were interchangeable for direct
-    /// A/B comparison, until Milestone 8 of
-    /// `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`
-    /// deleted that chain. See
-    /// `.agent/execplans/2026-08-25-negotiated-repair-engine.md` Milestone 5.
+    /// `long_straight_congestion`/`timings_s`).
     pub(crate) fn build_native_batch_result_dict(
         &mut self,
         py: Python<'_>,
