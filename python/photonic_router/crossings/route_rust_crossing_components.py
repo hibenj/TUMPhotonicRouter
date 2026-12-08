@@ -111,31 +111,37 @@ def _ports_optical_center_um(obj: Any) -> tuple[float, float] | None:
     )
 
 
-def _active_crossing_component() -> Component | None:
+def _active_crossing_component() -> Component:
+    """The crossing component of the active PDK; of the generic PDK when none is active.
+
+    Raises `RuntimeError` when neither builds one: a run with crossings
+    cannot place them then, and it does not go on without them.
+    """
     try:
         return gf.components.crossing()
     except ValueError:
         # gdsfactory raises ValueError without an active PDK
+        from gdsfactory.gpdk import get_generic_pdk
+
+        get_generic_pdk().activate()
         try:
-            from gdsfactory.gpdk import get_generic_pdk
-
-            get_generic_pdk().activate()
             return gf.components.crossing()
-        except ValueError:
-            return None
+        except ValueError as exc:
+            raise RuntimeError(
+                f"the crossing component cannot be built, with the generic PDK active: {exc}"
+            ) from exc
 
 
-def crossing_component_bbox_size_um() -> tuple[str, float, float] | None:
+def crossing_component_bbox_size_um() -> tuple[str, float, float]:
     """Return (name, width, height) of the active PDK's crossing component, sizes in um.
 
-    None if the crossing component cannot be built or has no usable bounding box.
+    Raises `RuntimeError` when the component cannot be built or has no
+    usable bounding box.
     """
     component = _active_crossing_component()
-    if component is None:
-        return None
     size = _bbox_size_um(component)
     if size is None:
-        return None
+        raise RuntimeError(f"the crossing component {component.name!r} has no usable bounding box")
     return str(component.name), float(size[0]), float(size[1])
 
 
@@ -371,12 +377,6 @@ def place_realized_crossing_components(
         return []
 
     component = _active_crossing_component()
-    if component is None:
-        crossing_plan_info.realized_crossing_components = []
-        crossing_plan_info.realized_crossing_component_count = 0
-        crossing_plan_info.realized_crossing_component_error = "crossing_component_unavailable"
-        return []
-
     component_size = _bbox_size_um(component)
     component_bbox_um = (
         [float(component_size[0]), float(component_size[1])] if component_size is not None else None
@@ -430,7 +430,6 @@ def place_realized_crossing_components(
 
     crossing_plan_info.realized_crossing_components = placements
     crossing_plan_info.realized_crossing_component_count = len(placements)
-    crossing_plan_info.realized_crossing_component_error = None
     with contextlib.suppress(AttributeError, TypeError, ValueError):
         # The placements hold JSON values only, read from untyped crossing
         # records; kfactory checks the value when it is assigned.

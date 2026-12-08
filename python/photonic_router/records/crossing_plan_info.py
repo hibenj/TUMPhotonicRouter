@@ -216,9 +216,6 @@ class CrossingPlanInfo:
     realized_crossing_component_count: int | None = None
     """How many. w:9"""
 
-    realized_crossing_component_error: str | None = None
-    """Why no component could be placed. w:9"""
-
     def to_dict(self) -> dict[str, Any]:
         """The plan as the pipeline's mapping consumers see it.
 

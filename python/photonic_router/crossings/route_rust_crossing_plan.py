@@ -96,7 +96,7 @@ def resolve_crossing_half_size_cells(
     A positive request is returned unchanged, as is any request when crossings are
     disabled. Otherwise the half size is half the larger bounding-box side of the
     active crossing component plus ``clearance_um``, divided by ``grid_size_um`` and
-    rounded up; it is 0 if the component is unavailable.
+    rounded up. A component that cannot be built is a `RuntimeError`.
 
     Returns:
         The half size in cells and an info dict that says how it was obtained.
@@ -109,13 +109,7 @@ def resolve_crossing_half_size_cells(
         info["half_size_cells"] = int(requested_half_size_cells)
         return int(requested_half_size_cells), info
 
-    component_size = crossing_component_bbox_size_um()
-    if component_size is None:
-        info["reason"] = "crossing_component_unavailable"
-        info["half_size_cells"] = 0
-        return 0, info
-
-    component_name, width_um, height_um = component_size
+    component_name, width_um, height_um = crossing_component_bbox_size_um()
     half_extent_um = max(width_um, height_um) / 2.0 + max(0.0, float(clearance_um))
     half_size_cells = math.ceil(half_extent_um / float(grid_size_um))
     info.update(
