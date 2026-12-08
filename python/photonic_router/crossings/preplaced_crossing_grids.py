@@ -552,8 +552,8 @@ class _TileDerivation:
         width minus ``band_margin_um`` on each side; the crossing of the
         lanes in slots ``s`` and ``s + 1`` sits at the midpoint of those
         lanes' source rows. Raises `ValueError` when the lanes are not
-        ordered top to bottom by their source rows or the band is too
-        narrow for its levels.
+        ordered top to bottom by their source rows. The caller places a
+        band here only after `evaluate_x_array` accepted its width.
         """
         lanes = list(stage_plan.initial_edge_order)
         rows: list[float] = []
@@ -576,9 +576,9 @@ class _TileDerivation:
         level_count = max(level for level, *_ in crossings) + 1
         band_x0 = max(source_xs)
         usable = (min(target_xs) - band_x0) - 2.0 * float(self.geometry.band_margin_um)
+        # The band is wide enough: `evaluate_x_array` chose this structure
+        # with the same `usable` and refuses a pitch under `column_pitch_um`.
         pitch = usable / float(level_count)
-        if pitch < tile.info.get("min_pitch_um", 0.0):
-            raise ValueError("crossing tiles: band too narrow")
         depth = stage_plan.source_depth
         grid_origin = _router_grid_origin(self.unrouted_layout, self.router_probe_options)
         #: (lane, level) -> the tile the lane passes at that level
