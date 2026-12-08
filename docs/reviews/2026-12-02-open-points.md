@@ -154,8 +154,11 @@ The standards ask for more than exists (`docs/standards/CODING.md` rule
 - [ ] **Per stage, the "why"**: a short part in each section of
       `ARCHITECTURE.md` 2 with the reason and the alternative that was not
       taken, as the endpoint correction has it today.
-- [ ] **A glossary**: band, lane, runway, stub, crossing tile, probe,
+- [x] **A glossary**: band, lane, runway, stub, crossing tile, probe,
       window, the three configurations by both of their names.
+      [`../GLOSSARY.md`](../GLOSSARY.md) (2026-12-08). The older names of
+      the configurations stay in `ARCHITECTURE.md` section 6 only; the
+      glossary points there.
 - [ ] **The API of the package** as a generated reference (the docstrings
       are checked for existence, rule 4.7), and `cargo doc` of the kernel.
 - [ ] **A check that keeps it true**: relative links, paths and names that

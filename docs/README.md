@@ -12,6 +12,7 @@ of another; it points to it.
 | What did the owner decide, and why? | [`adr/`](adr/README.md) |
 | Why is a larger change built the way it is? | [`design/`](design/0001-the-verdict-of-a-run.md), one note per change; the form is [`standards/DESIGN_NOTES.md`](standards/DESIGN_NOTES.md) |
 | What did a review of the repository find, and what is open after it? | [`reviews/2026-12-02.md`](reviews/2026-12-02.md), [`reviews/2026-12-02-open-points.md`](reviews/2026-12-02-open-points.md); the method is [`standards/LOGIC_REVIEW.md`](standards/LOGIC_REVIEW.md) |
+| What does a word mean here (band, lane, runway, stub, probe, window)? | [`GLOSSARY.md`](GLOSSARY.md) |
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
