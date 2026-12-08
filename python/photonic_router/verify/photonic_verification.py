@@ -217,14 +217,13 @@ def verify_photonic_routing(
         crossings.overlap_polygons_by_net_id_pair_um or {}
     )
 
-    # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): one router
-    # for the whole verification pass instead of one per record. Profiling
-    # attributed 13 s of `_realized_record_region`'s 26 s on Benes 64x64
+    # One router for the whole verification pass instead of one per record.
+    # Profiling (2026-09-25) attributed 13 s of `_realized_record_region`'s 26 s on Benes 64x64
     # the tile router (5,824 records) to constructing a fresh
     # `PyPhotonicRouter` per record, each allocating a whole-grid obstacle
     # map; every method the realization path calls on it takes `&self` and
-    # touches no field a later call reads (see the plan's Milestone 4
-    # section), so one router is safe to reuse across every record.
+    # touches no field a later call reads, so one router is safe to reuse
+    # across every record.
     realization_router = build_realization_router(
         realization_grid_spec=geometry.realization_grid_spec,
         allow_45_degree_turns=geometry.allow_45_degree_turns,
@@ -428,9 +427,9 @@ def _realized_record_region(
     router: RealizationRouter,
     crossing_plan_info: Mapping[str, object] | None = None,
 ) -> kdb.Region:
-    # 2026-09-25, Milestone 4 (verifier-speed-on-large-layouts): the region
-    # straight from the router's polygon, no scratch `Component`/`add_polygon`/
-    # `get_polygons` round trip (was 12 s of the 26 s on Benes 64x64
+    # The region comes straight from the router's polygon, with no scratch
+    # `Component`/`add_polygon`/`get_polygons` round trip (measured
+    # 2026-09-25: that was 12 s of the 26 s on Benes 64x64
     # the tile router). `realized_record_polygons` is proven bit-identical to
     # that round trip by
     # `tests/test_photonic_verification.py::test_realized_record_region_equals_component_path`.
@@ -594,7 +593,7 @@ def _verify_cross_net_route_overlaps(
     overlap_count = 0
     items = [(key, region) for key, region in route_regions_by_key.items() if not region.is_empty()]
     bboxes = [region.bbox() for _key, region in items]
-    # Performance pass 2026-09-25 (Milestone 3): candidate pairs come from a
+    # Performance pass 2026-09-25: candidate pairs come from a
     # `_BoxBucketIndex` over `bboxes` instead of a quadratic Python double
     # loop -- 209 million pair visits at N = 20,480 records (Benes 128x128
     # the tile router), almost all Python iteration paid before the cheap
@@ -663,16 +662,16 @@ def _verify_cross_net_route_overlaps(
 class _BoxBucketIndex:
     """Uniform grid index over a list of `kdb.Box` bounding boxes.
 
-    Performance pass 2026-09-25 (Milestone 2): `_verify_route_obstacle_overlaps`
+    Performance pass 2026-09-25: `_verify_route_obstacle_overlaps`
     used to boolean every route against the whole residue (thousands of
     legal crossing-tile overlap polygons under the tile router, on every
     obstacle layer): 510 of 551 s of verification on Benes 64x64. This index
     lets that check ask only the residue polygons whose bounding box can
     possibly meet a route's bounding box; `_verify_cross_net_route_overlaps`
-    (Milestone 3) uses the same index over the route bboxes to find
+    uses the same index over the route bboxes to find
     candidate pairs instead of a quadratic Python double loop.
 
-    Performance pass 2026-09-25 (Milestone 2, cell-size decision): the cell
+    Cell-size decision (2026-09-25): the cell
     size is the larger of the median box extent and
     `ceil(sqrt(area(bbox of all boxes) / n_boxes))`. A query box always lies
     inside the indexed boxes' own bbox, so it covers at most
@@ -788,7 +787,7 @@ def _route_overlaps_with_residue(
     per_key_regions: Mapping[RouteKey, kdb.Region] | None,
 ) -> Iterator[tuple[RouteKey, kdb.Region]]:
     """Per route, what it covers of `residue` outside its own legal regions, when not empty."""
-    # Performance pass 2026-09-25 (Milestone 2): route & residue equals
+    # Performance pass 2026-09-25: route & residue equals
     # route & candidates when candidates holds every residue polygon
     # whose bounding box overlaps or touches the route's bounding box,
     # because a polygon whose bounding box is disjoint from the
@@ -1093,9 +1092,10 @@ def _polyline_self_intersects_um(
     """Returns the first offending intersection point, or `None` if this
     physical-unit polyline does not cross itself.
 
-    Mirrors `src/astar.rs`'s `polyline_self_intersects`/`segments_intersect`
-    semantics exactly, at float precision: permissive on a simple shared-
-    vertex touch between two non-adjacent segments (e.g. a one-cell
+    Mirrors the semantics of `polyline_self_intersects`/`segments_intersect`
+    (`crates/router-core/src/search/geometry.rs`) exactly, at float
+    precision: permissive on a simple shared-vertex touch between two
+    non-adjacent segments (e.g. a one-cell
     overshoot-and-return to satisfy a required terminal heading is *not*
     flagged -- see that Rust function's own doc comment for why), but
     rejects a genuine transversal crossing, a T-junction into a

@@ -35,14 +35,11 @@ whose column face is set by a longer instance; equal on the Benes cells;
 ``tests/test_preplaced_crossing_grids.py`` pins the relation), and the
 column grid centres its columns on that band. A design with nets outside
 the band model never reaches this module: the flow refuses it with
-``CrossingDemand.require_band_layered`` (phase 4 slice D).
+``CrossingDemand.require_band_layered``.
 Per layer, ``photonic_router.crossings.crossing_structures.select_layer_structure`` picks the
 X array (the swap levels are columns spread evenly over the layer's free band,
 each crossing at the midpoint of the two rows it swaps) or the column grid
-(multiport MMIs), or leaves the layer to the guided router. The pre-wired
-lattice and stretched-array builders that preceded the tiles, and the
-experimental line placement, were removed in phase 4 slice A of the 2026-10
-do-over; no paper cell used them.
+(multiport MMIs), or leaves the layer to the guided router.
 """
 
 from __future__ import annotations

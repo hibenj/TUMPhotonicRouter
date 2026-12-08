@@ -1631,10 +1631,8 @@ def build_route_jobs_and_fanout_clustering(
 def apply_long_straight_fanout_exemption(settings: SessionSettings, state: SessionState) -> None:
     """Hand the dense fan-out nets to the kernel as long-straight-penalty exempt.
 
-    Moved verbatim out of `run()` in Milestone 5 Slice 2b: it is the one step of
-    the pipeline that was an inline branch rather than a phase call. It consumes
-    phase 3's fan-out anchor net ids and configures the router, so it belongs to
-    phase 3 and runs at exactly the point it used to.
+    It consumes phase 3's fan-out anchor net ids and configures the router, so
+    it belongs to phase 3.
     """
     if settings.config.search.long_straight_exempt_dense_fanout is True:
         # 2026-09-17 (multiportmmi_128x128): the fan-in / fan-out bands of

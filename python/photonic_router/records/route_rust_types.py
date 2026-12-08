@@ -373,8 +373,8 @@ class NetEndpointCorrectionClassification:
     (``_current_crossing_points_by_net_id()``) for its own net-id
     membership test; this dataclass does not merge the two, since they can
     carry different information (event membership vs. actual crossing
-    points) and Milestone 1 only unifies the identical duplication between
-    passes 1 and 2, not the different concept pass 3 uses.
+    points): the classification covers what passes 1 and 2 share, not the
+    different concept pass 3 uses.
     """
 
     category: EndpointCorrectionCategory
@@ -1386,7 +1386,7 @@ MEANDER_PLAN_INFO_KEYS: tuple[str, ...] = (
 
 @dataclass
 class MeanderEdgeReport:
-    """One path-length requirement's meander result (phase 6 slice B).
+    """One path-length requirement's meander result.
 
     ``inserted_extra_length_um`` is what the bookkeeping credits to the
     requiring ``edge``; the meander itself is drawn on ``planned_edges`` (the

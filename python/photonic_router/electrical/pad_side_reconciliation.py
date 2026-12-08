@@ -138,7 +138,7 @@ def _apply_pad_side_consistency_swap(
 ) -> tuple[CommonBusRoutingResult, tuple[str, ...]] | None:
     """Swap a lone heater's bus/pad-wire roles when its exit points away from its pad.
 
-    2026-09-25 (electrical routing quality plan, Milestone 2): a heater's two
+    A heater's two
     terminals are interchangeable for the common bus, so ``route_common_bus``
     picks whichever is cheapest to the tree without knowing which one will
     later get the individual pad wire, or which side of that terminal's own
@@ -146,11 +146,11 @@ def _apply_pad_side_consistency_swap(
     exit direction (``:l`` -> left, ``:r`` -> right) points away from its
     assigned pad's column, that pad wire has to run back through the
     terminal's own corridor to reach it -- and that run walls the corridor
-    off for every other bundle that also needs to pass through it (see the
-    plan's Milestone 2 surprise on heater_extra_0). Swapping which terminal
+    off for every other bundle that also needs to pass through it (seen on
+    ``heater_extra_0`` of ``heater_s_mod``, 2026-09-25). Swapping which terminal
     carries the bus branch removes that: the pad wire then exits straight
     toward its own pad. Heaters whose bus terminal shares a grid column with
-    another heater's (a Milestone 3 bus column trunk) are left untouched --
+    another heater's (a bus column trunk) are left untouched --
     that shared column is the trunk's business, not this heater's alone.
     One deterministic pass: every mismatch is found from the current
     (pre-swap) plan, each reroute attempt reuses the same terminal-to-tree

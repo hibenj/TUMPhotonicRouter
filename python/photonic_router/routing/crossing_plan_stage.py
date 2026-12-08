@@ -415,9 +415,9 @@ def _build_port_access(
     t_port_opening_batch_start = timing.pipeline_timer_start(settings)
 
     # One raw footprint per port, from the single unified sizing computation
-    # (Milestone 1's _resolve_port_footprint_cells plus the dense-runway
-    # length override, matching the precedence the old code already used:
-    # an explicit custom access rule wins over a dense-runway override).
+    # (`_resolve_port_footprint_cells` plus the dense-runway length
+    # override: an explicit custom access rule wins over a dense-runway
+    # override).
     raw_footprint_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
     port_footprint_inputs: list[tuple[str, float, float, float | None, int, int]] = []
     for item in port_opening_inputs:

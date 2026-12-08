@@ -26,8 +26,8 @@ Per band the two wall orders go through `crossing_plan.build_crossing_plan`
 (the bubble-sort sequencing, one stage per band keyed `(left column, right
 column)`), so the tile router's tiles and the guided router's guidance see the
 same `CrossingStagePlan` events in the same order as the depth/rank plan
-they replaced (phase 4 slice C of the 2026-10 do-over; the equality on the
-17 paper benchmarks is `tests/e2e/test_crossing_demand_equality.py`).
+they replaced (the equality on the 17 paper benchmarks is
+`tests/e2e/test_crossing_demand_equality.py`).
 
 Nets the band model does not cover (terminals on the same wall, on
 non-adjacent walls, a vertical port, a port pointing off the chip) are
@@ -36,7 +36,7 @@ events. On the 17 paper benchmarks there are none.
 `CrossingDemand.require_band_layered()` refuses such a design with a
 `ValueError` naming the nets and reasons; `CrossingDemand.stage_schedule()`
 is the `StageSchedule` the tile router places its tiles from: the bands with
-crossing events, left to right (phase 4 slice D).
+crossing events, left to right.
 
 Terminals with equal y on a wall are ordered by x, then net name, as the
 depth/rank plan did; a terminal recessed from its wall face (the short MMIs
@@ -169,7 +169,7 @@ class StageSchedule:
     index + 1)`). A band without an event is not a stage: nothing is placed
     in it. Built by `CrossingDemand.stage_schedule()`; the tiles builder of
     `python/photonic_router/crossings/preplaced_crossing_grids.py` iterates over it instead of the
-    plan's stage dictionary (phase 4 slice D).
+    plan's stage dictionary.
     """
 
     stages: tuple[Band, ...]

@@ -1,12 +1,10 @@
 """`CrossingPlanInfo`: the crossing plan and its realized-crossing record, typed.
 
-Milestone 5 Slice 2c. This was the one untyped boundary left in the session --
-`SessionState.crossing_plan_info` used to be a `dict[str, Any]` that four phases
-wrote into and five read from, with the key names themselves as the only
-contract. Every key the pipeline ever sets is a field here, grouped by the phase
-that writes it and named in the field docstring.
+Four phases write into `SessionState.crossing_plan_info` and five read from it.
+Every key the pipeline ever sets is a field here, grouped by the phase that
+writes it and named in the field docstring.
 
-Absence is part of that contract: readers used `dict.get(key, default)` and the
+Absence is part of the contract: readers used `dict.get(key, default)` and the
 crossing debug JSON / the verification reports only carry the keys that were
 actually written, so a key that was never set must not appear. `None` is that
 "not written yet" marker for every optional field, `to_dict()` drops those
@@ -27,7 +25,7 @@ crossing and photonic verification reports, `metrics.json`) is dumped with
 mapping: `RustRouteDebugArtifacts.crossing_plan_info` (and through it
 `photonic_router.flow_verification` and `photonic_router.crossings.crossing_verification_report`), the
 `{prefix}_crossings.json` debug artifact, and the realization/endpoint-correction
-readers. Those dumps are unchanged by this slice, key for key.
+readers.
 """
 
 from __future__ import annotations

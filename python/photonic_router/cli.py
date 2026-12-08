@@ -1,4 +1,4 @@
-"""The router's command line (Milestone 5, Slice 3; D6).
+"""The router's command line.
 
     python -m photonic_router route <benchmark> [flags]
 
@@ -16,7 +16,7 @@ flags so that an explicit flag always wins.
 
 `routing_flow.py` in the repository root is a shim over this module, so
 `python routing_flow.py <benchmark> [flags]` keeps working unchanged (the
-reproduction scripts and the benchmark stable blocks use it; D4).
+reproduction scripts and the benchmark stable blocks use it).
 """
 
 from __future__ import annotations

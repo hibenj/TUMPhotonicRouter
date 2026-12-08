@@ -343,7 +343,7 @@ def _illegal_legal_crossing_reason(crossing: CrossingRecord) -> str | None:
     if degraded_reason:
         return degraded_reason
     if crossing.details.get("legality_source") == "rust_crossing_verdict":
-        # Phase 4 slice B: the record reports the Rust predicate's verdict;
+        # The record reports the Rust predicate's verdict;
         # this report does not re-decide it from the stored segments.
         return None
 

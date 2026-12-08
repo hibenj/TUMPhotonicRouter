@@ -85,11 +85,9 @@ def route_common_bus(
        cheapest path to the current same-net tree. A candidate path joins
        the tree beside a terminal, never through it: only its own terminal's
        open cells are excused from the forbidden set, so a branch cannot run
-       over another selected terminal's pad body (2026-09-28, eight-row-
-       bundles plan, Rule F reverted -- the same-net relaxation the
-       electrical plan's Milestone 3 introduced let a branch cross a
-       neighbouring terminal's opening, an overlap on
-       ``cascade_16_diagonal``).
+       over another selected terminal's pad body (2026-09-28: an earlier
+       same-net relaxation let a branch cross a neighbouring terminal's
+       opening, an overlap on ``cascade_16_diagonal``).
     """
 
     config.validate()

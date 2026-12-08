@@ -1,4 +1,4 @@
-"""`python -m photonic_router <command> ...` (Milestone 5, Slice 3; D6).
+"""`python -m photonic_router <command> ...`.
 
 One command today:
 

@@ -8,7 +8,7 @@ both free) and an order index. The tile router places one crossing tile per
 event in that order, the guided router hands the unordered pairs to the router
 as soft guidance.
 
-Since phase 4 slice C of the 2026-10 do-over the lane orders come from the
+The lane orders come from the
 placed layout (`photonic_router.crossings.crossing_demand`: the terminal order on the
 two walls of a band); the depth/rank tables of `tests/fixtures/topology_analysis.py` feed
 the same function as the test oracle.
@@ -80,8 +80,8 @@ class CrossingEvent:
 class CrossingStagePlan:
     """One stage: its lanes in entry and exit order and the swap events between them.
 
-    `source_depth`/`target_depth` are the stage key. Since phase 4 slice C of
-    the 2026-10 do-over (placement-derived demand) they are the *column
+    `source_depth`/`target_depth` are the stage key. With the
+    placement-derived demand they are the *column
     indices* of the band's left and right wall (`Band.index`,
     `Band.index + 1` in `photonic_router.crossings.crossing_demand`), not the graph
     depths of the older topology analysis they were named for. The names stay
