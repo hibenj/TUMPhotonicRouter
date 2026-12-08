@@ -51,9 +51,11 @@ stage works gets a design note first
 - [ ] The measures of the ratchet that can be lowered without improving
       the code, first the untyped dictionaries (`C2-02`, `C2-05`).
       Pull request 24 counts `Mapping` annotations too (`C2-02`); pull
-      request 29 plants a violation for four more measures. Open of
-      `C2-05`: `rust_missing_docs` and `rust_too_many_lines` have no
-      planted violation.
+      request 29 plants a violation for four more measures, and a test
+      now plants one each for `rust_missing_docs` and
+      `rust_too_many_lines` in a crate of its own (2026-12-08). Open:
+      the measures that can be lowered without improving the code, beyond
+      the untyped dictionaries.
 
 **Where reasons live** (summary point 3; touches decision 21)
 

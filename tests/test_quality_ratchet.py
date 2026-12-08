@@ -260,3 +260,33 @@ def test_a_function_over_the_complexity_limit_is_counted(tmp_path: Path) -> None
     (package / "branchy.py").write_text(f"def g(x):\n{branches}    return -1\n", encoding="utf-8")
 
     assert ratchet.ruff_counts(package) == {"ruff_C901": 1}
+
+
+def test_an_undocumented_item_and_a_long_function_of_the_kernel_are_counted(
+    tmp_path: Path,
+) -> None:
+    """Planted violations of rules 5.4 and 5.5: clippy counts each in a crate of its own."""
+    ratchet = _load_ratchet()
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text(
+        '[package]\nname = "planted"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n',
+        encoding="utf-8",
+    )
+    source = tmp_path / "src" / "lib.rs"
+    source.parent.mkdir()
+    clean = "//! A crate.\n\n/// Documented.\npub fn short() -> u32 {\n    1\n}\n"
+    source.write_text(clean, encoding="utf-8")
+
+    assert ratchet.rust_lint_counts(manifest) == {
+        "rust_missing_docs": 0,
+        "rust_too_many_lines": 0,
+    }
+
+    statements = "".join(f"    total += {n};\n" for n in range(121))
+    long_function = f"/// Documented.\npub fn long() -> u32 {{\n    let mut total = 0;\n{statements}    total\n}}\n"
+    source.write_text(clean + "pub fn undocumented() {}\n" + long_function, encoding="utf-8")
+
+    assert ratchet.rust_lint_counts(manifest) == {
+        "rust_missing_docs": 1,
+        "rust_too_many_lines": 1,
+    }
