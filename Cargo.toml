@@ -12,10 +12,10 @@ rustc-hash = "2"
 router-core = { path = "crates/router-core" }
 
 [workspace.lints.clippy]
-# Phase-3 debt of the do-over (working/.agent/TUMPhotonicRouter/DO_OVER_ANALYSIS.md):
-# 40 functions take 8 to 21 positional arguments that one typed request struct
-# will replace, and 9 signatures spell out tuple types that struct will name.
-# Allowed here so that every other warning is a failure in CI.
+# Known debt (issue 49): 40 functions take 8 to 21 positional arguments that
+# one typed request struct will replace, and 9 signatures spell out tuple
+# types that struct will name. Allowed here so that every other warning is
+# a failure in CI.
 too_many_arguments = "allow"
 type_complexity = "allow"
 # docs/standards/CODING.md rule 5.3: no unwrap() outside tests (clippy.toml
