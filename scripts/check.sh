@@ -4,7 +4,8 @@
 #
 # Usage: scripts/check.sh [--full]
 #   (no flag)  The fast stage, about ten seconds: scripts/lint.sh (format,
-#              lint sets, generated files, quality ratchet, clippy) and the
+#              lint sets, generated files, quality ratchet, clippy, the build
+#              of the kernel's documentation) and the
 #              tests of the harness itself. The commit hook
 #              (scripts/hooks/pre-commit) runs this stage.
 #   --full     The fast stage, then the kernel is rebuilt and the behaviour

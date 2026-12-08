@@ -244,7 +244,8 @@ like the violation counts: a commit that adds one says why in its message.
 
 ## 5. Rust
 
-1. `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings`.
+1. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`,
+   and `cargo doc --no-deps --workspace` with `RUSTDOCFLAGS="-D warnings"`.
    *Tool, in force.*
 2. The two workspace-level allows (`too_many_arguments`, `type_complexity`)
    are debt, not policy: new code does not rely on them. *Review, in force;
