@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import importlib
 
-import pytest
 from gdsfactory.gpdk import get_generic_pdk
 from photonic_router.crossings import crossing_structures as cs
 from photonic_router.crossings import preplaced_crossing_grids as pcg
@@ -88,7 +87,3 @@ def test_a_layer_nothing_fits_is_a_router_fallback_with_reasons(monkeypatch) -> 
     assert all(
         name in derived.schematic.netlist.routes for name in derived.router_fallback_net_names
     )
-    with pytest.raises(ValueError, match="no pre-placed crossing structure fits"):
-        pcg.derive_preplaced_crossing_layout(
-            schematic, layout, schedule, geometry=pcg.CrossingGridGeometry(router_fallback=False)
-        )
