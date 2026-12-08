@@ -126,6 +126,10 @@ stage works gets a design note first
       in every run).
       Of `B5-02`: the field `error` of the plan record, which lost its
       writer with `B6-04`, is removed.
+      Done: `B4-14` (five methods of the binding took a clearance radius
+      and discarded it; the parameter is removed, and with it the field
+      `EndpointClearance.radius_cells`, which only carried the value
+      there).
 
 **Second ways** (summary point 5)
 

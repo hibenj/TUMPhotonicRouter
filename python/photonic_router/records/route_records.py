@@ -301,8 +301,7 @@ class EndpointCorrectionRouter(Protocol):
         """Return a mapping with the `centerline` of a segment whose ends were moved, checked.
 
         Positional: the net id, the segment in um, the width in um, the
-        clearance and the core radius in cells, the opened and the
-        clearance-exempt cells; by keyword `source_port_um` and
+        core radius in cells, the opened and the clearance-exempt cells; by keyword `source_port_um` and
         `target_port_um`, the two points the ends are moved to.
         Raises when no checked correction exists.
         """
