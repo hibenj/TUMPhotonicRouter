@@ -343,6 +343,11 @@ table when their counts reached zero and the lint sets took them over.
 | 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39 |
 | 7.3 | user guide, developer guide (not measured) | none | none |
 
+Since 2026-12-08 both guides of rule 7.3 exist
+([`../USER_GUIDE.md`](../USER_GUIDE.md),
+[`../DEVELOPER_GUIDE.md`](../DEVELOPER_GUIDE.md)); no check holds them to
+the code.
+
 The Rust exceptions were 39 per-function `allow(clippy::too_many_arguments)`
 attributes from before this document. They are `#[expect]` with a reason
 now (34; the compiler reported five as no longer needed), and the workspace

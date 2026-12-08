@@ -144,15 +144,18 @@ stage works gets a design note first
 ## 2. After the code: the documentation
 
 The standards ask for more than exists (`docs/standards/CODING.md` rule
-7.3: a user guide and a developer guide, "none" today).
+7.3: a user guide and a developer guide, "none" at the review).
 
-- [ ] **A user guide**: install, route a first circuit, read the SUMMARY
+- [x] **A user guide**: install, route a first circuit, read the SUMMARY
       line and the reports, the three configurations and when to use
       which, path-length matching and heater wiring from the user's side,
       what to do when a net does not route.
-- [ ] **A developer guide**: the path of a change from the stage to the
+      [`../USER_GUIDE.md`](../USER_GUIDE.md) (2026-12-08).
+- [x] **A developer guide**: the path of a change from the stage to the
       check; how to add a benchmark, a statement of the logic harness, a
       setting; where a strategy is added once the interfaces exist.
+      [`../DEVELOPER_GUIDE.md`](../DEVELOPER_GUIDE.md) (2026-12-08). The
+      interfaces for strategies do not exist yet; the guide says so.
 - [ ] **Per stage, the "why"**: a short part in each section of
       `ARCHITECTURE.md` 2 with the reason and the alternative that was not
       taken, as the endpoint correction has it today.
