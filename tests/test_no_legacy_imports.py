@@ -1,6 +1,6 @@
 """Guard: the `translation` package and the root `routing_flow*` modules are gone.
 
-Every module lives under `python/photonic_router/` since phase 8 slice A. Only
+Every module lives under `python/photonic_router/`. Only
 the five-line `routing_flow.py` script stays at the repository root, and nothing
 imports it.
 """
@@ -58,7 +58,7 @@ def test_translation_directory_is_gone() -> None:
 
 
 def test_no_benchmark_module_defines_stable_blocks() -> None:
-    """Benchmark defaults live in `benchmarks/<name>.toml` (phase 8 slice C)."""
+    """Benchmark defaults live in `benchmarks/<name>.toml`."""
     offenders = []
     for path in sorted((ROOT / "benchmarks").glob("*.py")):
         text = path.read_text(encoding="utf-8")

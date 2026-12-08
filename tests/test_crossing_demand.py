@@ -1,7 +1,7 @@
 """`photonic_router.crossings.crossing_demand`: the crossing plan from the placement.
 
-The depth/rank analysis (`topology_analysis.py`, the plan's producer until
-phase 4 slice C of the 2026-10 do-over) is the oracle here: on the Benes
+The depth/rank analysis (`tests/fixtures/topology_analysis.py`) is the
+oracle here: on the Benes
 4x4..32x32 and the ADEPT 8x8 the demand's bands must reproduce its stages,
 wall orders, pairs, per-net counts and ordered events exactly. The full 17
 benchmark comparison is `tests/e2e/test_crossing_demand_equality.py`.
@@ -248,7 +248,7 @@ def test_lower_bound_helper_of_the_reproduction_tooling() -> None:
 
 
 # ---------------------------------------------------------------------------
-# phase 4 slice D: the stage schedule and the band-layered refusal
+# The stage schedule and the band-layered refusal
 # ---------------------------------------------------------------------------
 
 _THREE_COLUMNS = (

@@ -1,6 +1,6 @@
 """The path-length graph points every net along the light from the components' fan-in and fan-out.
 
-Private-circuits plan, Milestone 4 (owner's decision 2026-10-07): a waveguide
+Owner decision of 2026-10-07: a waveguide
 has no direction; the benchmark defines fan-in and fan-out per element
 (`port_roles.INPUT_PORTS_BY_COMPONENT`) and labels its inputs and outputs, and
 the graph takes its direction from that, whichever way a net was written.

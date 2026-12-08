@@ -64,7 +64,7 @@ PRIVATE_BASE_FLAGS: tuple[str, ...] = (
     # short interior nets of a cell (the MZI feeds) are committed before the
     # long wires that would otherwise run through it; in declaration order or
     # within the topological layers one Clements mesh grew a 457 um spiral out
-    # of a 54.7 um feed (ExecPlan 2026-10-06-detour-aware-routing)
+    # of a 54.7 um feed
     "--net-order",
     "span",
     # and the safety net behind it: any net that still ends up longer than

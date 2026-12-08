@@ -1,8 +1,7 @@
 """Shared private helpers for tests/electrical/*.
 
-Factored out of the pre-split ``tests/test_electrical_routing.py`` (Milestone
-4, slice 5) so no test module under ``tests/electrical/`` needs to define a
-helper another module also uses.
+They live here so that no test module under ``tests/electrical/`` needs to
+define a helper another module also uses.
 """
 
 from __future__ import annotations

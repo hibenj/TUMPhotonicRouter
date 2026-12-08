@@ -49,8 +49,7 @@ def test_electrical_routing_is_noop_without_heater_terminals(tmp_path):
 
 def test_config_rejects_zero_obstacle_clearance() -> None:
     """`obstacle_clearance_um == 0` lets metal touch an obstacle, which the
-    verifier reports as a short; `validate()` requires a positive clearance
-    (ExecPlan Decision Log, 2026-09-28).
+    verifier reports as a short; `validate()` requires a positive clearance.
     """
 
     with pytest.raises(ValueError, match="obstacle_clearance_um must be positive"):

@@ -348,8 +348,8 @@ def _oracle_verify_cross_net_route_overlaps(
     legal_overlap_regions_by_net_id_pair=None,
     min_overlap_area_um2=0.0,
 ):
-    """Verbatim copy of the pre-Milestone-3 `_verify_cross_net_route_overlaps`
-    double loop: visits every pair (i, j), i < j, in record order with a
+    """The plain double loop that `_verify_cross_net_route_overlaps` was before it
+    got its index: visits every pair (i, j), i < j, in record order with a
     bounding-box prefilter, and no spatial index. Used as the correctness
     oracle for the `_BoxBucketIndex`-based candidate query.
     """
@@ -867,8 +867,8 @@ def test_polyline_self_intersects_um_rejects_collinear_overlap():
 
 def test_polyline_self_intersects_um_accepts_a_terminal_heading_overshoot_and_return():
 
-    # Mirrors the exact real regression this same permissiveness fixed on
-    # the Rust side (src/astar.rs's polyline_self_intersects): a one-cell
+    # Mirrors the regression this same permissiveness fixed on the Rust side
+    # (`polyline_self_intersects`, crates/router-core/src/search/geometry.rs): a one-cell
     # overshoot-and-return to satisfy a required terminal heading revisits
     # an exact earlier vertex, which must not be flagged.
     assert (
@@ -1020,8 +1020,8 @@ def _oracle_verify_route_obstacle_overlaps(
     legal_overlap_regions_by_layer=None,
     min_overlap_area_um2=0.0,
 ):
-    """Verbatim copy of the pre-Milestone-2 `_verify_route_obstacle_overlaps`
-    per-route loop: intersects each route directly with the FULL residue,
+    """The plain per-route loop that `_verify_route_obstacle_overlaps` was before
+    it got its index: intersects each route directly with the FULL residue,
     with no bounding-box index. Used as the correctness oracle for
     `_BoxBucketIndex`.
     """
@@ -1335,20 +1335,17 @@ def _component_path_region(
 
 
 def test_realized_record_region_equals_component_path():
-    """Milestone 4 step 2 (2026-09-25) exactness: the region built directly
+    """Exactness: the region built directly
     from the router's polygon (`realized_record_polygons`, no scratch
     `Component`) must be bit-identical to the region built the old way
     (`_component_path_region`, above), for every kind of record this module
     exercises for real (not monkeypatched) plus every routed record of
     `heater_s_mod`.
 
-    `benes_4x4_flat --crossing-mode discover` (suggested by the plan for a
-    real crossing-clip record) took over 120 s to route inside this process
-    and was dropped as too slow for this unit test; the crossing-clip branch
-    is covered here by a synthetic clip carved out of a real router-realized
-    bend polygon (below), and end to end by the byte-identical
-    `benes_16x16_flat --crossing-mode discover` verification report checked
-    by this plan's validation harness.
+    A real crossing-clip record (`benes_4x4_flat --crossing-mode discover`)
+    takes over 120 s to route inside this process, too slow for this unit
+    test; the crossing-clip branch is covered here by a synthetic clip
+    carved out of a real router-realized bend polygon (below).
     """
     route_width_um = 0.5
     route_layer = (1, 0)

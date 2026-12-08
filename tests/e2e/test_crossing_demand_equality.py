@@ -1,8 +1,8 @@
 """The placement-derived crossing demand equals the depth/rank plan on all 17 benchmarks.
 
-Phase 4 slice C of the 2026-10 do-over replaced the topology analysis
-(`topology_analysis.py`, now the test oracle) by `crossing_demand.py` in the
-routing flow. For every benchmark the paper routes -- Benes 4x4..128x128,
+The routing flow takes its crossing plan from `crossing_demand.py`; the
+topology analysis (`topology_analysis.py`) is the test oracle. For every
+benchmark the paper routes -- Benes 4x4..128x128,
 plain and `_flat`, and the five ADEPT meshes -- the two must agree on the
 stages, the wall orders, the pair set, the per-net counts and the ordered
 event list per band (level and order index included), because `tiles`

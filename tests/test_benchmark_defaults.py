@@ -1,4 +1,4 @@
-"""`benchmarks/<name>.toml`: the benchmark defaults and their loader (phase 8 slice C)."""
+"""`benchmarks/<name>.toml`: the benchmark defaults and their loader."""
 
 from __future__ import annotations
 

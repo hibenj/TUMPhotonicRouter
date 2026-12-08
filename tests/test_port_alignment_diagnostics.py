@@ -197,7 +197,7 @@ def test_heater_s_mod_pass0_characterizes_current_port_alignment():
     records_by_name = {record.net_name: record for record in artifacts.routed_net_records}
     first = records_by_name["gc_in_0_to_mmi_a_0_upper_in"]
     second = records_by_name["gc_in_1_to_mmi_a_0_lower_in"]
-    # heater_s_mod pass-0 values recomputed in Milestone 6 Slice 3.
+    # heater_s_mod pass-0 values.
     assert first.base_total_length_um == pytest.approx(212.5)
     assert second.base_total_length_um == pytest.approx(213.0)
     # Realized (arc-sampled) centerline lengths; they move by a few nm when
@@ -893,14 +893,9 @@ def test_checked_no_bump_endpoint_correction_allows_own_route_middle_static_cont
     # A static cell added at (5, 5) after net 7's own diagonal route already
     # committed through that cell is exempt from the static-overlap check, via
     # route_port_corrected_centerline_checked_and_commit_native's `old_core_keys`
-    # exclusion (src/py_router.rs:7101-7128) -- any cell already part of the
-    # route's own pre-correction geometry is not treated as a new static
-    # overlap introduced by the correction. This exemption predates this
-    # session (commit 8744da7d, 2026-07-16, "routing: stabilize multiport MMI
-    # crossing flow", validated end-to-end against multiportmmi_8x8 at the
-    # time) -- this test previously asserted the opposite (a RuntimeError)
-    # and had been silently stale since that change; updated here to match
-    # current, intended behavior instead of the pre-2026-07-16 contract.
+    # exclusion (crates/router-core/src/engine/endpoint_correction.rs) -- any
+    # cell already part of the route's own pre-correction geometry is not
+    # treated as a new static overlap introduced by the correction.
     rust_backend = load_rust_backend()
     if rust_backend is None:
         pytest.skip("Rust backend unavailable for endpoint correction API test.")

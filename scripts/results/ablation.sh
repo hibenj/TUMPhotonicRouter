@@ -1,6 +1,5 @@
 #!/bin/bash
-# Ablation of the negotiation tactics (phase 1 of the 2026-10 do-over, see
-# CHANGELOG.md): route the paper's cells with one tactic switched off per
+# Ablation of the negotiation tactics: route the paper's cells with one tactic switched off per
 # variant, each into its own root, so that ablation_table.py can show what
 # every tactic contributes. The reference variant is the engine as shipped;
 # `paper_ladder` is the paper's window ladder (experiments/window-ladder/).

@@ -1,4 +1,4 @@
-"""The entry points of Milestone 5, Slice 3: `FlowOptions`, `route_benchmark`,
+"""The entry points of the flow: `FlowOptions`, `route_benchmark`,
 `photonic_router.cli` and `python -m photonic_router`.
 
 The flow itself is covered by tests/e2e/test_routing_flow_stats.py; these

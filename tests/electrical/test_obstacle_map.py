@@ -108,8 +108,8 @@ def test_common_bus_rail_and_pad_escape_use_bus_width_only():
     first_y = escape_path[0][1]
     horizontal_prefix = [cell for cell in escape_path if cell[1] == first_y]
     assert horizontal_prefix
-    # Milestone 1 part 2 (eight-row bundles plan): the bus trim reaches under
-    # the bus pad slot's own column (below), and since 2026-10-05 the escape
+    # The bus trim reaches under
+    # the bus pad slot's own column (below), and the escape
     # starts in the pad's target column when the stripe covers it, so the
     # escape rises straight out of the stripe: the horizontal prefix is at
     # most a one-grid-cell correction, never a walk back through the stripe.

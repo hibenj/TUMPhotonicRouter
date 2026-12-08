@@ -1,13 +1,12 @@
 """Depth/rank analysis of a schematic DAG: the test oracle of the crossing demand.
 
-Until phase 4 slice C of the 2026-10 do-over this analysis fed the routing
-flow's crossing plan: a net's stage was the `(source_depth, target_depth)`
+In this analysis a net's stage is the `(source_depth, target_depth)`
 pair of its end instances (graph depth, or a benchmark's explicit
 `NODE_DEPTHS`/`EDGE_RANKS` tables) and its rank the placed port order within
-the depth. The flow now derives the same plan from the placed layout
+the depth. The routing flow derives the same plan from the placed layout
 (`photonic_router.crossings.crossing_demand`: column walls, bands, terminal orders),
-which needs no metadata and no graph. This module has no production reader
-any more; `tests/test_crossing_demand.py` and
+which needs no metadata and no graph. This module has no production
+reader; `tests/test_crossing_demand.py` and
 `tests/e2e/test_crossing_demand_equality.py` keep it as the independent
 oracle the demand is checked against (same pairs, counts and ordered events
 on the 17 paper benchmarks).

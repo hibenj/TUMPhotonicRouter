@@ -1,12 +1,10 @@
-"""Fixtures of the path-length-matching tests (phase 6 slice C of the 2026-10
-do-over).
+"""Fixtures of the path-length-matching tests.
 
 The link-based netlists the graph, requirements, diagnostics and flow tests
-build (`schematic_from_links`; four copies of `_Bundle`/`_Netlist`/`_Schematic`
-lived in `test_path_length_graph.py` before), the records and edge keys made
+build (`schematic_from_links`), the records and edge keys made
 from them, the fake Rust backend, router and `MeanderPlanner` the planner
 tests drive the Python side with (`fake_backend`, `FakeRouter`,
-`FakePlanner`; seven fake routers before), the real-backend helpers the
+`FakePlanner`), the real-backend helpers the
 other planner tests need, and the small report/config builders around them.
 The placed four-instance layout `path_length_schematic` stays in
 `synthetic_layouts` beside the other placed layouts, since the electrical

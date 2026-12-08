@@ -49,9 +49,8 @@ POST_HEATER_X_UM = 820.0
 CASCADE_COLUMN0_X_UM = 1340.0
 CASCADE_COLUMN_BASE_X_UM = 2200.0
 CASCADE_COLUMN_PITCH_UM = 1000.0
-# The compact diagonal's column pitch, pinned by the sweep of 2026-10-05
-# (compact-diagonal ExecPlan, Milestone 1): the 8-, 12- and 16-mode
-# cascades all route clean with the stable configuration down to 610 um
+# The compact diagonal's column pitch, pinned by the sweep of 2026-10-05:
+# the 8-, 12- and 16-mode cascades all route clean with the stable configuration down to 610 um
 # and all fail at 600 um at the same optical spot (the mode net from
 # `mmi_b_2.o4` into MZI 3's lower input finds no route through the gap
 # between MZI 2's second MMI and MZI 3's first MMI, which share a row);
@@ -59,8 +58,8 @@ CASCADE_COLUMN_PITCH_UM = 1000.0
 # path-length matching (16 modes: 29.0 -> 31.8 mm of inserted meander, 12
 # modes: 15.6 -> 16.9 mm) and 610 sits on the cliff.
 COMPACT_COLUMN_PITCH_UM = 620.0
-# The fold's compact column pitch (compact-diagonal ExecPlan, Milestone 3,
-# 2026-10-05): the folded 8-, 12- and 16-mode cascades route clean down to
+# The fold's compact column pitch (sweep of 2026-10-05): the folded 8-, 12-
+# and 16-mode cascades route clean down to
 # 750 / 610 / 660 um (8 modes to 700 once the verifier's spacing check got
 # its tolerance); 16 modes fail at 650 um because the path-length matching
 # can no longer place its meanders, 12 modes at 600 um at the optical spot
@@ -90,14 +89,14 @@ PAD_PITCH_UM = 130.0
 
 
 def _tomography_gap_um(lane_count: int) -> float:
-    """Rule E (eight-row-bundles ExecPlan): the tomography pre-heater gap.
+    """Rule E: the tomography pre-heater gap.
 
     The pre-heater bundle needs room for ``lane_count`` individual pad
     columns plus the bus pad plus one spare slot ((lane_count + 2) slots at
     the pad pitch) between the last cascade heater's committed pad and its
     own corridor's first lane, or its pad columns land inward of their own
-    corridor lane (the plan's second evidence pass). ``needed_um`` is the
-    plan's own arithmetic (``x_c + 140`` for the last cascade heater, "100 um
+    corridor lane. ``needed_um`` comes from a simplified geometry
+    (``x_c + 140`` for the last cascade heater, "100 um
     long", against ``X = x_c + 560`` for the pre-heater column): exits at
     ``x_c + 240`` and ``X + gap``, so ``gap >= (lane_count + 2) * 130 - 240``.
     The PDK's actual `straight_heater_metal` electrical ports sit further out

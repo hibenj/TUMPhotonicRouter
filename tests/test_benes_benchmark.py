@@ -40,8 +40,8 @@ from tests.fixtures.topology_analysis import analyze_schematic_topology
 
 def _plan_for(schematic, module) -> CrossingPlan:
     """The crossing plan of a Benes benchmark module from its topology metadata
-    (`analyze_schematic_topology`, the test oracle since phase 4 slice C of
-    the 2026-10 do-over; the flow derives the same plan from the placement,
+    (`analyze_schematic_topology`, the test oracle; the flow derives the
+    same plan from the placement,
     see `tests/test_crossing_demand.py`)."""
     topology = analyze_schematic_topology(
         schematic,

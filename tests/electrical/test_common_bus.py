@@ -70,7 +70,7 @@ def test_common_bus_router_selects_exactly_one_terminal_per_heater(tmp_path):
         unselected = result.common_bus.unselected_terminals[group.heater_id]
         assert selected.id != unselected.id
         assert {selected.id, unselected.id} == {group.terminal_a.id, group.terminal_b.id}
-    # 2026-09-28 (Milestone 3, column trunks): a route may legitimately cross
+    # Column trunks: a route may legitimately cross
     # another terminal's open cells when that terminal is also selected for
     # the common bus (same net; the column trunk lands a contact at each
     # member it passes). Only terminals *not* selected for the bus stay
@@ -129,8 +129,8 @@ def test_common_bus_terminal_selection_prefers_local_same_row_pair_midpoint():
         ("heater_output_1", "heater_final_1"),
         ("heater_output_2", "heater_final_2"),
         ("heater_output_3", "heater_final_3"),
-        # heater_extra_1/heater_extra_2 excluded: Milestone 4's pad-side
-        # consistency swap (route_electrical._apply_pad_side_consistency_swap)
+        # heater_extra_1/heater_extra_2 excluded: the pad-side consistency
+        # swap (pad_side_reconciliation._apply_pad_side_consistency_swap)
         # legitimately overrides the pure midpoint choice for heater_extra_2,
         # since it is not part of a bus column group and its individual
         # terminal's exit pointed away from its pad.
@@ -419,7 +419,7 @@ def test_swap_skips_a_heater_whose_branch_carries_others(electrical_benchmark_re
 
 
 def test_trim_keeps_the_stripe_under_the_bus_pad(electrical_benchmark_result):
-    """Milestone 1 part 2 (eight-row bundles plan): ``route_electrical_heaters``
+    """``route_electrical_heaters``
     re-runs ``trim_common_bus_to_connections`` once the pad plan exists, with
     ``keep_span_to_x_um`` set to the outer edge of the escape's band under
     the common-bus pad slot (``pad_slots.common_bus_stripe_reach_x_um``,

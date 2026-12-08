@@ -1,11 +1,10 @@
 """`SessionSettings`/`SessionState`/pipeline builders shared across the tests.
 
-ExecPlan Milestone 6, Slice 2. `settings_for_test` moved here unchanged from
-`tests/test_route_rust_opened_cells.py`; `state_for_test` is its `SessionState`
-counterpart, for the same "session assembled with `object.__new__`" idiom;
-`Pipeline`/`pipeline_for_test` is `tests/test_routing_stages.py`'s `_Pipeline`,
-moved unchanged, running the nine `photonic_router.routing` stages over the
-three-net synthetic scenario in `tests.fixtures.synthetic_layouts`.
+`settings_for_test` builds the `SessionSettings` of a test; `state_for_test`
+is its `SessionState` counterpart, for the same "session assembled with
+`object.__new__`" idiom; `Pipeline`/`pipeline_for_test` runs the nine
+`photonic_router.routing` stages over the three-net synthetic scenario in
+`tests.fixtures.synthetic_layouts`.
 """
 
 from __future__ import annotations

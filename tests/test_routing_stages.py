@@ -8,10 +8,10 @@ phases before it, so each test asserts on one phase's own product -- the frozen
 dataclass it returns, or, for the two phases that return `None`, the state fields
 it writes.
 
-The synthetic scenario and the pipeline that runs the stages over it moved to
-`tests/fixtures/synthetic_layouts.py` and `tests/fixtures/sessions.py` in
-Milestone 6 Slice 2 (the `pipeline` fixture below comes from
-`tests/conftest.py`); this file keeps only the per-phase assertions.
+The synthetic scenario and the pipeline that runs the stages over it are in
+`tests/fixtures/synthetic_layouts.py` and `tests/fixtures/sessions.py` (the
+`pipeline` fixture below comes from `tests/conftest.py`); this file holds only
+the per-phase assertions.
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def test_phase4_crossing_planner_types_the_plan_and_passes_the_jobs_through(
     assert isinstance(planned, products.PlannedJobs)
     assert planned.route_jobs == jobs.route_jobs
 
-    # Slice 2c: the plan the phase writes is a typed record, not a bare dict.
+    # The plan the phase writes is a typed record, not a bare dict.
     plan = pipeline.state.crossing_plan_info
     assert isinstance(plan, CrossingPlanInfo)
     assert plan.enabled is False  # crossings are off by default in this session
@@ -196,8 +196,8 @@ def test_phase9_realizer_assembles_the_debug_artifacts_with_the_plan_as_a_mappin
         record.net_name for record in verified.routed_net_records
     ]
     assert artifacts.route_search_summary.route_count == 3
-    # Slice 2c: the artifacts carry the plan as the plain mapping its consumers
-    # (photonic_router.flow_verification, the crossing report) still read.
+    # The artifacts carry the plan as the plain mapping its consumers
+    # (photonic_router.flow_verification, the crossing report) read.
     assert isinstance(artifacts.crossing_plan_info, dict)
     assert artifacts.crossing_plan_info == pipeline.state.crossing_plan_info.to_dict()
     # Realization happened on the session's layout, not on the unrouted one.
