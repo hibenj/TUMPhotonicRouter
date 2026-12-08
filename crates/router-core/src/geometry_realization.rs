@@ -48,7 +48,7 @@ pub fn sampled_quarter_arc_length_um(radius_um: f64) -> f64 {
 
 /// Number of polyline samples per 90 degrees of arc at `radius_um` so that
 /// no chord deviates from the arc by more than [`MAX_ARC_SAGITTA_UM`], never
-/// fewer than [`DEFAULT_BEND_SAMPLES_PER_90_DEG`]. Every arc builder in the
+/// fewer than `DEFAULT_BEND_SAMPLES_PER_90_DEG`. Every arc builder in the
 /// realization (primitive bends, endpoint-correction jogs, meanders) samples
 /// through this so a bend looks the same wherever it comes from.
 pub fn arc_samples_per_90_deg(radius_um: f64) -> usize {

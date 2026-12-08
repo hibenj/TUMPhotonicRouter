@@ -28,6 +28,10 @@ jobs:
       - run: cargo clippy --release --workspace --all-targets -- -D warnings
         env:
           PYO3_PYTHON: ${{ env.pythonLocation }}/bin/python
+      - run: cargo doc --no-deps --workspace --quiet
+        env:
+          PYO3_PYTHON: ${{ env.pythonLocation }}/bin/python
+          RUSTDOCFLAGS: -D warnings
       # The engine crate has no Python dependency: no PYO3_PYTHON here.
       - run: cargo test --release -p router-core
       - run: cargo test --release -p router-py

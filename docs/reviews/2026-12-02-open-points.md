@@ -210,6 +210,9 @@ The standards ask for more than exists (`docs/standards/CODING.md` rule
       glossary points there.
 - [ ] **The API of the package** as a generated reference (the docstrings
       are checked for existence, rule 4.7), and `cargo doc` of the kernel.
+      Since 2026-12-08 `cargo doc` of the kernel builds without a warning
+      and `scripts/lint.sh` and the CI hold that. Open: the reference of
+      the package, and where either is published.
 - [ ] **A check that keeps it true**: relative links, paths and names that
       a sentence cites, numbers that are also pins (`E6-01`).
       `tests/test_documents_cite_what_exists.py` holds the links, their

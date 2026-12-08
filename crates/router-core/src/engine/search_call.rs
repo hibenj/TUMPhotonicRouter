@@ -58,7 +58,7 @@ pub(crate) enum SearchKind {
 }
 
 /// Everything one `route_and_commit` needs beyond the router's own state.
-/// Built by [`SearchCall::plain`] or [`SearchCall::repair`] and refined with
+/// Built by [`SearchCall::plain`] or `SearchCall::repair` and refined with
 /// the builder-style setters; the kind-derived fields (`kind`, `try_order`,
 /// `simple_probe`, `ignore_dynamic`) are set by the constructors only.
 #[derive(Clone, Copy)]

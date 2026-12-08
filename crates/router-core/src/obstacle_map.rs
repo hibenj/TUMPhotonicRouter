@@ -13,11 +13,11 @@
 //!
 //! | plane               | type    | meaning                                              |
 //! |---------------------|---------|------------------------------------------------------|
-//! | `flags`             | `u8`    | [`STATIC_BIT`], [`STATIC_RECT_BIT`], [`DYNAMIC_BIT`], [`DYNAMIC_CORE_BIT`] |
+//! | `flags`             | `u8`    | `STATIC_BIT`, `STATIC_RECT_BIT`, `DYNAMIC_BIT`, `DYNAMIC_CORE_BIT` |
 //! | `static_refs`       | `u16`   | explicit static references (`add_static_cell(s)`/`add_static_keys`) |
 //! | `dynamic_refs`      | `u16`   | committed routes whose blocked footprint (core + clearance halo) covers the cell |
 //! | `dynamic_core_refs` | `u16`   | committed routes whose core covers the cell          |
-//! | `owner`             | `NetId` | the cell's dynamic owner, [`NO_OWNER`] when none      |
+//! | `owner`             | `NetId` | the cell's dynamic owner, `NO_OWNER` when none      |
 //! | `history_cost`      | `u32`   | accumulated rip-up history penalty                   |
 //! | `congestion_cost`   | `u32`   | accumulated soft congestion penalty                  |
 //!

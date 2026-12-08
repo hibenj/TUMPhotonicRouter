@@ -60,4 +60,10 @@ else
         cargo clippy --workspace --all-targets -- -D warnings
 fi
 
+# The generated reference of the kernel builds without a warning: no link
+# of a doc comment points at nothing or at a private item.
+echo "== cargo doc =="
+PYO3_PYTHON="$PWD/.venv/bin/python" RUSTDOCFLAGS="-D warnings" \
+    cargo doc --no-deps --workspace --quiet
+
 echo "All checks passed."
