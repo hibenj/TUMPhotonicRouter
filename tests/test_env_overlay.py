@@ -459,6 +459,30 @@ def test_router_config_to_rust_encodes_specific_net_names():
     assert rust_cfg.diag_trace_endpoint_bump_nets == ["n1", "n2"]
 
 
+# --- one default, written three times ------------------------------------
+
+
+def test_the_defaults_of_the_package_are_the_defaults_of_the_kernel():
+    """A setting of the kernel has its default in `config.py`, in the binding
+    and in the kernel (`config.rs`). The three must be the same value."""
+    import photonic_router._rust as rust_backend
+
+    assert RouterConfig().to_rust(rust_backend).equals_kernel_default()
+
+
+def test_the_defaults_of_the_binding_are_the_defaults_of_the_kernel():
+    import photonic_router._rust as rust_backend
+
+    assert rust_backend.RouterConfig().equals_kernel_default()
+
+
+def test_a_changed_setting_is_not_the_default_of_the_kernel():
+    import photonic_router._rust as rust_backend
+
+    changed = RouterConfig(negotiation=RouterConfig().negotiation.__class__(budget_first=123))
+    assert not changed.to_rust(rust_backend).equals_kernel_default()
+
+
 # --- from_environment examples -------------------------------------------
 
 

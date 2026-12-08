@@ -857,6 +857,15 @@ impl PyRouterConfig {
             diag_analysis_crossing_partner_counters,
         })
     }
+
+    /// Whether these settings are the kernel's own defaults
+    /// (`router_core::config::RouterConfig::default()`). The tests of the
+    /// package ask this of its default configuration and of this class
+    /// built without an argument, so that a default written on one side
+    /// only is found.
+    pub(crate) fn equals_kernel_default(&self) -> bool {
+        RouterConfig::from(self) == RouterConfig::default()
+    }
 }
 
 impl From<&PyRouterConfig> for RouterConfig {
