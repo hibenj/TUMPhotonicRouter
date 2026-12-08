@@ -30,8 +30,9 @@ request on a hosted runner of GitHub (`ubuntu-latest`), twice
 | electrical suite | 4 s | passes |
 | private circuits | none | the stage says "none in this checkout" and passes |
 
-The whole job took 19 and 27 minutes. The repository is public, so the
-minutes of a hosted runner cost nothing.
+The run with every stage took 27 minutes (the first run stopped at the
+failing stage after 19). The repository is public, so the minutes of a
+hosted runner cost nothing.
 
 The one failure: `tests/test_clements_benchmark_alignment.py` compares a
 layout with a file of the reference router, which is looked for in a
@@ -88,8 +89,8 @@ newest packages, if choice 4.3 says so.
 
 **4.2 When the job runs.**
 
-- *On every push of a pull request (proposed).* 19 to 27 minutes until the
-  verdict; nothing to remember.
+- *On every push of a pull request (proposed).* About 20 to 27 minutes
+  until the verdict, by the two test times measured; nothing to remember.
 - *Only on a label, or only before the merge (a merge queue).* Fewer
   runs. Rejected for now: the minutes cost nothing, and a check that has
   to be asked for is forgotten.
