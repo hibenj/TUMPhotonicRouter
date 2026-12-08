@@ -64,7 +64,6 @@ def _static_obstacle_data_for_single_rect(
         raw_static_rects=((2, 2, 4, 2),),
         blocked_static_rects=((2, 2, 4, 2),),
         benchmark=benchmark,
-        backend="python",
         rust_blocked_cell_handle=rust_blocked_cell_handle,
     )
 
@@ -428,7 +427,6 @@ def test_static_obstacle_map_can_use_separate_heater_clearance():
     assert (5, 3) in data.blocked_cells
     assert (4, 1, 9, 3) not in data.blocked_static_rects
     assert (5, 0, 8, 3) in data.blocked_static_rects
-    assert data.backend.endswith("-split")
 
 
 def test_perpendicular_heater_clearance_materializes_expanded_cells_when_input_cells_empty():
