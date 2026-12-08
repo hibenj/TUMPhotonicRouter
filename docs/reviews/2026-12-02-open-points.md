@@ -109,6 +109,9 @@ stage works gets a design note first
       it; the flow asks the same question before and takes
       `flow.standard_router`, and `ARCHITECTURE.md` 2.3 says which of the
       two a run reaches.
+      Done too: `B4-05` (the lateral windows of dense ports and their
+      margin of 0 are removed; the owner groups decide alone, as they did
+      in every run).
 
 **Second ways** (summary point 5)
 

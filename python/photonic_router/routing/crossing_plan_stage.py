@@ -502,38 +502,17 @@ def _lateral_positions_by_angle(
     return groups
 
 
-def _window_between_neighbours(positions: list[float], index: int) -> tuple[float, float]:
-    """The lateral window of the port at `index`: halfway to each neighbour.
-
-    At the end of a group the window is as wide on the open side as on the
-    side of the one neighbour. `positions` is sorted and has at least two
-    entries.
-    """
-    position = positions[index]
-    if index == 0:
-        lower = position - abs(positions[1] - position) * 0.5
-    else:
-        lower = (positions[index - 1] + position) * 0.5
-    if index + 1 == len(positions):
-        upper = position + abs(position - positions[index - 1]) * 0.5
-    else:
-        upper = (position + positions[index + 1]) * 0.5
-    return lower, upper
-
-
-def _build_dense_lateral_windows(
+def _build_dense_lateral_owner_groups(
     settings: SessionSettings,
     state: SessionState,
     endpoint_port_specs_by_instance: dict[str, set[str]],
-) -> tuple[
-    dict[str, tuple[float, float, float, float, float]],
-    dict[str, tuple[float, float, tuple[tuple[str, float], ...]]],
-]:
-    """Step 3: the lateral room of each port in a dense group facing one way.
+) -> dict[str, tuple[float, float, tuple[tuple[str, float], ...]]]:
+    """Step 3: the ports of each dense group facing one way, by their lateral position.
 
-    Returns the window per port spec and the owner group per port spec.
+    Returns the owner group per port spec: the lateral direction and every
+    port of the group with its position along it. A cell in front of the
+    group belongs to the port nearest to it (`handoff._filter_dense_port_opening`).
     """
-    windows: dict[str, tuple[float, float, float, float, float]] = {}
     owner_groups: dict[
         str,
         tuple[float, float, tuple[tuple[str, float], ...]],
@@ -547,26 +526,14 @@ def _build_dense_lateral_windows(
                 continue
             step_x, step_y = angle_to_step(angle)
             lateral_x, lateral_y = -step_y, step_x
-            ordered = sorted(group, key=lambda item: item[1])
-            owner_group = tuple(ordered)
-            for owned_port_spec, _lateral_position in ordered:
+            owner_group = tuple(sorted(group, key=lambda item: item[1]))
+            for owned_port_spec, _lateral_position in owner_group:
                 owner_groups[owned_port_spec] = (
                     float(lateral_x),
                     float(lateral_y),
                     owner_group,
                 )
-            positions = [position for _spec, position in ordered]
-            for index, (port_spec, _position) in enumerate(ordered):
-                lower, upper = _window_between_neighbours(positions, index)
-                lane_margin_um = 0.0
-                windows[port_spec] = (
-                    float(lateral_x),
-                    float(lateral_y),
-                    float(lower),
-                    float(upper),
-                    lane_margin_um,
-                )
-    return windows, owner_groups
+    return owner_groups
 
 
 def _endpoints_by_grid_state(
@@ -644,7 +611,7 @@ def build_crossing_plan_and_port_footprints(
     """
     state.crossing_plan_info = _build_crossing_plan(settings, state, route_jobs)
     access = _build_port_access(settings, state, dense_port_runway_length_by_spec)
-    windows, owner_groups = _build_dense_lateral_windows(
+    owner_groups = _build_dense_lateral_owner_groups(
         settings, state, endpoint_port_specs_by_instance
     )
     normal_runway_cells: set[tuple[int, int]] = set()
@@ -656,7 +623,6 @@ def build_crossing_plan_and_port_footprints(
         access_rule_by_spec=access.rule_by_spec,
         runway_cells_by_spec=access.runway_cells_by_spec,
         normal_runway_cells=normal_runway_cells,
-        dense_lateral_windows=windows,
         dense_lateral_owner_groups=owner_groups,
         state_lane_offsets=_assign_lane_offsets(state, route_jobs),
     )

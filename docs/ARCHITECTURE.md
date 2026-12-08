@@ -240,7 +240,8 @@ search (costs, the crossing-free policy, net order); under `discover`
 crossings are discovered during search and the plan is reported
 only. The phase runs in four steps: the crossing plan, one footprint per
 port and what the port's own net may open of it,
-the lateral windows of dense port groups, and the lane offsets of endpoints
+the owner groups of dense port groups (which port a cell in front of the
+group belongs to), and the lane offsets of endpoints
 that share a grid state. The plan's typed record is `CrossingPlanInfo`
 (`records/crossing_plan_info.py`), which later phases extend with the
 realized crossings; everything about the ports is one frozen

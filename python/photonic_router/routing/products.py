@@ -276,8 +276,6 @@ class PortFootprints:
     runway_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: the union of all runways
     normal_runway_cells: set[tuple[int, int]]
-    #: per dense port: (lateral x, lateral y, lower, upper, lane margin in um)
-    dense_lateral_windows: dict[str, tuple[float, float, float, float, float]]
     #: per dense port: the lateral direction and the ports sharing its window
     dense_lateral_owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]]
     #: the lane offset of each (port spec, as_target) that shares a grid state
@@ -286,7 +284,7 @@ class PortFootprints:
     @classmethod
     def empty(cls) -> PortFootprints:
         """The footprints of a session whose phase 4 has not run."""
-        return cls({}, {}, {}, {}, set(), {}, {}, {})
+        return cls({}, {}, {}, {}, set(), {}, {})
 
 
 class StateOpenings(NamedTuple):
