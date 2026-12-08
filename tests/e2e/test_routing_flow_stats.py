@@ -1733,7 +1733,7 @@ def _mm8_route_jobs() -> tuple[list[RouteJob], object, object]:
     schematic = build_mm8()
     layout = layout_from_schematic(schematic)
     jobs: list[RouteJob] = []
-    # same job build as `python/photonic_router/routing/route_rust.py` (net name = route name)
+    # same job build as `python/photonic_router/flow.py` (net name = route name)
     for net_name, bundle in schematic.netlist.routes.items():
         for port1_spec, port2_spec in bundle.links.items():
             inst1, port1 = port1_spec.split(",")
