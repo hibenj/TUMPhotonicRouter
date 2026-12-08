@@ -341,8 +341,7 @@ def _route_fallback_wires(
             continue
         # A wire that would short must fail, never be drawn: the fallback
         # search already avoids committed_footprint_cells, so this should
-        # never trip, but it is the same safety net as Milestone 2 added
-        # and is kept as a belt-and-suspenders check. committed_footprint_
+        # never trip, but it is kept as a second safety net. committed_footprint_
         # cells already carries the spacing-radius dilation (see
         # _DetailProgress.commit), so it is tested against the fallback
         # path's bare centerline, not a re-dilated one -- dilating twice

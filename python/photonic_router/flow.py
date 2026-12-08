@@ -11,7 +11,7 @@ config, options)`, which runs every stage after the load:
 5. Write (or show) the routed layout
 
 Both take the two objects the flow is configured with and nothing else: the
-`RoutingConfig` (the router's own settings, Milestone 1) and the `FlowOptions`
+`RoutingConfig` (the router's own settings) and the `FlowOptions`
 (the flow-level choices, `photonic_router.flow_options`). Neither reads the
 process environment and neither knows about a command line - the command line
 is `photonic_router.cli`, which builds both objects and calls

@@ -11,7 +11,7 @@ else does:
 
 * `RoutingConfig` (`python/photonic_router/config.py`) -- the router's own
   settings, one typed field per former `PHOTONIC_ROUTER_*` environment
-  variable (Milestone 1). Its `router` subtree mirrors Rust `RouterConfig`
+  variable. Its `router` subtree mirrors Rust `RouterConfig`
   (`src/config.rs`) field for field and default for default, and is what
   `RouterConfig.to_rust` hands to `rust_backend.PyPhotonicRouter`.
 * `FlowOptions` (`python/photonic_router/flow_options.py`) -- the flow-level
@@ -40,7 +40,7 @@ Totals: 78 `RoutingConfig` fields (78 with an overlay variable), 50 `FlowOptions
 
 ### `RoutingConfig` -- `RoutingConfig`
 
-Milestone 1, Slice 2: the top-level Python-side configuration tree. Every `PHOTONIC_ROUTER_*` variable read by the Python modules of this package (outside `env_overlay.py` itself) is a typed field somewhere under this tree, threaded explicitly from `route_benchmark` down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`, the Rust-boundary configuration Milestone 1 Slice 1 introduced).
+The top-level Python-side configuration tree. Every `PHOTONIC_ROUTER_*` variable read by the Python modules of this package (outside `env_overlay.py` itself) is a typed field somewhere under this tree, threaded explicitly from `route_benchmark` down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`, the Rust-boundary configuration).
 
 | field | type | default | environment variable | description |
 | --- | --- | --- | --- | --- |
@@ -64,10 +64,10 @@ Mirrors Rust `NegotiationConfig`.
 | `braid_escalation` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_BRAID_ESCALATION` | -- |
 | `crossing_free_unplanned` | `bool` | `True` | `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED` | -- |
 | `disable_braid_repair` | `bool` | `False` | `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR` | -- |
-| `disable_source_column_widening` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch (do-over phase 1): in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening. |
-| `disable_post_ripup_guidance` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch (do-over phase 3, for the next ablation): run the post-rip-up search unguided even when the probe reported legal partners. |
-| `disable_simple_route_probe` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch (do-over phase 1): skip the engine's straight/L/Z probe before the A* search. |
-| `history_on_first_attempt` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch (do-over phase 1): weight the history cost on every attempt, not only after a net has failed once. |
+| `disable_source_column_widening` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch: in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening. |
+| `disable_post_ripup_guidance` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch: run the post-rip-up search unguided even when the probe reported legal partners. |
+| `disable_simple_route_probe` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch: skip the engine's straight/L/Z probe before the A* search. |
+| `history_on_first_attempt` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch: weight the history cost on every attempt, not only after a net has failed once. |
 
 ### `router.search` -- `SearchOverrides`
 
@@ -174,8 +174,8 @@ Mirrors the search-tuning env reads of `python/photonic_router/routing/`.
 | `min_bend_weight` | `float` | `12.0` | `PHOTONIC_ROUTER_MIN_BEND_WEIGHT` | `PHOTONIC_ROUTER_MIN_BEND_WEIGHT`: float, default 12.0. |
 | `heap_tie_breaker` | `str \| None` | `None` | `PHOTONIC_ROUTER_HEAP_TIE_BREAKER` | `PHOTONIC_ROUTER_HEAP_TIE_BREAKER`: only exactly `"smaller_g"` or `"larger_g"` override; any other value (including unset) means `None`, and the site computes its own default. |
 | `long_straight_exempt_dense_fanout` | `bool \| None` | `None` | `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT` | `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT`: `== "1"`. `None` = unset -- SELF-SET by `routing_flow.py` to True when pre-placed crossing grids are enabled and this field is still `None`; the site tests `is True`. |
-| `routing_window_max_expansions` | `int \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS`: non-negative int, `None` = unset = the kernel's default, which since 2026-11-05 (speed pass S4) is `0`: window 0 only. The paper's ladder is `3` (with the fallback below set to `1`); the ablation variant `paper_ladder` sets both. |
-| `routing_window_fallback_full_grid` | `bool \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID`: `0` or `1`, `None` = unset = the kernel's default, off since 2026-11-05 (speed pass S4). `1` restores the paper's full-grid fallback after the ladder. |
+| `routing_window_max_expansions` | `int \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS`: non-negative int, `None` = unset = the kernel's default, which since 2026-11-05 is `0`: window 0 only. The paper's ladder is `3` (with the fallback below set to `1`); the ablation variant `paper_ladder` sets both. |
+| `routing_window_fallback_full_grid` | `bool \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID`: `0` or `1`, `None` = unset = the kernel's default, off since 2026-11-05. `1` restores the paper's full-grid fallback after the ladder. |
 
 ### `diagnostics` -- `FlowDiagnostics`
 
@@ -363,7 +363,7 @@ Configuration for the first electrical common-bus routing milestone. ``pad_side`
 | `bus_offset_um` | `float` | `60.0` | -- | Gap between the heaters' bounding box and the near edge of the common bus stripe. |
 | `bus_width_um` | `float` | `400.0` | `--electrical-bus-width-um` | Width of the common bus stripe and its realized metal. |
 | `bus_x_margin_um` | `float` | `80.0` | -- | Extra horizontal margin the common bus stripe and pad-slot grid keep past the heaters' bounding box. |
-| `common_bus_routing_strategy` | `Literal['greedy_tree', 'local_trunk_then_greedy']` | `'local_trunk_then_greedy'` | -- | Which `common_bus_router` construction runs first: `local_trunk_then_greedy` (column trunks, Milestone 3) or the plain `greedy_tree` BFS. |
+| `common_bus_routing_strategy` | `Literal['greedy_tree', 'local_trunk_then_greedy']` | `'local_trunk_then_greedy'` | -- | Which `common_bus_router` construction runs first: `local_trunk_then_greedy` (column trunks) or the plain `greedy_tree` BFS. |
 | `common_bus_terminal_selection` | `Literal['path_cost', 'median_x_biased', 'local_pair_median_x_biased']` | `'local_pair_median_x_biased'` | -- | Rule choosing, per heater, which of its two terminals joins the common bus: `path_cost`, `median_x_biased`, or `local_pair_median_x_biased` (default). |
 | `common_bus_median_bias_weight` | `float` | `1.0` | -- | Weight of the median-x bias term in `common_bus_terminal_selection`'s scoring. |
 | `common_bus_local_pair_y_tolerance_um` | `float` | `30.0` | -- | Maximum y difference for two terminals to be treated as a local same-row pair. |

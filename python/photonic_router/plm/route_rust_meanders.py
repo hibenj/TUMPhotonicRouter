@@ -1,6 +1,6 @@
 """Meander planning for path-length matching: the Python side of the PLM stage.
 
-Who decides what (phase 6 slice B): Python turns the timing requirements into
+Who decides what: Python turns the timing requirements into
 request vectors, Rust decides every plan. For each requirement the selection
 pass sends one call to the registered Rust planner with the candidate bundles
 (shared upstream bundle, recursive upstream, direct edge, in that order; one

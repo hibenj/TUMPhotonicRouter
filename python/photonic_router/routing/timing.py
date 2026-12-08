@@ -1,8 +1,7 @@
 """The routing session's pipeline timers.
 
-Milestone 5 Slice 2b turned the session's timer methods into module functions so
-that the stage modules call them directly instead of through a compatibility
-forwarder on the session class. `pipeline_timer_start` / `record_pipeline_timing`
+The timers are module functions that the stage modules call directly.
+`pipeline_timer_start` / `record_pipeline_timing`
 feed the `route_nets_timings_s` bucket the flow reports as the per-phase pipeline
 breakdown.
 

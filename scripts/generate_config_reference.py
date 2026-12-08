@@ -139,7 +139,7 @@ ELECTRICAL_FIELD_DESCRIPTIONS: dict[str, str] = {
     ),
     "common_bus_routing_strategy": (
         "Which `common_bus_router` construction runs first: `local_trunk_then_greedy` "
-        "(column trunks, Milestone 3) or the plain `greedy_tree` BFS."
+        "(column trunks) or the plain `greedy_tree` BFS."
     ),
     "common_bus_terminal_selection": (
         "Rule choosing, per heater, which of its two terminals joins the common bus: "
@@ -539,7 +539,7 @@ def render() -> str:
         "",
         "* `RoutingConfig` (`python/photonic_router/config.py`) -- the router's own",
         "  settings, one typed field per former `PHOTONIC_ROUTER_*` environment",
-        "  variable (Milestone 1). Its `router` subtree mirrors Rust `RouterConfig`",
+        "  variable. Its `router` subtree mirrors Rust `RouterConfig`",
         "  (`src/config.rs`) field for field and default for default, and is what",
         "  `RouterConfig.to_rust` hands to `rust_backend.PyPhotonicRouter`.",
         "* `FlowOptions` (`python/photonic_router/flow_options.py`) -- the flow-level",

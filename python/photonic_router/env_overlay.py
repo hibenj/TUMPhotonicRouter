@@ -200,7 +200,7 @@ def net_names_or_star(raw: str) -> str | tuple[str, ...]:
     return tuple(items)
 
 
-# --- Milestone 1 Slice 2 parsers (Python-side `RoutingConfig` fields) ----
+# --- parsers of the Python-side `RoutingConfig` fields -------------------
 
 
 def raw_string(raw: str) -> str:
@@ -381,7 +381,7 @@ def comma_names_frozenset_or_none(raw: str) -> frozenset[str] | None:
 # --- the table -----------------------------------------------------------
 
 ENV_OVERLAY: tuple[EnvVar, ...] = (
-    # Negotiation (src/py_router.rs)
+    # Negotiation (`RouterConfig.negotiation`)
     EnvVar(
         _PREFIX + "NEGOTIATED_BUDGET_FIRST",
         ("router", "negotiation", "budget_first"),
@@ -432,7 +432,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("router", "negotiation", "history_on_first_attempt"),
         presence,
     ),
-    # Search overrides (src/py_router.rs) -- ASTAR_TIMEOUT_MS/S and
+    # Search overrides (`RouterConfig.search`) -- ASTAR_TIMEOUT_MS/S and
     # LONG_STRAIGHT_CONGESTION_WEIGHT are applied by their own functions
     # below (precedence/unit-conversion, or raising validation).
     EnvVar(
@@ -445,13 +445,13 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("router", "search", "engine"),
         stripped_string,
     ),
-    # Crossing engine (src/py_router.rs)
+    # Crossing engine (`RouterConfig.crossing`)
     EnvVar(
         _PREFIX + "DISABLE_RUST_CROSSING_VALIDATION",
         ("router", "crossing", "disable_rust_crossing_validation"),
         presence,
     ),
-    # Diagnostics (src/py_router.rs)
+    # Diagnostics (`RouterConfig.diagnostics`)
     EnvVar(_PREFIX + "NATIVE_PROGRESS", ("router", "diagnostics", "native_progress"), presence),
     EnvVar(
         _PREFIX + "NATIVE_REPAIR_DIAG", ("router", "diagnostics", "native_repair_diag"), presence
@@ -495,7 +495,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("router", "diagnostics", "crossing_mismatch_fatal"),
         presence,
     ),
-    # Diagnostics (src/astar.rs)
+    # Diagnostics of the search (`RouterConfig.diagnostics`)
     EnvVar(
         _PREFIX + "ANALYSIS_CROSSING_PARTNER_COUNTERS",
         ("router", "diagnostics", "analysis_crossing_partner_counters"),
@@ -548,7 +548,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("router", "diagnostics", "trace_crossing_perp_reject_threshold"),
         optional_int,
     ),
-    # --- Milestone 1 Slice 2: Python-side RoutingConfig fields ------------
+    # --- Python-side RoutingConfig fields ---------------------------------
     # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
     EnvVar(
         _PREFIX + "COLLISION_CROSSING_SEARCH_LOSS_UM",
@@ -771,8 +771,8 @@ def apply_env_overlay(config: _ConfigT, environ: Mapping[str, str] | None = None
     the same type. A variable absent from `environ` is never applied -- its
     field keeps whatever `config` already carried.
 
-    `ENV_OVERLAY`'s paths are rooted at `RoutingConfig` (Milestone 1 Slice
-    2): the Rust-boundary entries (Slice 1) all start with `"router"`.
+    `ENV_OVERLAY`'s paths are rooted at `RoutingConfig`: the Rust-boundary
+    entries all start with `"router"`.
     Called with a `RoutingConfig`, every entry applies at its own path.
     Called with a bare `RouterConfig` (`RouterConfig.from_environment`,
     kept working for callers that only ever construct/overlay that

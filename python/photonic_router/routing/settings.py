@@ -1,11 +1,10 @@
 """The immutable inputs of one routing session.
 
-Milestone 5 Slice 2a: every value the session constructor used to derive from
-its keyword arguments and from `RoutingConfig` is a field of one frozen
-`SessionSettings`, built by `SessionSettings.from_options(...)` from the
-caller's `SessionOptions` (`options.py`). The validation and normalisation
-rules are the constructor's rules moved unchanged (same order, same messages);
-per-run state the phases write stays on the session.
+Every value the session derives from its options and from `RoutingConfig` is a
+field of one frozen `SessionSettings`, built by
+`SessionSettings.from_options(...)` from the caller's `SessionOptions`
+(`options.py`), which also validates and normalises them. Per-run state the
+phases write stays on the session.
 
 The fields are grouped by their consumer: configuration, layout and debug,
 search, crossings, fan-out and port access, repair, realization.
@@ -35,7 +34,7 @@ class SessionSettings:
     """The routing session's inputs, fixed for the whole run."""
 
     # ---- configuration --------------------------------------------------------
-    # The typed configuration tree (Milestone 1) and its Rust-side sub-tree.
+    # The typed configuration tree and its Rust-side sub-tree.
     config: RoutingConfig
     router_config: RouterConfig
 

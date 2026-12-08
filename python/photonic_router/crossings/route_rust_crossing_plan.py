@@ -390,10 +390,9 @@ def build_crossing_plan_info(
 
     # The guided router (the only path that reaches here): the plan reaches the
     # router ONLY as soft guidance (planned pairs + planned search price). The
-    # router has no hard crossing constraints (the API went with phase 4
-    # slice A of the 2026-10 do-over; the modes that loaded them went on
-    # 2026-09-24), so the search keeps the discover mechanics and may still
-    # add unplanned crossings at the full price.
+    # router has no hard crossing constraints, so the search keeps the
+    # discover mechanics and may still add unplanned crossings at the full
+    # price.
     if not hasattr(router, "set_crossing_guidance"):
         raise RuntimeError(
             "The loaded photonic_router._rust extension does not expose "

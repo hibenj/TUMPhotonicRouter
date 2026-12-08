@@ -3,8 +3,7 @@
 The timing requirements (how much extra length each edge needs, the group
 lifts, the optional output matching) and the candidates that say where that
 length may go (the edge itself, or upstream where every group stays matched,
-told by structure). Until phase 6 slice B the candidates lived in their own
-module behind the ``route_rust_analysis`` facade.
+told by structure).
 """
 
 from __future__ import annotations

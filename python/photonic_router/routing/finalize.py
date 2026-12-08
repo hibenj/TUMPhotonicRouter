@@ -66,12 +66,8 @@ def _endpoint_correction_crossing_net_ids(
     """
     crossing_net_ids: set[int] = set()
     if settings.enable_crossings:
-        # No broad `except Exception` here: Milestone 0 of the
-        # restructuring ExecPlan confirmed via git history that this
-        # used to swallow any error from `router.crossing_events()`
-        # (introduced verbatim by commit 9925249, never touched since,
-        # no test/log/diagnostic anywhere shows it ever legitimately
-        # firing). A real failure here means crossing detection is
+        # No broad `except Exception` around `router.crossing_events()`:
+        # a failure here means crossing detection is
         # broken, which should stop the run loudly, not be silently
         # treated as "no crossings" and let every net fall through to
         # the unrestricted corrector as if crossings were disabled.
@@ -98,11 +94,10 @@ def _classify_net_for_endpoint_correction(
 ) -> NetEndpointCorrectionClassification | None:
     """Classify one net for endpoint-correction dispatch.
 
-    Mirrors, exactly, the per-net guard conditions that were
-    previously inline and duplicated across
+    Holds the per-net guard conditions that
     `_apply_checked_endpoint_corrections_for_net_ids` and
     `_apply_checked_fanout_stub_endpoint_corrections_for_net_ids`
-    (Milestone 1). Returns `None` only when the net has no record or
+    share. Returns `None` only when the net has no record or
     job at all in this session's bookkeeping, which every caller
     already treats as "skip" today.
 
@@ -139,9 +134,8 @@ def _classify_net_for_endpoint_correction(
     # stage (upstream of all three passes), deferring it to pass 2. A
     # fanout-anchor net that has *not* yet been given one -- an edge
     # case, since pre-correction is expected to have already run by
-    # this point -- falls through to UNRESTRICTED below instead, the
-    # same as it does in the real pass 1 today; that is preserved
-    # exactly, not treated as a bug, since Milestone 1 is additive.
+    # this point -- falls through to UNRESTRICTED below instead; that
+    # is kept on purpose and is not a bug.
     already_fanout_precorrected = net_id in state.fanout.anchor_net_ids and bool(
         record.corrected_centerline_um
     )

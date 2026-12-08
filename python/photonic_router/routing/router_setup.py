@@ -81,7 +81,7 @@ def _tune_search(settings: SessionSettings, astar_cfg: Any) -> None:
     astar_cfg.proactive_congestion_radius_cells = int(settings.proactive_congestion_radius_cells)
     if settings.routing_window_scale is not None:
         astar_cfg.routing_window_scale = float(settings.routing_window_scale)
-    # Speed pass S4 (2026-11-05): the window ladder's length and its
+    # The window ladder's length and its
     # full-grid fallback, env-only strategy switches; unset keeps the
     # kernel's defaults (0 expansions and no fallback: one window,
     # `AStarConfig::default` in `search/astar/config.rs`).

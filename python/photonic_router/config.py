@@ -43,13 +43,19 @@ class NegotiationConfig:
     braid_escalation: bool = False
     crossing_free_unplanned: bool = True
     disable_braid_repair: bool = False
-    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch (do-over phase 1): in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening.
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch:
+    #: in the post-rip-up guided search (the mixed case: the probe reported legal and illegal
+    #: partners) price only the legal partners the probe named, without the source-column
+    #: widening.
     disable_source_column_widening: bool = False
-    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch (do-over phase 3, for the next ablation): run the post-rip-up search unguided even when the probe reported legal partners.
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch: run
+    #: the post-rip-up search unguided even when the probe reported legal partners.
     disable_post_ripup_guidance: bool = False
-    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch (do-over phase 1): skip the engine's straight/L/Z probe before the A* search.
+    #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch: skip
+    #: the engine's straight/L/Z probe before the A* search.
     disable_simple_route_probe: bool = False
-    #: `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch (do-over phase 1): weight the history cost on every attempt, not only after a net has failed once.
+    #: `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch: weight
+    #: the history cost on every attempt, not only after a net has failed once.
     history_on_first_attempt: bool = False
 
 
@@ -222,12 +228,12 @@ class SearchTuning:
     #: `None`; the site tests `is True`.
     long_straight_exempt_dense_fanout: bool | None = None
     #: `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS`: non-negative int, `None`
-    #: = unset = the kernel's default, which since 2026-11-05 (speed pass S4)
-    #: is `0`: window 0 only. The paper's ladder is `3` (with the fallback
-    #: below set to `1`); the ablation variant `paper_ladder` sets both.
+    #: = unset = the kernel's default, which since 2026-11-05 is `0`: window 0
+    #: only. The paper's ladder is `3` (with the fallback below set to `1`);
+    #: the ablation variant `paper_ladder` sets both.
     routing_window_max_expansions: int | None = None
     #: `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID`: `0` or `1`, `None`
-    #: = unset = the kernel's default, off since 2026-11-05 (speed pass S4).
+    #: = unset = the kernel's default, off since 2026-11-05.
     #: `1` restores the paper's full-grid fallback after the ladder.
     routing_window_fallback_full_grid: bool | None = None
 
@@ -274,8 +280,8 @@ class RouterConfig:
 
     def to_rust(self, rust_backend: Any) -> Any:
         """Build `rust_backend.RouterConfig(**flat_kwargs)` -- the flat,
-        group-prefixed keyword constructor `src/py_router.rs`'s
-        `PyRouterConfig` exposes."""
+        group-prefixed keyword constructor that `PyRouterConfig`
+        (`crates/router-py/src/types.rs`) exposes."""
         n = self.negotiation
         s = self.search
         c = self.crossing
@@ -352,12 +358,12 @@ class RouterConfig:
 
 @dataclass(frozen=True)
 class RoutingConfig:
-    """Milestone 1, Slice 2: the top-level Python-side configuration tree.
+    """The top-level Python-side configuration tree.
     Every `PHOTONIC_ROUTER_*` variable read by the Python
     modules of this package (outside `env_overlay.py` itself) is a typed field
     somewhere under this tree, threaded explicitly from `route_benchmark`
     down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`,
-    the Rust-boundary configuration Milestone 1 Slice 1 introduced)."""
+    the Rust-boundary configuration)."""
 
     router: RouterConfig = field(default_factory=RouterConfig)
     crossing_plan: CrossingPlanConfig = field(default_factory=CrossingPlanConfig)

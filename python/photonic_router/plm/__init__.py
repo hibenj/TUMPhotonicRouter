@@ -1,3 +1,3 @@
-"""plm group of the photonic_router package (moved here in phase 8 slice A)."""
+"""plm group of the photonic_router package."""
 
 from __future__ import annotations
