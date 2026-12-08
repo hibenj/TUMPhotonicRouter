@@ -1,8 +1,9 @@
 # 0003: Request values in place of long argument lists; the largest files
 
-Status: **proposal** (2026-12-08; not agreed). Written from
-[issue 49](https://github.com/hibenj/TUMPhotonicRouter/issues/49). Section
-4 holds three choices that are open; nothing of the design is built.
+Status: **agreed by the repository owner on 2026-12-09**, with the
+proposed side of each of the three choices of section 4. Written from
+[issue 49](https://github.com/hibenj/TUMPhotonicRouter/issues/49); nothing
+of the design is built.
 
 ## 1. Context
 
@@ -89,7 +90,9 @@ and the splice of a meander; `simple_route.rs` and `expansion.rs` split
 along the families above. A split is a move of whole functions with their
 tests; no line inside a function changes in the same commit.
 
-## 4. Alternatives considered, and three open choices
+## 4. Alternatives considered, and three choices
+
+Decided on 2026-12-09: the proposed side of 4.2, 4.3 and 4.4.
 
 **4.1 How the grouping is done.**
 
