@@ -596,6 +596,10 @@ fn timed_footprint_free<H: CrossingLegalityHook>(
 /// did not accept tripped inside the hook.
 #[cold]
 #[inline(never)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn trace_hook_rejection(
     before: &RouteSearchStats,
     stats: &RouteSearchStats,
@@ -1056,6 +1060,10 @@ pub(crate) fn push_or_improve_dense<H: CrossingLegalityHook>(
 /// windows lie on a reservation of the path it extends. `None` otherwise,
 /// with the reject counted.
 #[inline(always)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn extended_move_cost<H: CrossingLegalityHook>(
     context: &MoveContext<'_, H>,
     existing_bookkeeping: Option<(f64, bool)>,

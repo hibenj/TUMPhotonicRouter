@@ -247,9 +247,12 @@ like the violation counts: a commit that adds one says why in its message.
 1. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`,
    and `cargo doc --no-deps --workspace` with `RUSTDOCFLAGS="-D warnings"`.
    *Tool, in force.*
-2. The two workspace-level allows (`too_many_arguments`, `type_complexity`)
-   are debt, not policy: new code does not rely on them. *Review, in force;
-   removing the allows is proposed.*
+2. A function takes at most seven arguments and spells out no tuple type
+   clippy calls complex (`too_many_arguments`, `type_complexity`). Until
+   2026-12-08 the workspace allowed both for all code; since then each
+   place that needs the exception carries it (section 2), so new code
+   cannot rely on it; `rust_workspace_debt_allows` holds the workspace
+   at none. *Tool, in force.*
 3. Library code in `router-core` does not call `unwrap()`. An invariant is
    stated with `expect("why this cannot fail")`; a failure the caller can
    act on is a `Result`. *Tool (`clippy::unwrap_used` in the workspace
@@ -337,11 +340,11 @@ table when their counts reached zero and the lint sets took them over.
 | 4.3 | `dict[str, object]` / `dict[str, Any]` annotations, since 2026-12-02 also those written as a Mapping or a MutableMapping (`untyped_dict_annotations`) | 222 (dictionaries only) | 216 (dictionaries only); see the pin |
 | 4.12 | functions and classes only tests name (`names_only_tests_use`) | 16 (2026-11-23) | 16 |
 | 4.5 | functions over complexity 10 (`ruff_C901`) | 70 | 68 |
-| 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2 |
+| 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2; 0 since 2026-12-08 |
 | 5.4 | public items of `router-core` without a doc comment (`rust_missing_docs`) | 796 | 796 |
 | 5.5 | functions of `router-core` over 120 lines (`rust_too_many_lines`) | 23 | 23 |
 | 5.6 | public fields of `router-core` no code reads or no code writes (`rust_fields_without_use`) | 8 (`main` of 2026-12-01) | see the pin |
-| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39 |
+| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39; 1, 57 since 2026-12-08 |
 | 7.3 | user guide, developer guide (not measured) | none | none |
 
 Since 2026-12-08 both guides of rule 7.3 exist
@@ -354,8 +357,15 @@ attributes from before this document. They are `#[expect]` with a reason
 now (34; the compiler reported five as no longer needed), and the workspace
 denies `clippy::allow_attributes` and
 `clippy::allow_attributes_without_reason`, so an `#[allow]` or an exception
-without a reason does not compile under `scripts/lint.sh`. The 34 disappear
-when the functions are reworked.
+without a reason does not compile under `scripts/lint.sh`. An exception
+disappears when its function is reworked.
+
+On 2026-12-08 the two workspace-level allows of rule 5.2 were removed. The
+36 places they had covered without a mark (24 functions with more than
+seven arguments, 12 with a complex tuple type; 26 of them in `router-core`)
+carry an `#[expect]` with a reason, so `rust_workspace_debt_allows` fell
+from 2 to 0 and `rust_exceptions` rose from 31 to 57. The debt is the same;
+it is counted where it is.
 
 **Ratchet.** Until a proposed Tool rule holds everywhere, its count is
 pinned and may only fall. `scripts/quality_ratchet.py` (run by

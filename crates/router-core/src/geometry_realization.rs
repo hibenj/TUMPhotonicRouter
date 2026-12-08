@@ -728,6 +728,10 @@ pub fn route_to_port_corrected_centerline_with_options(
 /// `None` gives exactly `route_to_port_corrected_centerline_with_options`;
 /// every caller except the engine's checked endpoint correction
 /// (`engine/endpoint_correction.rs`) passes `None`.
+#[expect(
+    clippy::type_complexity,
+    reason = "predates the coding standard; the tuple type is not yet named"
+)]
 pub fn route_to_port_corrected_centerline_with_options_and_collision_check(
     route: &RouteResult,
     primitives: &PrimitiveLibrary,
@@ -1969,6 +1973,10 @@ struct DiagonalEndpointAdjustment {
     delta: (f64, f64),
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "predates the coding standard; the tuple type is not yet named"
+)]
 fn try_apply_45_degree_endpoint_delta_correction(
     centerline: &mut Vec<(f64, f64)>,
     straight_runs: &[AxisAlignedRun],
@@ -3452,6 +3460,10 @@ pub(crate) fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     length(sub(a, b))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn append_circular_bend_centerline(
     out: &mut Vec<(f64, f64)>,
     start_point: (f64, f64),

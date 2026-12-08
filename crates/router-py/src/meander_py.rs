@@ -348,6 +348,10 @@ pub(crate) fn default_endpoint_insets_um(
     Ok(endpoint_insets_um)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub(crate) fn annotate_auto_meander_search_policy(
     py: Python<'_>,
     result: &PyObject,

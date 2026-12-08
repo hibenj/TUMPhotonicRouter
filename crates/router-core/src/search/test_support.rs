@@ -221,6 +221,10 @@ pub(crate) fn test_route_single_net_with_config_reporting_stats(
     outcome.route
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub(crate) fn test_route_single_net_with_dynamic_expansion_config(
     obstacle_map: &ObstacleMap,
     primitives: &PrimitiveLibrary,

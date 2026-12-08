@@ -178,6 +178,10 @@ impl Router {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn route_port_corrected_centerline_checked_and_commit_native(
         &mut self,
         net_id: u64,
@@ -830,6 +834,10 @@ impl Router {
 
     /// Why cells that tested free could not be committed: the other nets
     /// under the core cells and the blocked cells that leave the map.
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     fn commit_rejection_reason(
         &self,
         net_id: u64,

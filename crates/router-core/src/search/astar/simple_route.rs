@@ -1576,6 +1576,10 @@ pub(crate) fn try_simple_route_with_config(
 /// candidates are checked through `ExpandedDynamicObstacleQuery`, which
 /// widens every dynamic obstacle by `dynamic_expansion_radius_cells` except
 /// in `dynamic_clearance_exempt_cells`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub(crate) fn try_simple_route_with_dynamic_expansion_config(
     obstacle_map: &ObstacleMap,
     primitives: &PrimitiveLibrary,
@@ -1884,6 +1888,10 @@ impl PrimitiveWalk {
 
     /// The cells under the laid primitives, each once in the order met,
     /// and the path through them from the source to `target`.
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     fn cells(
         &self,
         target: State,

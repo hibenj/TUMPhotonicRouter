@@ -272,6 +272,10 @@ impl Frontier {
 
     /// Expand the state at `idx` with the kernel's own candidate moves,
     /// legality rules and insert-or-improve step.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     fn expand(
         &mut self,
         move_context: &MoveContext<'_, NoCrossingHook>,

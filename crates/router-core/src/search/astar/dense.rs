@@ -556,6 +556,10 @@ impl DenseRoutingGrid {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+    )]
     pub(crate) fn from_obstacle_map_with_dynamic_expansion(
         obstacle_map: &ObstacleMap,
         bounds: RoutingBounds,

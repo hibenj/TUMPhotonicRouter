@@ -930,6 +930,10 @@ fn centered_subsegment(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn meander_projection_rejection_detail(
     run: CenterlineStraightRun,
     side: MeanderSide,
@@ -1016,6 +1020,10 @@ fn meander_projection_rejection_detail(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 fn projected_free_interval_segments(
     run: CenterlineStraightRun,
     side: MeanderSide,
@@ -1165,6 +1173,10 @@ fn build_run_replacement_centerline(
 /// it and it is not opened, or when the extra blocked cells or the overlay
 /// index hold it; where an index is given it is used in place of its cell
 /// set.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+)]
 pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     centerline: &[(f64, f64)],
     grid: &GeometryGridSpec,

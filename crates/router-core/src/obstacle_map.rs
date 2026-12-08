@@ -1447,6 +1447,10 @@ mod tests {
     /// cloned map gives (the pattern endpoint correction used, 14 % of a
     /// multiportmmi_32x32 run), and must not touch the map.
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "predates the coding standard; the tuple type is not yet named"
+    )]
     fn can_commit_matches_trial_commit_verdict_and_leaves_map_untouched() {
         let mut map = ObstacleMap::new(20, 20);
         // net 1 owns a vertical at x=5 (core = blocked here, clearance 0)
