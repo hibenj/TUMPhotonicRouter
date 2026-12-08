@@ -120,7 +120,7 @@ impl CrossingGuidance {
 
     /// The plan's pairs as `(net_id, net_id)` tuples, in no particular
     /// order. Exists only so a caller can rebuild a union guidance (e.g.
-    /// the probe-guided search in `py_router.rs`'s negotiated engine,
+    /// the guided search of the negotiated engine,
     /// unioning the topology plan's pairs with a probe's own crossing
     /// partners) via `CrossingGuidance::new` -- nothing else needs to
     /// enumerate the set.

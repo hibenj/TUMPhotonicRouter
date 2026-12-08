@@ -143,7 +143,7 @@ impl Default for AStarConfig {
             // nets need 22-28 M states for their routing windows and every
             // window failed silently (`dense_storage_cap` diagnostic).
             // `PHOTONIC_ROUTER_MAX_DENSE_STATES` overrides it at router
-            // construction (`configured_max_dense_states` in py_router.rs).
+            // construction (`max_dense_states` of `config::SearchOverrides`).
             max_dense_states: 100_000_000,
             max_dense_obstacle_cells: 10_000_000,
             enable_simple_routes: true,

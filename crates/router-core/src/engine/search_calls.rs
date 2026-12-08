@@ -1499,7 +1499,7 @@ mod tests {
     /// partners (5 and 6) and `None` for an unrelated partner (7) -- the
     /// same override mechanism S1's
     /// `planned_partner_crossing_uses_its_own_price_and_unplanned_pays_crossing_loss`
-    /// (`astar.rs`) exercises directly on `CrossingSearchConfig`, checked
+    /// (`search/astar/crossing_rules/tests.rs`) exercises directly on `CrossingSearchConfig`, checked
     /// here one level up where guidance is actually applied.
     #[test]
     fn crossing_search_config_prices_probe_guided_partners_at_zero_and_leaves_others_unpriced() {

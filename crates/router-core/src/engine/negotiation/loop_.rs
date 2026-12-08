@@ -649,7 +649,7 @@ impl Router {
             self.trace_global_ripup(round, round_failed, &ripped_blocker_ids);
         }
 
-        // This milestone's own epoch boundary (LiDAR clears the history
+        // The global rip-up's own epoch boundary (LiDAR clears the history
         // map after its second global rip-up so the cost landscape does
         // not calcify): fires exactly once, on the second global rip-up,
         // as in LiDAR (`ripup_times == 2`); clearing at every second call
