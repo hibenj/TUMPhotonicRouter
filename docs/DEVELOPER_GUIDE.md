@@ -87,9 +87,10 @@ all stages passed (full).` What its parts compare:
 A change that moves a pinned number re-pins it in the same commit and says
 why in the message (`CONTRIBUTING.md`, "The two gates"). A change that adds
 or removes a test moves `python_passed` or `rust_passed` and is such a
-change. A commit that changes a reproduced crossing count or length also
-runs the full reproduction of the 27 cells and records the new numbers and
-where they come from in [`reproduction/PAPER.md`](reproduction/PAPER.md).
+change. The message of such a commit has a paragraph that starts with
+`Pin:`, and a job of the CI looks for it (`scripts/pin_reasons.py`). A
+commit that changes a reproduced crossing count or length also runs the
+full reproduction of the 27 cells.
 
 ### 1.8 Hand it in
 
