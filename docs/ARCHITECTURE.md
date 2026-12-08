@@ -502,8 +502,10 @@ Known gaps, as of 2026-12-01:
   (one plan per chunk for the same edge), but a net's record carries one
   meander; `plm/meander_planning.py` refuses such an edge and its
   requirement ends as `no_candidate`, which fails the run unless the group
-  is declared unmatched. `plm.meander_split` is still counted when the
-  kernel reports the mode. Drawing several meanders on one net is open.
+  is declared unmatched. `plm.meander_split` is counted when a plan of
+  such a result is taken, which is a plan of another edge of the same
+  pass; a result of which nothing is taken is not counted. Drawing several
+  meanders on one net is open.
 * Three fallbacks are taken by no benchmark and by a test each
   (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
   pad wire and phase 8's repair, which stays a step of the pipeline
