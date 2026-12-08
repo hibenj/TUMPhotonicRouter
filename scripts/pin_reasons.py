@@ -29,6 +29,7 @@ PIN_FILES = (
     "docs/routed_results.json",
     "docs/plm_baseline.json",
     "docs/paper_crossing_bounds.json",
+    "docs/paper_table_sources.json",
     "docs/astar_quality_baseline.json",
 )
 
