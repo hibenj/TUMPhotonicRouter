@@ -276,7 +276,7 @@ class PortFootprints:
     runway_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: the union of all runways
     normal_runway_cells: set[tuple[int, int]]
-    #: per dense port: the lateral direction and the ports sharing its window
+    #: per dense port: the lateral direction and the ports of its face by lateral position
     dense_lateral_owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]]
     #: the lane offset of each (port spec, as_target) that shares a grid state
     state_lane_offsets: dict[tuple[str, bool], tuple[int, int]]
