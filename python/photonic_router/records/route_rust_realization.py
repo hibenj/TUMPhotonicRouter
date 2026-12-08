@@ -72,8 +72,8 @@ def build_realization_router(
     rust_backend = load_rust_backend()
     if rust_backend is None:
         raise RuntimeError(
-            "Rust router backend is not available. Build it with `cargo build` "
-            "or `maturin develop` so photonic_router._rust can be imported."
+            "Rust router backend is not available. Build it with "
+            "`maturin develop --release` so photonic_router._rust can be imported."
         )
 
     width, height, grid_size_um, origin_x_um, origin_y_um = realization_grid_spec
