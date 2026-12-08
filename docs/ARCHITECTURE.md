@@ -516,7 +516,7 @@ Known gaps, as of 2026-12-01:
   random search of 120,000 requests (two or three edges, random static
   cells, one to three endpoint insets, 2026-12-01) found no such case, and
   the split planned 22,000 of them. The owner decided on 2026-12-08 that
-  it is removed. The case is not proven impossible (the sequence plans all
+  it is removed ([decision 0008](adr/0008-the-meander-fallback-nothing-took.md)). The case is not proven impossible (the sequence plans all
   edges at one endpoint inset, an edge alone picks its own); a request
   that reaches it ends as `no_candidate` with the reason "the meander
   sequence did not plan and no edge needed a split".
