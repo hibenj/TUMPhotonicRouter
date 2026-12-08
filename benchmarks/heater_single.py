@@ -2,11 +2,7 @@
 
 This is the small case of the electrical benchmark suite
 (`scripts/benchmark_electrical.py`): exactly one heater, so exactly one heater
-terminal pair, one pad-row assignment and one detailed route. It replaces the
-deleted toy module `mmi_heater` (Milestone 8, Slice D of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`) and keeps
-that module's placement unchanged, which is why the electrical metrics of the
-case did not move when the suite switched to it.
+terminal pair, one pad-row assignment and one detailed route.
 
 The optical part is trivial and nothing here routes it: the two input grating
 couplers, the two MMIs and the two output grating couplers exist only to give

@@ -3,10 +3,7 @@
 This is the large case of the electrical benchmark suite
 (`scripts/benchmark_electrical.py`): twenty heaters on a 6.5 mm die, so twenty
 heater terminal pairs, twenty detailed routes and the widest pad row the suite
-runs. It replaces the deleted toy module `mmi_heater_8x4` (Milestone 8, Slice D
-of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`) and
-keeps that module's heater positions, which is why the electrical metrics of the
-case did not move when the suite switched to it.
+runs.
 
 The optical part is trivial because there is none: this benchmark places heaters
 only -- no MMIs, no grating couplers, no optical nets. What the electrical

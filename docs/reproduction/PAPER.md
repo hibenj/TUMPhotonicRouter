@@ -173,9 +173,8 @@ Notes: the five ADEPT contribution 2 rows were archived with Milestone 9
 in the kernel and reproduce exactly without it, so Milestone 9 never
 influenced the paper's rows and stays absent from this branch. Benes
 128x128 with contribution 2: loop 912 s (archive 925 s); the wall time was
-5443 s until 2026-09-25, when the verifier plan
-(`.agent/execplans/2026-09-24-verifier-speed-on-large-layouts.md`) took its
-verification from 4,265 s to 33 s (run wall 912 s), with the verification
+5443 s until 2026-09-25, when the speed-up of the verifier on large layouts
+took its verification from 4,265 s to 33 s (run wall 912 s), with the verification
 report byte-identical. LiDAR rows are not covered.
 
 ## Where the archives are
@@ -196,7 +195,7 @@ then the numbers this branch is held to are in `docs/routed_results.json`
 (the same numbers, the seven moved cells with their `since`), the script is
 `compare_results.py`, and the paper's file holds the paper's numbers only.
 
-- 2026-09-23, commit c57bf31 (Milestone 1 of `.agent/execplans/2026-09-22-modular-readable-router-restructure.md`: every environment variable became a typed configuration field): all 27 cells exact on crossings and GDS length, 0 verifier errors, loop-time ratio 0.88-1.05 (`results_m1_check/`, 10:49-14:38).
+- 2026-09-23, commit c57bf31 (Milestone 1 of the restructure of the router into readable modules, September 2026: every environment variable became a typed configuration field): all 27 cells exact on crossings and GDS length, 0 verifier errors, loop-time ratio 0.88-1.05 (`results_m1_check/`, 10:49-14:38).
 - 2026-09-23, commit 235be3f (Milestone 3: one `NetSearch` interface, the kernel split into `src/search/astar/`, the loop rewritten as `kernel::run`, the Dijkstra oracle engine): all 27 cells exact, 0 verifier errors, loop-time ratio 0.90-1.05 (`results_m3_check/`, 19:04-22:56).
 - 2026-09-24, commit 59cd76f (Milestone 4: the negotiated loop as 241 lines over named policies, loop-level tests): all 27 cells exact, 0 verifier errors, loop-time ratio 0.88-1.04 (`results_m4_check/`, 23:59-03:50).
 - 2026-09-24, commit f8a711b (Milestone 5: the Python session as typed stages, `route_benchmark`/`route_schematic`, `python -m photonic_router route`): all 27 cells exact, 0 verifier errors, loop-time ratio 0.90-1.05 (`results_m5_check/`, 06:39-10:34).

@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # Run every lint/format check this repository uses, the same way locally
-# and in CI. See .agent/execplans/2026-08-25-python-rust-linting-and-coding-standards.md
-# for why this is a plain script rather than a task-runner framework like
-# `nox` -- this repository does not use one anywhere else, and every other
-# validation command in this repository (see .agent/*.md ExecPlans) is
-# already invoked as a plain, direct command.
+# and in CI. This is a plain script rather than a task-runner framework like
+# `nox` because this repository does not use one anywhere else: every other
+# validation command here is already a plain, direct command.
 #
 # Usage: scripts/lint.sh [--fix]
 #   --fix   Apply ruff's and clippy's safe auto-fixes instead of only
-#           checking. Still requires re-running the project's test/
-#           benchmark ladder afterward -- see the ExecPlan above; this
-#           script does not do that for you.
+#           checking. The fixes touch routing code, so re-run the
+#           project's tests and benchmarks afterward; this script does
+#           not do that for you.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

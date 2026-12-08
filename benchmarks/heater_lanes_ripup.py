@@ -7,14 +7,10 @@ into several topology bundles of which one (four tracks) is the widest -- the
 arrangement `test_auto_pad_channel_height_uses_widest_topology_bundle` compares
 against the eleven-track channel a global assignment would need.
 
-It replaces the deleted toy module `mmi_heater_8x4_ripup_reroute` (Milestone 8,
-Slice D of
-`.agent/execplans/2026-09-22-modular-readable-router-restructure.md`) with one
-heater moved: in the deleted toy, `heater_extra_1` and `heater_extra_2` sat in
-one vertical corridor, which left their escapes 9.5 um apart, half a micron
-inside the 10 um cross-net clearance, and the verifier rejected the result. Here
-`heater_extra_2` sits one row lower (y 0.0 instead of 40.0), so the metrics of
-this case are its own and not the toy's.
+`heater_extra_2` sits one row below `heater_extra_1` (y 0.0, not 40.0) on
+purpose: with both at y 40.0 they share one vertical corridor, their escapes are
+9.5 um apart, half a micron inside the 10 um cross-net clearance, and the
+verifier rejects the result.
 
 The optical part is trivial because there is none: this benchmark places heaters
 only -- no MMIs, no grating couplers, no optical nets -- on the die outline of
