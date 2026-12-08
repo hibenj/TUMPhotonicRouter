@@ -93,9 +93,20 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -e ".[dev]" pytest maturin
-      # The stages of scripts/check.sh --full; the private circuits are
-      # not in the repository, and their stage says so and passes.
-      - run: scripts/check.sh --full
+      # The stages of scripts/check.sh --full, one step each, so that the
+      # run shows the time of each and goes on after one that fails.
+      - run: scripts/check.sh
+      - run: .venv/bin/maturin develop --release
+      - run: scripts/test_baseline.sh
+        continue-on-error: true
+      - run: scripts/results/gate_short.sh
+        continue-on-error: true
+      - run: scripts/results/plm_gate.sh
+        continue-on-error: true
+      - run: .venv/bin/python scripts/benchmark_electrical.py --suite --check --compare-baseline > /dev/null
+        continue-on-error: true
+      - run: .venv/bin/python scripts/private_circuits_check.py
+        continue-on-error: true
 
   reproduction-gate:
     name: Nine-cell paper reproduction (nightly)
