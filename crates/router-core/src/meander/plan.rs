@@ -375,9 +375,10 @@ pub struct RegisteredFinalPlanningResult {
     /// the plans of all edges.
     pub result: RegisteredRequirementResult,
     /// `"rust_registered_sequence"` when all edges planned as one sequence,
-    /// `"rust_registered_per_edge_fallback"` when they were tried edge by
-    /// edge, `"rust_registered_split_route_runs"` when an edge then needed
-    /// a same-edge split, `"none"` for an empty input.
+    /// `"rust_registered_split_route_runs"` when the sequence did not plan
+    /// and an edge, tried alone, needed a same-edge split, `"none"` for an
+    /// empty input and when the sequence did not plan and no edge was split
+    /// (which is never a selection).
     pub planning_mode: &'static str,
     /// For each plan of the candidate, the index of the input edge it
     /// belongs to; a split edge appears once per chunk.
@@ -930,8 +931,8 @@ fn with_split_result(
     }
 }
 
-/// What the per-edge fallback of `plan_registered_geometry_final_requests`
-/// collects over the edges: one candidate with every edge's plans.
+/// What `plan_registered_geometry_final_requests` collects over the edges
+/// it tries one by one: one candidate with every edge's plans.
 struct PerEdgeAggregate {
     candidate: RegisteredRequirementCandidateResult,
     planner_profile: MeanderPlanningProfileTotals,
@@ -950,6 +951,21 @@ impl PerEdgeAggregate {
             plan_input_indices: Vec::new(),
             attempted_endpoint_insets_um: Vec::new(),
         }
+    }
+
+    /// Ends the edge-by-edge pass and returns its planning mode. When
+    /// every edge planned alone as a single meander, although the sequence
+    /// did not plan, the candidate is marked as failed: no known request
+    /// reaches this, and it is reported and not taken as a plan.
+    fn close(&mut self, an_edge_was_split: bool) -> &'static str {
+        if an_edge_was_split {
+            return "rust_registered_split_route_runs";
+        }
+        if self.candidate.failed_reason.is_none() {
+            self.candidate.failed_reason =
+                Some("the meander sequence did not plan and no edge needed a split".to_string());
+        }
+        "none"
     }
 
     /// Add one edge's result: its profiles and attempted insets always,
@@ -1431,7 +1447,9 @@ pub fn plan_registered_geometry_split_request(
 /// when that fails, edge by edge, each directly and, failing that, as a
 /// same-edge split of at most `max_split_parts` chunks. Planning stops at
 /// the first edge that plans neither way; that edge is reported as the
-/// failure.
+/// failure. The edge-by-edge result is a selection only when an edge
+/// needed the split; when every edge planned directly it is reported as
+/// a failure (no known request reaches that case).
 #[expect(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -1505,8 +1523,11 @@ pub fn plan_registered_geometry_final_requests(
         });
     }
 
+    // The sequence did not plan. The edges are tried one by one, each as a
+    // single meander and then as a same-edge split; the result is a
+    // selection only when at least one edge needed the split.
     let mut aggregate = PerEdgeAggregate::new();
-    let mut planning_mode = "rust_registered_per_edge_fallback";
+    let mut an_edge_was_split = false;
     // An edge planned alone still has to keep clear of the meanders of the
     // edges before it, as it does inside a sequence: their boxes are
     // carried along as reserved cells.
@@ -1541,7 +1562,7 @@ pub fn plan_registered_geometry_final_requests(
             max_split_parts,
         )?;
         if aggregate.take_selected(&split_result, input_index) {
-            planning_mode = "rust_registered_split_route_runs";
+            an_edge_was_split = true;
             carried_has_cells |= reserve_planned_boxes(
                 &mut carried_reserved,
                 &aggregate.candidate.plans[planned_before..],
@@ -1566,6 +1587,7 @@ pub fn plan_registered_geometry_final_requests(
         break;
     }
 
+    let planning_mode = aggregate.close(an_edge_was_split);
     let selected_candidate_index = aggregate.candidate.failed_reason.is_none().then_some(0);
     Ok(RegisteredFinalPlanningResult {
         result: RegisteredRequirementResult {
@@ -2408,7 +2430,7 @@ mod tests {
         }
 
         // Before the boxes were carried along, this planned both edges
-        // into the same box (mode `rust_registered_per_edge_fallback`).
+        // into the same box.
         assert_string_error(
             call_final_requests(&fixture, &[0, 1], &[1.0, 1.0]).map(|_| ()),
             "requested extra length cannot be split into legal chunks",

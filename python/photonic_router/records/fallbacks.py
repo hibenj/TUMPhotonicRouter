@@ -38,9 +38,6 @@ FALLBACKS: dict[str, str] = {
     "plm.meander_split": (
         "no single meander fitted and the extra length was split over several runs of the same edge"
     ),
-    "plm.meander_per_edge": (
-        "the final meander sequence did not plan as a whole and each edge was planned alone"
-    ),
     "electrical.pad_wire_full_grid": (
         "the channel router could not place a pad wire and the full-grid search "
         "routed it (per wire)"

@@ -476,7 +476,7 @@ way; a case that is in neither column is a defect
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that cannot be built |
-| path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge; `plm.meander_per_edge`: each edge planned alone when the sequence does not plan as a whole | a residual over the tolerance in a group the benchmark did not declare unmatched |
+| path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
 | GDS, SUMMARY (2.16) | none | none | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
@@ -507,14 +507,19 @@ Known gaps, as of 2026-12-01:
 * Three fallbacks are taken by no benchmark and by a test each
   (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
   pad wire and phase 8's repair, which stays a step of the pipeline
-  ([decision 0003](adr/0003-final-crossing-repair.md)). The fourth,
-  `plm.meander_per_edge`, is taken by nothing: since the edges planned one
-  by one keep clear of each other, no case is known in which they all plan
-  after the sequence failed. A random search of 120,000 requests (two or
-  three edges, random static cells, one to three endpoint insets, 2026-12-01)
-  found none; the same loop's same-edge split (`plm.meander_split`) planned
-  22,000 of them. The owner decided on 2026-12-08 that it is removed; the
-  removal is a change of its own.
+  ([decision 0003](adr/0003-final-crossing-repair.md)).
+* When the final sequence does not plan, the edges are tried one by one,
+  each as one meander and then as a same-edge split. The result is taken
+  only when an edge needed the split (`plm.meander_split`). Until
+  2026-12-08 a fourth fallback, `plm.meander_per_edge`, also took the
+  result when every edge planned alone as one meander. Nothing took it: a
+  random search of 120,000 requests (two or three edges, random static
+  cells, one to three endpoint insets, 2026-12-01) found no such case, and
+  the split planned 22,000 of them. The owner decided on 2026-12-08 that
+  it is removed. The case is not proven impossible (the sequence plans all
+  edges at one endpoint inset, an edge alone picks its own); a request
+  that reaches it ends as `no_candidate` with the reason "the meander
+  sequence did not plan and no edge needed a split".
 
 
 ## 3. The data model

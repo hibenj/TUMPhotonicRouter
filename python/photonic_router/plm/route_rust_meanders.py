@@ -431,18 +431,10 @@ def _first_failure_reason(result: Mapping[str, object], default: str) -> str:
     return str(result.get("reason", "")) or default
 
 
-#: the planner's `planning_mode` values that are fallbacks, by their name in the register
-_FALLBACK_OF_PLANNING_MODE = {
-    "rust_registered_split_route_runs": "plm.meander_split",
-    "rust_registered_per_edge_fallback": "plm.meander_per_edge",
-}
-
-
 def _count_planning_mode(planning_mode: str) -> None:
-    """Count the fallback, if the mode the planner reports is one."""
-    name = _FALLBACK_OF_PLANNING_MODE.get(planning_mode)
-    if name is not None:
-        fallbacks.take(name)
+    """Count the same-edge split, the one mode of the planner that is a fallback."""
+    if planning_mode == "rust_registered_split_route_runs":
+        fallbacks.take("plm.meander_split")
 
 
 def _candidate_edge_calls(result: Mapping[str, object]) -> int:
