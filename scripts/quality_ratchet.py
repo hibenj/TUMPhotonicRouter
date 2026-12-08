@@ -259,12 +259,15 @@ def python_exceptions(sources: Iterable[Path]) -> int:
     return count
 
 
-def rust_lint_counts() -> dict[str, int]:
+def rust_lint_counts(manifest: Path | None = None) -> dict[str, int]:
     """Count the findings of each lint of `RUST_LINTS` in `router-core`'s library.
 
-    Only the library target is checked, so test code is not counted.
+    Only the library target is checked, so test code is not counted. With
+    `manifest`, the library of that crate is checked in place of
+    `router-core`, with the same lints and the same `clippy.toml`.
     """
-    command = ["cargo", "clippy", "-q", "-p", "router-core", "--lib", "--message-format", "json"]
+    crate = ["-p", "router-core"] if manifest is None else ["--manifest-path", str(manifest)]
+    command = ["cargo", "clippy", "-q", *crate, "--lib", "--message-format", "json"]
     command += ["--", "-A", "clippy::all"]
     for lint in RUST_LINTS:
         command += ["-W", lint]
