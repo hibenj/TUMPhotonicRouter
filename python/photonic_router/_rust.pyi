@@ -271,15 +271,6 @@ class PyPhotonicRouter:
         target_enabled: Any = True,
     ) -> Any: ...
     def realize_route_polygon(self, /, route: Any, width_um: Any) -> Any: ...
-    def realize_route_polygon_from_planned_auto_meander(
-        self,
-        /,
-        route: Any,
-        width_um: Any,
-        selected_run_start_index: Any,
-        selected_run_end_index: Any,
-        meander_centerline: Any,
-    ) -> Any: ...
     def realize_route_polygon_with_endpoint_correction(
         self, /, route: Any, width_um: Any, source_port_um: Any = None, target_port_um: Any = None
     ) -> Any: ...

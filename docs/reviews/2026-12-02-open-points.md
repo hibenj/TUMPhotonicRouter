@@ -136,6 +136,11 @@ stage works gets a design note first
       Of `B6-15`: the fallback `plm.meander_split` is counted where a
       plan of its result is taken, not before the status of the result is
       read and not for a split that is then refused.
+      Of `B4-12`: the function that checks the two end directions is
+      named for that and lost its unused length; the unreachable branch
+      of the realization is removed, and with it the method of the
+      binding only that branch called. Open: the realization router,
+      which is built whole for a method that reads none of its state.
 
 **Second ways** (summary point 5)
 
