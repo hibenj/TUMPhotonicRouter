@@ -14,6 +14,9 @@ the two workspace-wide allows of `Cargo.toml` finds:
   and 24 that only the workspace-wide allow covers;
 - 12 functions with a complex tuple type, all covered only by the allow.
 
+The comment at the two allows in `Cargo.toml` speaks of 40 functions and 9
+tuple types; it is older than this count.
+
 The 63 fall into six families. The argument names repeat inside a family,
 which is what makes a request value possible:
 
@@ -30,10 +33,10 @@ Seven functions stand alone (the repair of the negotiation, the commit,
 the check of a crossing route, the geometry of a bend). The counts are of
 2026-12-08 and include the receiver where there is one.
 
-The largest files of the kernel are `geometry_realization.rs` (5,433
+The largest files of the kernel are `geometry_realization.rs` (5,443
 lines), `search/astar/simple_route.rs` (3,401), `engine/crossing_reservation.rs`
 (3,093), `search/astar/expansion.rs` (2,723) and `meander/plan.rs` (2,571);
-of the package `plm/meander_planning.py` (2,062),
+of the package `plm/meander_planning.py` (2,060),
 `crossings/preplaced_crossing_grids.py` (1,695), `routing/route_jobs.py`
 (1,649) and `records/route_types.py` (1,569).
 
