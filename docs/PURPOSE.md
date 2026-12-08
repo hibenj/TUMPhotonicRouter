@@ -98,7 +98,13 @@ and gives the reason.
    worst outcome.
 2. **The required cells keep their pinned numbers.**
 3. **Quality of the routing**: fewer crossings, then shorter waveguides.
-4. **Run time.**
+4. **Run time.** No check holds it: the comparison with the pinned
+   results prints the routing-loop time of each cell as a ratio and does
+   not compare it, and `tests/baselines/photonic_perf_baseline.json` is
+   read by `scripts/benchmark_photonic.py` only, which no check runs.
+   A scenario with a number (which cells, which machine, which bound) is
+   **Open**
+   ([issue 50](https://github.com/hibenj/TUMPhotonicRouter/issues/50)).
 5. **Code a second person can read and change**: the coding standards.
 
 The order is decision [0001](adr/0001-order-of-goals.md). A change that
