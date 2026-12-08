@@ -4,6 +4,9 @@ The words the documents and the code use with one meaning. Each entry says
 what the word means here and points to the place that describes it; the
 description is there and is not repeated here. Section numbers are those
 of [`ARCHITECTURE.md`](ARCHITECTURE.md) unless another document is named.
+Where a section uses a word without saying what it means, the meaning is
+taken from the code, and the entry names the record or class it is taken
+from.
 
 ## The run
 
@@ -14,7 +17,7 @@ of [`ARCHITECTURE.md`](ARCHITECTURE.md) unless another document is named.
 | net | One connection between two ports. The router draws it as one waveguide. | 1 |
 | flow | The sequence of stages from the schematic to the GDS file, `photonic_router.flow.route_schematic`. | 2 |
 | stage, phase | A stage is one step of the flow. The routing session is one stage, and its nine steps are called phases. | 2, 2.4 to 2.12 |
-| session | One run of the nine phases on one design. A flow can run more than one. | 2.4 to 2.12 |
+| session | One run of the nine phases on one design. | 2.4 to 2.12 |
 | kernel | The Rust part (`crates/router-core`), which the Python package calls through `photonic_router._rust`. | 1, 7 |
 | configuration | One of the three ways to handle crossings that the paper compares: `discover`, `guided` and `tiles`. The older names are listed in section 6 and nowhere else. | 6 |
 | `discover` | The search finds its crossings itself; no plan informs it. | 2.3, 2.7 |
@@ -37,7 +40,7 @@ of [`ARCHITECTURE.md`](ARCHITECTURE.md) unless another document is named.
 | crossing demand | Which nets of a placement must cross, derived from the order of their ends on the two walls of a band. | 2.3 |
 | crossing plan | The crossing demand turned into an ordered list of crossing events. | 2.7 |
 | crossing event | One planned or one found crossing of two named nets. | 2.7, 2.9 |
-| lane | The track of one net through a band. A *crossing lane* is a lane that takes part in a crossing. | 2.3 |
+| lane | One net of a band, with its top-to-bottom position on each of the two walls. A *crossing lane* is a lane that takes part in a crossing. | 2.3; `LaneRank` in `crossings/crossing_plan.py` |
 | level | One column of crossings inside a band; the crossings of a band are spread over its levels. | 2.3 |
 | crossing tile | A crossing component placed before routing, under `tiles`. | 2.3 |
 | X array | The structure that builds a band's crossings from 45-degree tiles, one per planned pair. | 2.3 |
@@ -52,8 +55,8 @@ of [`ARCHITECTURE.md`](ARCHITECTURE.md) unless another document is named.
 | port access | The cells in front of a port that its own net may enter although they lie inside a clearance. | 2.6, 2.7 |
 | footprint (of a port) | The cells a port keeps for its access. | 2.7 |
 | fan-out | The spreading of the nets that leave one instance with many ports close together. | 2.6 |
-| runway | The approach lane of a port: the straight cells a route uses to leave or reach it. Dense ports get runways of staggered lengths. | 2.6, 2.7 |
-| stub (of a fan-out) | A short fixed piece of waveguide in front of a dense port; the route starts at its end, the anchor. | 2.6 |
+| runway | The approach lane of a port: the cells in front of it that a route uses to leave or reach it. Dense ports get runways of staggered lengths. | 2.6, 2.7; `PortFootprints` and `DenseRunways` in `routing/products.py` |
+| stub (of a fan-out) | A fixed piece of waveguide in front of a dense port. A route to that port starts at the stub's anchor. | 2.6; `FanoutStubs` in `routing/products.py` |
 | endpoint correction | The step that joins a route, which ends on a cell centre, to the exact position of the port. | 2.10 |
 
 ## The search and the loop
