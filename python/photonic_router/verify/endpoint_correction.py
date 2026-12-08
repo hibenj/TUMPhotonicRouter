@@ -477,11 +477,10 @@ class EndpointCorrectionScope:
 
 @dataclass(frozen=True)
 class EndpointClearance:
-    """The cells and radii the checked correction of one record tests against."""
+    """The cells and the core radius the checked correction of one record tests against."""
 
     opened_cells: Iterable[tuple[int, int]] = ()
     exempt_cells: Iterable[tuple[int, int]] = ()
-    radius_cells: int = 0
     core_radius_cells: int = 0
 
 
@@ -751,7 +750,6 @@ class _CheckedCorrection:
                 int(record.net_id) if record.net_id is not None else 0,
                 list(segment),
                 float(self.setup.route_width_um),
-                int(clearance.radius_cells),
                 int(clearance.core_radius_cells),
                 sorted(set(clearance.opened_cells or ())),
                 sorted(set(clearance.exempt_cells or ())),

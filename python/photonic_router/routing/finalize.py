@@ -335,7 +335,6 @@ def _kernel_checked_corrections(
     raw_corrections = state.kernel.router.apply_checked_endpoint_corrections(
         correction_jobs,
         float(settings.route_width_um),
-        int(state.kernel.radii.commit_radius_cells),
         int(state.kernel.radii.core_commit_radius_cells),
         True,
     )
@@ -925,7 +924,6 @@ def _crossing_correction_scope_and_clearance(
     clearance = EndpointClearance(
         opened_cells=opened_candidate_cells,
         exempt_cells=clearance_exempt_cells,
-        radius_cells=int(state.kernel.radii.commit_radius_cells),
         core_radius_cells=int(state.kernel.radii.core_commit_radius_cells),
     )
     return scope, clearance

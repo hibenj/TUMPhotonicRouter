@@ -525,14 +525,13 @@ impl PyPhotonicRouter {
             .map_err(PyValueError::new_err)
     }
 
-    #[pyo3(signature=(net_id,route,width_um,clearance_radius_cells,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
+    #[pyo3(signature=(net_id,route,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
     pub(crate) fn route_port_corrected_centerline_checked_and_commit(
         &mut self,
         py: Python<'_>,
         net_id: u64,
         route: &PyRouteResult,
         width_um: f64,
-        clearance_radius_cells: i32,
         core_radius_cells: i32,
         opened_cells: Option<Vec<(i32, i32)>>,
         clearance_exempt_cells: Option<Vec<(i32, i32)>>,
@@ -540,7 +539,6 @@ impl PyPhotonicRouter {
         target_port_um: Option<(f64, f64)>,
         allow_unchecked_fallback: bool,
     ) -> PyResult<Py<PyDict>> {
-        let _ = clearance_radius_cells;
         let r = to_route_result(route);
         let opened_cell_vec = opened_cells.unwrap_or_default();
         let clearance_exempt_cell_vec = clearance_exempt_cells.unwrap_or_default();
@@ -566,14 +564,13 @@ impl PyPhotonicRouter {
         Ok(d.into())
     }
 
-    #[pyo3(signature=(net_id,route,width_um,clearance_radius_cells,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
+    #[pyo3(signature=(net_id,route,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None,allow_unchecked_fallback=true))]
     pub(crate) fn route_port_corrected_centerline_checked(
         &mut self,
         py: Python<'_>,
         net_id: u64,
         route: &PyRouteResult,
         width_um: f64,
-        clearance_radius_cells: i32,
         core_radius_cells: i32,
         opened_cells: Option<Vec<(i32, i32)>>,
         clearance_exempt_cells: Option<Vec<(i32, i32)>>,
@@ -581,7 +578,6 @@ impl PyPhotonicRouter {
         target_port_um: Option<(f64, f64)>,
         allow_unchecked_fallback: bool,
     ) -> PyResult<Py<PyDict>> {
-        let _ = clearance_radius_cells;
         let r = to_route_result(route);
         let opened_cell_vec = opened_cells.unwrap_or_default();
         let clearance_exempt_cell_vec = clearance_exempt_cells.unwrap_or_default();
@@ -607,7 +603,7 @@ impl PyPhotonicRouter {
         Ok(d.into())
     }
 
-    #[pyo3(signature=(jobs,width_um,clearance_radius_cells,core_radius_cells,allow_unchecked_fallback=true))]
+    #[pyo3(signature=(jobs,width_um,core_radius_cells,allow_unchecked_fallback=true))]
     pub(crate) fn apply_checked_endpoint_corrections_and_commit(
         &mut self,
         py: Python<'_>,
@@ -620,11 +616,9 @@ impl PyPhotonicRouter {
             Option<(f64, f64)>,
         )>,
         width_um: f64,
-        clearance_radius_cells: i32,
         core_radius_cells: i32,
         allow_unchecked_fallback: bool,
     ) -> PyResult<PyObject> {
-        let _ = clearance_radius_cells;
         let entries = PyList::empty_bound(py);
         for (
             net_id,
@@ -677,7 +671,7 @@ impl PyPhotonicRouter {
         Ok(entries.into())
     }
 
-    #[pyo3(signature=(jobs,width_um,clearance_radius_cells,core_radius_cells,allow_unchecked_fallback=true))]
+    #[pyo3(signature=(jobs,width_um,core_radius_cells,allow_unchecked_fallback=true))]
     pub(crate) fn apply_checked_endpoint_corrections(
         &mut self,
         py: Python<'_>,
@@ -690,11 +684,9 @@ impl PyPhotonicRouter {
             Option<(f64, f64)>,
         )>,
         width_um: f64,
-        clearance_radius_cells: i32,
         core_radius_cells: i32,
         allow_unchecked_fallback: bool,
     ) -> PyResult<PyObject> {
-        let _ = clearance_radius_cells;
         let entries = PyList::empty_bound(py);
         for (
             net_id,
@@ -1055,21 +1047,19 @@ impl PyPhotonicRouter {
         )?;
         Ok(d.into())
     }
-    #[pyo3(signature=(net_id,centerline,width_um,clearance_radius_cells,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None))]
+    #[pyo3(signature=(net_id,centerline,width_um,core_radius_cells,opened_cells=None,clearance_exempt_cells=None,source_port_um=None,target_port_um=None))]
     pub(crate) fn centerline_port_corrected_checked(
         &mut self,
         py: Python<'_>,
         net_id: u64,
         centerline: Vec<(f64, f64)>,
         width_um: f64,
-        clearance_radius_cells: i32,
         core_radius_cells: i32,
         opened_cells: Option<Vec<(i32, i32)>>,
         clearance_exempt_cells: Option<Vec<(i32, i32)>>,
         source_port_um: Option<(f64, f64)>,
         target_port_um: Option<(f64, f64)>,
     ) -> PyResult<Py<PyDict>> {
-        let _ = clearance_radius_cells;
         let opened_cell_vec = opened_cells.unwrap_or_default();
         let clearance_exempt_cell_vec = clearance_exempt_cells.unwrap_or_default();
         let correction = self
