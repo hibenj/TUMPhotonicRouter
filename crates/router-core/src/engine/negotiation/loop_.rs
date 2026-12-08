@@ -586,7 +586,7 @@ impl Router {
     /// loop's "two rounds without progress" reset.
     ///
     /// This once-per-batch reset is the behaviour the paper's runs used
-    /// (owner decision of 2026-09-24: the reset stays at exactly the second
+    /// (decision of 2026-09-24: the reset stays at exactly the second
     /// global rip-up).
     pub(crate) fn global_ripup_round(
         &mut self,
