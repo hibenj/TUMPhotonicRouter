@@ -11,24 +11,24 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from photonic_router.config import FlowDiagnostics
-from photonic_router.crossings.route_rust_crossing_components import (
+from photonic_router.crossings.crossing_components import (
     crossing_footprint_polygon_metadata,
     point_um_from_mapping,
 )
 from photonic_router.records import fallbacks
-from photonic_router.records.route_rust_geometry import (
+from photonic_router.records.grid_geometry import (
     point_distance_um,
     segment_intersects_crossing_footprint_interior,
     segment_length_um,
     segment_unit_vector,
 )
-from photonic_router.records.route_rust_records import (
+from photonic_router.records.route_records import (
     EndpointCorrectionRouter,
     apply_port_endpoint_corrections,
     centerline_tuple,
     format_port_endpoint_correction_error,
 )
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     RoutedNetRecord,
     int_or_none,
 )

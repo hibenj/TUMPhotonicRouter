@@ -28,7 +28,7 @@ from typing import Any, NamedTuple, Protocol, cast
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MIN_STRAIGHT_UM,
     MeanderEdgeReport,
     MeanderInsertionConfig,

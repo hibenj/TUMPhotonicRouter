@@ -40,7 +40,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_types import (
     OpticalRouteClearancePolicy,
     RipupRerouteConfig,
     RoutedNetRecord,

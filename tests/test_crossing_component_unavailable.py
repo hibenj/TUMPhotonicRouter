@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import gdsfactory as gf
 import pytest
-from photonic_router.crossings import route_rust_crossing_components as components
-from photonic_router.crossings.route_rust_crossing_plan import resolve_crossing_half_size_cells
+from photonic_router.crossings import crossing_components as components
+from photonic_router.crossings.crossing_plan_record import resolve_crossing_half_size_cells
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 
 

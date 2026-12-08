@@ -124,7 +124,7 @@ Mirrors Rust `KernelDiagnostics`. Every field is off/unset by default, except `t
 
 ### `crossing_plan` -- `CrossingPlanConfig`
 
-Mirrors the env reads of `python/photonic_router/crossings/route_rust_crossing_plan.py`. Every field is `None` when unset, in which case the site keeps its own literal default (named below).
+Mirrors the env reads of `python/photonic_router/crossings/crossing_plan_record.py`. Every field is `None` when unset, in which case the site keeps its own literal default (named below).
 
 | field | type | default | environment variable | description |
 | --- | --- | --- | --- | --- |
@@ -179,7 +179,7 @@ Mirrors the search-tuning env reads of `python/photonic_router/routing/`.
 
 ### `diagnostics` -- `FlowDiagnostics`
 
-Mirrors the Python-side diagnostic env reads of `python/photonic_router/routing/` and `python/photonic_router/verify/route_rust_endpoint_correction.py`.
+Mirrors the Python-side diagnostic env reads of `python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`.
 
 | field | type | default | environment variable | description |
 | --- | --- | --- | --- | --- |

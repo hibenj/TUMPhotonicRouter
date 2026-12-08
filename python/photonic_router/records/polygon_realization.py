@@ -12,8 +12,8 @@ from typing import Protocol
 import klayout.db as kdb
 from gdsfactory.component import Component
 
-from photonic_router.records.route_rust_records import format_port_endpoint_correction_error
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_records import format_port_endpoint_correction_error
+from photonic_router.records.route_types import (
     RoutedNetRecord,
     as_float,
     as_int,

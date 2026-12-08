@@ -36,8 +36,8 @@ from typing import TYPE_CHECKING, Any
 from gdsfactory.component import Component
 
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
-from photonic_router.records.route_rust_records import RouteBookkeeping
-from photonic_router.records.route_rust_types import (
+from photonic_router.records.route_records import RouteBookkeeping
+from photonic_router.records.route_types import (
     RouteAttemptRecord,
     RouteTimingBucket,
 )

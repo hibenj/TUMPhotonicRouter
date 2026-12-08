@@ -120,7 +120,7 @@ class KernelDiagnostics:
 
 @dataclass(frozen=True)
 class CrossingPlanConfig:
-    """Mirrors the env reads of `python/photonic_router/crossings/route_rust_crossing_plan.py`.
+    """Mirrors the env reads of `python/photonic_router/crossings/crossing_plan_record.py`.
     Every field is `None` when unset, in which case the site keeps its own
     literal default (named below)."""
 
@@ -241,7 +241,7 @@ class SearchTuning:
 @dataclass(frozen=True)
 class FlowDiagnostics:
     """Mirrors the Python-side diagnostic env reads of
-    `python/photonic_router/routing/` and `python/photonic_router/verify/route_rust_endpoint_correction.py`."""
+    `python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`."""
 
     #: `PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT`: int >= 1, else raises.
     #: `None` = unset.

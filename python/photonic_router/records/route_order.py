@@ -45,7 +45,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
-from photonic_router.records.route_rust_types import RouteJob
+from photonic_router.records.route_types import RouteJob
 
 NET_ORDERS: tuple[str, ...] = (
     "topological",

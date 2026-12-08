@@ -16,7 +16,7 @@ import importlib
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.records.route_rust_types import RustRouteDebugArtifacts
+from photonic_router.records.route_types import RustRouteDebugArtifacts
 from photonic_router.routing import (
     crossing_plan_stage,
     detour_pass,

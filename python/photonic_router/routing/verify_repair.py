@@ -14,15 +14,15 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
-from photonic_router.crossings.route_rust_crossing_plan import (
+from photonic_router.crossings.crossing_plan_record import (
     augment_insertion_loss_report,
     augment_insertion_loss_report_from_realized_intersections,
 )
-from photonic_router.crossings.route_rust_crossing_verification import (
+from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
 from photonic_router.records import fallbacks
-from photonic_router.records.route_rust_types import RoutedNetRecord, int_or_none
+from photonic_router.records.route_types import RoutedNetRecord, int_or_none
 from photonic_router.routing import timing
 from photonic_router.routing.dispatch import (
     NEGOTIATED_MAX_ROUNDS,

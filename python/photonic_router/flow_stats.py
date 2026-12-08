@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from photonic_router.records.route_rust_types import (
+    from photonic_router.records.route_types import (
         RouteRustPipelineResult,
         RouteSearchSummary,
         RustRouteDebugArtifacts,

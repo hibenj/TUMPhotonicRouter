@@ -12,7 +12,7 @@ from photonic_router.records.route_order import (
     normalize_net_order,
     order_route_jobs,
 )
-from photonic_router.records.route_rust_types import RouteJob
+from photonic_router.records.route_types import RouteJob
 
 
 def _job(net_id: int, inst1: str, inst2: str) -> RouteJob:

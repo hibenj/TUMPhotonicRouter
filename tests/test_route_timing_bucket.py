@@ -5,8 +5,8 @@ from __future__ import annotations
 import dataclasses
 from types import SimpleNamespace
 
-from photonic_router.records import route_rust_types as types
-from photonic_router.records.route_rust_types import (
+from photonic_router.records import route_types as types
+from photonic_router.records.route_types import (
     PRIMITIVE_TRANSITION_CLASSES,
     RouteTimingBucket,
 )

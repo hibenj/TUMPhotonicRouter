@@ -114,7 +114,7 @@ def test_failed_attempts_print_a_dash_without_per_route_collection():
 
     import gdsfactory as gf
     from photonic_router.flow_stats import populate_route_stats
-    from photonic_router.records.route_rust_types import (
+    from photonic_router.records.route_types import (
         RouteRustPipelineResult,
         RouteSearchSummary,
         RustRouteDebugArtifacts,
@@ -157,7 +157,7 @@ def test_every_search_counter_and_time_reaches_the_stats():
 
     import gdsfactory as gf
     from photonic_router import flow_stats
-    from photonic_router.records.route_rust_types import (
+    from photonic_router.records.route_types import (
         RouteRustPipelineResult,
         RouteSearchSummary,
         RustRouteDebugArtifacts,

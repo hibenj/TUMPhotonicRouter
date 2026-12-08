@@ -12,7 +12,7 @@ import pytest
 from photonic_router.logic_checks import ERROR, NOTE, count_by_check
 from photonic_router.logic_checks.obstacle_map import check_obstacle_map
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.records.route_rust_obstacle_config import (
+from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
 )

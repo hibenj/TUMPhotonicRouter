@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from photonic_router.records.route_rust_geometry import (
+from photonic_router.records.grid_geometry import (
     crossing_footprint_half_extent_um,
     crossing_footprint_polygon,
     grid_point_to_physical_um,
@@ -19,7 +19,7 @@ from photonic_router.records.route_rust_geometry import (
     segment_unit_vector,
     um_bboxes_overlap,
 )
-from photonic_router.records.route_rust_types import RoutedNetRecord
+from photonic_router.records.route_types import RoutedNetRecord
 
 if TYPE_CHECKING:
     from photonic_router.records.crossing_plan_info import CrossingPlanInfo

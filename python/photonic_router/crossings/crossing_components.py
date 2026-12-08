@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 import gdsfactory as gf
 from gdsfactory.component import Component
 
-from photonic_router.records.route_rust_geometry import rounded_point
-from photonic_router.records.route_rust_types import int_or_none
+from photonic_router.records.grid_geometry import rounded_point
+from photonic_router.records.route_types import int_or_none
 
 if TYPE_CHECKING:
     from kfactory.typings import MetaData
