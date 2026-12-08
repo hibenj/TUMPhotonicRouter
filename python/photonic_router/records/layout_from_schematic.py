@@ -71,10 +71,18 @@ def layout_from_schematic(schematic: Schematic) -> Component:
         sub_component = gf.get_component(component_name, settings=component_settings)
 
         # Extract placement parameters
-        x = placement.x if placement.x is not None else 0
-        y = placement.y if placement.y is not None else 0
-        rotation = placement.rotation if placement.rotation is not None else 0
-        mirror = placement.mirror if placement.mirror is not None else False
+        x = placement.x
+        y = placement.y
+        if x is None or y is None:
+            # Review of 2026-12-02, B6-01: such an instance was placed at 0
+            # without a word. No benchmark leaves a coordinate out, and the
+            # other ways gdsfactory has to say where an instance is (`xmin`,
+            # `ymin`, `dx`, `dy`) are not read here.
+            raise ValueError(
+                f"instance {instance_name!r}: the placement needs x and y, got x={x!r}, y={y!r}"
+            )
+        rotation = placement.rotation
+        mirror = placement.mirror
         anchor = placement.port
 
         # Add the component to the layout with transformation

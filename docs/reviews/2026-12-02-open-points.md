@@ -107,6 +107,7 @@ stage works gets a design note first
       and which are fallbacks; name the fallbacks, make errors of the rest
       (`B6-01`, `B6-04`, `B6-06` to `B6-13`, `B6-15`), and bring
       `ARCHITECTURE.md` 2.17 up to it.
+      Done: `B6-01` (a placement without `x` or `y` is an error).
 
 **What can be exchanged** (summary point 6; needs a scenario for goal 5)
 
