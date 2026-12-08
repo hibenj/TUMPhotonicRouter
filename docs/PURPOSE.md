@@ -105,10 +105,20 @@ and gives the reason.
    results prints the routing-loop time of each cell as a ratio and does
    not compare it, and `tests/baselines/photonic_perf_baseline.json` is
    read by `scripts/benchmark_photonic.py` only, which no check runs.
-   A scenario with a number (which cells, which machine, which bound) is
-   **Open**
-   ([issue 50](https://github.com/hibenj/TUMPhotonicRouter/issues/50)).
+   The scenario (owner, 2026-12-08), not yet built
+   ([issue 50](https://github.com/hibenj/TUMPhotonicRouter/issues/50)):
+   on the workstation, in every full check, the routing time of the nine
+   cells of the paper gate together is at most 15 % above its pinned
+   value (the spread from run to run is about 2 %); on the server, for a
+   change of the kernel, the 27 cells are at most 10 % slower and the
+   memory of the largest cell does not rise.
 5. **Code a second person can read and change**: the coding standards.
+   The scenario (owner, 2026-12-08), not yet built: a second strategy for
+   the planning of the meanders is added by writing one new file and
+   registering it in one place, without a change to the existing code of
+   the stage, and a test does exactly that with a stand-in strategy. The
+   same then holds for the order of the nets and for the crossing
+   structures.
 
 The order is decision [0001](adr/0001-order-of-goals.md). A change that
 would move a pinned number of the routed results for the sake of goal 3 or

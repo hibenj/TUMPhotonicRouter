@@ -64,9 +64,9 @@ stage works gets a design note first
       `E2-02`, `E1-01`).
 - [ ] The decisions in force as records (`E5-01`).
       A list of the earlier decisions the code cites, with their state,
-      is [`../adr/EARLIER.md`](../adr/EARLIER.md) (2026-12-07). Open: one
-      cited decision is not the owner's; the list is not a set of
-      records. Decision 13 was withdrawn by the owner on 2026-12-08.
+      is [`../adr/EARLIER.md`](../adr/EARLIER.md) (2026-12-07). Open: the list is not a set of
+      records. On 2026-12-08 the owner withdrew decision 13 and confirmed
+      the one cited decision that was not theirs.
 - [ ] The weights of the cost function: value, unit and what is known, in
       one place (`B3-03`, `B3-01`).
 - [ ] Why the electrical router is a router of its own (`B3-04`).
@@ -135,7 +135,9 @@ stage works gets a design note first
 
 **What can be exchanged** (summary point 6; needs a scenario for goal 5)
 
-- [ ] A scenario for goal 5 with a number (`A2-01`).
+- [x] A scenario for goal 5 with a number (`A2-01`).
+      `PURPOSE.md` section 4 (owner, 2026-12-08); the test it names is not
+      built.
 - [ ] A design note for strategies behind an interface, the meander
       planning first (`B8-01`, `B8-03`, `B8-04`, `B8-06`, `B8-08`); the two
       interfaces that exist by name only (`B8-02`, `B8-09`).

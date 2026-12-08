@@ -56,13 +56,17 @@ in `python/` and `crates/` on 2026-12-07.
 | 21 (2026-11-05) | The agent layer (`.agent/`, `.claude/`, `AGENTS.md`) is not part of the public tree. | `.gitignore` | in force |
 | 24 (2026-11-05) | The venue of the paper is not named in file names and texts while the review is double-blind. | `CHANGELOG.md` | in force |
 
-## Cited as a decision, not the owner's
+## Cited as a decision of the agent workflow, confirmed by the owner
 
 `engine/crossing_reservation.rs` (a test, "coordinator decision,
 2026-09-14") cites a decision of the agent workflow: after a commit, a
 crossing without a registered event is a violation
-(`require_registered_events`). The code does it. Whether it is a decision
-of the owner is open; the owner confirms it or the comment is reworded.
+(`require_registered_events`). The code does it. The owner confirmed it as
+a decision on 2026-12-08: a crossing that the bookkeeping does not know
+would make the reported number of crossings wrong without a word. The
+comment in the kernel still names the coordinator; it is reworded with the
+other comments of the kernel
+([issue 52](https://github.com/hibenj/TUMPhotonicRouter/issues/52)).
 
 ## What this list does not hold
 
