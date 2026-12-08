@@ -1,5 +1,5 @@
 #!/bin/bash
-# The PLM gate (phase 6 slice 0): route heater_s_mod and cascade_8_compact
+# The PLM gate: route heater_s_mod and cascade_8_compact
 # into a fresh temporary root (both at once, they are independent runs) and
 # compare GDS length, meander length, group count, groups over tolerance,
 # realized spreads, nets, rc and verifier errors against the stored baseline
@@ -7,7 +7,7 @@
 # only when both cells match: the two benchmarks are named to the comparison,
 # so a cell without a run is a mismatch, and a runner that fails fails the
 # gate. Like gate_short.sh for the crossing engine:
-# the check for every later phase 6 slice. Run from anywhere; needs the
+# the check for every change to the path-length matching. Run from anywhere; needs the
 # built kernel. About two to three minutes on the workstation.
 #   GATE_KEEP=1  keeps the temporary root and prints its path.
 set -u

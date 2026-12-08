@@ -36,10 +36,8 @@ def _load_crossing_summary(benchmark: str) -> dict[str, Any]:
         }
     data = json.loads(path.read_text(encoding="utf-8"))
     # `actual_crossings` counts the crossing events the kernel registered
-    # (`native_crossing_event_count`; the plan-versus-realized reconciliation
-    # that produced `actual_crossing_count` went with phase 4 slice A of the
-    # 2026-10 do-over). `planned_crossings` is the topology plan's event
-    # count: 0 under discover, which ignores the plan.
+    # (`native_crossing_event_count`). `planned_crossings` is the topology
+    # plan's event count: 0 under discover, which ignores the plan.
     return {
         "planned_crossings": int(data.get("event_count", 0) or 0),
         "actual_crossings": int(data.get("native_crossing_event_count", 0) or 0),

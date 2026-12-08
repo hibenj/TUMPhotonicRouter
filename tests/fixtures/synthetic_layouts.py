@@ -1,21 +1,14 @@
 """Synthetic layout/schematic/component builders shared across the test suite.
 
-ExecPlan Milestone 6, Slice 2: these builders used to be defined once per test
-file (`tests/test_layout_from_schematic.py`, `tests/test_route_rust_opened_cells.py`,
-`tests/test_routing_stages.py`, `tests/test_static_obstacle_builder.py`); this
-module is now the one place synthetic layouts are built, so a test file either
+This module is the one place synthetic layouts are built, so a test file either
 imports the builder it needs or takes it through the `tests/conftest.py`
-fixtures. No behaviour changed in the move: every function and dataclass in the
-first four sections is the same code that used to live in the test file named
-in its section.
+fixtures.
 
-Slice 3 added the sections after those: the two-instance S-bend layout, the
-path-length matching schematic and the heater layouts for the electrical
-router. Those are new code, written so that no test has to import one of the
-four toy benchmarks (`TOY`, `mmi_heater`, `mmi_heater_8x4`,
-`mmi_heater_8x4_ripup_reroute`) that Milestone 8, Slice D deleted. The heater
-layouts became benchmark modules of their own in that slice (`heater_single`,
-`heater_lanes_20`, `heater_lanes_ripup`), so the last section only wraps them.
+The later sections hold the two-instance S-bend layout, the path-length
+matching schematic and the heater layouts for the electrical router, so that
+no test has to import a benchmark for them. The heater layouts are benchmark
+modules of their own (`heater_single`, `heater_lanes_20`,
+`heater_lanes_ripup`), so the last section only wraps them.
 """
 
 from __future__ import annotations

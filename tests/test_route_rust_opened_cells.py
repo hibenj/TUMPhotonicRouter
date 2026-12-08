@@ -221,10 +221,10 @@ def footprint_resolver_stubs(
 ) -> dict[str, ComponentPortAccessRule | None]:
     """Stub the two `route_jobs` helpers `_resolve_port_footprint_cells` reaches.
 
-    Milestone 5 Slice 2b: the helper calls `port_access_rule_for` and
+    The helper calls `port_access_rule_for` and
     `is_dense_source_fanout_instance` as module functions (imported into
-    `crossing_plan_stage` from their home module) instead of through a session
-    forwarder, so the test stubs them where the helper looks them up. The
+    `crossing_plan_stage` from their home module), so the test stubs
+    them where the helper looks them up. The
     access rule every port gets is the returned dict's `"rule"` (none unless
     the test sets one); the dense fan-out stub answers from the fake session
     it is handed.
@@ -1126,9 +1126,8 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
         commit_radius_cells=0,
         core_commit_radius_cells=0,
     )
-    # Milestone 5 Slice 2b: the pass calls its collaborators as module
-    # functions, so the stubs are monkeypatched where `finalize` looks them up
-    # instead of being attached to the fake session.
+    # The pass calls its collaborators as module functions, so the stubs are
+    # monkeypatched where `finalize` looks them up.
     monkeypatch.setattr(routing_finalize, "timing_start", lambda _state: 0.0)
     monkeypatch.setattr(routing_finalize, "routing_endpoint_center_um", _endpoint)
     monkeypatch.setattr(
@@ -1162,8 +1161,7 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
 
 
 def test_classify_net_for_endpoint_correction_covers_every_category():
-    # Milestone 1 of the 2026-08-19-restructure-port-endpoint-correction
-    # ExecPlan: direct unit coverage of the new shared classification
+    # Direct unit coverage of the shared classification
     # function, one net per named EndpointCorrectionCategory plus the
     # missing-record case. crossing_net_ids is passed in explicitly, the
     # same way both callers (_apply_checked_endpoint_corrections_for_net_ids,
@@ -1248,13 +1246,8 @@ def test_classify_net_for_endpoint_correction_covers_every_category():
 
 
 def test_endpoint_correction_crossing_net_ids_propagates_real_failures():
-    # Milestone 2 of the 2026-08-19-restructure-port-endpoint-correction
-    # ExecPlan: confirmed via git history that the old
-    # `except Exception: crossing_net_ids = set()` swallow around this
-    # exact call had never legitimately fired, so it was removed rather
-    # than preserved. This pins down the resulting behavior: a real
-    # failure in router.crossing_events() must propagate, not be silently
-    # treated as "no crossings" (which would have let every net fall
+    # A real failure in router.crossing_events() must propagate, not be
+    # silently treated as "no crossings" (which would let every net fall
     # through to the unrestricted corrector as if crossings were off).
     class _BrokenCrossingEventsRouter:
         def crossing_events(self):

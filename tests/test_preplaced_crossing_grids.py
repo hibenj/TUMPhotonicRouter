@@ -168,7 +168,7 @@ def test_x_array_tiles_snap_to_the_routing_grid_so_port_cells_are_footprint_edge
 
 
 # ---------------------------------------------------------------------------
-# phase 4 slice D: the stage schedule and the band-layered refusal
+# The stage schedule and the band-layered refusal
 # ---------------------------------------------------------------------------
 
 
@@ -192,7 +192,7 @@ def test_the_tiles_free_band_starts_at_the_schedule_bands_left_wall_and_ends_at_
     name: str, stage_count: int, right_recess_um: float
 ) -> None:
     """The tiles builder keeps measuring its free band between the lanes' own
-    port faces; slice D did not switch it to the schedule's wall extent
+    port faces, not over the schedule's wall extent,
     because the two differ: on the Benes cells they are equal, on the
     multiport-MMI cells the target ports of three stages sit 15.9 um inside
     the right wall column (its face is set by a longer instance of the same

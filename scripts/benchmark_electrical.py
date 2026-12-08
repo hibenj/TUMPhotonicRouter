@@ -33,8 +33,7 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # "union metal area", "metal area overcount", or "centerline length": those
 # mix pad and contact metal (fixed pad-row inventory, not routing quality)
 # with the actual wires, so a limit on them cannot say anything about
-# whether the routing improved or regressed (see the 2026-09-25 electrical
-# routing plan, Decision Log). They also do not limit "bend count" or
+# whether the routing improved or regressed. They also do not limit "bend count" or
 # "rect count" totals, since those are dominated by the same pad/contact
 # inventory. Instead each case limits: the two zero-tolerance geometry
 # checks (no same-net metal drawn twice: same_net_redundant_overlap_pair_count
@@ -45,15 +44,15 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # union area of wire metal only (bus stripe, bus branches, bus escape,
 # individual route tails, terminal adapters and contacts -- everything
 # except pad markers). These four are pinned to today's measured values,
-# rounded up to a round number; they tighten as later milestones straighten
-# the wires and the bus. 2026-09-25 Milestone 2 (river routing + the
+# rounded up to a round number; they tighten when the wires and the bus get
+# straighter. 2026-09-25 (river routing + the
 # pad-side swap): pad_wire_detour_total_um is 0 on every case except
 # heater_lanes_20 (two fallback wires carry 20 um each; every river wire
 # is 0 by construction); pad_wire_max_bend_count is 1 where no case forces
 # a fallback (heater_single) and 3 everywhere a Z (river or fallback)
 # exists; pad_channel_height_um dropped with the swap freeing the
 # corridor/channel bundles used to detour through.
-# 2026-09-28 Milestone 3 (common bus column trunks): bus_bend_count and
+# 2026-09-28 (common bus column trunks): bus_bend_count and
 # bus_length_um dropped sharply (column trunks join stacked terminals with
 # one stub bend each instead of a BFS branch each); same_net_overlap_pair_count
 # and wire_metal_area_um2 rose a little (a contact lands at every member a
@@ -66,19 +65,19 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # and bends (heater_s_mod read 58 bends / 28990 um, truly 21 / 8260). The bus
 # limits are re-pinned on the per-branch values: one stub bend per trunk
 # member plus the escape's bend.
-# 2026-09-28 (eight-row bundles plan, Milestone 1): individual_route_spacing_um's
+# 2026-09-28 (wire spacing): individual_route_spacing_um's
 # default dropped from 20 um to 10 um (equal to obstacle_clearance_um, the
 # verifier's cross-net clearance; the requirements allow 5 um between wires),
 # so cross_net_min_spacing_um drops to 10 um wherever it was pitch-bound, and
 # bus_length_um / wire_metal_area_um2 / pad_channel_height_um drop with the
-# tighter lanes and the common-bus trim now reaching under the bus pad slot
-# (Milestone 1 part 2). No case's zero-tolerance or routing-quantity
+# tighter lanes and the common-bus trim now reaching under the bus pad slot.
+# No case's zero-tolerance or routing-quantity
 # guardrail was violated by the drop; wire_metal_area_um2_max and
 # same_net_overlap_pair_count_max are re-pinned at the new measured value
 # plus ~2% on every case that landed within 10% of its old limit, and
 # pad_channel_height_um_max is re-pinned at the new measured value rounded
 # up to the next 10 um on every case where it dropped.
-# 2026-09-28 (eight-row bundles plan, Milestone 1 second slice, Rules A-C):
+# 2026-09-28 (Rules A-C):
 # Rule A anchors a lone terminal's single-row "bundle" -- previously placed
 # at its own column with no offset -- at c_1, the river construction's row-1
 # corridor lane, clearance + one track pitch outward; the approximation
@@ -94,8 +93,7 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # on heater_lanes_20, adding one bend to the bus (bus_bend_count 20 -> 21,
 # re-pinned at the next multiple of 5). No suite case's zero-tolerance
 # guardrail or verification success was affected.
-# 2026-09-28 (eight-row bundles plan, Milestone 1 third slice, Rule A' and
-# Rule F reverted): Rule A' replaces the single-terminal special case above
+# 2026-09-28 (Rule A' and Rule F reverted): Rule A' replaces the single-terminal special case above
 # with a second pass that anchors every interval's row-1 pad (single- or
 # multi-terminal) at its exact physical corridor lane c_1 once the comb's
 # origin is resolved, instead of the coarse column-index approximation; on
@@ -104,11 +102,11 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # zero-detour pin that case still carried -- pad_wire_detour_total_um_max
 # re-pinned to the measured 20.0 (matching heater_s_mod's existing pin for
 # the same construction). Rule F reverted (the greedy common-bus phase's
-# forbidden set drops the same-net relaxation Milestone 3 added, since it
+# forbidden set drops the earlier same-net relaxation, since it
 # let a branch cross a neighbouring selected terminal's open cells): no
 # effect on any suite case's guardrails, since none of the four cases has a
 # greedy branch that used another terminal's opening.
-# 2026-09-28 (eight-row bundles plan, Rule G): bundle_route_side now follows
+# 2026-09-28 (Rule G): bundle_route_side now follows
 # a bundle's own ports (side_key "l"/"r") instead of the escape topology's
 # exit-interval comparison whenever every member shares one side; it only
 # breaks ties on a mixed/unknown-side bundle as before. On heater_lanes_ripup
@@ -125,7 +123,7 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # zero-tolerance guardrail (verification_success/error/warning counts,
 # failed_detailed_route_count, the two redundant-overlap checks) or
 # verification success was affected.
-# 2026-10-05 (pad-choice plan): the individual pads are assigned to the
+# 2026-10-05 (pad choice): the individual pads are assigned to the
 # wires in corridor-lane order by the minimum sum of horizontal runs
 # (pad_slots.assign_pad_slots), so a multi-row bundle gets its pads on both
 # sides of its lane band instead of one block on its exit side, and the
@@ -139,8 +137,8 @@ BASELINE_FLOAT_TOLERANCE = 1e-6
 # definition, not by longer wires: detour_um is the wire's length minus the
 # Manhattan distance from its port to its pad, and a pad inward of the
 # wire's lane counts the lane excursion twice although the wire is no longer
-# than with the same pad outward of the lane (the lane is forced by the row;
-# the pad choice plan's Surprises). pad_wire_detour_total_um_max is re-pinned
+# than with the same pad outward of the lane (the lane is forced by the row).
+# pad_wire_detour_total_um_max is re-pinned
 # at the measured value rounded up to the next 100 um on the three cases it
 # was violated on; pad_channel_height_um_max on heater_single at 70 (measured
 # 60 plus floating-point noise). No zero-tolerance guardrail moved.

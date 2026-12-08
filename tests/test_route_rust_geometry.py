@@ -101,11 +101,9 @@ def test_rust_routed_layout_uses_waveguide_geometry():
 
 
 def test_ten_um_bend_radius_does_not_backtrack_on_a_one_cell_short_s_bend():
-    """The S-bend regression the TOY benchmark used to cover.
+    """The S-bend regression, on a synthetic two-instance layout.
 
-    Milestone 0 deleted `test_toy_ten_um_bend_radius_does_not_backtrack_on_one_cell_short_s_bend`
-    with TOY because TOY cannot be routed; Milestone 6 Slice 3 rebuilds its
-    subject as a synthetic two-instance layout. At a 10 um bend radius on the
+    At a 10 um bend radius on the
     default 0.5 um grid, two 90-degree arcs consume the whole 20 um lateral
     offset, so the S-bend has no room for a straight between them -- the case
     where a router that mis-sizes the second arc backtracks in x. The route's

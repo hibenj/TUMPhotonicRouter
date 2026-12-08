@@ -8,10 +8,10 @@ phases before it, so each test asserts on one phase's own product -- the frozen
 dataclass it returns, or, for the two phases that return `None`, the state fields
 it writes.
 
-The synthetic scenario and the pipeline that runs the stages over it moved to
-`tests/fixtures/synthetic_layouts.py` and `tests/fixtures/sessions.py` in
-Milestone 6 Slice 2 (the `pipeline` fixture below comes from
-`tests/conftest.py`); this file keeps only the per-phase assertions.
+The synthetic scenario and the pipeline that runs the stages over it are in
+`tests/fixtures/synthetic_layouts.py` and `tests/fixtures/sessions.py` (the
+`pipeline` fixture below comes from `tests/conftest.py`); this file holds only
+the per-phase assertions.
 """
 
 from __future__ import annotations

@@ -151,7 +151,7 @@ def test_net_names_or_star_returns_all_nets_sentinel_when_star_present():
     assert net_names_or_star(" n1 , n2 ") == ("n1", "n2")
 
 
-# --- Milestone 1 Slice 2: one test per new parser rule ------------------
+# --- one test per parser rule -------------------------------------------
 
 
 def test_raw_string_is_identity():
@@ -277,15 +277,14 @@ def test_comma_names_frozenset_or_none_maps_empty_result_to_none():
     assert comma_names_frozenset_or_none(" , ,") is None
 
 
-# --- coverage: every Rust-read name from the Milestone 1 inventory ------
+# --- coverage: every name whose value goes to the Rust kernel -----------
 
-# Hard-coded from the brief's Slice 1 enumeration (src/astar.rs and
-# src/py_router.rs read sites), one entry per distinct PHOTONIC_ROUTER_*
-# name -- not per Rust field (TRACE_CROSSING_NET and TRACE_PARTNER_NET are
-# each read from both files but are one name/one field).
+# Hard-coded: the names whose values the overlay hands to the Rust kernel
+# (the kernel's side is `crates/router-core/src/config.rs`), one entry per
+# distinct PHOTONIC_ROUTER_* name, not per Rust field.
 RUST_SIDE_NAMES: frozenset[str] = frozenset(
     {
-        # Negotiation (src/py_router.rs)
+        # Negotiation
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST",
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY",
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY",
@@ -296,7 +295,7 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE",
         "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE",
         "PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT",
-        # Search overrides (src/py_router.rs)
+        # Search overrides
         "PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS",
         "PHOTONIC_ROUTER_ASTAR_TIMEOUT_S",
         "PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS",
@@ -304,9 +303,9 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_MAX_DENSE_STATES",
         "PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT",
         "PHOTONIC_ROUTER_SEARCH_ENGINE",
-        # Crossing engine (src/py_router.rs)
+        # Crossing engine
         "PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION",
-        # Diagnostics (src/py_router.rs)
+        # Diagnostics
         "PHOTONIC_ROUTER_NATIVE_PROGRESS",
         "PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG",
         "PHOTONIC_ROUTER_TRACE_CROSSING",
@@ -317,7 +316,7 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_TRACE_ENDPOINT_CORRECTION_NET",
         "PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP",
         "PHOTONIC_ROUTER_CROSSING_MISMATCH_FATAL",
-        # Diagnostics (src/astar.rs)
+        # More diagnostics
         "PHOTONIC_ROUTER_ANALYSIS_CROSSING_PARTNER_COUNTERS",
         "PHOTONIC_ROUTER_CHAIN_DIAG",
         "PHOTONIC_ROUTER_HOT_LOOP_TIMING",
@@ -337,12 +336,11 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
 )
 
 
-# Python-side names (Milestone 1 Slice 2 of the same ExecPlan): every
+# Python-side names: every
 # PHOTONIC_ROUTER_* variable `python/photonic_router/` reads outside `env_overlay.py` itself, one entry
 # per distinct name. `PHOTONIC_ROUTER_SYNTH` (benchmarks/permutation_synthetic.py,
 # a benchmark generator parameter, not a routing knob) and the dead
-# `LAYER_ORDER` comment mention are deliberately excluded -- out of scope
-# for both slices.
+# `LAYER_ORDER` comment mention are deliberately excluded.
 PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
     {
         # Crossing plan (python/photonic_router/crossings/route_rust_crossing_plan.py)
@@ -594,7 +592,7 @@ def test_long_straight_congestion_weight_applies_a_valid_value():
     assert cfg.search.long_straight_congestion_weight == pytest.approx(0.05)
 
 
-# --- Milestone 1 Slice 2: RoutingConfig.from_environment examples --------
+# --- RoutingConfig.from_environment examples -----------------------------
 
 
 def test_routing_config_from_environment_applies_the_whole_table():

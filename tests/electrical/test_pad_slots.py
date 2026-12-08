@@ -233,22 +233,17 @@ def test_auto_pad_origin_compacts_row_toward_escape_topology():
         for issue in automatic.verification.issues
         if issue.code == "failed_detailed_route"
     }
-    # the automatic origin compacts the pad row against the bus escape;
-    # before the eight-row-bundles plan's Rule B, that last pad's approach
-    # sat inside the escape's realized 400 um band with no legal approach
-    # left (the wire clipped the escape undetected, recorded in the
-    # ExecPlan, Milestone 2). Rule B leaves enough empty slots between the
-    # last individual pad and the bus pad for the band to clear it, so this
-    # terminal routes cleanly now.
+    # the automatic origin compacts the pad row against the bus escape.
+    # Without empty slots the last pad's approach would sit inside the
+    # escape's realized 400 um band with no legal approach left. Rule B
+    # leaves enough empty slots between the last individual pad and the bus
+    # pad for the band to clear it, so this terminal routes cleanly.
     assert automatic_failed_terminal_ids == set()
-    # pads forced to origin 0 lie far left of every bundle; the old
-    # per-bundle nesting construction refused them and the per-wire fallback
-    # served only part of them (ExecPlan, Milestone 2). The channel router's
-    # joint track assignment (2026-09-29 channel routing plan) routes every
-    # wire even at this far-off origin -- every wire just needs a longer
-    # detour, not a refusal -- so the compactness check below (average
-    # centerline length) is what distinguishes the two origins now, not
-    # route count.
+    # pads forced to origin 0 lie far left of every bundle. The channel
+    # router's joint track assignment routes every wire even at this far-off
+    # origin -- every wire just needs a longer detour, not a refusal -- so
+    # the compactness check below (average centerline length) is what
+    # distinguishes the two origins, not route count.
     assert not any(issue.code == "cross_net_metal_overlap" for issue in forced.verification.issues)
     assert not any(issue.code == "failed_detailed_route" for issue in forced.verification.issues)
     assert (

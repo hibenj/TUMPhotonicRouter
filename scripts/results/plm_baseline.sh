@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 6 slice 0: the path-length-matching (PLM) baseline. Routes
+# The path-length-matching (PLM) baseline. Routes
 # heater_s_mod and the twelve cascades once each under their benchmark
 # stable flags (`[flags]` of benchmarks/<bench>.toml: 90-degree
 # turns, 10 um bends, PLM with output matching, heater obstacles, electrical

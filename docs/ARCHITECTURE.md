@@ -1,7 +1,7 @@
 # Architecture
 
 This document describes the router as the tree is now. It was rewritten from
-scratch in phase 8 slice D of the 2026-10 do-over; the previous version, with
+scratch in the rework of 2026-10; the previous version, with
 its milestone narrative and the removal lists, stays reachable in git history
 (`git show cdecf9a:docs/ARCHITECTURE.md`). What changed when, and why, is in
 [`CHANGELOG.md`](../CHANGELOG.md); the state that produced the paper's numbers
@@ -1265,9 +1265,9 @@ the sources can decide and runs with the fast tests.
 
 ## 11. History and provenance
 
-The release history is [`CHANGELOG.md`](../CHANGELOG.md): the do-over of
-2026-10 (phases 0 to 8, which produced this layout) is its Unreleased
-section, one bullet per slice with the evidence that it kept the numbers.
+The release history is [`CHANGELOG.md`](../CHANGELOG.md): the rework of
+2026-10, which produced this layout, is its Unreleased
+section, one bullet per step with the evidence that it kept the numbers.
 The paper's numbers were produced by the engine at the tag
 `date2027-results` (commit `960d0ee`, 2026-09-22; branch `DATE2027-results`);
 the archived runs are attached to that tag's GitHub release, and

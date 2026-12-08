@@ -1,5 +1,5 @@
 #!/bin/bash
-# The reproduction gate (ExecPlan 2026-09-22 Milestone 0): route the nine
+# The reproduction gate: route the nine
 # smallest paper cells (Benes 4x4 / 8x8, ADEPT 8x8; discover, the guided router,
 # the tile router) into a fresh temporary root and compare the verdict of each
 # run (ok=yes), crossings, GDS length and verifier errors against the numbers

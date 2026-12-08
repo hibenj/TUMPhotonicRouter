@@ -1,4 +1,4 @@
-"""The exit of a run follows its verdict (decision record 0006, slice 3).
+"""The exit of a run follows its verdict (`docs/adr/0006-the-verdict-of-a-run.md`).
 
 `route_benchmark` ends with `RunNotInOrderError` when the run finished
 without an error and its SUMMARY line says `ok=no`; the two entry points

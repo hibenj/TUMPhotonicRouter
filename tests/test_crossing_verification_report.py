@@ -218,7 +218,7 @@ def test_report_rejects_degraded_non_perpendicular_component_crossing():
 
 
 def test_report_does_not_retest_a_crossing_classified_from_a_rust_verdict():
-    """Phase 4 slice B: a record whose legality is the Rust predicate's
+    """A record whose legality is the Rust predicate's
     verdict (`legality_source`) is not re-decided from its stored segments,
     whatever the segments look like; without that marker the same record is."""
     plan = _plan_with_legal_crossing()

@@ -867,8 +867,8 @@ def test_polyline_self_intersects_um_rejects_collinear_overlap():
 
 def test_polyline_self_intersects_um_accepts_a_terminal_heading_overshoot_and_return():
 
-    # Mirrors the exact real regression this same permissiveness fixed on
-    # the Rust side (src/astar.rs's polyline_self_intersects): a one-cell
+    # Mirrors the regression this same permissiveness fixed on the Rust side
+    # (`polyline_self_intersects`, crates/router-core/src/search/geometry.rs): a one-cell
     # overshoot-and-return to satisfy a required terminal heading revisits
     # an exact earlier vertex, which must not be flagged.
     assert (
@@ -1335,20 +1335,17 @@ def _component_path_region(
 
 
 def test_realized_record_region_equals_component_path():
-    """Milestone 4 step 2 (2026-09-25) exactness: the region built directly
+    """Exactness: the region built directly
     from the router's polygon (`realized_record_polygons`, no scratch
     `Component`) must be bit-identical to the region built the old way
     (`_component_path_region`, above), for every kind of record this module
     exercises for real (not monkeypatched) plus every routed record of
     `heater_s_mod`.
 
-    `benes_4x4_flat --crossing-mode discover` (suggested by the plan for a
-    real crossing-clip record) took over 120 s to route inside this process
-    and was dropped as too slow for this unit test; the crossing-clip branch
-    is covered here by a synthetic clip carved out of a real router-realized
-    bend polygon (below), and end to end by the byte-identical
-    `benes_16x16_flat --crossing-mode discover` verification report checked
-    by this plan's validation harness.
+    A real crossing-clip record (`benes_4x4_flat --crossing-mode discover`)
+    takes over 120 s to route inside this process, too slow for this unit
+    test; the crossing-clip branch is covered here by a synthetic clip
+    carved out of a real router-realized bend polygon (below).
     """
     route_width_um = 0.5
     route_layer = (1, 0)

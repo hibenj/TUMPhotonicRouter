@@ -39,7 +39,7 @@ def test_individual_topology_groups_escape_corridors_before_pad_assignment():
     assert len(topology.routes) == 20
     assert len(topology.failed_routes) == 0
     assert topology.shared_cells
-    # heater_extra_3 uses its :l terminal here (was :r): Milestone 4's
+    # heater_extra_3 uses its :l terminal here: the
     # pad-side consistency swap picked the other terminal for its bus
     # branch, since it is not in a bus column group and its original
     # individual terminal exited away from its pad. heater_extra_2 would

@@ -256,9 +256,8 @@ def test_detour_pass_is_a_no_op_on_the_cascade_and_reports_in_the_summary():
 
 
 def test_route_match_uses_rust_batch_path_when_repair_disabled():
-    # Four nets on the two-inputs-into-one-MMI synthetic schematic, which has
-    # the topology and placement this test used to take from the TOY toy
-    # benchmark (Milestone 6 Slice 3: no test depends on a toy benchmark now).
+    # Four nets on the two-inputs-into-one-MMI synthetic schematic, so the
+    # test needs no benchmark.
     schematic = path_length_schematic()
     unrouted_layout = layout_from_schematic(schematic)
 
@@ -288,11 +287,7 @@ def test_route_match_uses_rust_batch_path_when_repair_disabled():
 
 @pytest.mark.parametrize(
     "benchmark_name",
-    # Only benchmarks that route under the current rules: TOY, heater_s,
-    # heater_s_compact, mmi_heater, mmi_heater_8x4 and
-    # mmi_heater_8x4_ripup_reroute share a placement clearance shortage at an
-    # MMI input port (2026-08-18 walkthrough, "not planned to be fixed") and
-    # were dropped from this list on 2026-09-22 (ExecPlan of that date, D3).
+    # Only benchmarks that route under the current rules.
     ["clements_8x8", "heater_s_mod"],
 )
 def test_benchmarks_route_with_astar_only(benchmark_name):
@@ -608,7 +603,7 @@ def _segments_intersect(first, second) -> bool:
     ["heater_single", "heater_lanes_20", "heater_lanes_ripup", "heater_s_mod"],
 )
 def test_pad_wires_route_clean_on_every_benchmark_fixture(benchmark_name):
-    """Milestone 2 (river routing + the pad-side swap): on each of the four
+    """River routing and the pad-side swap: on each of the four
     electrical benchmark fixtures, every individual pad wire routes; every L
     wire has zero detour and at most one bend; every wire (river or
     fallback) has at most three bends; a river wire always has zero detour
@@ -1763,7 +1758,7 @@ def _mm8_route_jobs() -> tuple[list[RouteJob], object, object]:
 def test_guided_builds_the_plan_as_guidance_not_constraints():
     """The guided router: the topology plan reaches the router ONLY as soft
     guidance (planned pairs + planned price); the router has no hard crossing
-    constraints (phase 4 slice A), so nothing else in it can see the plan."""
+    constraints, so nothing else in it can see the plan."""
     captured: dict[str, object] = {}
     router, backend = _fake_crossing_plan_router_and_backend(captured)
     jobs, schematic, layout = _mm8_route_jobs()
@@ -1888,9 +1883,8 @@ def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
 
 
 def test_guided_shares_the_discover_search_penalty():
-    # "Shares" is now structural rather than asserted per mode: since
-    # Milestone 8 Slice C the price takes no crossing-mode argument at all,
-    # so guided cannot get a different one.
+    # "Shares" is structural rather than asserted per mode: the price takes
+    # no crossing-mode argument at all, so guided cannot get a different one.
     assert effective_crossing_search_loss(
         enable_crossings=True,
         crossing_loss=0.0,

@@ -22,13 +22,12 @@ from tests.fixtures.synthetic_layouts import (
 
 
 def test_detailed_bundle_router_nests_l_and_z_pad_wires_from_topology():
-    """Milestone 2/4: pad wires are an L or a full-grid Z fallback.
+    """Pad wires are an L or a full-grid Z fallback.
 
-    Superseded the old "spaced lane offsets" expectation: pad wires no
-    longer carry a per-rank lane offset (every wire is its own single
-    centerline, ``DetailedBundleRoute.centerline``), and a bundle's ranks
-    are nested directly into pad columns instead. This
-    exercises a config the milestone-2/4 four benchmark fixtures don't
+    Pad wires carry no per-rank lane offset (every wire is its own single
+    centerline, ``DetailedBundleRoute.centerline``); a bundle's ranks are
+    nested directly into pad columns. This
+    exercises a config the four benchmark fixtures don't
     (a coarser routing grid, wider pad pitch, tight clearance margin), which
     congests enough that some of this schematic's wires need -- and some do
     not find -- a Z fallback; the four benchmark fixtures are covered by

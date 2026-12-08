@@ -1,8 +1,8 @@
 #!/bin/bash
-# Test baseline check (ExecPlan 2026-09-22 Milestone 0). Runs the Rust library
+# Test baseline check. Runs the Rust library
 # tests and the Python suite and compares against the pinned baseline in
 # tests/baselines/test_baseline.txt (Rust pass count, Python pass count, and the
-# sorted list of Python failures, which is empty once Milestone 0 is done).
+# sorted list of Python failures, which is empty).
 # Exit 0 only when the Rust suite has no failures, the Python list of failed
 # and errored tests equals the pinned one, and both pass counts equal the
 # pinned ones: a test that disappears is seen like one that is added. Run from the repository root with the kernel built.

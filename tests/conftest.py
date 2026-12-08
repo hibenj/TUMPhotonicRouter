@@ -1,11 +1,11 @@
 """Marker application and shared fixtures for the test suite.
 
-The marker application (ExecPlan Milestone 6, Slice 1) only attaches the
-``e2e`` and ``integration`` markers registered in ``pyproject.toml`` so the
-suite can be split by kind (``pytest -m "not e2e"`` etc.) without moving or
-editing the tests that already live outside ``tests/e2e/``.
+The marker application only attaches the ``e2e`` and ``integration`` markers
+registered in ``pyproject.toml`` so the suite can be split by kind
+(``pytest -m "not e2e"`` etc.) without moving or editing the tests that live
+outside ``tests/e2e/``.
 
-The fixtures below (Slice 2) expose the synthetic layout/schematic/session
+The fixtures below expose the synthetic layout/schematic/session
 builders in ``tests/fixtures/`` as pytest fixtures. A test file may take one
 of these fixtures, or import the builder directly from ``tests.fixtures``
 when the parameters it varies make a bare import simpler than a fixture
@@ -50,23 +50,11 @@ _E2E_NODE_IDS = {
 }
 
 # Integration tests named by node id, the same mechanism as `_E2E_NODE_IDS`
-# above: `tests/test_electrical_routing.py` ran the whole electrical
-# pipeline on the mmi_heater toy benchmarks until Milestone 6 Slice 3 moved
-# it onto the synthetic heater layouts in `tests/fixtures/`. It no longer
-# loads a benchmark, so these are integration, not end-to-end; the one test
-# that spawns KLayout stays in `_E2E_NODE_IDS`. Milestone 4 Slice 5 split
-# that one file into `tests/electrical/`, one module per
-# stage of `electrical/route_electrical.py`; each module still holds pure
-# unit tests alongside these, so the classification stays per test (by node
-# id, now under its new path). Two node ids from the pre-split list matched
-# no test at HEAD (a stale rename each: the old
-# `test_common_bus_local_trunk_strategy_creates_middle_trunk_for_pairs` and
-# `test_detailed_bundle_router_assigns_spaced_offsets_from_topology`, the
-# latter now `test_detailed_bundle_router_nests_l_and_z_pad_wires_from_topology`
-# in `test_pad_wires.py`); they were already dead and are dropped here rather
-# than carried forward, since restoring the marker they never actually
-# applied would change this slice's pass/marker count, which must stay
-# unchanged except for the one new integration test below.
+# above: these tests under `tests/electrical/` run the electrical pipeline
+# on the synthetic heater layouts in `tests/fixtures/`. They load no
+# benchmark, so they are integration, not end-to-end; the one test that
+# spawns KLayout is in `_E2E_NODE_IDS`. Each module of `tests/electrical/`
+# also holds pure unit tests, so the classification is per test, by node id.
 _INTEGRATION_NODE_IDS = {
     "tests/electrical/test_terminal_extraction.py::test_extracts_two_logical_terminals_from_multi_port_heater",
     "tests/electrical/test_obstacle_map.py::test_obstacle_map_uses_role_specific_terminal_openings",

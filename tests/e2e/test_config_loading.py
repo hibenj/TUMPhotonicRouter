@@ -1,6 +1,6 @@
 """`photonic_router.config_loading.build_config`: defaults, then the
 benchmark's `[config]` table (`benchmarks/<name>.toml`), then the process environment; nothing is
-written to os.environ (Milestone 1, Slice 3)."""
+written to os.environ."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_main_hands_the_built_config_to_the_flow_without_touching_os_environ(mon
         captured["crossing_mode"] = options.optical.crossing_mode
         return object()
 
-    # Milestone 5, Slice 3: the entry point the command line calls is
+    # The entry point the command line calls is
     # `photonic_router.flow.route_benchmark(config, options)`; `main` is
     # `photonic_router.cli.main` (and `routing_flow.main` is that same object).
     monkeypatch.setattr(cli, "route_benchmark", fake_route_benchmark)
