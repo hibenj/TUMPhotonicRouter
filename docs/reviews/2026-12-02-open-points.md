@@ -62,11 +62,20 @@ stage works gets a design note first
 - [ ] Decide what of the agent layer is documentation, and move that in:
       the reasons the code cites, the fingerprint check (`B3-02`, `E2-01`,
       `E2-02`, `E1-01`).
+      Done of `B3-02` (2026-12-08, pull requests 83 to 85 and 87 to 89):
+      no comment of the code, the tests, the scripts or the benchmark
+      files cites a file under `.agent/` or speaks in the words of a plan
+      ("Milestone 3", "Slice 2"); each gives its reason in its own words.
+      Where a comment only pointed to a plan, the reason was taken from
+      it. Open: the reasons that were in no comment, and the fingerprint
+      check (`E2-01`).
 - [ ] The decisions in force as records (`E5-01`).
       A list of the earlier decisions the code cites, with their state,
       is [`../adr/EARLIER.md`](../adr/EARLIER.md) (2026-12-07). Open: the list is not a set of
       records. On 2026-12-08 the owner withdrew decision 13 and confirmed
       the one cited decision that was not theirs.
+      [Record 0008](../adr/0008-the-meander-fallback-nothing-took.md)
+      holds the removal of the meander fallback that nothing took.
 - [ ] The weights of the cost function: value, unit and what is known, in
       one place (`B3-03`, `B3-01`).
 - [ ] Why the electrical router is a router of its own (`B3-04`).
@@ -132,6 +141,11 @@ stage works gets a design note first
       of `B6-13`: the generic PDK taken when none is active, the rotation
       of 0 for a crossing without a segment, the three ways to centre a
       component.
+      `B6-15`: the fallback `plm.meander_per_edge` is removed
+      ([record 0008](../adr/0008-the-meander-fallback-nothing-took.md)).
+      Open of `B6-15`: `plm.meander_split` is counted before the status
+      of the plan is read; a commit whose rectangle is blocked returns
+      without a word.
 
 **What can be exchanged** (summary point 6; needs a scenario for goal 5)
 
