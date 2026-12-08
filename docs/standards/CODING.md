@@ -339,11 +339,11 @@ table when their counts reached zero and the lint sets took them over.
 | 4.3 | `dict[str, object]` / `dict[str, Any]` annotations, since 2026-12-02 also those written as a Mapping or a MutableMapping (`untyped_dict_annotations`) | 222 (dictionaries only) | 216 (dictionaries only); see the pin |
 | 4.12 | functions and classes only tests name (`names_only_tests_use`) | 16 (2026-11-23) | 16 |
 | 4.5 | functions over complexity 10 (`ruff_C901`) | 70 | 68 |
-| 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2 |
+| 5.2 | workspace-level clippy allows (`rust_workspace_debt_allows`) | 2 | 2; 0 since 2026-12-08 |
 | 5.4 | public items of `router-core` without a doc comment (`rust_missing_docs`) | 796 | 796 |
 | 5.5 | functions of `router-core` over 120 lines (`rust_too_many_lines`) | 23 | 23 |
 | 5.6 | public fields of `router-core` no code reads or no code writes (`rust_fields_without_use`) | 8 (`main` of 2026-12-01) | see the pin |
-| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39 |
+| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39; 1, 57 since 2026-12-08 |
 | 7.3 | user guide, developer guide (not measured) | none | none |
 
 Since 2026-12-08 both guides of rule 7.3 exist
@@ -356,8 +356,8 @@ attributes from before this document. They are `#[expect]` with a reason
 now (34; the compiler reported five as no longer needed), and the workspace
 denies `clippy::allow_attributes` and
 `clippy::allow_attributes_without_reason`, so an `#[allow]` or an exception
-without a reason does not compile under `scripts/lint.sh`. The 34 disappear
-when the functions are reworked.
+without a reason does not compile under `scripts/lint.sh`. An exception
+disappears when its function is reworked.
 
 On 2026-12-08 the two workspace-level allows of rule 5.2 were removed. The
 36 places they had covered without a mark (24 functions with more than
