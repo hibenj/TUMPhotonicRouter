@@ -1,25 +1,31 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 import yaml
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
-from benchmarks.clements_8x8 import SOURCE_YAML, build_schematic
+from benchmarks.clements_8x8 import build_schematic
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+#: A copy of LiDAR's file; `tests/data/lidar/README.md` names its source.
+LIDAR_YAML = Path(__file__).resolve().parent / "data" / "lidar" / "clements_8x8.yml"
+
+
+class _Loader(yaml.SafeLoader):
+    """The safe loader, with the one tag the file uses: a tuple."""
+
+
+def _tuple(loader: yaml.SafeLoader, node: yaml.Node) -> tuple[object, ...]:
+    assert isinstance(node, yaml.SequenceNode)
+    return tuple(loader.construct_sequence(node))
+
+
+_Loader.add_constructor("tag:yaml.org,2002:python/tuple", _tuple)
 
 
 def test_clements_8x8_layout_matches_lidar_macro_placements() -> None:
-    # `LIDAR_ROOT` names a checkout of the LiDAR repository, by default next to this one
-    lidar_root = Path(os.environ.get("LIDAR_ROOT", REPO_ROOT.parent / "LiDAR"))
-    yaml_path = lidar_root / SOURCE_YAML
-    if not yaml_path.exists():
-        pytest.skip(f"LiDAR benchmark YAML not available: {yaml_path}")
-
-    data = yaml.load(yaml_path.read_text(encoding="utf-8"), Loader=yaml.UnsafeLoader)
+    data = yaml.load(LIDAR_YAML.read_text(encoding="utf-8"), Loader=_Loader)
     layout = layout_from_schematic(build_schematic())
 
     for instance_name, instance_data in data["instances"].items():
