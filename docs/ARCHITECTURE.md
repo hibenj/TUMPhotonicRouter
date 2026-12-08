@@ -511,8 +511,8 @@ Known gaps, as of 2026-12-01:
   after the sequence failed. A random search of 120,000 requests (two or
   three edges, random static cells, one to three endpoint insets, 2026-12-01)
   found none; the same loop's same-edge split (`plm.meander_split`) planned
-  22,000 of them. Whether the name stays in the register is the owner's
-  decision.
+  22,000 of them. The owner decided on 2026-12-08 that it is removed; the
+  removal is a change of its own.
 
 
 ## 3. The data model

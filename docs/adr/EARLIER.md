@@ -40,7 +40,7 @@ in `python/` and `crates/` on 2026-12-07.
 | 10 | Path-length matching together with the crossing-aware search is not supported; the flow warns when both are asked for. | `CHANGELOG.md`; the warning is in `flow.py` | in force |
 | 11 | A benchmark names the groups it leaves unmatched on purpose. A residual there is reported (`plm_over_tolerance`) and the run finishes; a residual in any other group fails the run. | `routing/api.py`, `flow_options.py` | in force |
 | 12 | The trait `RegisteredMeanderPlanner` and its one implementation are deleted; the free functions of `meander/plan.rs` are the planner. | `CHANGELOG.md` | in force |
-| 13 | A reroute as feedback when no meander candidate is found. | `CHANGELOG.md` | **recorded, not built**: none of the 13 pinned cells reaches the case |
+| 13 | A reroute as feedback when no meander candidate is found. | `CHANGELOG.md` | **withdrawn** by the owner on 2026-12-08, never built: none of the 13 pinned cells reaches the case. Whether a reroute is the answer is looked at in the rework of the path-length matching ([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40)) |
 
 ## Electrical routing
 
