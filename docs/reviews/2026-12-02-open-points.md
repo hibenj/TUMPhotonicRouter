@@ -141,6 +141,8 @@ stage works gets a design note first
       of the realization is removed, and with it the method of the
       binding only that branch called. Open: the realization router,
       which is built whole for a method that reads none of its state.
+      Of `B4-03`: the field `backend` of the obstacle map, which no code
+      read, is removed.
 
 **Second ways** (summary point 5)
 

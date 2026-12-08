@@ -83,7 +83,6 @@ class StaticObstacleMapData:
     benchmark: ExtractedBenchmark
     raw_static_rects: tuple[GridRect, ...] = ()
     blocked_static_rects: tuple[GridRect, ...] = ()
-    backend: str = "python"
     build_stats: dict[str, Any] | None = None
     rust_blocked_cell_handle: Any | None = None
     # Chip-boundary keepout: static bands over every grid cell outside
@@ -231,7 +230,6 @@ def _build_static_obstacle_map_split_by_heater_clearance(
         all_benchmark,
         waveguide_data,
         heater_data,
-        backend="rust-split",
         rust_backend=rust_backend,
     )
 
@@ -280,7 +278,6 @@ def _apply_perpendicular_heater_clearance(
             raw_static_rects=raw_rects,
             blocked_static_rects=data.blocked_static_rects or raw_rects,
             benchmark=data.benchmark,
-            backend=data.backend,
             build_stats=data.build_stats,
             rust_blocked_cell_handle=data.rust_blocked_cell_handle,
         )
@@ -297,7 +294,6 @@ def _apply_perpendicular_heater_clearance(
         raw_static_rects=raw_rects,
         blocked_static_rects=blocked_rects,
         benchmark=data.benchmark,
-        backend=data.backend,
         build_stats=data.build_stats,
         # Expanded rects invalidate the old handle; merge rebuilds it from rects/cells.
         rust_blocked_cell_handle=None,
@@ -323,7 +319,6 @@ def _materialize_grid_rects(rects: Iterable[GridRect], grid: GridSpec) -> Iterab
 def _merge_static_obstacle_data(
     benchmark: ExtractedBenchmark,
     *data_items: StaticObstacleMapData,
-    backend: str,
     rust_backend: Any | None = None,
 ) -> StaticObstacleMapData:
     if not data_items:
@@ -363,7 +358,6 @@ def _merge_static_obstacle_data(
         raw_static_rects=raw_static_rects,
         blocked_static_rects=blocked_static_rects,
         benchmark=benchmark,
-        backend=backend,
         build_stats=build_stats,
         rust_blocked_cell_handle=_merge_rust_static_cell_handles(
             data_items,
@@ -472,7 +466,6 @@ def _empty_layer_group_static_obstacles(
         blocked_cells=set(),
         port_open_cells=port_open_cells,
         benchmark=benchmark,
-        backend="python",
     )
 
 
@@ -578,7 +571,6 @@ def _build_static_obstacle_map_rust(
         raw_static_rects=raw_static_rects,
         blocked_static_rects=blocked_static_rects,
         benchmark=benchmark,
-        backend="rust",
         build_stats=build_stats,
         rust_blocked_cell_handle=rust_blocked_cell_handle,
     )
