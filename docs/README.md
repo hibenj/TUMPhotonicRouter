@@ -17,6 +17,7 @@ of another; it points to it.
 | What does a word mean here (band, lane, runway, stub, probe, window)? | [`GLOSSARY.md`](GLOSSARY.md) |
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
+| What does a route cost in the search, and where do the weights come from? | [`COST_WEIGHTS.md`](COST_WEIGHTS.md) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
 | What changed, and why? | [`../CHANGELOG.md`](../CHANGELOG.md), and the entries not collected into it yet under [`../changelog.d/`](../changelog.d/README.md) |
 | How is the Rust toolchain set up on Windows? | [`WINDOWS_RUST_TOOLCHAIN.md`](WINDOWS_RUST_TOOLCHAIN.md) |
