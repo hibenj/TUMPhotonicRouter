@@ -2,9 +2,13 @@
 
 `SessionOptions` is the one argument that carries a caller's choices into
 `route_nets_rust` and `route_match_and_realize`; the flow builds it from its
-`FlowOptions` (`flow_optical.py`). Every record is frozen and every field
-has the default the session has always had, so `SessionOptions()` is the
-default session. `SessionSettings.from_options` (`settings.py`) validates
+`FlowOptions` (`flow_optical.py`) and names every choice of a run. Every
+record is frozen and every field has a default, so `SessionOptions()` is a
+session: the bare one, with no crossings, no heater obstacles, a budget of
+500,000 expansions and no search window scale. Those are the values of the
+routing layer for a session entered without the flow, as the tests do; the
+defaults of a run are the ones of `FlowOptions`, and
+`tests/test_session_options.py` names every option the two differ in. `SessionSettings.from_options` (`settings.py`) validates
 the options and resolves them into the record the routing phases read.
 
 `MatchingOptions` and `CircuitMetadata` are the two further inputs of
