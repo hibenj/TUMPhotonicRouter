@@ -21,7 +21,11 @@ three places, each of which finds the module by its name again:
 | Flags and settings of the run | `cli._benchmark_defaults_path` and the lines after it | `benchmarks/<name>.toml` |
 
 A table whose name is misspelt in a module is read as empty, and no check
-says so.
+says so. Of the seven tables the flow passes three to the router
+(`CircuitMetadata` in `routing/options.py`: node types, internal delays,
+input ports by component). The other four (`TOPOLOGY_METADATA`,
+`NODE_DEPTHS`, `NODE_RANKS`, `EDGE_RANKS`) are declared by the 13 Benes
+modules and read from the returned table by tests only.
 
 Behind the module there are already three sources of a circuit:
 
@@ -71,8 +75,10 @@ Non-goals:
 
 **The record.** `Circuit` (frozen), in a new module
 `python/photonic_router/circuits/`: the name, the `Schematic`, the
-matching tables as one typed record with the seven fields of today, the
-flags and settings of the run, and the path each part was read from.
+three tables the router reads (today's `CircuitMetadata`), the flags and
+settings of the run, and the path each part was read from. The four
+tables that only tests read are not taken into the record; what happens
+to them is slice 2.
 
 **The reader.** `read_circuit(source)` returns a `Circuit`. The source
 decides the way, and there is one way per kind of source:
@@ -157,7 +163,9 @@ cells keep running by name.
    Behaviour unchanged.
 2. A misspelt table name in a module is an error (the tables are read by
    a list of known names; an unknown upper-case name that looks like a
-   table is refused).
+   table is refused). The four tables that only tests read: the tests
+   read them from the generator directly, or the tables are removed where
+   no test needs them.
 3. The netlist file with the `router` key and its errors; the ten LiDAR
    modules read through it.
 4. The ELITE converter and the seven cases as netlist files (start of
