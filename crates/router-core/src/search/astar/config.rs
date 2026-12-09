@@ -18,7 +18,7 @@ pub(crate) const NO_DYNAMIC_OWNER: NetId = NetId::MAX;
 /// Configuration for the first single-net A* router.
 #[derive(Clone, Debug)]
 pub struct AStarConfig {
-    /// Diagnostic/trace switches (`PHOTONIC_ROUTER_*` variables read only
+    /// Diagnostic/trace switches (the settings `router.diagnostics.*` read
     /// inside this module). Cloned in from the router's `RouterConfig` when
     /// this `AStarConfig` is built.
     pub diagnostics: crate::config::KernelDiagnostics,
@@ -142,7 +142,7 @@ impl Default for AStarConfig {
             // Was 20 M until 2026-09-16: the 128x128 mesh's heater-to-MMI
             // nets need 22-28 M states for their routing windows and every
             // window failed silently (`dense_storage_cap` diagnostic).
-            // `PHOTONIC_ROUTER_MAX_DENSE_STATES` overrides it at router
+            // `router.search.max_dense_states` overrides it at router
             // construction (`max_dense_states` of `config::SearchOverrides`).
             max_dense_states: 100_000_000,
             max_dense_obstacle_cells: 10_000_000,
@@ -259,8 +259,8 @@ impl Default for AStarParams {
             // first window; the three further expansions and the full-grid
             // fallback only spent the budget tail of attempts already lost.
             // The paper's ladder (3 expansions + fallback) is restored with
-            // PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS=3 and
-            // PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID=1.
+            // `search.routing_window_max_expansions=3` and
+            // `search.routing_window_fallback_full_grid=true`.
             routing_window_max_expansions: 0,
             routing_window_fallback_full_grid: false,
             routing_window_growth: 0.5,

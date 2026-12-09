@@ -1,4 +1,4 @@
-//! The negotiated loop's `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` trace lines
+//! The negotiated loop's `router.diagnostics.native_repair_diag` trace lines
 //! (`RouterConfig::diagnostics.native_repair_diag`, carried on
 //! `SearchArgs::trace`), gathered here so the loop itself prints nothing.
 //! Every method prints unconditionally and every caller gates on the flag.

@@ -20,7 +20,7 @@ pub(crate) trait CrossingFreePolicy {
 /// 8 unplanned crossings; the plan already says those nets need none. The
 /// last round keeps the baseline behaviour (crossings allowed) so the rule
 /// can never lose a route the priced search would have found.
-/// `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED=0` turns the rule
+/// `router.negotiation.crossing_free_unplanned=false` turns the rule
 /// off for A/B runs; without guidance (discover) it never applies, which
 /// is [`Never`] below.
 pub(crate) fn negotiated_crossing_free_net(
@@ -46,7 +46,7 @@ impl CrossingFreePolicy for PlannedPairsOnly {
 }
 
 /// No net is ever searched crossing-free: discover (no guidance), and
-/// `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED=0`.
+/// `router.negotiation.crossing_free_unplanned=false`.
 pub(crate) struct Never;
 
 impl CrossingFreePolicy for Never {

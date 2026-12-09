@@ -1543,7 +1543,7 @@ mod tests {
         assert_eq!(observed, vec![(5, Some(0.0)), (6, Some(0.0)), (7, None)]);
     }
 
-    /// Config path (replacing `PHOTONIC_ROUTER_MAX_DENSE_STATES`):
+    /// Config path:
     /// `RouterConfig.search.max_dense_states` overrides `AStarConfig`'s own
     /// default only when it is `Some` and positive.
     #[test]

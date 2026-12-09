@@ -147,7 +147,7 @@ pub(crate) fn print_target_ring_report(
 // dump the accepted path that legalized the most crossings. Its
 // endpoint is the first crossing the search never got past.
 
-/// Permanent, env-gated: `PHOTONIC_ROUTER_PROBE_CELLS="x,y;x,y;..."` prints,
+/// Permanent, gated by the setting `router.diagnostics.probe_cells`: prints,
 /// on every search failure, whether each listed cell is static, opened for
 /// this search, and which dynamic owners occupy it -- the direct answer to
 /// "what is the wall made of" at any coordinate, not just the target ring.

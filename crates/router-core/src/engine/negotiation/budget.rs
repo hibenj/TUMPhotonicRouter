@@ -199,8 +199,7 @@ mod tests {
         assert_eq!(negotiated_search_budget(1, 8, 8, 0, &negotiation), None);
     }
 
-    /// Config path: a custom `NegotiationConfig` (replacing
-    /// `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_*`) picks the budget.
+    /// Config path: a custom `NegotiationConfig` picks the budget.
     #[test]
     fn negotiated_search_budget_uses_configured_values() {
         let negotiation = NegotiationConfig {
