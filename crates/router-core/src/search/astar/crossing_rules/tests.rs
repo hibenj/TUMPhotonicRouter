@@ -100,24 +100,24 @@ fn collision_crossing_search_accepts_expected_dynamic_core_collision() {
         crossing_loss: 3.0,
         terminal_bump_guard: None,
     };
-    let route = test_route_single_net_with_collision_crossing_config(
-        &map,
-        &library,
-        State::new(2, 6, 0),
-        State::new(14, 6, 0),
-        None,
-        None,
-        &AStarConfig {
+    let route = test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(2, 6, 0),
+        target: State::new(14, 6, 0),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             require_target_angle: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    )
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    })
+    .0
     .expect("collision crossing route should be legal");
 
     assert_eq!(route.compressed_waypoints, vec![(2, 6), (14, 6)]);
@@ -155,24 +155,24 @@ fn guided_pricing_route(
     library: &PrimitiveLibrary,
     crossing: &CrossingSearchConfig,
 ) -> RouteResult {
-    test_route_single_net_with_collision_crossing_config(
-        map,
-        library,
-        State::new(2, 6, 0),
-        State::new(18, 6, 0),
-        None,
-        None,
-        &AStarConfig {
+    test_search(&TestSearch {
+        obstacle_map: map,
+        primitives: library,
+        source: State::new(2, 6, 0),
+        target: State::new(18, 6, 0),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             require_target_angle: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        crossing,
-    )
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(crossing),
+    })
+    .0
     .expect("collision crossing route should be legal")
 }
 
@@ -702,23 +702,22 @@ fn consecutive_perpendicular_diagonal_crossings_on_one_line() {
     // at (22.5, 22.5) (X between cells) and partner B at (28, 17) (shared
     // cell). Both partners separate source from target, so every route
     // must cross both; the straight line is the cheapest.
-    let (route, stats) = test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(5, 40, 7),
-        State::new(40, 5, 7),
-        None,
-        None,
-        &AStarConfig {
+    let (route, stats) = test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(5, 40, 7),
+        target: State::new(40, 5, 7),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    );
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    });
     let route =
         route.expect("a straight perpendicular line across two parallel diagonals must route");
     let off_line: Vec<(i32, i32)> = route
@@ -784,23 +783,22 @@ fn consecutive_perpendicular_diagonal_crossings_with_benchmark_margin() {
         crossing_loss: 1.0,
         terminal_bump_guard: None,
     };
-    let (route, stats) = test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(5, 40, 7),
-        State::new(40, 5, 7),
-        None,
-        None,
-        &AStarConfig {
+    let (route, stats) = test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(5, 40, 7),
+        target: State::new(40, 5, 7),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    );
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    });
     let route = route.expect(
         "a straight perpendicular line across two parallel diagonals must route with margin 5 too",
     );
@@ -868,23 +866,22 @@ fn vertical_route_crosses_two_horizontal_partners_with_benchmark_margin() {
         crossing_loss: 1.0,
         terminal_bump_guard: None,
     };
-    let (route, stats) = test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(30, 70, 6),
-        State::new(30, 10, 6),
-        None,
-        None,
-        &AStarConfig {
+    let (route, stats) = test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(30, 70, 6),
+        target: State::new(30, 10, 6),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    );
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    });
     assert!(route.is_some(), "vertical descent across two horizontal partners 19 cells apart must route (pending-straight rejects: {}, margin rejects: {}, accepted: {})", stats.crossing_reject_pending_straight, stats.crossing_reject_margin, stats.crossing_accepted);
 }
 
@@ -938,23 +935,22 @@ fn vertical_descent_across_two_horizontals(gap: i32) -> (Option<RouteResult>, Ro
         crossing_loss: 1.0,
         terminal_bump_guard: None,
     };
-    test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(30, 70, 6),
-        State::new(30, 10, 6),
-        None,
-        None,
-        &AStarConfig {
+    test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(30, 70, 6),
+        target: State::new(30, 10, 6),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    )
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    })
 }
 
 /// benes_32x32 net 273 (2026-09-03): the route's "/" diagonal crosses the
@@ -1024,23 +1020,22 @@ fn diagonal_route_across_two_parallel_backslash_partners(
         terminal_bump_guard: None,
     };
     // "/" route on x - y = -10 from the lower left to the upper right
-    test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(10, 20, 1),
-        State::new(55, 65, 1),
-        None,
-        None,
-        &AStarConfig {
+    test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(10, 20, 1),
+        target: State::new(55, 65, 1),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    )
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    })
 }
 
 #[test]
@@ -1147,23 +1142,22 @@ fn vertical_descent_beside_a_registered_element() -> (Option<RouteResult>, Route
         crossing_loss: 1.0,
         terminal_bump_guard: None,
     };
-    test_route_single_net_with_collision_crossing_config_with_stats(
-        &map,
-        &library,
-        State::new(30, 70, 6),
-        State::new(30, 10, 6),
-        None,
-        None,
-        &AStarConfig {
+    test_search(&TestSearch {
+        obstacle_map: &map,
+        primitives: &library,
+        source: State::new(30, 70, 6),
+        target: State::new(30, 10, 6),
+        port_open_cells: None,
+        reservation_open_cells: None,
+        config: &AStarConfig {
             diagnostics: KernelDiagnostics::default(),
             use_routing_window: false,
             enable_simple_routes: false,
             ..AStarConfig::default()
         },
-        0,
-        None,
-        &crossing,
-    )
+        dynamic_expansion: Some((0, None)),
+        crossing: Some(&crossing),
+    })
 }
 
 #[test]

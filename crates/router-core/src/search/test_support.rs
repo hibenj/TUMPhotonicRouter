@@ -1,7 +1,7 @@
 //! Fixtures and helper functions shared by several of the search test
 //! modules under `src/search/`: primitive libraries, the `NetSearch`
-//! request fixtures, and the six test-only helpers that run a single-net
-//! search from plain arguments (see the comment on that group below).
+//! request fixtures, and the two test-only helpers that run a single-net
+//! search (see the comment on that group below).
 
 use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
 use crate::primitives::{
@@ -190,10 +190,11 @@ pub(crate) fn crossing_search_fixture() -> (
     )
 }
 
-// Dozens of tests call a single-net search with plain arguments. Rather
-// than build a `SearchRequest`/`SearchEnvironment` by hand at each call
-// site, these test-only helpers build the request once, per shape, and
-// take the arguments directly.
+// Dozens of tests call a single-net search. Rather than build a
+// `SearchRequest`/`SearchEnvironment` by hand at each call site, a test
+// names what it gives in a `TestSearch` and `test_search` builds the two;
+// the plain search without dynamic expansion and without crossings keeps a
+// helper that takes its arguments directly.
 
 pub(crate) fn test_route_single_net_with_config_reporting_stats(
     obstacle_map: &ObstacleMap,
@@ -221,183 +222,53 @@ pub(crate) fn test_route_single_net_with_config_reporting_stats(
     outcome.route
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub(crate) fn test_route_single_net_with_dynamic_expansion_config(
-    obstacle_map: &ObstacleMap,
-    primitives: &PrimitiveLibrary,
-    source: State,
-    target: State,
-    port_open_cells: Option<&FxHashSet<CellKey>>,
-    config: &AStarConfig,
-    dynamic_expansion_radius_cells: i32,
-    dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
-) -> Option<RouteResult> {
-    let env = search::SearchEnvironment {
-        obstacle_map,
-        primitives,
-    };
-    let request = search::SearchRequest {
-        source,
-        target,
-        port_open_cells,
-        dynamic_expansion: Some(search::DynamicExpansion {
-            radius_cells: dynamic_expansion_radius_cells,
-            clearance_exempt_cells: dynamic_clearance_exempt_cells,
-        }),
-        crossing: None,
-        config,
-    };
-    search::AStarSearch.search(&env, &request).route
+/// One single-net search of a test: what the search is given, with a name
+/// for each part. `dynamic_expansion` is the radius (cells) by which other
+/// nets are widened and the cells exempt from that; `crossing` switches the
+/// crossing rules on.
+pub(crate) struct TestSearch<'a> {
+    pub(crate) obstacle_map: &'a ObstacleMap,
+    pub(crate) primitives: &'a PrimitiveLibrary,
+    pub(crate) source: State,
+    pub(crate) target: State,
+    pub(crate) port_open_cells: Option<&'a FxHashSet<CellKey>>,
+    /// The cells a crossing reservation may open. A test that names none
+    /// means the port set, and one that names neither means the empty set.
+    pub(crate) reservation_open_cells: Option<&'a FxHashSet<CellKey>>,
+    pub(crate) config: &'a AStarConfig,
+    pub(crate) dynamic_expansion: Option<(i32, Option<&'a FxHashSet<CellKey>>)>,
+    pub(crate) crossing: Option<&'a CrossingSearchConfig>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub(crate) fn test_route_single_net_with_dynamic_expansion_config_reporting_stats(
-    obstacle_map: &ObstacleMap,
-    primitives: &PrimitiveLibrary,
-    source: State,
-    target: State,
-    port_open_cells: Option<&FxHashSet<CellKey>>,
-    config: &AStarConfig,
-    dynamic_expansion_radius_cells: i32,
-    dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
-    out_stats: &mut RouteSearchStats,
-) -> Option<RouteResult> {
+/// Run the search of `case` and return the route with the statistics of
+/// the search.
+pub(crate) fn test_search(case: &TestSearch<'_>) -> (Option<RouteResult>, RouteSearchStats) {
     let env = search::SearchEnvironment {
-        obstacle_map,
-        primitives,
+        obstacle_map: case.obstacle_map,
+        primitives: case.primitives,
     };
-    let request = search::SearchRequest {
-        source,
-        target,
-        port_open_cells,
-        dynamic_expansion: Some(search::DynamicExpansion {
-            radius_cells: dynamic_expansion_radius_cells,
-            clearance_exempt_cells: dynamic_clearance_exempt_cells,
-        }),
-        crossing: None,
-        config,
-    };
-    let outcome = search::AStarSearch.search(&env, &request);
-    *out_stats = outcome.stats;
-    outcome.route
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub(crate) fn test_route_single_net_with_collision_crossing_config(
-    obstacle_map: &ObstacleMap,
-    primitives: &PrimitiveLibrary,
-    source: State,
-    target: State,
-    port_open_cells: Option<&FxHashSet<CellKey>>,
-    reservation_open_cells: Option<&FxHashSet<CellKey>>,
-    config: &AStarConfig,
-    dynamic_expansion_radius_cells: i32,
-    dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
-    crossing: &CrossingSearchConfig,
-) -> Option<RouteResult> {
-    test_route_single_net_with_collision_crossing_config_with_stats(
-        obstacle_map,
-        primitives,
-        source,
-        target,
-        port_open_cells,
-        reservation_open_cells,
-        config,
-        dynamic_expansion_radius_cells,
-        dynamic_clearance_exempt_cells,
-        crossing,
-    )
-    .0
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub(crate) fn test_route_single_net_with_collision_crossing_config_with_stats(
-    obstacle_map: &ObstacleMap,
-    primitives: &PrimitiveLibrary,
-    source: State,
-    target: State,
-    port_open_cells: Option<&FxHashSet<CellKey>>,
-    reservation_open_cells: Option<&FxHashSet<CellKey>>,
-    config: &AStarConfig,
-    dynamic_expansion_radius_cells: i32,
-    dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
-    crossing: &CrossingSearchConfig,
-) -> (Option<RouteResult>, RouteSearchStats) {
-    let env = search::SearchEnvironment {
-        obstacle_map,
-        primitives,
-    };
-    // A test that names no reservation set means the port set, and one
-    // that names neither means the empty set; the request itself always
-    // carries one.
     let empty_reservation_fallback: FxHashSet<CellKey> = FxHashSet::default();
-    let reservation_open_cells = reservation_open_cells
-        .or(port_open_cells)
+    let reservation_open_cells = case
+        .reservation_open_cells
+        .or(case.port_open_cells)
         .unwrap_or(&empty_reservation_fallback);
-    let request = search::SearchRequest {
-        source,
-        target,
-        port_open_cells,
-        dynamic_expansion: Some(search::DynamicExpansion {
-            radius_cells: dynamic_expansion_radius_cells,
-            clearance_exempt_cells: dynamic_clearance_exempt_cells,
-        }),
-        crossing: Some(search::CrossingSearch {
-            config: crossing,
-            reservation_open_cells,
-        }),
-        config,
-    };
+    let request =
+        search::SearchRequest {
+            source: case.source,
+            target: case.target,
+            port_open_cells: case.port_open_cells,
+            dynamic_expansion: case.dynamic_expansion.map(
+                |(radius_cells, clearance_exempt_cells)| search::DynamicExpansion {
+                    radius_cells,
+                    clearance_exempt_cells,
+                },
+            ),
+            crossing: case.crossing.map(|config| search::CrossingSearch {
+                config,
+                reservation_open_cells,
+            }),
+            config: case.config,
+        };
     let outcome = search::AStarSearch.search(&env, &request);
     (outcome.route, outcome.stats)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub(crate) fn test_route_single_net_with_crossing_config(
-    obstacle_map: &ObstacleMap,
-    primitives: &PrimitiveLibrary,
-    source: State,
-    target: State,
-    port_open_cells: Option<&FxHashSet<CellKey>>,
-    config: &AStarConfig,
-    dynamic_expansion_radius_cells: i32,
-    dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
-    crossing: &CrossingSearchConfig,
-) -> Option<RouteResult> {
-    let env = search::SearchEnvironment {
-        obstacle_map,
-        primitives,
-    };
-    // The reservation set of this helper is the port set.
-    let no_port_open_cells: FxHashSet<CellKey> = FxHashSet::default();
-    let request = search::SearchRequest {
-        source,
-        target,
-        port_open_cells,
-        dynamic_expansion: Some(search::DynamicExpansion {
-            radius_cells: dynamic_expansion_radius_cells,
-            clearance_exempt_cells: dynamic_clearance_exempt_cells,
-        }),
-        crossing: Some(search::CrossingSearch {
-            config: crossing,
-            reservation_open_cells: port_open_cells.unwrap_or(&no_port_open_cells),
-        }),
-        config,
-    };
-    search::AStarSearch.search(&env, &request).route
 }

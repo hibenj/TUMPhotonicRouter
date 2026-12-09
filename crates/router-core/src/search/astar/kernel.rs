@@ -1661,22 +1661,23 @@ mod tests {
             crossing_loss: 0.0,
             terminal_bump_guard: None,
         };
-        let result = test_route_single_net_with_crossing_config(
-            &map,
-            &library,
-            State::new(1, 1, 0),
-            State::new(3, 3, 2),
-            None,
-            &AStarConfig {
+        let result = test_search(&TestSearch {
+            obstacle_map: &map,
+            primitives: &library,
+            source: State::new(1, 1, 0),
+            target: State::new(3, 3, 2),
+            port_open_cells: None,
+            reservation_open_cells: None,
+            config: &AStarConfig {
                 diagnostics: KernelDiagnostics::default(),
                 enable_simple_routes: false,
                 require_terminal_straights: true,
                 ..AStarConfig::default()
             },
-            0,
-            None,
-            &crossing,
-        )
+            dynamic_expansion: Some((0, None)),
+            crossing: Some(&crossing),
+        })
+        .0
         .expect("route should exist with straight launch and landing");
 
         let first_primitive = library

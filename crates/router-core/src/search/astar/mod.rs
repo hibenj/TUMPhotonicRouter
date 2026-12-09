@@ -579,15 +579,14 @@ mod tests {
         for y in 0..map.height() {
             map.add_static_cell(5, y);
         }
-        let mut stats = RouteSearchStats::default();
-
-        let result = test_route_single_net_with_dynamic_expansion_config_reporting_stats(
-            &map,
-            &primitive_library_no45_bend1(),
-            State::new(1, 2, 0),
-            State::new(10, 2, 0),
-            None,
-            &AStarConfig {
+        let (result, stats) = test_search(&TestSearch {
+            obstacle_map: &map,
+            primitives: &primitive_library_no45_bend1(),
+            source: State::new(1, 2, 0),
+            target: State::new(10, 2, 0),
+            port_open_cells: None,
+            reservation_open_cells: None,
+            config: &AStarConfig {
                 diagnostics: KernelDiagnostics::default(),
                 enable_simple_routes: false,
                 require_target_angle: false,
@@ -595,10 +594,9 @@ mod tests {
                 max_iterations: 10_000,
                 ..AStarConfig::default()
             },
-            1,
-            None,
-            &mut stats,
-        );
+            dynamic_expansion: Some((1, None)),
+            crossing: None,
+        });
 
         assert!(result.is_none());
         assert!(stats.expanded_states > 0);
@@ -635,30 +633,6 @@ mod tests {
         assert_eq!(reporting_route.states, public_route.states);
         assert_eq!(reporting_route.primitives, public_route.primitives);
         assert!((reporting_route.total_cost - public_route.total_cost).abs() < 1.0e-9);
-
-        let mut dynamic_stats = RouteSearchStats::default();
-        let public_dynamic = test_route_single_net_with_dynamic_expansion_config(
-            &map, &library, source, target, None, &config, 0, None,
-        )
-        .expect("dynamic public wrapper should route");
-        let reporting_dynamic =
-            test_route_single_net_with_dynamic_expansion_config_reporting_stats(
-                &map,
-                &library,
-                source,
-                target,
-                None,
-                &config,
-                0,
-                None,
-                &mut dynamic_stats,
-            )
-            .expect("dynamic reporting variant should route");
-
-        assert_eq!(reporting_dynamic.cells, public_dynamic.cells);
-        assert_eq!(reporting_dynamic.states, public_dynamic.states);
-        assert_eq!(reporting_dynamic.primitives, public_dynamic.primitives);
-        assert!((reporting_dynamic.total_cost - public_dynamic.total_cost).abs() < 1.0e-9);
     }
 
     #[test]
