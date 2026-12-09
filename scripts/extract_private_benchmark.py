@@ -80,13 +80,13 @@ PRIVATE_BASE_FLAGS: tuple[str, ...] = (
     "true",
 )
 
-#: the configuration overlay every private circuit gets (the `[config]` table)
+#: the settings every private circuit gets (the `[config]` table)
 PRIVATE_BASE_CONFIG = {
     # a net between two grating couplers of one column finds no route in the
     # search window; it needs the full-grid search after it, which the paper
     # benchmarks run without since 2026-11-05 (owner, 2026-11-23: on for
     # these circuits, the paper benchmarks stay as they are)
-    "ROUTING_WINDOW_FALLBACK_FULL_GRID": "1",
+    "search.routing_window_fallback_full_grid": "true",
 }
 
 

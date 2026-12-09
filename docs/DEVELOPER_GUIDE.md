@@ -111,8 +111,8 @@ its entry in the pin of the logic harness
 ### 2.2 Add a setting
 
 A configuration field exists on both sides: `crates/router-core/src/config.rs`
-and `python/photonic_router/config.py`, with an entry in the overlay table
-(`python/photonic_router/env_overlay.py`) when it has a variable. Then
+and `python/photonic_router/config.py`, with its smallest value in `MINIMUM`
+(`python/photonic_router/setting_values.py`) when it has one. Then
 `docs/CONFIGURATION.md` is generated again
 (`.venv/bin/python scripts/generate_config_reference.py`). A flow-level
 choice is a field of one group of `FlowOptions`

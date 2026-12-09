@@ -10,8 +10,7 @@ Every knob the router takes, generated from the dataclasses themselves by
 else does:
 
 * `RoutingConfig` (`python/photonic_router/config.py`) -- the router's own
-  settings, one typed field per former `PHOTONIC_ROUTER_*` environment
-  variable. Its `router` subtree mirrors Rust `RouterConfig`
+  settings. Its `router` subtree mirrors Rust `RouterConfig`
   (`src/config.rs`) field for field and default for default, and is what
   `RouterConfig.to_rust` hands to `rust_backend.PyPhotonicRouter`.
 * `FlowOptions` (`python/photonic_router/flow_options.py`) -- the flow-level
@@ -23,37 +22,37 @@ else does:
 
 Precedence, lowest to highest (`python/photonic_router/config_loading.py`,
 `python/photonic_router/cli.py::main`): the dataclass defaults below, then the
-benchmark's `[config]` table (`benchmarks/<name>.toml`), then the process environment,
-then the command line. Every setting of `RoutingConfig` with a number, a switch or
-a text as its value can also be set by its path in this document:
+benchmark's `[config]` table (`benchmarks/<name>.toml`), then the command line's
 `--set <group>.<field>=<value>`, for example
-`--set router.negotiation.budget_first=500000`; it wins over the table and the
-environment, and a run prints every setting that differs from its default.
-The environment column names the overlay variable that
-reaches a field (`python/photonic_router/env_overlay.py`'s `ENV_OVERLAY`); the
-command-line column names the flag `photonic_router.cli::_flow_options` fills a
-field from. A field with no variable and no flag is set programmatically only.
+`--set router.negotiation.budget_first=500000`. The table and `--set` name a
+setting by its path, the path column below, and read its value by the rules of
+`python/photonic_router/setting_values.py`: a switch takes `true` or `false`, a
+list its items between commas, and `none` unsets a setting that may be unset. A
+value that does not fit its setting ends the run before it routes. No environment
+variable sets a setting, and a run prints every setting that differs from its
+default. The command-line column names the flag `photonic_router.cli::_flow_options`
+fills a field of `FlowOptions` from; a field with no flag is set in Python only.
 A field of the `router` subtree with an empty description is documented by its
 Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
-`ElectricalRoutingConfig` has no `PHOTONIC_ROUTER_*` overlay of its own, so its
+`ElectricalRoutingConfig` is no part of `RoutingConfig` and has no paths, so its
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 71 `RoutingConfig` fields (71 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 158 in total.
+Totals: 71 `RoutingConfig` fields, 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 158 in total.
 
 ## `RoutingConfig` -- the router's settings
 
 ### `RoutingConfig` -- `RoutingConfig`
 
-The top-level Python-side configuration tree. Every `PHOTONIC_ROUTER_*` variable read by the Python modules of this package (outside `env_overlay.py` itself) is a typed field somewhere under this tree, threaded explicitly from `route_benchmark` down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`, the Rust-boundary configuration).
+The top-level Python-side configuration tree, threaded explicitly from `route_benchmark` down to `RouteNetsRustSession` (whose `.router` field is `RouterConfig`, the Rust-boundary configuration).
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `write_gds_on_photonic_verification_failure` | `bool` | `False` | `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` | `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` (`python/photonic_router/flow_verification.py`): `.strip().lower() in {"1", "true", "yes", "on"}`, default False. |
+| `write_gds_on_photonic_verification_failure` | `bool` | `False` | `write_gds_on_photonic_verification_failure` | Write the GDS of a run although its photonic verification failed (`python/photonic_router/flow_verification.py`). |
 
 ### `router` -- `RouterConfig`
 
-Mirrors Rust `RouterConfig`: the top-level configuration tree passed explicitly into `rust_backend.PyPhotonicRouter`, replacing every `PHOTONIC_ROUTER_*` variable the kernel used to read directly.
+Mirrors Rust `RouterConfig`: the top-level configuration tree passed explicitly into `rust_backend.PyPhotonicRouter`.
 
 No fields of its own.
 
@@ -61,127 +60,127 @@ No fields of its own.
 
 Mirrors Rust `NegotiationConfig`.
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `budget_first` | `int` | `2000000` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST`: the iteration cap of a fresh net's first attempt in the two-step sequence (first attempt, then one retry at `budget_first_retry`). Since 2026-11-09 the first attempt runs at the retry budget right away and this cap decides whether a failed first attempt still gets the retry: only when every search of the attempt stayed within it. Routes are identical to the two-step sequence. |
-| `budget_first_retry` | `int` | `10000000` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY`: expansion budget of a fresh net's merged first attempt and of its retry. |
-| `budget_retry` | `int` | `30000000` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY` | `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY`: expansion budget of every attempt of a net that has already failed a round; the last round is unbounded. |
-| `crossing_free_unplanned` | `bool` | `True` | `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED` | -- |
-| `disable_braid_repair` | `bool` | `False` | `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR` | -- |
-| `disable_source_column_widening` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch: in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening. |
-| `disable_post_ripup_guidance` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch: run the post-rip-up search unguided even when the probe reported legal partners. |
-| `disable_simple_route_probe` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE` | `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch: skip the engine's straight/L/Z probe before the A* search. |
-| `history_on_first_attempt` | `bool` | `False` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT` | `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch: weight the history cost on every attempt, not only after a net has failed once. |
+| `budget_first` | `int` | `2000000` | `router.negotiation.budget_first` | the iteration cap of a fresh net's first attempt in the two-step sequence (first attempt, then one retry at `budget_first_retry`). Since 2026-11-09 the first attempt runs at the retry budget right away and this cap decides whether a failed first attempt still gets the retry: only when every search of the attempt stayed within it. Routes are identical to the two-step sequence. |
+| `budget_first_retry` | `int` | `10000000` | `router.negotiation.budget_first_retry` | expansion budget of a fresh net's merged first attempt and of its retry. |
+| `budget_retry` | `int` | `30000000` | `router.negotiation.budget_retry` | expansion budget of every attempt of a net that has already failed a round; the last round is unbounded. |
+| `crossing_free_unplanned` | `bool` | `True` | `router.negotiation.crossing_free_unplanned` | -- |
+| `disable_braid_repair` | `bool` | `False` | `router.negotiation.disable_braid_repair` | -- |
+| `disable_source_column_widening` | `bool` | `False` | `router.negotiation.disable_source_column_widening` | Ablation switch: in the post-rip-up guided search (the mixed case: the probe reported legal and illegal partners) price only the legal partners the probe named, without the source-column widening. |
+| `disable_post_ripup_guidance` | `bool` | `False` | `router.negotiation.disable_post_ripup_guidance` | Ablation switch: run the post-rip-up search unguided even when the probe reported legal partners. |
+| `disable_simple_route_probe` | `bool` | `False` | `router.negotiation.disable_simple_route_probe` | Ablation switch: skip the engine's straight/L/Z probe before the A* search. |
+| `history_on_first_attempt` | `bool` | `False` | `router.negotiation.history_on_first_attempt` | Ablation switch: weight the history cost on every attempt, not only after a net has failed once. |
 
 ### `router.search` -- `SearchOverrides`
 
 Mirrors Rust `SearchOverrides`. `None` means "no override" for every field, not any particular value.
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `astar_timeout_ms` | `int \| None` | `None` | `PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS`, `PHOTONIC_ROUTER_ASTAR_TIMEOUT_S` | -- |
-| `max_dense_states` | `int \| None` | `None` | `PHOTONIC_ROUTER_MAX_DENSE_STATES` | -- |
-| `long_straight_congestion_weight` | `float \| None` | `None` | `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT` | -- |
-| `engine` | `str` | `'astar'` | `PHOTONIC_ROUTER_SEARCH_ENGINE` | `PHOTONIC_ROUTER_SEARCH_ENGINE`: which Rust `NetSearch` engine routes a single net -- `"astar"` (default) or `"grid-dijkstra"`. Unlike the three above this one is never "unset"; the Rust binding rejects any other value. |
+| `astar_timeout_ms` | `int \| None` | `None` | `router.search.astar_timeout_ms` | -- |
+| `max_dense_states` | `int \| None` | `None` | `router.search.max_dense_states` | -- |
+| `long_straight_congestion_weight` | `float \| None` | `None` | `router.search.long_straight_congestion_weight` | -- |
+| `engine` | `str` | `'astar'` | `router.search.engine` | which Rust `NetSearch` engine routes a single net -- `"astar"` (default) or `"grid-dijkstra"`. Unlike the three above this one is never "unset"; the Rust binding rejects any other value. |
 
 ### `router.diagnostics` -- `KernelDiagnostics`
 
 Mirrors Rust `KernelDiagnostics`. Every field is off/unset by default, except `trace_crossing_candidate_max` (120, matching the kernel's own fallback).
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `native_progress` | `bool` | `False` | `PHOTONIC_ROUTER_NATIVE_PROGRESS` | -- |
-| `native_repair_diag` | `bool` | `False` | `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` | -- |
-| `search_failure_diag` | `bool` | `False` | `PHOTONIC_ROUTER_SEARCH_FAILURE_DIAG` | -- |
-| `search_failure_map` | `tuple[int, ...] \| None` | `None` | `PHOTONIC_ROUTER_SEARCH_FAILURE_MAP` | -- |
-| `chain_diag` | `bool` | `False` | `PHOTONIC_ROUTER_CHAIN_DIAG` | -- |
-| `hot_loop_timing` | `bool` | `False` | `PHOTONIC_ROUTER_HOT_LOOP_TIMING` | -- |
-| `window_reachability_diag` | `bool` | `False` | `PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG` | -- |
-| `move_diag` | `bool` | `False` | `PHOTONIC_ROUTER_MOVE_DIAG` | -- |
-| `move_diag_cell` | `tuple[int, int] \| None` | `None` | `PHOTONIC_ROUTER_MOVE_DIAG` | -- |
-| `pop_diag_below_y` | `int \| None` | `None` | `PHOTONIC_ROUTER_POP_DIAG_BELOW_Y` | -- |
-| `probe_cells` | `tuple[tuple[int, int], ...]` | `()` | `PHOTONIC_ROUTER_PROBE_CELLS` | -- |
-| `trace_crossing` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_CROSSING` | -- |
-| `trace_crossing_net` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_CROSSING_NET` | -- |
-| `trace_crossing_candidates` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_CROSSING_CANDIDATES` | -- |
-| `trace_crossing_candidate_max` | `int` | `120` | `PHOTONIC_ROUTER_TRACE_CROSSING_CANDIDATE_MAX` | -- |
-| `trace_crossing_level1` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_CROSSING_LEVEL1` | -- |
-| `trace_crossing_pending` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_CROSSING_PENDING` | -- |
-| `trace_crossing_pending_threshold` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_CROSSING_PENDING_THRESHOLD` | -- |
-| `trace_crossing_perp_reject_threshold` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_CROSSING_PERP_REJECT_THRESHOLD` | -- |
-| `trace_partner_net` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_PARTNER_NET` | -- |
-| `trace_plain_route_net` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_PLAIN_ROUTE_NET` | -- |
-| `trace_endpoint_bump_nets` | `tuple[str, ...] \| str \| None` | `None` | `PHOTONIC_ROUTER_TRACE_ENDPOINT_BUMP_NETS` | `None` (no trace), `config.ALL_NETS` ("*", every net), or a tuple of net-id strings -- see `NetNameTrace` above. |
-| `trace_endpoint_correction_net` | `int \| None` | `None` | `PHOTONIC_ROUTER_TRACE_ENDPOINT_CORRECTION_NET` | -- |
-| `crossing_mismatch_dump` | `bool` | `False` | `PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP` | -- |
-| `crossing_mismatch_dump_net` | `int \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP` | -- |
-| `crossing_mismatch_fatal` | `bool` | `False` | `PHOTONIC_ROUTER_CROSSING_MISMATCH_FATAL` | -- |
-| `analysis_crossing_partner_counters` | `bool` | `False` | `PHOTONIC_ROUTER_ANALYSIS_CROSSING_PARTNER_COUNTERS` | -- |
+| `native_progress` | `bool` | `False` | `router.diagnostics.native_progress` | -- |
+| `native_repair_diag` | `bool` | `False` | `router.diagnostics.native_repair_diag` | -- |
+| `search_failure_diag` | `bool` | `False` | `router.diagnostics.search_failure_diag` | -- |
+| `search_failure_map` | `tuple[int, ...] \| None` | `None` | `router.diagnostics.search_failure_map` | -- |
+| `chain_diag` | `bool` | `False` | `router.diagnostics.chain_diag` | -- |
+| `hot_loop_timing` | `bool` | `False` | `router.diagnostics.hot_loop_timing` | -- |
+| `window_reachability_diag` | `bool` | `False` | `router.diagnostics.window_reachability_diag` | -- |
+| `move_diag` | `bool` | `False` | `router.diagnostics.move_diag` | -- |
+| `move_diag_cell` | `tuple[int, int] \| None` | `None` | `router.diagnostics.move_diag_cell` | -- |
+| `pop_diag_below_y` | `int \| None` | `None` | `router.diagnostics.pop_diag_below_y` | -- |
+| `probe_cells` | `tuple[tuple[int, int], ...]` | `()` | `router.diagnostics.probe_cells` | -- |
+| `trace_crossing` | `bool` | `False` | `router.diagnostics.trace_crossing` | -- |
+| `trace_crossing_net` | `int \| None` | `None` | `router.diagnostics.trace_crossing_net` | -- |
+| `trace_crossing_candidates` | `bool` | `False` | `router.diagnostics.trace_crossing_candidates` | -- |
+| `trace_crossing_candidate_max` | `int` | `120` | `router.diagnostics.trace_crossing_candidate_max` | -- |
+| `trace_crossing_level1` | `bool` | `False` | `router.diagnostics.trace_crossing_level1` | -- |
+| `trace_crossing_pending` | `bool` | `False` | `router.diagnostics.trace_crossing_pending` | -- |
+| `trace_crossing_pending_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_pending_threshold` | -- |
+| `trace_crossing_perp_reject_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_perp_reject_threshold` | -- |
+| `trace_partner_net` | `int \| None` | `None` | `router.diagnostics.trace_partner_net` | -- |
+| `trace_plain_route_net` | `int \| None` | `None` | `router.diagnostics.trace_plain_route_net` | -- |
+| `trace_endpoint_bump_nets` | `tuple[str, ...] \| str \| None` | `None` | `router.diagnostics.trace_endpoint_bump_nets` | `None` (no trace), `config.ALL_NETS` ("*", every net), or a tuple of net-id strings -- see `NetNameTrace` above. |
+| `trace_endpoint_correction_net` | `int \| None` | `None` | `router.diagnostics.trace_endpoint_correction_net` | -- |
+| `crossing_mismatch_dump` | `bool` | `False` | `router.diagnostics.crossing_mismatch_dump` | -- |
+| `crossing_mismatch_dump_net` | `int \| None` | `None` | `router.diagnostics.crossing_mismatch_dump_net` | -- |
+| `crossing_mismatch_fatal` | `bool` | `False` | `router.diagnostics.crossing_mismatch_fatal` | -- |
+| `analysis_crossing_partner_counters` | `bool` | `False` | `router.diagnostics.analysis_crossing_partner_counters` | -- |
 
 ### `crossing_plan` -- `CrossingPlanConfig`
 
-Mirrors the env reads of `python/photonic_router/crossings/crossing_plan_record.py`. Every field is `None` when unset, in which case the site keeps its own literal default (named below).
+The prices of a crossing in the search (`python/photonic_router/crossings/crossing_plan_record.py`). A field that is unset keeps the default named with it.
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `collision_crossing_search_loss_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM` | `PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM`: float, finite and non-negative. `None` = unset (site default `DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM` = 200.0). |
-| `planned_crossing_search_loss_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM` | `PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM`: float, finite and non-negative. `None` = unset (site default `DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM` = 0.0). |
+| `collision_crossing_search_loss_um` | `float \| None` | `None` | `crossing_plan.collision_crossing_search_loss_um` | Finite and not negative. Unset: 200.0 (`DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM`). |
+| `planned_crossing_search_loss_um` | `float \| None` | `None` | `crossing_plan.planned_crossing_search_loss_um` | Finite and not negative. Unset: 0.0 (`DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM`). |
 
 ### `crossing_grid` -- `CrossingGridConfig`
 
-Mirrors the env reads of `python/photonic_router/crossings/preplaced_crossing_grids.py`'s `crossing_grid_geometry_from_config`/`place_column_grid` and `python/photonic_router/crossings/crossing_structures.py`'s `select_layer_structure`. Every float/string field is `None` when unset, in which case the site's own (`CrossingGridGeometry` or literal) default applies.
+The geometry of the pre-placed crossing grids (`python/photonic_router/crossings/preplaced_crossing_grids.py`, `crossing_grid_geometry_from_config` and `place_column_grid`). A length that is unset keeps the default of `CrossingGridGeometry`, named with it.
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `band_margin_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM` (default 50.0). |
-| `bend_radius_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_BEND_RADIUS_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_BEND_RADIUS_UM` (default 5.0). |
-| `column_lead_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM` (default 14.0). |
-| `column_pitch_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM` (default 16.0). |
-| `corner_margin_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` (default 14.0). |
-| `router_layers` | `frozenset[int]` | `frozenset()` | `PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS` | `PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS`: comma-separated ints (non-digit tokens dropped); default empty. |
-| `trace_column_grid` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_COLUMN_GRID` | `PHOTONIC_ROUTER_TRACE_COLUMN_GRID`: truthy string. |
+| `band_margin_um` | `float \| None` | `None` | `crossing_grid.band_margin_um` | Unset: 50.0. |
+| `bend_radius_um` | `float \| None` | `None` | `crossing_grid.bend_radius_um` | Unset: 5.0. |
+| `column_lead_um` | `float \| None` | `None` | `crossing_grid.column_lead_um` | Unset: 14.0. |
+| `column_pitch_um` | `float \| None` | `None` | `crossing_grid.column_pitch_um` | Unset: 16.0. |
+| `corner_margin_um` | `float \| None` | `None` | `crossing_grid.corner_margin_um` | Unset: 14.0. |
+| `router_layers` | `frozenset[int]` | `frozenset()` | `crossing_grid.router_layers` | The layers the standard router routes in place of a tile structure; empty by default. |
+| `trace_column_grid` | `bool` | `False` | `crossing_grid.trace_column_grid` | Print the placement of the column grid. |
 
 ### `fanout` -- `FanoutAccessConfig`
 
-Mirrors the fan-out-related env reads of `python/photonic_router/routing/`.
+How the ports of a dense fan-out are reached (`python/photonic_router/routing/`).
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `dense_fanout_instances` | `frozenset[str] \| None` | `None` | `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES` | `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES`: comma-separated instance names. Unset (`None`) means no override. Also SELF-SET: the pre-placed crossing-grid stage computes this set and the flow folds it into the routing-stage config (see `python/photonic_router/crossings/preplaced_crossing_grids.py`'s `_derive_crossing_tiles`). |
-| `dense_fanout_min_ports` | `int \| None` | `None` | `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS` | `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`: int >= 2, else raises. `None` = unset (site default 3). |
-| `fanout_access_mode` | `str \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_ACCESS_MODE` | `PHOTONIC_ROUTER_FANOUT_ACCESS_MODE`: today this OVERRIDES the constructor argument (`os.environ.get(NAME, default_or_ctor_arg)`, then alias-normalized). `None` = unset -> the constructor argument/default is used. |
-| `fanout_stub_bend_degrees` | `str \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES` | `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES`: alias table (see `fanout_stub_bend_steps`), site default `"90"`. `None` = unset. |
-| `fanout_stub_forward_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS` | `PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS`: non-negative int, else raises. `None` = unset (site computes `max(3, bend_radius_cells + 3)`). |
-| `fanout_stub_x_offset_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS` | `PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS`: non-negative int, else raises. `None` = unset (site default 1). |
-| `stub_port_lane_half_width_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_STUB_PORT_LANE_HALF_WIDTH_CELLS` | `PHOTONIC_ROUTER_STUB_PORT_LANE_HALF_WIDTH_CELLS`: non-negative int, else raises. `None` = unset (site default 0). |
-| `stub_port_lane_length_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_STUB_PORT_LANE_LENGTH_CELLS` | `PHOTONIC_ROUTER_STUB_PORT_LANE_LENGTH_CELLS`: non-negative int, else raises. `None` = unset (site default 0). |
+| `dense_fanout_instances` | `frozenset[str] \| None` | `None` | `fanout.dense_fanout_instances` | Instance names. Unset means no override. The pre-placed crossing-grid stage computes this set and the flow folds it into the configuration of the routing stage (see `python/photonic_router/crossings/preplaced_crossing_grids.py`'s `_derive_crossing_tiles`). |
+| `dense_fanout_min_ports` | `int \| None` | `None` | `fanout.dense_fanout_min_ports` | At least 2. Unset: 3. |
+| `fanout_access_mode` | `str \| None` | `None` | `fanout.fanout_access_mode` | Set, it wins over the fan-out access mode of the session's options; unset, that one is used. Aliases are resolved where it is read. |
+| `fanout_stub_bend_degrees` | `str \| None` | `None` | `fanout.fanout_stub_bend_degrees` | One of the words of `fanout_stub_bend_steps`. Unset: `"90"`. |
+| `fanout_stub_forward_cells` | `int \| None` | `None` | `fanout.fanout_stub_forward_cells` | Not negative. Unset: `max(3, bend_radius_cells + 3)`. |
+| `fanout_stub_x_offset_cells` | `int \| None` | `None` | `fanout.fanout_stub_x_offset_cells` | Not negative. Unset: 1. |
+| `stub_port_lane_half_width_cells` | `int \| None` | `None` | `fanout.stub_port_lane_half_width_cells` | Not negative. Unset: 0. |
+| `stub_port_lane_length_cells` | `int \| None` | `None` | `fanout.stub_port_lane_length_cells` | Not negative. Unset: 0. |
 
 ### `search` -- `SearchTuning`
 
-Mirrors the search-tuning env reads of `python/photonic_router/routing/`.
+The tuning of the single-net search that the package sets (`python/photonic_router/routing/`).
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `min_bend_weight` | `float` | `12.0` | `PHOTONIC_ROUTER_MIN_BEND_WEIGHT` | `PHOTONIC_ROUTER_MIN_BEND_WEIGHT`: float, default 12.0. |
-| `heap_tie_breaker` | `str \| None` | `None` | `PHOTONIC_ROUTER_HEAP_TIE_BREAKER` | `PHOTONIC_ROUTER_HEAP_TIE_BREAKER`: only exactly `"smaller_g"` or `"larger_g"` override; any other value (including unset) means `None`, and the site computes its own default. |
-| `long_straight_exempt_dense_fanout` | `bool \| None` | `None` | `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT` | `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT`: `== "1"`. `None` = unset -- SELF-SET by `routing_flow.py` to True when pre-placed crossing grids are enabled and this field is still `None`; the site tests `is True`. |
-| `routing_window_max_expansions` | `int \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS` | `PHOTONIC_ROUTER_ROUTING_WINDOW_MAX_EXPANSIONS`: non-negative int, `None` = unset = the kernel's default, which since 2026-11-05 is `0`: window 0 only. The paper's ladder is `3` (with the fallback below set to `1`); the ablation variant `paper_ladder` sets both. |
-| `routing_window_fallback_full_grid` | `bool \| None` | `None` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID` | `PHOTONIC_ROUTER_ROUTING_WINDOW_FALLBACK_FULL_GRID`: `0` or `1`, `None` = unset = the kernel's default, off since 2026-11-05. `1` restores the paper's full-grid fallback after the ladder. |
+| `min_bend_weight` | `float` | `12.0` | `search.min_bend_weight` | -- |
+| `heap_tie_breaker` | `str \| None` | `None` | `search.heap_tie_breaker` | `"smaller_g"` or `"larger_g"`. Unset: the tie breaker of the session's options. |
+| `long_straight_exempt_dense_fanout` | `bool \| None` | `None` | `search.long_straight_exempt_dense_fanout` | Unset, the flow sets it to True when the pre-placed crossing grids are enabled; where it is read, only True counts. |
+| `routing_window_max_expansions` | `int \| None` | `None` | `search.routing_window_max_expansions` | Not negative. Unset: the kernel's default, which since 2026-11-05 is 0, the first window only. The paper's ladder is 3 (with the fallback below switched on); the ablation variant `paper_ladder` sets both. |
+| `routing_window_fallback_full_grid` | `bool \| None` | `None` | `search.routing_window_fallback_full_grid` | Unset: the kernel's default, off since 2026-11-05. On restores the paper's full-grid fallback after the ladder. |
 
 ### `diagnostics` -- `FlowDiagnostics`
 
-Mirrors the Python-side diagnostic env reads of `python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`.
+The diagnostics of the package (`python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`).
 
-| field | type | default | environment variable | description |
+| field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `debug_execution_limit` | `int \| None` | `None` | `PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT` | `PHOTONIC_ROUTER_DEBUG_EXECUTION_LIMIT`: int >= 1, else raises. `None` = unset. |
-| `debug_route_first_instance` | `str` | `''` | `PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_INSTANCE` | `PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_INSTANCE`: string, default `""`. |
-| `debug_route_first_nets` | `tuple[int, ...]` | `()` | `PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_NETS` | `PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_NETS`: comma-separated ints, list order kept (non-digit tokens dropped); default empty. |
-| `trace_endpoint_correction_nets` | `frozenset[str]` | `frozenset()` | `PHOTONIC_ROUTER_TRACE_ENDPOINT_CORRECTION_NETS` | `PHOTONIC_ROUTER_TRACE_ENDPOINT_CORRECTION_NETS`: comma-separated set of net names; default empty. |
-| `trace_fanout_stubs` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_FANOUT_STUBS` | `PHOTONIC_ROUTER_TRACE_FANOUT_STUBS`: non-empty string (after `.strip()`) is truthy. |
-| `trace_grid` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_GRID` | `PHOTONIC_ROUTER_TRACE_GRID`: truthy string. |
-| `trace_runway_instance` | `str \| None` | `None` | `PHOTONIC_ROUTER_TRACE_RUNWAY_INSTANCE` | `PHOTONIC_ROUTER_TRACE_RUNWAY_INSTANCE`: string; truthy then re-read. `None` = unset (a blank value is also "unset"). |
-| `trace_terminal_bump_distance_checks` | `frozenset[str]` | `frozenset()` | `PHOTONIC_ROUTER_TRACE_TERMINAL_BUMP_DISTANCE_CHECKS` | `PHOTONIC_ROUTER_TRACE_TERMINAL_BUMP_DISTANCE_CHECKS`: comma set of tokens, `"*"` matches every net; default empty. |
+| `debug_execution_limit` | `int \| None` | `None` | `diagnostics.debug_execution_limit` | At least 1. |
+| `debug_route_first_instance` | `str` | `''` | `diagnostics.debug_route_first_instance` | -- |
+| `debug_route_first_nets` | `tuple[int, ...]` | `()` | `diagnostics.debug_route_first_nets` | Net ids, in the order given; empty by default. |
+| `trace_endpoint_correction_nets` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_endpoint_correction_nets` | Net names; empty by default. |
+| `trace_fanout_stubs` | `bool` | `False` | `diagnostics.trace_fanout_stubs` | -- |
+| `trace_grid` | `bool` | `False` | `diagnostics.trace_grid` | -- |
+| `trace_runway_instance` | `str \| None` | `None` | `diagnostics.trace_runway_instance` | The name of the instance whose runways are traced. |
+| `trace_terminal_bump_distance_checks` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_terminal_bump_distance_checks` | Net names, `"*"` for every net; empty by default. |
 
 ## `FlowOptions` -- the flow-level choices
 
@@ -319,7 +318,7 @@ The optional legacy stats collector filled in place by the stages.
 
 ## `ElectricalRoutingConfig` -- the heater-metal routing stage's parameters
 
-Reached through `FlowOptions.electrical.electrical_config` (`python/photonic_router/electrical/types.py`), and from there passed to every stage of the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "the heater-metal pipeline as stages"). `cli.py::_flow_options` builds one `ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other field is set programmatically only (no flag, no `PHOTONIC_ROUTER_*` overlay variable, since `ElectricalRoutingConfig` is not part of the `RoutingConfig` tree `ENV_OVERLAY` covers).
+Reached through `FlowOptions.electrical.electrical_config` (`python/photonic_router/electrical/types.py`), and from there passed to every stage of the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "the heater-metal pipeline as stages"). `cli.py::_flow_options` builds one `ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other field is set in Python only.
 
 ### `ElectricalRoutingConfig` -- `ElectricalRoutingConfig`
 

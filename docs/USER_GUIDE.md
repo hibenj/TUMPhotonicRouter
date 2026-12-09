@@ -65,8 +65,8 @@ path-length matching was asked for and did not finish; heater wiring was
 asked for and its own verification did not pass
 (`ARCHITECTURE.md` section 2.16).
 
-A layout that fails the photonic verification is not written, unless
-`PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set
+A layout that fails the photonic verification is not written, unless the setting
+`write_gds_on_photonic_verification_failure` is set
 (`ARCHITECTURE.md` section 2.14).
 
 ## 4. The three configurations

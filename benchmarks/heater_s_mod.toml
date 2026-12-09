@@ -1,4 +1,4 @@
-# Default flags and configuration overlay of heater_s_mod (the former STABLE_ROUTING_* block); CLI flags override, the process environment wins for [config].
+# Default flags and configuration overlay of heater_s_mod (the former STABLE_ROUTING_* block); CLI flags and --set override.
 #
 # Stable configuration (repository owner, 2026-08-28): 90-degree routing with
 # a 10 um bend radius, path-length matching of every gate and of the outputs,

@@ -413,7 +413,7 @@ pub(crate) struct MoveContext<'a, H: CrossingLegalityHook> {
 
 /// The diagnostics state a rejected move writes to: the target-ring and
 /// probe-cell landing counters, the per-slot blocker-line budget, and the
-/// env-gated move-diag cell. Borrowed for the duration of one
+/// move-diag cell of the diagnostics. Borrowed for the duration of one
 /// [`move_is_legal`] call only -- the insert branches in the kernel loop
 /// keep writing the same counters directly afterwards.
 pub(crate) struct MoveDiagnostics<'a> {
@@ -592,7 +592,7 @@ fn timed_footprint_free<H: CrossingLegalityHook>(
     }
 }
 
-/// `PHOTONIC_ROUTER_MOVE_DIAG`: name the reject counters a move the hook
+/// `router.diagnostics.move_diag`: name the reject counters a move the hook
 /// did not accept tripped inside the hook.
 #[cold]
 #[inline(never)]
@@ -856,7 +856,7 @@ pub(crate) fn move_is_legal<H: CrossingLegalityHook>(
     // current state already carries active post-crossing
     // bookkeeping -- only here does the pluggable legality
     // hook get called.
-    // Permanent, env-gated: PHOTONIC_ROUTER_MOVE_DIAG="x,y" names the
+    // Permanent, gated by `router.diagnostics.move_diag_cell`: names the
     // reject counter a move landing on that cell trips inside the hook.
     let move_diag_hit = diagnostics
         .move_diag_cell

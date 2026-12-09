@@ -419,7 +419,7 @@ impl Router {
         self.long_straight_congestion_records.clear();
         self.commit_history_increment = params.history_increment;
         self.commit_history_block_radius_cells = params.block_radius_cells;
-        // Timestamps this loop's `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`
+        // Timestamps this loop's `router.diagnostics.native_repair_diag`
         // trace lines; cleared again by `finish_negotiated_batch`.
         self.negotiated_batch_start = Some(Instant::now());
         SearchArgs {

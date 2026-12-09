@@ -72,7 +72,7 @@ pub(crate) fn push_native_repair_trace(
 }
 
 /// Formats the `t=<seconds since batch start, one decimal> ` field led by
-/// every `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` trace line emitted by
+/// every `router.diagnostics.native_repair_diag` trace line emitted by
 /// `route_many_with_negotiated_repair_and_commit` and its helpers --
 /// `""` when `start` is `None` (outside that loop), so a caller can always
 /// write `eprintln!("{}native_repair_...", trace_t(start))` without a
@@ -120,8 +120,8 @@ impl Router {
     /// blocks report each side's grid-vs-realized local distance and segment
     /// angle at the point (who moved between search and realization), and the
     /// realized angles expose near-perpendicular cases (validator strictness).
-    /// Enable with PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP (optionally
-    /// =<net_id> to filter).
+    /// Enable with `router.diagnostics.crossing_mismatch_dump` (and
+    /// `crossing_mismatch_dump_net` to keep one net).
     pub(crate) fn dump_crossing_mismatch(
         &self,
         net_id: u64,

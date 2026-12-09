@@ -28,7 +28,7 @@ INLINE_TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*\n\s*(pub(\([a-z]+\))? )?mo
 
 #: The modules that may read `os.environ`. `__init__.py` reads two variables
 #: of the platform (`MPLCONFIGDIR`, `SystemRoot`), none of the router.
-ENVIRONMENT_READERS = {"__init__.py", "config.py", "config_loading.py", "env_overlay.py"}
+ENVIRONMENT_READERS = {"__init__.py"}
 #: The modules that read the command line.
 COMMAND_LINE_READERS = {"__main__.py", "cli.py"}
 #: The packages of the optical stages.

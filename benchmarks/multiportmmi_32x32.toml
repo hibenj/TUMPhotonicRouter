@@ -1,4 +1,4 @@
-# Default flags and configuration overlay of multiportmmi_32x32 (the former STABLE_ROUTING_* block); CLI flags override, the process environment wins for [config].
+# Default flags and configuration overlay of multiportmmi_32x32 (the former STABLE_ROUTING_* block); CLI flags and --set override.
 #
 # Inherited from multiportmmi_16x16's stable configuration (owner decision
 # 2026-09-01), plus a 4x A* iteration budget: the 32x32 sibling-fanout
@@ -14,5 +14,5 @@ fanout-access-mode = "static-stubs"
 max-iterations = 20000000
 
 [config]
-LONG_STRAIGHT_CONGESTION_WEIGHT = "0.05"
-FANOUT_STUB_BEND_DEGREES = "90"
+router.search.long_straight_congestion_weight = 0.05
+fanout.fanout_stub_bend_degrees = "90"

@@ -95,8 +95,7 @@ def _resolve_port_footprint_cells(
     # position as a dense source port with one: the stub's own committed
     # waveguide already protects the approach, so the generic port-lane
     # reservation below would only be redundant. Reuse the same
-    # stub-scoped knobs (overridable via the same
-    # `PHOTONIC_ROUTER_STUB_PORT_LANE_*` environment variables) rather
+    # stub-scoped knobs (the settings `fanout.stub_port_lane_*`) rather
     # than introducing separate target-only ones.
     if f"{instance_name},{port_name}" in state.fanout.anchor_by_port_spec:
         return int(state.kernel.lanes.stub_port_lane_length_cells), int(
@@ -303,7 +302,7 @@ def _build_crossing_plan(
         guidance_text = (
             f" planned_pairs={guidance['planned_pair_count']}"
             f" planned_loss={guidance['planned_crossing_loss']:.1f}"
-            f" budget={'1/pair' if guidance.get('single_discounted_crossing_per_pair', True) else 'unlimited'}"
+            f" budget={'1/pair' if guidance['single_discounted_crossing_per_pair'] else 'unlimited'}"
             if isinstance(guidance, dict)
             else ""
         )

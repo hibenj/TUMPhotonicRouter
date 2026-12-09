@@ -111,8 +111,8 @@ pub struct Router {
     pub astar_cfg_cached: Result<AStarConfig, String>,
     // Set once at construction from the optional `router_config` argument
     // of `PyPhotonicRouter::new` (`RouterConfig::default()` when omitted).
-    // The engine reads its settings from here and reads no
-    // `PHOTONIC_ROUTER_*` environment variable itself.
+    // The engine reads its settings from here and does not
+    // read the environment itself.
     /// The typed configuration tree, set once at construction.
     pub router_config: RouterConfig,
     /// The static obstacles, the committed routes and the history and
@@ -177,7 +177,7 @@ pub struct Router {
     pub route_width_um: f64,
     // Wall-clock instant the negotiated repair loop
     // (`route_many_with_negotiated_repair_and_commit`) started, `None`
-    // outside it. Used only to timestamp `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`
+    // outside it. Used only to timestamp `router.diagnostics.native_repair_diag`
     // trace lines (`trace_t`): set to `Some(Instant::now())` at the top of
     // that loop and back to `None` before it returns.
     /// When the running negotiated batch started, `None` outside one;
@@ -189,7 +189,7 @@ pub struct Router {
     // tightly in parallel, which the penalty forbids (with it: bundle
     // rip-ups every round; without it: 0 rip-ups in both bands). Filled by
     // `set_long_straight_exempt_net_ids` (Python: the nets with a static
-    // fan-out anchor, env PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT=1).
+    // fan-out anchor, when `search.long_straight_exempt_dense_fanout` is on).
     /// The nets the negotiated loop searches without the long-straight
     /// congestion penalty.
     pub long_straight_exempt_net_ids: FxHashSet<u64>,
@@ -199,7 +199,7 @@ pub struct Router {
     // turned into the function's `Result`, so a failed search's expansion
     // count survives past the `?` that discards its `RouteResult`) and read
     // only by `route_many_with_negotiated_repair_and_commit`'s
-    // `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` trace lines, to print a real
+    // `router.diagnostics.native_repair_diag` trace lines, to print a real
     // `expanded=` count for `outcome=failed` instead of `expanded=?`. Not
     // reset between calls, so it always holds the last search's count
     // regardless of which kind (plain/post_ripup_plain) ran it.
