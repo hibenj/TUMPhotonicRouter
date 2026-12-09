@@ -344,7 +344,7 @@ table when their counts reached zero and the lint sets took them over.
 | 5.4 | public items of `router-core` without a doc comment (`rust_missing_docs`) | 796 | 796 |
 | 5.5 | functions of `router-core` over 120 lines (`rust_too_many_lines`) | 23 | 23 |
 | 5.6 | public fields of `router-core` no code reads or no code writes (`rust_fields_without_use`) | 8 (`main` of 2026-12-01) | see the pin |
-| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39; 1, 57 since 2026-12-08 |
+| 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39; 1, 57 on 2026-12-08 and falling since, as the functions get request values (the pin has the count) |
 | 7.3 | user guide, developer guide (not measured) | none | none |
 
 Since 2026-12-08 both guides of rule 7.3 exist
