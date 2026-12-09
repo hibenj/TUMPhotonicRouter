@@ -37,7 +37,7 @@ from photonic_router.config import ALL_NETS, RouterConfig, RoutingConfig
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-#: any frozen configuration dataclass of the tree, rebuilt by `_replace_path`
+#: any frozen configuration dataclass of the tree, rebuilt by `replace_path`
 _DataclassT = TypeVar("_DataclassT", bound="DataclassInstance")
 #: the two roots `apply_env_overlay` accepts; it returns the type it was given
 _ConfigT = TypeVar("_ConfigT", RouterConfig, RoutingConfig)
@@ -718,7 +718,7 @@ SPECIALLY_HANDLED_NAMES: frozenset[str] = frozenset(
 )
 
 
-def _replace_path(config: _DataclassT, path: tuple[str, ...], value: object) -> _DataclassT:
+def replace_path(config: _DataclassT, path: tuple[str, ...], value: object) -> _DataclassT:
     """Set the field named by `path` (arbitrary depth: a leaf name, or a
     chain of group names ending in a leaf) on `config`, rebuilding every
     frozen dataclass along the way with `dataclasses.replace`."""
@@ -726,7 +726,7 @@ def _replace_path(config: _DataclassT, path: tuple[str, ...], value: object) -> 
     if not rest:
         return replace(config, **{head: value})
     child = getattr(config, head)
-    return replace(config, **{head: _replace_path(child, tuple(rest), value)})
+    return replace(config, **{head: replace_path(child, tuple(rest), value)})
 
 
 def _apply_astar_timeout(config: RouterConfig, environ: Mapping[str, str]) -> RouterConfig:
@@ -740,7 +740,7 @@ def _apply_astar_timeout(config: RouterConfig, environ: Mapping[str, str]) -> Ro
             ms = int(ms_raw.strip())
         except ValueError as exc:
             raise ValueError(f"{_PREFIX}ASTAR_TIMEOUT_MS must be an integer") from exc
-        return _replace_path(config, ("search", "astar_timeout_ms"), ms)
+        return replace_path(config, ("search", "astar_timeout_ms"), ms)
     s_raw = environ.get(_PREFIX + "ASTAR_TIMEOUT_S")
     if s_raw is not None:
         try:
@@ -750,7 +750,7 @@ def _apply_astar_timeout(config: RouterConfig, environ: Mapping[str, str]) -> Ro
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError(f"{_PREFIX}ASTAR_TIMEOUT_S must be finite and non-negative")
         ms = math.ceil(seconds * 1000.0)
-        return _replace_path(config, ("search", "astar_timeout_ms"), ms)
+        return replace_path(config, ("search", "astar_timeout_ms"), ms)
     return config
 
 
@@ -762,7 +762,7 @@ def _apply_long_straight_congestion_weight(
     if raw is None:
         return config
     value = f64_finite_nonneg(name)(raw)
-    return _replace_path(config, ("search", "long_straight_congestion_weight"), value)
+    return replace_path(config, ("search", "long_straight_congestion_weight"), value)
 
 
 def apply_env_overlay(config: _ConfigT, environ: Mapping[str, str] | None = None) -> _ConfigT:
@@ -791,7 +791,7 @@ def apply_env_overlay(config: _ConfigT, environ: Mapping[str, str] | None = None
                 continue
             path = path[1:]
         value = entry.parse(environ[entry.name])
-        config = _replace_path(config, path, value)
+        config = replace_path(config, path, value)
     if isinstance(config, RouterConfig):
         config = _apply_astar_timeout(config, environ)
         config = _apply_long_straight_congestion_weight(config, environ)
@@ -831,6 +831,7 @@ __all__ = [
     "positive_int_or_raise",
     "presence",
     "raw_string",
+    "replace_path",
     "string_or_unset",
     "stripped_string",
     "truthy",
