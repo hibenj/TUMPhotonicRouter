@@ -45,7 +45,7 @@ detailed routing, and no other source suggests a better one for a grid.
 - A search that fails does not say why. "The window was too small", "the
   budget ran out" and "no route exists" lead to the same rip-up
   (**inferred**).
-- `simple_route.rs` (2,068 lines) holds a second set of legality rules
+- `simple_route.rs` (2,067 lines before its tests) holds a second set of legality rules
   for the straight, L and Z routes, and its own comment says the two sets
   are not unified.
 - LiDAR adds S-bend moves near the target for ports that are less than a
