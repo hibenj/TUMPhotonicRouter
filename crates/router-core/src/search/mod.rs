@@ -36,7 +36,7 @@ use crate::primitives::PrimitiveLibrary;
 use astar::config::AStarConfig;
 use astar::crossing_rules::CrossingSearchConfig;
 use rustc_hash::FxHashSet;
-use state::{RouteResult, RouteSearchStats, State};
+use state::{RouteResult, RouteSearchStats, SearchFailure, State};
 
 pub use astar::AStarSearch;
 pub use grid_dijkstra::GridDijkstraSearch;
@@ -122,15 +122,33 @@ pub struct SearchRequest<'a> {
     pub config: &'a AStarConfig,
 }
 
-/// The result of one search call: `route` is `None` on failure regardless
-/// of cause (infeasible, timed out, budget exhausted); `stats` carries the
-/// search's real counters on every path (a request rejected by an entry
-/// guard reports `RouteSearchStats::default()`, as it always has).
+/// The result of one search call: `route` is `None` on failure, and
+/// `stats.failure` then names the cause; `stats` carries the search's real
+/// counters on every path (a request rejected by an entry guard reports
+/// zeros).
 pub struct SearchOutcome {
     /// The route found; `None` on any failure.
     pub route: Option<RouteResult>,
     /// The counters of the search, on success and on failure.
     pub stats: RouteSearchStats,
+}
+
+impl SearchOutcome {
+    /// The outcome of a search that ran: a route carries no failure, and a
+    /// search without a route names one (`NotSearched` where no attempt
+    /// set it).
+    pub(crate) fn of(mut route: Option<RouteResult>, mut stats: RouteSearchStats) -> Self {
+        match route.as_mut() {
+            Some(route) => {
+                route.stats.failure = None;
+                stats.failure = None;
+            }
+            None => {
+                stats.failure.get_or_insert(SearchFailure::NotSearched);
+            }
+        }
+        Self { route, stats }
+    }
 }
 
 /// A pluggable single-net search algorithm: `AStarSearch` (production) and
