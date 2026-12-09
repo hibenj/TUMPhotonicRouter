@@ -579,21 +579,6 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     ),
     EnvVar(_PREFIX + "FANOUT_ACCESS_MODE", ("fanout", "fanout_access_mode"), raw_string),
     EnvVar(
-        _PREFIX + "FANOUT_LANE_SPACING_CELLS",
-        ("fanout", "fanout_lane_spacing_cells"),
-        nonnegative_int(_PREFIX + "FANOUT_LANE_SPACING_CELLS"),
-    ),
-    EnvVar(
-        _PREFIX + "FANOUT_PROTECTED_LANE_SPACING_CELLS",
-        ("fanout", "fanout_protected_lane_spacing_cells"),
-        nonnegative_int(_PREFIX + "FANOUT_PROTECTED_LANE_SPACING_CELLS"),
-    ),
-    EnvVar(
-        _PREFIX + "TARGET_PROTECTED_LANE_SPACING_CELLS",
-        ("fanout", "target_protected_lane_spacing_cells"),
-        nonnegative_int(_PREFIX + "TARGET_PROTECTED_LANE_SPACING_CELLS"),
-    ),
-    EnvVar(
         _PREFIX + "FANOUT_STUB_BEND_DEGREES", ("fanout", "fanout_stub_bend_degrees"), raw_string
     ),
     EnvVar(

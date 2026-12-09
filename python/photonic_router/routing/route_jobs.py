@@ -41,6 +41,14 @@ from photonic_router.static_obstacle_builder import grid_cell_center
 
 _LOGGER = logging.getLogger(__name__)
 
+#: Cells between two neighbouring lanes of the static stubs of a dense
+#: fan-out (`static-stubs` access mode). Found by stepping 8, 9, 10, 11 on
+#: multiportmmi_8x8 in July 2026; no derivation from a size is recorded.
+STATIC_STUB_LANE_SPACING_CELLS = 11
+#: Cells by which the protected lane of a port grows per rank, at a dense
+#: fan-out and at the targets. No derivation is recorded.
+PROTECTED_LANE_SPACING_CELLS = 3
+
 
 @dataclass(frozen=True)
 class FanoutAnchor:
@@ -960,20 +968,16 @@ def _build_static_fanout_anchors(
     if settings.fanout_access_mode_normalized != "static-stubs":
         return {}
     default_forward_cells = max(3, int(state.kernel.radii.bend_radius_cells) + 3)
-    default_lane_spacing_cells = 11
     forward_cells = fanout_int_or_default(
         settings.config.fanout.fanout_stub_forward_cells,
         default_forward_cells,
     )
-    lane_spacing_cells = fanout_int_or_default(
-        settings.config.fanout.fanout_lane_spacing_cells,
-        default_lane_spacing_cells,
-    )
+    lane_spacing_cells = STATIC_STUB_LANE_SPACING_CELLS
     stub_x_offset_cells = fanout_int_or_default(
         settings.config.fanout.fanout_stub_x_offset_cells,
         1,
     )
-    if forward_cells <= 0 or lane_spacing_cells <= 0:
+    if forward_cells <= 0:
         return {}
 
     stubs = _SourceStubs(settings, state, forward_cells)
@@ -1090,16 +1094,7 @@ def _build_static_fanout_target_anchors(
         settings.config.fanout.fanout_stub_forward_cells,
         default_forward_cells,
     )
-    spacing_cells = fanout_int_or_default(
-        settings.config.fanout.target_protected_lane_spacing_cells,
-        fanout_int_or_default(
-            settings.config.fanout.fanout_protected_lane_spacing_cells,
-            fanout_int_or_default(
-                settings.config.fanout.fanout_lane_spacing_cells,
-                3,
-            ),
-        ),
-    )
+    spacing_cells = PROTECTED_LANE_SPACING_CELLS
     if forward_cells <= 0:
         return {}
 
@@ -1196,14 +1191,7 @@ def _static_stub_runway_lengths(
             ),
         )
         count = len(ordered_specs)
-        spacing_cells = fanout_int_or_default(
-            settings.config.fanout.fanout_protected_lane_spacing_cells,
-            fanout_int_or_default(
-                settings.config.fanout.fanout_lane_spacing_cells,
-                3,
-            ),
-        )
-        spacing_cells = max(1, int(spacing_cells))
+        spacing_cells = PROTECTED_LANE_SPACING_CELLS
         lower_specs = ordered_specs[: count // 2]
         upper_specs = ordered_specs[count // 2 :]
         for port_index, port_spec in enumerate(lower_specs):
@@ -1323,7 +1311,6 @@ def _equalize_dense_runway_reach(
 
 
 def _dense_target_port_runway_lengths(
-    settings: SessionSettings,
     state: SessionState,
     jobs: list[RouteJob],
 ) -> dict[str, int]:
@@ -1338,17 +1325,7 @@ def _dense_target_port_runway_lengths(
         grouped.setdefault((run_job.inst2, int(angle)), []).append(run_job)
 
     base_cells = max(1, int(state.kernel.radii.bend_radius_cells) + 1)
-    spacing_cells = fanout_int_or_default(
-        settings.config.fanout.target_protected_lane_spacing_cells,
-        fanout_int_or_default(
-            settings.config.fanout.fanout_protected_lane_spacing_cells,
-            fanout_int_or_default(
-                settings.config.fanout.fanout_lane_spacing_cells,
-                3,
-            ),
-        ),
-    )
-    spacing_cells = max(1, int(spacing_cells))
+    spacing_cells = PROTECTED_LANE_SPACING_CELLS
 
     for (_instance_name, angle), angle_jobs in grouped.items():
         if len(angle_jobs) < 4:
@@ -1582,7 +1559,7 @@ def _build_dense_runways(
     Reads `state.endpoints` and `state.fanout`, so both must be stored first.
     """
     source_length_by_spec = _dense_source_port_runway_lengths(settings, state, route_jobs)
-    target_length_by_spec = _dense_target_port_runway_lengths(settings, state, route_jobs)
+    target_length_by_spec = _dense_target_port_runway_lengths(state, route_jobs)
     traced_instance = settings.config.diagnostics.trace_runway_instance
     if traced_instance:
         for port_spec, runway_length in sorted(target_length_by_spec.items()):

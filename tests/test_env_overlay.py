@@ -196,7 +196,7 @@ def test_float_or_unset_maps_blank_to_none_and_raises_on_bad_value():
 
 
 def test_nonnegative_int_maps_blank_to_none_and_raises_on_negative_or_bad_value():
-    parse = nonnegative_int("PHOTONIC_ROUTER_FANOUT_LANE_SPACING_CELLS")
+    parse = nonnegative_int("PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS")
     assert parse("11") == 11
     assert parse("0") == 0
     assert parse("") is None
@@ -337,9 +337,6 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES",
         "PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS",
         "PHOTONIC_ROUTER_FANOUT_ACCESS_MODE",
-        "PHOTONIC_ROUTER_FANOUT_LANE_SPACING_CELLS",
-        "PHOTONIC_ROUTER_FANOUT_PROTECTED_LANE_SPACING_CELLS",
-        "PHOTONIC_ROUTER_TARGET_PROTECTED_LANE_SPACING_CELLS",
         "PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES",
         "PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS",
         "PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS",
