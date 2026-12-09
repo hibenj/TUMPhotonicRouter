@@ -49,8 +49,8 @@ commands. The numbers themselves are in
   `set_long_straight_exempt_net_ids`, `long_straight_weight_override`).
   `git diff 8ddde83 -- src/py_router.rs` shows nothing else.
 - Contribution 2 configuration: `--preplaced-crossing-grids true`.
-  `routing_flow.py` then sets `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT=1`
-  (unless the shell sets it to `0`), and `python/photonic_router/routing/` hands the
+  The flow then switches the setting `search.long_straight_exempt_dense_fanout`
+  on (unless `--set` switches it off), and `python/photonic_router/routing/` hands the
   nets with a static fan-out anchor on a dense multi-port instance to the
   kernel, which searches them with `long_straight_congestion_weight = 0`.
   Benes benchmarks have no dense instances, so the exemption is a no-op there.
@@ -62,7 +62,7 @@ commands. The numbers themselves are in
 - Benchmark defaults: the flags `routing_flow.py <bench>` applies by itself (for
   the Benes and ADEPT rows `--crossings true --crossing-mode lidar-pure`, the
   static-stub fan-out access and the congestion settings) and the
-  `PHOTONIC_ROUTER_*` overlay live in `benchmarks/<name>.toml` (`[flags]`,
+  settings of the router live in `benchmarks/<name>.toml` (`[flags]`,
   `[config]`), one file per benchmark; the command line overrides them.
 - Baseline (`--crossing-mode lidar-pure`) and contribution 1
   (`--crossing-mode lidar-guided`) run the kernel with no extra environment.

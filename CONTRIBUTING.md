@@ -187,8 +187,8 @@ today:
   dataclass or struct. One implementation per concern: before adding a
   helper, search for the one that exists.
 - A configuration field is added on both sides (`crates/router-core/src/config.rs`,
-  `python/photonic_router/config.py`, with an `ENV_OVERLAY` entry when it has
-  a variable) and `docs/CONFIGURATION.md` is regenerated; a binding change
+  `python/photonic_router/config.py`, with its smallest value in `MINIMUM` of
+  `setting_values.py` when it has one) and `docs/CONFIGURATION.md` is regenerated; a binding change
   regenerates `_rust.pyi`.
 - No algorithm reads the environment; no stage reads the command line
   (`docs/ARCHITECTURE.md` section 10).

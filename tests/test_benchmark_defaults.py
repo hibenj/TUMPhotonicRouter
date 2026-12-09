@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 from photonic_router.cli import load_benchmark_defaults
+from photonic_router.config_loading import build_config
+from photonic_router.setting_values import setting_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +28,7 @@ def test_benes_32x32_flat_defaults_are_the_papers() -> None:
         "--max-iterations",
         "20000000",
     ]
-    assert env == {"PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT": "1.0"}
+    assert env == {"router.search.long_straight_congestion_weight": "1.0"}
 
 
 def test_benchmark_without_a_file_has_no_defaults() -> None:
@@ -58,5 +60,6 @@ def test_every_benchmark_toml_loads_through_the_cli_helper(toml_path: Path) -> N
     flags, env = load_benchmark_defaults(toml_path.stem)
     assert len(flags) % 2 == 0
     assert all(flags[i].startswith("--") for i in range(0, len(flags), 2))
-    assert all(name.startswith("PHOTONIC_ROUTER_") for name in env)
+    assert set(env) <= set(setting_paths())
+    build_config(env)
     assert flags or env

@@ -70,12 +70,10 @@ def _ensure_debug_dir(path: Path) -> None:
 
 
 DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM = 200.0
-COLLISION_CROSSING_SEARCH_LOSS_ENV = "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM"
 # The guided router: search price of a crossing with a PLANNED
 # partner (topology plan). 0 = planned crossings are free in the search;
 # unplanned ones keep `COLLISION_CROSSING_SEARCH_LOSS`.
 DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM = 0.0
-PLANNED_CROSSING_SEARCH_LOSS_ENV = "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM"
 # How many crossings of one planned pair the guidance of the plan discounts:
 # every one. A limit of one per pair (a second one is a braid and pays the
 # full price) was tried and left off (decision of 2026-09-04: it changed no

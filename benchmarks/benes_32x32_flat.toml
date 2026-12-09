@@ -1,4 +1,4 @@
-# Same block as benes_32x32.toml (the former re-export of benes_32x32's STABLE_ROUTING_* block, kept as its own file); CLI flags override, the process environment wins for [config].
+# Same block as benes_32x32.toml (the former re-export of benes_32x32's STABLE_ROUTING_* block, kept as its own file); CLI flags and --set override.
 #
 # Stable crossing-router baseline (2026-09-03): the same block as
 # benes_16x16, so that a bare `python routing_flow.py benes_32x32` runs the
@@ -22,4 +22,4 @@ max-iterations = 20000000
 # no longer lay long verticals 4 cells next to an existing one (which
 # made the pair uncrossable for every later net); the full 320-net run
 # then passes verification-clean in 15 min.
-LONG_STRAIGHT_CONGESTION_WEIGHT = "1.0"
+router.search.long_straight_congestion_weight = 1.0

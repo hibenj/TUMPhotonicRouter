@@ -163,8 +163,8 @@ def port_access_rule_for(
 def dense_fanout_min_ports(settings: SessionSettings) -> int:
     """Smallest same-instance, same-angle port group treated as a dense fanout.
 
-    Default 3 (the historical `> 2`). `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`
-    overrides it. The pre-placed crossing-grid flow does not set it: the
+    Default 3 (the historical `> 2`). The setting
+    `fanout.dense_fanout_min_ports` overrides it. The pre-placed crossing-grid flow does not set it: the
     instances it lists get their threshold of 2 from
     `_dense_fanout_min_ports_for`.
     """
@@ -202,7 +202,7 @@ def _dense_fanout_group_size(
 
 def _dense_fanout_min_ports_for(settings: SessionSettings, instance_name: str) -> int:
     """Per-instance threshold: instances listed in
-    `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES` (comma separated) get static
+    `fanout.dense_fanout_instances` get static
     stubs from two ports up -- the pre-placed crossing column grid needs
     every crossing lane of a multiport MMI on a spread row, also when
     only two of its outputs cross in a layer -- while everything else
@@ -339,7 +339,7 @@ def fanout_stub_bend_steps(settings: SessionSettings) -> int:
         "orthogonal-u": 2,
     }
     if normalized not in aliases:
-        raise ValueError("PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES must be 45 or 90")
+        raise ValueError("fanout.fanout_stub_bend_degrees must be 45 or 90")
     return aliases[normalized]
 
 

@@ -63,7 +63,7 @@ def run_benchmark(
     crossing_path.with_suffix(".txt").unlink(missing_ok=True)
     try:
         route_benchmark(
-            RoutingConfig.from_environment(),
+            RoutingConfig(),
             FlowOptions.from_names(
                 benchmark_name=benchmark,
                 debug_svgs=str(net_count),

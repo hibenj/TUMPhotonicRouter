@@ -1,7 +1,7 @@
 """Grid cell <-> um conversion for path investigations.
 
 The origin and grid size MUST come from the flow's own print
-(`PHOTONIC_ROUTER_TRACE_GRID=1 python routing_flow.py <bench> --debug-stop-after-route 1`
+(`python routing_flow.py <bench> --debug-stop-after-route 1 --set diagnostics.trace_grid=true`
 prints `grid: origin=(ox, oy) um size=s um`), never from a hand-derived bbox.
 
 Usage:
