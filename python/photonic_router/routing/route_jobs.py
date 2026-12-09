@@ -1138,8 +1138,6 @@ def _dense_source_port_runway_lengths(
     """Reserve staggered source-port access in dense MMI fanout runs."""
     if settings.fanout_access_mode_normalized == "static-stubs":
         return _static_stub_runway_lengths(settings, state, jobs)
-    if settings.fanout_access_mode_normalized == "legacy-runway":
-        return _legacy_runway_lengths(settings, state, jobs)
     return {}
 
 
@@ -1202,77 +1200,6 @@ def _static_stub_runway_lengths(
             runway_rank = upper_count - int(port_index)
             lengths_by_spec[port_spec] = spacing_cells * runway_rank
         _equalize_dense_runway_reach(state, lengths_by_spec, list(ordered_specs))
-    return lengths_by_spec
-
-
-def _legacy_runway_lengths(
-    settings: SessionSettings,
-    state: SessionState,
-    jobs: list[RouteJob],
-) -> dict[str, int]:
-    """Runway length in cells per source port spec, from runs of jobs of one dense instance.
-
-    Consecutive jobs with the same dense source instance form a run; its
-    jobs are grouped by source heading, and a dense group is ordered
-    across the heading. The first port gets the longest runway, 3 cells
-    less per following port, down to 3. The reach of a group is then
-    equalized.
-    """
-    lengths_by_spec: dict[str, int] = {}
-
-    index = 0
-    while index < len(jobs):
-        job = jobs[index]
-        if not is_dense_source_fanout_instance(settings, state, job.inst1):
-            index += 1
-            continue
-        run_end = index + 1
-        while (
-            run_end < len(jobs)
-            and jobs[run_end].inst1 == job.inst1
-            and is_dense_source_fanout_instance(settings, state, jobs[run_end].inst1)
-        ):
-            run_end += 1
-
-        run = jobs[index:run_end]
-        by_angle: dict[int, list[RouteJob]] = {}
-        for run_job in run:
-            angle = orientation_to_angle(
-                getattr(run_job.source_port, "orientation", None),
-                flip=False,
-            )
-            by_angle.setdefault(angle, []).append(run_job)
-
-        for angle, angle_jobs in by_angle.items():
-            if not _is_dense_source_fanout_group(settings, state, job.inst1, angle):
-                continue
-            step_x, step_y = angle_to_step(angle)
-            lateral_x, lateral_y = -step_y, step_x
-
-            def _lateral_position_for_dense_source_runway(
-                run_job: RouteJob, lateral_x: int = lateral_x, lateral_y: int = lateral_y
-            ) -> float:
-                center = center_of_port_um(run_job.source_port)
-                if center is None:
-                    return float(run_job.route_index)
-                return float(center[0]) * lateral_x + float(center[1]) * lateral_y
-
-            ordered = sorted(
-                angle_jobs,
-                key=lambda run_job: (
-                    _lateral_position_for_dense_source_runway(run_job),
-                    int(run_job.route_index),
-                ),
-            )
-            count = len(ordered)
-            group_port_specs: list[str] = []
-            for port_index, run_job in enumerate(ordered):
-                port_spec = f"{run_job.inst1},{run_job.port1}"
-                lengths_by_spec[port_spec] = 3 + 3 * (count - 1 - port_index)
-                group_port_specs.append(port_spec)
-            _equalize_dense_runway_reach(state, lengths_by_spec, group_port_specs)
-
-        index = run_end
     return lengths_by_spec
 
 

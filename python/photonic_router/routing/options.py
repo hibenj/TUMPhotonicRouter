@@ -85,8 +85,8 @@ class CrossingOptions:
 class PortAccessOptions:
     """How routes leave and reach the ports of dense instances."""
 
-    #: "legacy-runway" (staggered runway reservations, the default when None),
-    #: "off", or "static-stubs" (pre-routed fan-out stubs to virtual anchors)
+    #: "static-stubs" (pre-routed fan-out stubs to virtual anchors, the
+    #: default when None) or "off"
     fanout_access_mode: str | None = None
 
 

@@ -26,6 +26,7 @@ from photonic_router.flow_options import (
 )
 from photonic_router.routing.options import (
     CrossingOptions,
+    PortAccessOptions,
     RealizationOptions,
     SearchOptions,
     SessionOptions,
@@ -48,7 +49,7 @@ def test_default_options_are_the_default_session() -> None:
     assert settings.enable_crossings is False
     assert settings.crossing_mode == "discover"
     assert settings.placement_analysis is None
-    assert settings.fanout_access_mode_normalized == "legacy-runway"
+    assert settings.fanout_access_mode_normalized == "static-stubs"
     assert settings.route_width_um == 0.5
     assert settings.defer_realization is False
     assert settings.enable_checked_endpoint_correction is True
@@ -176,3 +177,14 @@ def test_the_flow_builder_puts_each_value_where_the_session_reads_it() -> None:
     assert stage.matching.path_length_output_scope == "depth"
     assert stage.matching.debug_meanders is True
     assert stage.debug_svgs_enabled is True
+
+
+@pytest.mark.parametrize("removed", ["legacy-runway", "staggered", "runway"])
+def test_the_removed_runway_mode_of_the_fanout_is_refused(removed: str) -> None:
+    """The fan-out has `static-stubs` and `off`; the former default is no mode."""
+    options = SessionOptions(
+        config=RoutingConfig(), port_access=PortAccessOptions(fanout_access_mode=removed)
+    )
+
+    with pytest.raises(ValueError, match="fanout_access_mode must be 'off' or 'static-stubs'"):
+        _settings(options)

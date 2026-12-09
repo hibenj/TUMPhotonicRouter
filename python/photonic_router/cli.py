@@ -394,8 +394,6 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--fanout-access-mode",
         choices=(
-            "legacy-runway",
-            "staggered",
             "off",
             "static-stubs",
             "anchor-pre-spread",
@@ -403,10 +401,9 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
         ),
         default=SCRIPT_FANOUT_ACCESS_MODE,
         help=(
-            "Dense multi-port access strategy. 'legacy-runway' keeps the "
-            "existing staggered source-port reservations; 'off' disables "
-            "dense fanout reservations; 'static-stubs' pre-routes fixed "
-            "static breakout stubs and routes from virtual anchor ports "
+            "Dense multi-port access strategy. 'static-stubs' pre-routes "
+            "fixed breakout stubs and routes from virtual anchor ports; "
+            "'off' reserves nothing at dense ports "
             f"(default: {SCRIPT_FANOUT_ACCESS_MODE})."
         ),
     )

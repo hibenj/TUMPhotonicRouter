@@ -143,19 +143,14 @@ class SessionSettings:
             resolved_config.fanout.fanout_access_mode
             if resolved_config.fanout.fanout_access_mode is not None
             else (
-                "legacy-runway"
+                "static-stubs"
                 if port_access.fanout_access_mode is None
                 else str(port_access.fanout_access_mode)
             )
         )
         fanout_access_mode_normalized = raw_fanout_access_mode.strip().lower().replace("_", "-")
         fanout_mode_aliases = {
-            "": "legacy-runway",
-            "legacy": "legacy-runway",
-            "legacy-runway": "legacy-runway",
-            "staggered": "legacy-runway",
-            "staggered-runway": "legacy-runway",
-            "runway": "legacy-runway",
+            "": "static-stubs",
             "0": "off",
             "false": "off",
             "none": "off",
@@ -175,10 +170,8 @@ class SessionSettings:
             fanout_access_mode_normalized,
             fanout_access_mode_normalized,
         )
-        if fanout_access_mode_normalized not in {"legacy-runway", "off", "static-stubs"}:
-            raise ValueError(
-                "fanout_access_mode must be one of 'legacy-runway', 'off', or 'static-stubs'"
-            )
+        if fanout_access_mode_normalized not in {"off", "static-stubs"}:
+            raise ValueError("fanout_access_mode must be 'off' or 'static-stubs'")
         if (
             debug.debug_stop_after_route_index is not None
             and debug.debug_stop_after_route_index < 1

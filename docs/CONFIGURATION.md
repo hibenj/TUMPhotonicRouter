@@ -240,7 +240,7 @@ The tile router: the pre-placed crossing grid stage (stage 2b). `standard_router
 | `enable_crossings` | `bool \| None` | `None` | `--crossings` | None is the default of the run: crossings are allowed, unless the pre-placed grids resolve every crossing already (`FlowOptions.crossings_enabled`) |
 | `crossing_mode` | `str` | `'discover'` | `--crossing-mode` | -- |
 | `crossing_half_size_cells` | `int` | `0` | -- | -- |
-| `fanout_access_mode` | `str \| None` | `'legacy-runway'` | `--fanout-access-mode` | -- |
+| `fanout_access_mode` | `str \| None` | `'static-stubs'` | `--fanout-access-mode` | -- |
 | `proactive_congestion_weight` | `float` | `0.0` | `--proactive-congestion-weight` | -- |
 | `proactive_congestion_radius_cells` | `int` | `0` | `--proactive-congestion-radius-cells` | -- |
 | `use_indexed_heap` | `bool` | `False` | `--use-indexed-heap` | -- |
