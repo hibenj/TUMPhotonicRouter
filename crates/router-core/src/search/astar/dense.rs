@@ -1028,16 +1028,18 @@ mod tests {
         let materialized =
             route_single_net_with_config(&expanded, &library, source, target, None, &config)
                 .expect("materialized expanded map should route");
-        let overlay = test_route_single_net_with_dynamic_expansion_config(
-            &map,
-            &library,
+        let overlay = test_search(&TestSearch {
+            obstacle_map: &map,
+            primitives: &library,
             source,
             target,
-            None,
-            &config,
-            2,
-            Some(&exemption_keys),
-        )
+            port_open_cells: None,
+            reservation_open_cells: None,
+            config: &config,
+            dynamic_expansion: Some((2, Some(&exemption_keys))),
+            crossing: None,
+        })
+        .0
         .expect("overlay expanded map should route");
 
         assert_eq!(overlay.reached_target, materialized.reached_target);
@@ -1120,16 +1122,18 @@ mod tests {
             &config,
         )
         .expect("materialized zero-radius map should route");
-        let overlay = test_route_single_net_with_dynamic_expansion_config(
-            &map,
-            &library,
+        let overlay = test_search(&TestSearch {
+            obstacle_map: &map,
+            primitives: &library,
             source,
             target,
-            None,
-            &config,
-            0,
-            Some(&exemption_keys),
-        )
+            port_open_cells: None,
+            reservation_open_cells: None,
+            config: &config,
+            dynamic_expansion: Some((0, Some(&exemption_keys))),
+            crossing: None,
+        })
+        .0
         .expect("zero-radius overlay map should route");
 
         assert_eq!(overlay.reached_target, materialized.reached_target);
@@ -1330,23 +1334,22 @@ mod tests {
             crossing_loss: 3.0,
             terminal_bump_guard: None,
         };
-        let (route, _stats) = test_route_single_net_with_collision_crossing_config_with_stats(
-            &map,
-            &library,
-            State::new(2, 3, 1),
-            State::new(32, 33, 1),
-            None,
-            None,
-            &AStarConfig {
+        let (route, _stats) = test_search(&TestSearch {
+            obstacle_map: &map,
+            primitives: &library,
+            source: State::new(2, 3, 1),
+            target: State::new(32, 33, 1),
+            port_open_cells: None,
+            reservation_open_cells: None,
+            config: &AStarConfig {
                 diagnostics: KernelDiagnostics::default(),
                 use_routing_window: false,
                 enable_simple_routes: false,
                 ..AStarConfig::default()
             },
-            0,
-            None,
-            &crossing,
-        );
+            dynamic_expansion: Some((0, None)),
+            crossing: Some(&crossing),
+        });
         let route = route.expect("a route away from the committed diagonal must exist");
         for pair in route.cells.windows(2) {
             let (start, end) = (pair[0], pair[1]);
