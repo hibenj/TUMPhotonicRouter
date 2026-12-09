@@ -240,6 +240,11 @@ put in question, "how the grid is built etc.", and that is a new version.
 The split is the owner's. The contents of each stage and the order inside
 it are proposed.
 
+Where the rows of section 3 went: row 1 is done but for one part (section
+4, and that part since); rows 2 and 7 are stage A; row 3 and the three
+works of row 8 are stage B; rows 4 to 6 are stage C. Where section 4
+speaks of the order of the rows, this section replaces it.
+
 ### Stage A: tidy, with the behaviour unchanged
 
 Days each. Rows 2 and 7 of section 3 (one record of counters, a typed
