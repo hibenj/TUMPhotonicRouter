@@ -99,7 +99,10 @@ class PreplacedCrossingGridOptions:
 class OpticalStageOptions:
     """`build_optical_routing_stage_config`: the optical routing stage."""
 
-    enable_crossings: bool = SCRIPT_ENABLE_CROSSINGS
+    #: None is the default of the run: crossings are allowed, unless the
+    #: pre-placed grids resolve every crossing already
+    #: (`FlowOptions.crossings_enabled`)
+    enable_crossings: bool | None = None
     crossing_mode: str = SCRIPT_CROSSING_MODE
     crossing_half_size_cells: int = 0
     fanout_access_mode: str | None = SCRIPT_FANOUT_ACCESS_MODE
@@ -214,6 +217,15 @@ class FlowOptions:
     debug: DebugArtifactOptions = field(default_factory=DebugArtifactOptions)
     output: OutputOptions = field(default_factory=OutputOptions)
     stats: StatsOptions = field(default_factory=StatsOptions)
+
+    def crossings_enabled(self) -> bool:
+        """Whether the router may cross: `optical.enable_crossings` where
+        it is set, else on, and off with the pre-placed crossing grids."""
+        if self.optical.enable_crossings is not None:
+            return self.optical.enable_crossings
+        if self.preplaced_grids.preplaced_crossing_grids:
+            return False
+        return SCRIPT_ENABLE_CROSSINGS
 
     @classmethod
     def from_names(cls, **values: object) -> FlowOptions:

@@ -172,3 +172,12 @@ def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> 
     from_python = leaves(FlowOptions())
     different = {name for name in from_python if from_python[name] != from_command_line[name]}
     assert different == same_value_spelled_out | not_routing
+
+
+def test_crossings_left_unset_are_on_and_off_with_the_preplaced_grids() -> None:
+    from photonic_router.flow_options import FlowOptions
+
+    assert FlowOptions().crossings_enabled() is True
+    assert FlowOptions.from_names(preplaced_crossing_grids=True).crossings_enabled() is False
+    asked = FlowOptions.from_names(preplaced_crossing_grids=True, enable_crossings=True)
+    assert asked.crossings_enabled() is True  # the flow refuses this pair

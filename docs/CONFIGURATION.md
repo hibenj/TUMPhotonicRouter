@@ -252,7 +252,7 @@ The tile router: the pre-placed crossing grid stage (stage 2b). `standard_router
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
-| `enable_crossings` | `bool` | `True` | `--crossings` | -- |
+| `enable_crossings` | `bool \| None` | `None` | `--crossings` | None is the default of the run: crossings are allowed, unless the pre-placed grids resolve every crossing already (`FlowOptions.crossings_enabled`) |
 | `crossing_mode` | `str` | `'discover'` | `--crossing-mode` | -- |
 | `crossing_half_size_cells` | `int` | `0` | -- | -- |
 | `fanout_access_mode` | `str \| None` | `'legacy-runway'` | `--fanout-access-mode` | -- |
