@@ -82,15 +82,15 @@ def test_set_reads_a_number_by_the_rules_of_its_field():
 
 
 def test_set_reads_a_switch_as_true_or_false_and_nothing_else():
-    on = build_config(None, {}, ["router.negotiation.braid_escalation=true"])
-    assert on.router.negotiation.braid_escalation is True
+    on = build_config(None, {}, ["router.negotiation.disable_braid_repair=true"])
+    assert on.router.negotiation.disable_braid_repair is True
     off = build_config(None, {}, ["router.negotiation.crossing_free_unplanned=false"])
     assert off.router.negotiation.crossing_free_unplanned is False
     # a switch that is unset by default is a switch all the same
     unset = build_config(None, {}, ["search.routing_window_fallback_full_grid=true"])
     assert unset.search.routing_window_fallback_full_grid is True
     with pytest.raises(ValueError, match="a switch takes true or false"):
-        build_config(None, {}, ["router.negotiation.braid_escalation=maybe"])
+        build_config(None, {}, ["router.negotiation.disable_braid_repair=maybe"])
 
 
 def test_a_later_set_wins_over_an_earlier_one():

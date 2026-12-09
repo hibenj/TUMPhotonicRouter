@@ -353,7 +353,7 @@ impl Router {
         }
         if matches!(outcome, PlainRouteOutcome::Routed) {
             counters.crossing_free += u32::from(crossing_free);
-            self.braid_and_requeue(state, job, &ctx.tables, &args);
+            self.braid_passes_after_commit(state, job, &ctx.tables, &args);
             return NetOutcome::Routed;
         }
 
@@ -400,7 +400,7 @@ impl Router {
         let result = if matches!(outcome, PlainRouteOutcome::Routed) {
             counters.probe_guided += u32::from(!guided_partner_ids.is_empty());
             counters.crossing_free += u32::from(crossing_free);
-            self.braid_and_requeue(state, job, &ctx.tables, &args);
+            self.braid_passes_after_commit(state, job, &ctx.tables, &args);
             NetOutcome::Routed
         } else {
             state.queue.requeue_back(net_id);
@@ -502,26 +502,21 @@ impl Router {
         }
     }
 
-    /// The braid passes that follow every route this loop commits, plus
-    /// the requeue of whatever a braid escalation left ripped
-    /// (`BraidRepairOutcome::VictimRipped`).
-    fn braid_and_requeue(
+    /// The braid passes that follow every route this loop commits.
+    fn braid_passes_after_commit(
         &mut self,
         state: &mut RoundState,
         job: &NativeRouteJob,
         tables: &NetTables,
         args: &SearchArgs,
     ) {
-        let mut braid_ripped_victims: Vec<u64> = Vec::new();
         self.run_braid_repair_passes(
             state.batch,
             job,
             &tables.job_by_id,
             args,
             &mut state.braid_failed_pairs,
-            &mut braid_ripped_victims,
         );
-        state.queue.requeue_braid_victims(&braid_ripped_victims);
     }
 
     /// Mixed-case guidance for the post-rip-up search: when the probe also
