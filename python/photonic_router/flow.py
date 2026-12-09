@@ -513,7 +513,7 @@ def _crossing_setup(
     stats = options.stats.stats
     # The stages below negotiate the crossing configuration between them, so
     # these four start as the option values and are then rebound.
-    enable_crossings = optical.enable_crossings
+    enable_crossings = options.crossings_enabled()
     crossing_mode = optical.crossing_mode
     preplaced_crossing_grids = options.preplaced_grids.preplaced_crossing_grids
     original_analysis: PlacementAnalysis | None = None
