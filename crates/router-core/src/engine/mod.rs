@@ -136,8 +136,7 @@ pub struct Router {
     pub crossing_events: Vec<CrossingEvent>,
     /// The verdicts of the unified crossing-legality predicate for every
     /// realized intersection the post-commit validation assessed, one per
-    /// (net, partner, point); empty unless `router_config.crossing.
-    /// unified_legality` is on. Read by the `crossing_verdicts()` binding.
+    /// (net, partner, point). Read by the `crossing_verdicts()` binding.
     pub crossing_verdicts: Vec<CrossingVerdictRecord>,
     /// The port openings added with `add_port_open_cells`; the bindings'
     /// single-net calls use them when the caller passes no opened cells.

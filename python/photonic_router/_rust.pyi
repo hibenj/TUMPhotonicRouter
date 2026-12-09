@@ -580,7 +580,6 @@ class RouterConfig:
         search_max_dense_states: Any = None,
         search_long_straight_congestion_weight: Any = None,
         search_engine: Any = ...,
-        crossing_disable_rust_crossing_validation: Any = False,
         diag_native_progress: Any = False,
         diag_native_repair_diag: Any = False,
         diag_search_failure_diag: Any = False,
@@ -610,8 +609,6 @@ class RouterConfig:
         diag_crossing_mismatch_fatal: Any = False,
         diag_analysis_crossing_partner_counters: Any = False,
     ) -> None: ...
-    @property
-    def crossing_disable_rust_crossing_validation(self) -> Any: ...
     @property
     def diag_analysis_crossing_partner_counters(self) -> Any: ...
     @property

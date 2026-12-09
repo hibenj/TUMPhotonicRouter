@@ -39,7 +39,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 77 `RoutingConfig` fields (77 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 164 in total.
+Totals: 76 `RoutingConfig` fields (76 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 163 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -83,14 +83,6 @@ Mirrors Rust `SearchOverrides`. `None` means "no override" for every field, not 
 | `max_dense_states` | `int \| None` | `None` | `PHOTONIC_ROUTER_MAX_DENSE_STATES` | -- |
 | `long_straight_congestion_weight` | `float \| None` | `None` | `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT` | -- |
 | `engine` | `str` | `'astar'` | `PHOTONIC_ROUTER_SEARCH_ENGINE` | `PHOTONIC_ROUTER_SEARCH_ENGINE`: which Rust `NetSearch` engine routes a single net -- `"astar"` (default) or `"grid-dijkstra"`. Unlike the three above this one is never "unset"; the Rust binding rejects any other value. |
-
-### `router.crossing` -- `CrossingEngineConfig`
-
-Mirrors Rust `CrossingEngineConfig`.
-
-| field | type | default | environment variable | description |
-| --- | --- | --- | --- | --- |
-| `disable_rust_crossing_validation` | `bool` | `False` | `PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION` | -- |
 
 ### `router.diagnostics` -- `KernelDiagnostics`
 

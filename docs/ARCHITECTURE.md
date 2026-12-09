@@ -764,7 +764,7 @@ directly and the loop through `run_negotiated_batch`, which needs no Python
 
 | object | file | what it carries |
 | --- | --- | --- |
-| `RouterConfig` (Rust) | `src/config.rs` | the kernel's parameters in four groups: `negotiation` (`NegotiationConfig`), `search` (`SearchOverrides`), `crossing` (`CrossingEngineConfig`), `diagnostics` (`KernelDiagnostics`); plain data, no algorithm reads the environment |
+| `RouterConfig` (Rust) | `src/config.rs` | the kernel's parameters in three groups: `negotiation` (`NegotiationConfig`), `search` (`SearchOverrides`), `diagnostics` (`KernelDiagnostics`); plain data, no algorithm reads the environment |
 | `RouterConfig` (Python) | `python/photonic_router/config.py` | the frozen mirror, field for field and default for default; `to_rust` builds the binding's flat-keyword `RouterConfig` |
 | `RoutingConfig` | `python/photonic_router/config.py` | the Python-side tree: `router`, `crossing_plan`, `crossing_grid`, `fanout`, `search` (`SearchTuning`), `diagnostics` (`FlowDiagnostics`) and `write_gds_on_photonic_verification_failure` |
 | `FlowOptions` | `python/photonic_router/flow_options.py` | the flow-level choices in eleven frozen groups, one per consuming stage: `loading`, `layout`, `obstacles`, `preplaced_grids`, `optical`, `verification`, `path_length`, `electrical`, `debug`, `output`, `stats` |
@@ -830,7 +830,7 @@ re-exports the public names; it contains no logic.
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `config.rs` | 360 | `RouterConfig` and its four groups, `GridSpec`, the search-engine names |
+| `config.rs` | 360 | `RouterConfig` and its three groups, `GridSpec`, the search-engine names |
 | `error.rs` | 30 | `RouterError` (`Config`, a Python `ValueError` at the binding) |
 | `obstacle_map.rs` | 2,100 | the routing database (section 3); `tests/obstacle_map_tests.rs` (180) is its integration test |
 | `static_obstacle_builder.rs` | 1,740 | grid spec, rasterization, clearance inflation, port openings, `StaticCellSet` |

@@ -745,9 +745,6 @@ impl Router {
         net_id: u64,
         route: &RouteResult,
     ) -> Option<String> {
-        if self.router_config.crossing.disable_rust_crossing_validation {
-            return None;
-        }
         if !self.crossing_context.is_enabled() {
             return None;
         }
@@ -1614,9 +1611,6 @@ impl Router {
         target_port_um: Option<(f64, f64)>,
         opened_cell_keys: Option<&FxHashSet<CellKey>>,
     ) -> Result<(), String> {
-        if self.router_config.crossing.disable_rust_crossing_validation {
-            return Ok(());
-        }
         // Post-commit context: this net's own crossing events were already
         // registered before this call at every one of this function's
         // call sites, so a geometrically legal intersection with no
