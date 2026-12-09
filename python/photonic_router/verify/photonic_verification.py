@@ -14,7 +14,7 @@ from shapely.geometry import LineString, Point
 
 from photonic_router.records.polygon_realization import (
     RealizationRouter,
-    build_realization_router,
+    realization_router,
     realized_record_polygons,
 )
 from photonic_router.records.route_types import RoutedNetRecord
@@ -99,8 +99,6 @@ class RealizedRouteGeometry:
     route_layer: Layer = (1, 0)
     #: layers whose shapes a route must not touch
     obstacle_layers: Iterable[Layer] = ((1, 0),)
-    allow_45_degree_turns: bool = True
-    bend_radius_cells: int = 4
     #: the die the routes may use; None does not check it
     routable_bbox_um: tuple[float, float, float, float] | None = None
 
@@ -217,18 +215,11 @@ def verify_photonic_routing(
         crossings.overlap_polygons_by_net_id_pair_um or {}
     )
 
-    # One router for the whole verification pass instead of one per record.
-    # Profiling (2026-09-25) attributed 13 s of `_realized_record_region`'s 26 s on Benes 64x64
-    # the tile router (5,824 records) to constructing a fresh
-    # `PyPhotonicRouter` per record, each allocating a whole-grid obstacle
-    # map; every method the realization path calls on it takes `&self` and
-    # touches no field a later call reads, so one router is safe to reuse
-    # across every record.
-    realization_router = build_realization_router(
-        realization_grid_spec=geometry.realization_grid_spec,
-        allow_45_degree_turns=geometry.allow_45_degree_turns,
-        bend_radius_cells=geometry.bend_radius_cells,
-    )
+    # No router is built for the realization: the kernel's method reads
+    # nothing of one. A router per record cost 13 s of 26 s on Benes 64x64
+    # with the tile router (5,824 records, profiled 2026-09-25); one router
+    # per pass followed, and since 2026-12-08 none.
+    router = realization_router()
     for record in records:
         key = _record_key(record)
         if key in record_by_key:
@@ -241,7 +232,7 @@ def verify_photonic_routing(
             route_width_um=route_width_um,
             realization_grid_spec=geometry.realization_grid_spec,
             dbu=dbu,
-            router=realization_router,
+            router=router,
             crossing_plan_info=crossing_clip_plan_info,
         )
         route_regions_by_key[key] = route_region

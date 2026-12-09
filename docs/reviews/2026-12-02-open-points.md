@@ -139,8 +139,9 @@ stage works gets a design note first
       Of `B4-12`: the function that checks the two end directions is
       named for that and lost its unused length; the unreachable branch
       of the realization is removed, and with it the method of the
-      binding only that branch called. Open: the realization router,
-      which is built whole for a method that reads none of its state.
+      binding only that branch called. The realization router is gone
+      too: the kernel's method is a static method, and the verifier and
+      the realization call it on the class and build no router.
       Of `B4-03`: the field `backend` of the obstacle map, which no code
       read, is removed.
 
@@ -236,8 +237,9 @@ The standards ask for more than exists (`docs/standards/CODING.md` rule
       `tests/test_documents_cite_what_exists.py` holds the links, their
       anchors and the files and folders a living document names;
       `tests/test_names_of_the_variants.py` holds the results table of the
-      README to its pin. Open: the names of functions and settings a
-      sentence cites, and the other numbers that are also pins.
+      README to its pin. The same file holds every cited name with an
+      underscore (a function, a setting, a field) to the words of the
+      code (2026-12-08). Open: the other numbers that are also pins.
 - [ ] Decide whether the documents are also published as a site (GitHub
       Pages) or stay Markdown in the repository.
 
