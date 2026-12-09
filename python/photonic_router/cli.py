@@ -403,7 +403,8 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "Dense multi-port access strategy. 'static-stubs' pre-routes "
             "fixed breakout stubs and routes from virtual anchor ports; "
-            "'off' reserves nothing at dense ports "
+            "'off' builds no stubs and reserves no source runways (the "
+            "staggered runways at dense target ports stay) "
             f"(default: {SCRIPT_FANOUT_ACCESS_MODE})."
         ),
     )
