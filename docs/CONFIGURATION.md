@@ -39,7 +39,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 76 `RoutingConfig` fields (76 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 163 in total.
+Totals: 75 `RoutingConfig` fields (75 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 162 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -139,7 +139,6 @@ Mirrors the env reads of `python/photonic_router/crossings/preplaced_crossing_gr
 | `column_lead_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM` (default 14.0). |
 | `column_pitch_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM` (default 16.0). |
 | `corner_margin_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` (default 14.0). |
-| `corners` | `str \| None` | `None` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNERS` | `PHOTONIC_ROUTER_CROSSING_GRID_CORNERS`: string (site default "always"); a blank value is also "unset". |
 | `router_layers` | `frozenset[int]` | `frozenset()` | `PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS` | `PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS`: comma-separated ints (non-digit tokens dropped); default empty. |
 | `trace_column_grid` | `bool` | `False` | `PHOTONIC_ROUTER_TRACE_COLUMN_GRID` | `PHOTONIC_ROUTER_TRACE_COLUMN_GRID`: truthy string. |
 

@@ -34,7 +34,6 @@ from photonic_router.env_overlay import (
     positive_int_or_raise,
     presence,
     raw_string,
-    string_or_unset,
     stripped_string,
     truthy,
     truthy_stripped,
@@ -162,12 +161,6 @@ def test_raw_string_is_identity():
 def test_stripped_string_strips_only():
     assert stripped_string("  first  ") == "first"
     assert stripped_string("") == ""
-
-
-def test_string_or_unset_maps_blank_to_none():
-    assert string_or_unset("tiles") == "tiles"
-    assert string_or_unset("  ") is None
-    assert string_or_unset("") is None
 
 
 def test_nonempty_raw_or_none_does_not_strip():
@@ -350,7 +343,6 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_LEAD_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_COLUMN_PITCH_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM",
-        "PHOTONIC_ROUTER_CROSSING_GRID_CORNERS",
         "PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS",
         "PHOTONIC_ROUTER_TRACE_COLUMN_GRID",
         # Fan-out access (python/photonic_router/routing/)
