@@ -612,9 +612,8 @@ pub struct PyRouteResult {
 }
 
 /// Binding for `router_core::config::RouterConfig`: the settings the
-/// Python side passes explicitly, one field per `PHOTONIC_ROUTER_*`
-/// environment variable. Field names are flat, prefixed by group
-/// (`negotiation_*`, `search_*`, `crossing_*`, `diag_*`), and every
+/// Python side passes explicitly, one field per setting. Field names are
+/// flat, prefixed by group (`negotiation_*`, `search_*`, `diag_*`), and every
 /// default equals the default of the unset variable.
 #[pyclass(name = "RouterConfig")]
 #[derive(Clone)]

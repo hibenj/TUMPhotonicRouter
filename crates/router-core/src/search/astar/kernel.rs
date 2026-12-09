@@ -207,7 +207,7 @@ pub(crate) fn build_search_grid(
         // Silent before 2026-09-16: a window whose 8 x area exceeds
         // `max_dense_states` failed with 0 expansions and no trace
         // (multiportmmi_128x128, heater-to-MMI nets). Now counted and,
-        // under PHOTONIC_ROUTER_SEARCH_FAILURE_DIAG, reported.
+        // under `router.diagnostics.search_failure_diag`, reported.
         stats.dense_grid_build_failures += 1;
         if config.diagnostics.search_failure_diag {
             let area = window_area(bounds) as u64;
@@ -418,7 +418,7 @@ pub(crate) struct UnifiedExtendedNode {
     pub(crate) active_local_reservation_keys: Vec<CellKey>,
     pub(crate) pending_local_reservation_keys: Vec<CellKey>,
     /// Cumulative legalized crossings along this node's parent chain.
-    /// Maintained only under PHOTONIC_ROUTER_SEARCH_FAILURE_DIAG (0
+    /// Maintained only under `router.diagnostics.search_failure_diag` (0
     /// otherwise); powers the best-crossing-path dump on failure.
     pub(crate) crossings: u16,
     /// Index (into the extended arena) of the nearest node on this node's
@@ -969,7 +969,7 @@ struct SearchDiagnostics {
     /// Search-failure diagnosis (owner request 2026-09-01, after a failed
     /// search's "why" -- proven-empty reachable space vs iteration cap vs
     /// timeout -- was invisible and cost a day of misdirected budget
-    /// experiments): under PHOTONIC_ROUTER_SEARCH_FAILURE_DIAG=1 every
+    /// experiments): under `router.diagnostics.search_failure_diag` every
     /// failing search prints its termination kind plus the bounding box of
     /// the explored region, which localizes the wall the frontier dies at.
     failure_diag: bool,

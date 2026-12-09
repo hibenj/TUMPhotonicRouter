@@ -1,19 +1,20 @@
 //! Typed configuration for the router. The algorithms read these structs
-//! and never read a `PHOTONIC_ROUTER_*` environment variable themselves.
+//! and never read the environment themselves.
 //!
-//! Python parses the `PHOTONIC_ROUTER_*` strings
-//! (`python/photonic_router/env_overlay.py`) and passes the values in.
-//! These structs are plain data: one field per variable, each with its
-//! default, and no merging.
+//! Python holds the same tree (`python/photonic_router/config.py`), reads a
+//! value from text where one is given (`setting_values.py`) and passes the
+//! values in. These structs are plain data: one field per setting, each
+//! with its default, and no merging. A comment names a field by the path
+//! the setting has in Python, `router.<group>.<field>`.
 
 use crate::error::RouterError;
 
 /// Negotiated-repair engine parameters
-/// (`PHOTONIC_ROUTER_NEGOTIATED_*`, `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`),
+/// (the settings `router.negotiation.*`),
 /// read in `src/engine/negotiation/`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NegotiationConfig {
-    /// `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST`: the iteration cap of a fresh net's first negotiated
+    /// `router.negotiation.budget_first`: the iteration cap of a fresh net's first negotiated
     /// attempt in the two-step sequence (first attempt, then one retry at `budget_first_retry`).
     /// Since 2026-11-09 the first attempt runs at the retry budget right away and this cap decides
     /// whether a failed first attempt still gets the retry: only when every search of the attempt
@@ -21,29 +22,29 @@ pub struct NegotiationConfig {
     /// that went beyond this cap and failed is the retry's own failure). Routes are identical to
     /// the two-step sequence; see `engine/negotiation/budget.rs`.
     pub budget_first: u64,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY`: expansion budget of a fresh net's merged first
+    /// `router.negotiation.budget_first_retry`: expansion budget of a fresh net's merged first
     /// attempt and of its retry (see `budget_first`).
     pub budget_first_retry: u64,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY`: expansion budget for every
+    /// `router.negotiation.budget_retry`: expansion budget for every
     /// retry after the first.
     pub budget_retry: u64,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED`: `!= "0"`.
+    /// `router.negotiation.crossing_free_unplanned`: a switch, on by default.
     pub crossing_free_unplanned: bool,
-    /// `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`: presence.
+    /// `router.negotiation.disable_braid_repair`: a switch, off by default.
     pub disable_braid_repair: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch:
+    /// `router.negotiation.disable_source_column_widening`: off by default. Ablation switch:
     /// in the post-rip-up guided search (the mixed case: the probe reported legal and illegal
     /// partners) price only the legal partners the probe named, without the source-column
     /// widening.
     pub disable_source_column_widening: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_POST_RIPUP_GUIDANCE`: presence. Ablation switch:
+    /// `router.negotiation.disable_post_ripup_guidance`: off by default. Ablation switch:
     /// run the post-rip-up search unguided even when the probe reported legal partners, so
     /// the effect of the mixed-case guidance can be measured.
     pub disable_post_ripup_guidance: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SIMPLE_ROUTE_PROBE`: presence. Ablation switch:
+    /// `router.negotiation.disable_simple_route_probe`: off by default. Ablation switch:
     /// skip the engine's straight/L/Z probe before the A* search.
     pub disable_simple_route_probe: bool,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_HISTORY_ON_FIRST_ATTEMPT`: presence. Ablation switch:
+    /// `router.negotiation.history_on_first_attempt`: off by default. Ablation switch:
     /// weight the history cost on every attempt, not only after a net has failed once.
     pub history_on_first_attempt: bool,
 }
@@ -70,25 +71,21 @@ pub const SEARCH_ENGINE_ASTAR: &str = "astar";
 pub const SEARCH_ENGINE_GRID_DIJKSTRA: &str = "grid-dijkstra";
 
 /// Search-kernel overrides
-/// (`PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS`/`_S`, `PHOTONIC_ROUTER_MAX_DENSE_STATES`,
-/// `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT`,
-/// `PHOTONIC_ROUTER_SEARCH_ENGINE`). The three
+/// (the settings `router.search.*`). The three
 /// numeric ones are unset-sensitive: `None` means "no override", not any
 /// particular value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SearchOverrides {
-    /// Timeout in milliseconds, already resolved from either
-    /// `PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS` or
-    /// `PHOTONIC_ROUTER_ASTAR_TIMEOUT_S` (ms takes precedence; `_S` is
-    /// converted to ms, rounded up). `None` = no timeout.
+    /// `router.search.astar_timeout_ms`: timeout in milliseconds.
+    /// `None` = no timeout.
     pub astar_timeout_ms: Option<u64>,
-    /// `PHOTONIC_ROUTER_MAX_DENSE_STATES`: `None` = the kernel's own
+    /// `router.search.max_dense_states`: `None` = the kernel's own
     /// `AStarConfig::default().max_dense_states`.
     pub max_dense_states: Option<usize>,
-    /// `PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT`: `None` = no
+    /// `router.search.long_straight_congestion_weight`: `None` = no
     /// penalty.
     pub long_straight_congestion_weight: Option<f64>,
-    /// `PHOTONIC_ROUTER_SEARCH_ENGINE`: which `crate::search::NetSearch`
+    /// `router.search.engine`: which `crate::search::NetSearch`
     /// implementation routes a single net. `SEARCH_ENGINE_ASTAR` (the
     /// default) selects `AStarSearch`, `SEARCH_ENGINE_GRID_DIJKSTRA` the
     /// `GridDijkstraSearch` oracle engine; the Python binding
@@ -109,11 +106,11 @@ impl Default for SearchOverrides {
 }
 
 /// Endpoint-bump net-name trace selector
-/// (`PHOTONIC_ROUTER_TRACE_ENDPOINT_BUMP_NETS`): unset, `*` (all nets), or a
-/// comma-separated list of net names.
+/// (`router.diagnostics.trace_endpoint_bump_nets`): unset, `*` (all nets), or a
+/// list of net names.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum NetNameTrace {
-    /// No net is traced (the variable is unset).
+    /// No net is traced (the setting is unset).
     #[default]
     None,
     /// Every net is traced (`*`).
@@ -123,75 +120,75 @@ pub enum NetNameTrace {
     Names(Vec<String>),
 }
 
-/// Every diagnostic/trace `PHOTONIC_ROUTER_*` variable of the search
-/// kernel and the engine. All are off/unset by default, except
+/// Every diagnostic and trace setting of the search kernel and the
+/// engine (`router.diagnostics.*`). All are off/unset by default, except
 /// `trace_crossing_candidate_max` (default 120).
 #[derive(Clone, Debug, PartialEq)]
 pub struct KernelDiagnostics {
-    /// `PHOTONIC_ROUTER_NATIVE_PROGRESS`: presence.
+    /// `router.diagnostics.native_progress`: a switch, off by default.
     pub native_progress: bool,
-    /// `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`: presence.
+    /// `router.diagnostics.native_repair_diag`: a switch, off by default.
     pub native_repair_diag: bool,
-    /// `PHOTONIC_ROUTER_SEARCH_FAILURE_DIAG`: presence.
+    /// `router.diagnostics.search_failure_diag`: a switch, off by default.
     pub search_failure_diag: bool,
-    /// `PHOTONIC_ROUTER_SEARCH_FAILURE_MAP`: comma-separated `>=4` ints
+    /// `router.diagnostics.search_failure_map`: four or five numbers
     /// (`cx,cy,half_w,half_h[,step]`); `None` = unset (falls back to the
     /// bounding-box default at the print site).
     pub search_failure_map: Option<Vec<i32>>,
-    /// `PHOTONIC_ROUTER_CHAIN_DIAG`: presence.
+    /// `router.diagnostics.chain_diag`: a switch, off by default.
     pub chain_diag: bool,
-    /// `PHOTONIC_ROUTER_HOT_LOOP_TIMING`: presence.
+    /// `router.diagnostics.hot_loop_timing`: a switch, off by default.
     pub hot_loop_timing: bool,
-    /// `PHOTONIC_ROUTER_WINDOW_REACHABILITY_DIAG`: the value `1`. Runs a
+    /// `router.diagnostics.window_reachability_diag`: a switch. Runs a
     /// cell-level reachability test per search window and logs its verdict
     /// next to the window's outcome; it changes output and time, not routes.
     pub window_reachability_diag: bool,
-    /// `PHOTONIC_ROUTER_MOVE_DIAG`: presence (the boolean-gated call sites).
+    /// `router.diagnostics.move_diag`: a switch (the boolean-gated call sites).
     pub move_diag: bool,
-    /// `PHOTONIC_ROUTER_MOVE_DIAG`: parsed as `"x,y"` (the cell-gated call
-    /// site); `None` if unset or unparsable.
+    /// `router.diagnostics.move_diag_cell`: a cell `x,y` (the cell-gated call
+    /// site); `None` if unset.
     pub move_diag_cell: Option<(i32, i32)>,
-    /// `PHOTONIC_ROUTER_POP_DIAG_BELOW_Y`: parsed `i32`.
+    /// `router.diagnostics.pop_diag_below_y`: a row of the grid.
     pub pop_diag_below_y: Option<i32>,
-    /// `PHOTONIC_ROUTER_PROBE_CELLS`: semicolon-separated `"x,y"` cells.
+    /// `router.diagnostics.probe_cells`: cells `x,y`.
     pub probe_cells: Vec<(i32, i32)>,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING`: presence (OR'd with
+    /// `router.diagnostics.trace_crossing`: a switch (OR'd with
     /// `trace_crossing_net` matching the current net at each call site).
     pub trace_crossing: bool,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_NET`: parsed `u64`.
+    /// `router.diagnostics.trace_crossing_net`: a net id.
     pub trace_crossing_net: Option<u64>,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_CANDIDATES`: presence.
+    /// `router.diagnostics.trace_crossing_candidates`: a switch, off by default.
     pub trace_crossing_candidates: bool,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_CANDIDATE_MAX`: parsed `usize`,
+    /// `router.diagnostics.trace_crossing_candidate_max`: a count,
     /// default 120.
     pub trace_crossing_candidate_max: usize,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_LEVEL1`: presence.
+    /// `router.diagnostics.trace_crossing_level1`: a switch, off by default.
     pub trace_crossing_level1: bool,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_PENDING`: presence.
+    /// `router.diagnostics.trace_crossing_pending`: a switch, off by default.
     pub trace_crossing_pending: bool,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_PENDING_THRESHOLD`: parsed `usize`.
+    /// `router.diagnostics.trace_crossing_pending_threshold`: a count.
     pub trace_crossing_pending_threshold: Option<usize>,
-    /// `PHOTONIC_ROUTER_TRACE_CROSSING_PERP_REJECT_THRESHOLD`: parsed
-    /// `usize`.
+    /// `router.diagnostics.trace_crossing_perp_reject_threshold`: a
+    /// count.
     pub trace_crossing_perp_reject_threshold: Option<usize>,
-    /// `PHOTONIC_ROUTER_TRACE_PARTNER_NET`: parsed `u64`.
+    /// `router.diagnostics.trace_partner_net`: a net id.
     pub trace_partner_net: Option<u64>,
-    /// `PHOTONIC_ROUTER_TRACE_PLAIN_ROUTE_NET`: trimmed, parsed `u64`.
+    /// `router.diagnostics.trace_plain_route_net`: a net id.
     pub trace_plain_route_net: Option<u64>,
-    /// `PHOTONIC_ROUTER_TRACE_ENDPOINT_BUMP_NETS`: comma-separated net names
-    /// or `"*"` for all.
+    /// `router.diagnostics.trace_endpoint_bump_nets`: net names, or `*`
+    /// for all.
     pub trace_endpoint_bump_nets: NetNameTrace,
-    /// `PHOTONIC_ROUTER_TRACE_ENDPOINT_CORRECTION_NET`: parsed `u64`.
+    /// `router.diagnostics.trace_endpoint_correction_net`: a net id.
     pub trace_endpoint_correction_net: Option<u64>,
-    /// `PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP`: presence.
+    /// `router.diagnostics.crossing_mismatch_dump`: a switch, off by default.
     pub crossing_mismatch_dump: bool,
-    /// `PHOTONIC_ROUTER_CROSSING_MISMATCH_DUMP`: its optional value, parsed
-    /// as a `u64` net filter.
+    /// `router.diagnostics.crossing_mismatch_dump_net`: the one net whose
+    /// mismatches are dumped; `None` = every net.
     pub crossing_mismatch_dump_net: Option<u64>,
-    /// `PHOTONIC_ROUTER_CROSSING_MISMATCH_FATAL`: presence.
+    /// `router.diagnostics.crossing_mismatch_fatal`: a switch, off by default.
     pub crossing_mismatch_fatal: bool,
-    /// `PHOTONIC_ROUTER_ANALYSIS_CROSSING_PARTNER_COUNTERS`: lowercased
-    /// value in `{1, true, on, yes, enabled}`.
+    /// `router.diagnostics.analysis_crossing_partner_counters`: a
+    /// switch, off by default.
     pub analysis_crossing_partner_counters: bool,
 }
 
@@ -230,7 +227,7 @@ impl Default for KernelDiagnostics {
 }
 
 /// Top-level configuration tree passed explicitly from Python; the Rust
-/// code reads no `PHOTONIC_ROUTER_*` environment variable itself.
+/// code does not read the environment itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RouterConfig {
     /// Parameters of the negotiated-repair engine.

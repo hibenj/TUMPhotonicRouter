@@ -7,8 +7,7 @@ use crate::search::state::RouteResult;
 /// obstacle map, the committed centerlines, guards and opened cells, the
 /// crossing events with their verdict records, and the batch's routes.
 ///
-/// The verdict records (`crossing_verdicts()`, filled under
-/// `unified_legality`) are state of the committed routes like the events
+/// The verdict records (`crossing_verdicts()`) are state of the committed routes like the events
 /// and are restored with them. Left behind, the records of a discarded
 /// reroute surfaced in the Python verifier as crossings of routes that no
 /// longer exist (benes_32x32 with the guided router, net 851: 13 phantom

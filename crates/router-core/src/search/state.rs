@@ -231,7 +231,7 @@ pub struct RouteSearchStats {
     /// check would discard the whole route).
     pub crossing_reject_reservation_overlap: usize,
     // Analysis-only partner breakdowns. These are disabled in normal routing
-    // unless PHOTONIC_ROUTER_ANALYSIS_CROSSING_PARTNER_COUNTERS=1 is set.
+    // unless `router.diagnostics.analysis_crossing_partner_counters` is on.
     /// Rejected crossings per partner net id (margin, reservation,
     /// footprint and pending-straight rejects; not the non-perpendicular
     /// ones). Empty unless the analysis counters are on.
