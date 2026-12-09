@@ -89,8 +89,9 @@ scripts/lint.sh --fix    # apply ruff's and clippy's safe fixes
 It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 `mypy` on the whole package, the quality ratchet, `cargo fmt --all -- --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
-checks, the Rust tests and the fast Python suite on every push, and the paper
-gate nightly.
+checks, the Rust tests and the fast Python suite on every push, and for every
+pull request `scripts/check.sh --full` as a job of its own (about 25 minutes;
+without the private circuits, which no runner has).
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)

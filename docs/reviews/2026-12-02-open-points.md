@@ -268,16 +268,18 @@ is tracked.
 
 ## 4. After the code: CI runs that may make sense
 
-Today a pull request runs lint, types, the ratchet, the Rust tests and the
-unit tests; nightly, the nine paper cells (`D3-01`).
+A pull request runs lint, types, the ratchet, the Rust tests and the unit
+tests, and since 2026-12-09 `scripts/check.sh --full` as a job of its own
+(`D3-01`, [design note 0005](../design/0005-the-full-check-in-ci.md)): the
+end-to-end tests, the two gates and the electrical suite, in about 25
+minutes. The nightly run of the nine paper cells went with it. Three rows
+of the table below are done by it and removed: the two gates, the
+end-to-end tests and the electrical suite.
 
 | Run | When | About | What it would hold |
 | --- | --- | --- | --- |
-| the two gates (nine paper cells, two path-length cells) | every pull request | 5 min | the pinned numbers before a merge, not the night after |
-| the end-to-end tests, with the logic pin and the hash-seed test | every pull request, or nightly | to be measured | what `check.sh --full` holds and the CI does not |
 | the invariants and the link check, once they are tests | every pull request | seconds | `C2-01`, `E6-01` |
 | the fingerprints of 30 cells and 13 plans against `main` | a pull request that says it changes no behaviour | to be measured | `E2-01` |
-| the electrical suite against its pin | every pull request that touches `electrical/`, or nightly | 4 s; a stage of `check.sh --full` since 2026-12-07, not yet of the CI | `A1-01`, `D3-02` |
 | the 27 paper cells and the 13 path-length cells | weekly, and by hand before a release | 2.5 h | the full table, today a run on the owner's server |
 | the performance pin | weekly, on one fixed runner | to be measured | goal 4; a shared runner is too noisy for a tight bound |
 | the newest packages the bounds allow | weekly | as a pull request run | a break by a dependency before a user meets it |

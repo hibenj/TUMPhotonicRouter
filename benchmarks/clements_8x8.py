@@ -2,7 +2,8 @@
 
 The instance placements and logical nets come from LiDAR's clements_8x8.yml.
 `SOURCE_YAML` and `REFERENCE_GDS` (LiDAR's routed layout, for comparisons)
-are paths inside a checkout of the LiDAR repository.
+are paths inside a checkout of the LiDAR repository. A copy of the first
+is `tests/data/lidar/clements_8x8.yml`, which the alignment test reads.
 """
 
 from __future__ import annotations
