@@ -16,7 +16,6 @@ fn test_router_config(search_engine: &str) -> PyResult<PyRouterConfig> {
         2_000_000,
         10_000_000,
         30_000_000,
-        false,
         true,
         false,
         false,

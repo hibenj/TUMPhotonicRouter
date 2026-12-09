@@ -404,11 +404,6 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         u64_positive_or_default(30_000_000),
     ),
     EnvVar(
-        _PREFIX + "NEGOTIATED_BRAID_ESCALATION",
-        ("router", "negotiation", "braid_escalation"),
-        exact_one,
-    ),
-    EnvVar(
         _PREFIX + "NEGOTIATED_CROSSING_FREE_UNPLANNED",
         ("router", "negotiation", "crossing_free_unplanned"),
         not_zero,

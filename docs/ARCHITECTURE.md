@@ -1177,7 +1177,7 @@ the defaults route the paper's numbers.
   so in the `since` of their entry in `docs/routed_results.json`.
 * **Negotiation switches** (`NegotiationConfig`, overlay
   `PHOTONIC_ROUTER_NEGOTIATED_*` and `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`):
-  `disable_braid_repair`, `braid_escalation`, `crossing_free_unplanned`
+  `disable_braid_repair`, `crossing_free_unplanned`
   (default on), and the ablation switches `disable_source_column_widening`,
   `disable_post_ripup_guidance`, `disable_simple_route_probe`,
   `history_on_first_attempt`; plus the three budgets.

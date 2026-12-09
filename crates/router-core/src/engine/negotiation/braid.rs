@@ -85,10 +85,8 @@ impl RipupSearches<'_> {
 }
 
 impl Router {
-    /// `keep_net_on_victim_failure`: when the net routes without the victim
-    /// but the victim cannot be rerouted afterwards, keep the net's new
-    /// route committed and leave the victim ripped (`NetOnly`) instead of
-    /// rolling both back -- the braid escalation of the negotiated engine.
+    /// Rip up the victim, route the net without it and the victim after
+    /// it; when either search fails, both are rolled back.
     ///
     /// `args` carries the radii and the net's two weights for both nets'
     /// plain searches, `budget` the braid pass's fail-fast budget, and
@@ -107,7 +105,6 @@ impl Router {
         args: &SearchArgs,
         budget: Option<u64>,
         repair_history_weight: f64,
-        keep_net_on_victim_failure: bool,
     ) -> VictimRerouteOutcome {
         let searches = RipupSearches {
             bucket_name,
@@ -136,16 +133,6 @@ impl Router {
                     batch
                         .attempts
                         .push(searches.attempt(victim_id, Err(error), victim_id));
-                    if keep_net_on_victim_failure {
-                        batch.attempts.push(searches.attempt(
-                            job.net_id,
-                            Ok(current_route.clone()),
-                            victim_id,
-                        ));
-                        batch.final_routes.insert(job.net_id, current_route);
-                        batch.repair_count = batch.repair_count.saturating_add(1);
-                        return VictimRerouteOutcome::NetOnly;
-                    }
                     snapshot.restore(self, batch);
                     return VictimRerouteOutcome::Failed;
                 }
@@ -392,13 +379,7 @@ impl Router {
     /// disabled, no partner with >=2 crossings, or the pair was skipped);
     /// otherwise `Some(outcome)`, a `BraidRepairOutcome` that carries the
     /// id of the partner that was tried: `Kept` when the swapped result was
-    /// kept, `VictimRipped` when `escalate_victim` is set and the net holds
-    /// a braid-free route while the partner stays ripped for the caller to
-    /// requeue, `Failed` when the committed state was restored.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
+    /// kept, `Failed` when the committed state was restored.
     pub(crate) fn try_braid_repair(
         &mut self,
         batch: &mut RepairBatchState,
@@ -407,7 +388,6 @@ impl Router {
         args: &SearchArgs,
         budget: Option<u64>,
         skip_pairs: Option<&FxHashSet<(u64, u64)>>,
-        escalate_victim: bool,
     ) -> Option<BraidRepairOutcome> {
         let trace_native_repair = args.trace;
         if self.router_config.negotiation.disable_braid_repair {
@@ -441,7 +421,6 @@ impl Router {
             args,
             budget,
             0.0,
-            escalate_victim,
         );
         let swapped = reroute_outcome == VictimRerouteOutcome::Both;
         let after = self.crossing_event_count_between(job.net_id, victim_id);
@@ -449,26 +428,14 @@ impl Router {
             && batch.final_routes.contains_key(&job.net_id)
             && batch.final_routes.contains_key(&victim_id)
             && after < before;
-        // Escalation: the net holds a braid-free route, the partner could
-        // not be rerouted around it -- keep the net, hand the partner back
-        // to the negotiation (its own blockers get ripped there) instead of
-        // rolling back to the braid. Only if the net's new route really
-        // lost the braid; otherwise fall through to the rollback.
-        let escalated = reroute_outcome == VictimRerouteOutcome::NetOnly
-            && batch.final_routes.contains_key(&job.net_id)
-            && !batch.final_routes.contains_key(&victim_id)
-            && after == 0;
         if trace_native_repair {
             eprintln!(
-                "native_repair_braid_result net={} partner={} swapped={} crossings_between={}->{} keep={} escalated={}",
-                job.net_id, victim_id, swapped, before, after, keep, escalated
+                "native_repair_braid_result net={} partner={} swapped={} crossings_between={}->{} keep={}",
+                job.net_id, victim_id, swapped, before, after, keep
             );
         }
         if keep {
             return Some(BraidRepairOutcome::Kept(victim_id));
-        }
-        if escalated {
-            return Some(BraidRepairOutcome::VictimRipped(victim_id));
         }
         snapshot.restore(self, batch);
         batch.attempts.truncate(base_attempts);
@@ -485,9 +452,7 @@ impl Router {
     /// (`Some(Failed(partner))` -- inserted into `braid_failed_pairs` so
     /// `try_braid_repair`'s own skip check will not pick the same doomed
     /// pair again, and the loop continues since a different partner may
-    /// still be eligible) or leaves the partner ripped
-    /// (`Some(VictimRipped(partner))` -- pushed onto `ripped_victims` for
-    /// the caller to requeue, and the loop continues) or finds nothing left
+    /// still be eligible) or finds nothing left
     /// to try (`None` -- stop). Bounded by `NEGOTIATED_BRAID_MAX_PASSES`
     /// regardless, so one commit can never turn into an unbounded chain of
     /// reroute searches. Returns the number of passes that ended `Kept`.
@@ -498,10 +463,8 @@ impl Router {
         job_by_id: &FxHashMap<u64, NativeRouteJob>,
         args: &SearchArgs,
         braid_failed_pairs: &mut FxHashSet<(u64, u64)>,
-        ripped_victims: &mut Vec<u64>,
     ) -> u32 {
         let mut kept_count = 0u32;
-        let escalate = self.router_config.negotiation.braid_escalation;
         // Every search of a braid pass runs under the braid budget.
         let budget = Some(NEGOTIATED_BUDGET_BRAID);
         for _ in 0..NEGOTIATED_BRAID_MAX_PASSES {
@@ -512,7 +475,6 @@ impl Router {
                 args,
                 budget,
                 Some(braid_failed_pairs),
-                escalate,
             );
             match braid_outcome {
                 None => break,
@@ -520,9 +482,6 @@ impl Router {
                 Some(BraidRepairOutcome::Failed(partner_id)) => {
                     braid_failed_pairs
                         .insert((job.net_id.min(partner_id), job.net_id.max(partner_id)));
-                }
-                Some(BraidRepairOutcome::VictimRipped(partner_id)) => {
-                    ripped_victims.push(partner_id);
                 }
             }
         }
@@ -616,7 +575,6 @@ mod tests {
             &test_search_args(fixture_radii(FIXTURE_CLEARANCE_RADIUS_CELLS), true),
             None,
             Some(&skip_pairs),
-            true,
         );
 
         assert_eq!(
@@ -819,7 +777,6 @@ mod tests {
             &job_by_id,
             &test_search_args(fixture_radii(DIAGONAL_SETUP_BLOCK_RADIUS_CELLS), true),
             &mut braid_failed_pairs,
-            &mut Vec::new(),
         );
 
         assert_eq!(
@@ -970,7 +927,6 @@ mod tests {
             &job_by_id,
             &test_search_args(SearchRadii::new(1, Some(1), Some(1)), true),
             &mut braid_failed_pairs,
-            &mut Vec::new(),
         );
 
         assert_eq!(
