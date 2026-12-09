@@ -262,8 +262,6 @@ class PyPhotonicRouter:
     def raw_dynamic_obstacle_cells(self, /) -> Any: ...
     def raw_static_obstacle_cells(self, /) -> Any: ...
     def realize_centerline_polygon_with_terminal_tangents(
-        self,
-        /,
         centerline: Any,
         width_um: Any,
         route: Any,

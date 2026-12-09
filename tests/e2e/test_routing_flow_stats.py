@@ -384,8 +384,6 @@ def test_heater_s_mod_90_degree_plm_regression(waveguide_clearance_um):
         geometry=RealizedRouteGeometry(
             obstacle_layers=get_routing_obstacle_layers(include_heaters=True),
             realization_grid_spec=result.debug_artifacts.realization_grid_spec,
-            allow_45_degree_turns=result.debug_artifacts.realization_allow_45_degree_turns,
-            bend_radius_cells=result.debug_artifacts.realization_bend_radius_cells,
         ),
     )
     assert verification.success, verification.as_dict()

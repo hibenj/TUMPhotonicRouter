@@ -13,7 +13,7 @@ from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
-    build_realization_router,
+    realization_router,
     realize_routed_net_records,
     realized_record_polygons,
 )
@@ -1516,11 +1516,7 @@ def test_realized_record_region_equals_component_path():
     heater_records = heater_debug_artifacts.routed_net_records
     assert len(heater_records) > 0
     heater_grid_spec = heater_debug_artifacts.realization_grid_spec
-    heater_router = build_realization_router(
-        realization_grid_spec=heater_grid_spec,
-        allow_45_degree_turns=heater_debug_artifacts.realization_allow_45_degree_turns,
-        bend_radius_cells=heater_debug_artifacts.realization_bend_radius_cells,
-    )
+    heater_router = realization_router()
     for record in heater_records:
         old_region = _component_path_region(
             record,

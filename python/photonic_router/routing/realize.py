@@ -67,8 +67,6 @@ def realize_and_assemble_debug_artifacts(
                 route_width_um=settings.route_width_um,
                 route_layer=settings.route_layer,
                 realization_grid_spec=state.run.realization_grid_spec,
-                allow_45_degree_turns=settings.allow_45_degree_turns,
-                bend_radius_cells=state.kernel.radii.bend_radius_cells,
             ),
         )
         timing.record_pipeline_timing(

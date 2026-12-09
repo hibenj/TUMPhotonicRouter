@@ -115,10 +115,6 @@ def verify_and_attach_photonic_reports(
                 include_heaters=include_heater_obstacles,
             ),
             realization_grid_spec=realization_grid_spec,
-            allow_45_degree_turns=bool(
-                getattr(debug_artifacts, "realization_allow_45_degree_turns", True)
-            ),
-            bend_radius_cells=int(getattr(debug_artifacts, "realization_bend_radius_cells", 4)),
             routable_bbox_um=getattr(debug_artifacts, "routable_bbox_um", None),
         ),
         crossings=LegalCrossings(
