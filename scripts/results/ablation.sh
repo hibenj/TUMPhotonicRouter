@@ -22,8 +22,10 @@ SWITCH[no_post_ripup_guidance]="--set router.negotiation.disable_post_ripup_guid
 SWITCH[no_simple_probe]="--set router.negotiation.disable_simple_route_probe=true"
 SWITCH[history_first]="--set router.negotiation.history_on_first_attempt=true"
 SWITCH[no_long_straight]="--set router.search.long_straight_congestion_weight=0"
+# guided only: a net without a planned crossing may cross like any other
+SWITCH[no_crossing_free]="--set router.negotiation.crossing_free_unplanned=false"
 SWITCH[paper_ladder]="--set search.routing_window_max_expansions=3 --set search.routing_window_fallback_full_grid=true"
-ORDER="reference no_braid no_widening no_post_ripup_guidance no_simple_probe history_first no_long_straight"
+ORDER="reference no_braid no_widening no_post_ripup_guidance no_simple_probe history_first no_long_straight no_crossing_free"
 run_variant() {
   local v="$1"; [ -v 'SWITCH[$v]' ] || { echo "unknown variant: $v (one of: $ORDER)" >&2; return 2; }
   local root="$R/results_ablation/$v"; mkdir -p "$root"
