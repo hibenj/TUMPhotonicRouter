@@ -12,7 +12,6 @@ import pytest
 from photonic_router import benchmark_metadata
 from photonic_router.cli import _build_arg_parser
 from photonic_router.crossings.crossing_plan_record import (
-    COLLISION_CROSSING_SEARCH_LOSS_ENV,
     DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
     CrossingPlanRequest,
     build_crossing_plan_info,
@@ -114,11 +113,10 @@ def test_discover_uses_search_only_crossing_penalty_by_default():
     ) == pytest.approx(0.07)
 
 
-def test_collision_crossing_search_penalty_can_be_overridden(monkeypatch):
-    from photonic_router.config import RoutingConfig
+def test_collision_crossing_search_penalty_can_be_overridden():
+    from photonic_router.config import CrossingPlanConfig
 
-    monkeypatch.setenv(COLLISION_CROSSING_SEARCH_LOSS_ENV, "30")
-    crossing_plan_config = RoutingConfig.from_environment().crossing_plan
+    crossing_plan_config = CrossingPlanConfig(collision_crossing_search_loss_um=30.0)
 
     assert effective_crossing_search_loss(
         enable_crossings=True,
@@ -1809,20 +1807,18 @@ def test_discover_still_ignores_the_topology_plan():
     assert "guidance_pairs" not in captured
 
 
-def test_planned_crossing_search_loss_env_override(monkeypatch):
-    from photonic_router.config import RoutingConfig
+def test_planned_crossing_search_loss_can_be_set():
+    from photonic_router.config_loading import build_config
     from photonic_router.crossings.crossing_plan_record import (
-        PLANNED_CROSSING_SEARCH_LOSS_ENV,
         _effective_planned_crossing_search_loss,
     )
 
+    name = "crossing_plan.planned_crossing_search_loss_um"
     assert _effective_planned_crossing_search_loss() == pytest.approx(0.0)
-    monkeypatch.setenv(PLANNED_CROSSING_SEARCH_LOSS_ENV, "1.5")
-    cfg = RoutingConfig.from_environment().crossing_plan
+    cfg = build_config(assignments=[f"{name}=1.5"]).crossing_plan
     assert _effective_planned_crossing_search_loss(cfg) == pytest.approx(1.5)
-    monkeypatch.setenv(PLANNED_CROSSING_SEARCH_LOSS_ENV, "-1")
     with pytest.raises(ValueError):
-        RoutingConfig.from_environment()
+        build_config(assignments=[f"{name}=-1"])
 
 
 def test_guided_shares_the_discover_search_penalty():

@@ -133,7 +133,7 @@ class SessionOptions:
     obstacle_config: ObstacleConfigInput = None
     include_heater_obstacles: bool = False
     ripup_reroute_config: RipupRerouteConfig | None = None
-    #: the typed configuration tree; None reads `RoutingConfig.from_environment()`
+    #: the typed configuration tree; None is the default `RoutingConfig()`
     config: RoutingConfig | None = None
 
 

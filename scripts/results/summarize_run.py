@@ -120,7 +120,7 @@ _LOG_PATTERNS = {
     "search_failures": r"route search: .*?failures=(\d+)",
     "search_repairs": r"route search: .*?repairs=(\d+)",
     "search_simple_routes": r"route search: .*?simple=(\d+)/",
-    # `native_negotiated_done t=1136.4 rounds=3 global_ripups=1 local_ripups=17 ...` (PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG)
+    # `native_negotiated_done t=1136.4 rounds=3 global_ripups=1 local_ripups=17 ...` (router.diagnostics.native_repair_diag)
     "negotiated_rounds": r"native_negotiated_done .*?rounds=(\d+)",
     "negotiated_global_ripups": r"native_negotiated_done .*?global_ripups=(\d+)",
     "negotiated_local_ripups": r"native_negotiated_done .*?local_ripups=(\d+)",
@@ -174,7 +174,7 @@ def lidar_routing_loop_seconds(text: str) -> float | None:
 def log_metrics(log_path: Path) -> dict:
     """Search-effort counters from the run log: attempts, failures, repairs,
     A* loop seconds (every run), the negotiated engine's rounds and rip-ups
-    (runs with PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG), the tile router's grid
+    (runs with router.diagnostics.native_repair_diag), the tile router's grid
     counts and structure build time. Counters that occur several times
     (several routing batches) are summed; seconds too."""
     import re

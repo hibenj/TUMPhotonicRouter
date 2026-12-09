@@ -29,8 +29,8 @@ DENSE_OBSTACLE_CELL_CAP_MARGIN = 2
 
 def fanout_int_or_default(value: int | None, default: int) -> int:
     """`value` is a resolved `FanoutAccessConfig` field: `None` (unset)
-    keeps the site's own `default`; validation (non-negative, raises)
-    already happened when the config was parsed from the environment."""
+    keeps the site's own `default`; a value read from text was checked
+    against its bounds by `setting_values.read_value`."""
     return int(default) if value is None else int(value)
 
 

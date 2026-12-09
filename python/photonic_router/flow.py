@@ -541,8 +541,8 @@ def _crossing_setup(
         # long-straight congestion penalty so that their lanes can pack in
         # parallel; every other net keeps the benchmark's weight. Part of the
         # configuration since the ADEPT 128x128 run that only converged this
-        # way; `PHOTONIC_ROUTER_LONG_STRAIGHT_EXEMPT_DENSE_FANOUT=0` in the
-        # shell keeps the old behaviour.
+        # way; `--set search.long_straight_exempt_dense_fanout=false` keeps
+        # the old behaviour.
         if config.search.long_straight_exempt_dense_fanout is None:
             config = replace(
                 config,
@@ -583,8 +583,7 @@ def _crossing_setup(
         # The stage's own static-fanout probe computed which source
         # instances get the 2-port dense-fanout threshold (see
         # `_derive_crossing_tiles`); the actual routing run must agree, so
-        # PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES's old self-set/self-clear
-        # environment mutation becomes this explicit config fold-in.
+        # the set is folded into the configuration here.
         config = replace(
             config, fanout=replace(config.fanout, dense_fanout_instances=dense_fanout_instances)
         )

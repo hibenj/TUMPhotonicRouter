@@ -1,4 +1,4 @@
-# Default flags and configuration overlay of multiportmmi_8x8 (the former STABLE_ROUTING_* block); CLI flags override, the process environment wins for [config].
+# Default flags and configuration overlay of multiportmmi_8x8 (the former STABLE_ROUTING_* block); CLI flags and --set override.
 #
 # Stable crossing-router baseline, July 2026:
 # $env:PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT="0.05"
@@ -17,5 +17,5 @@ proactive-congestion-weight = 4.0
 proactive-congestion-radius-cells = 3
 
 [config]
-LONG_STRAIGHT_CONGESTION_WEIGHT = "0.05"
-FANOUT_STUB_BEND_DEGREES = "90"
+router.search.long_straight_congestion_weight = 0.05
+fanout.fanout_stub_bend_degrees = "90"

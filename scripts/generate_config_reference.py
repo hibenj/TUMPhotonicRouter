@@ -2,7 +2,7 @@
 """Generate `docs/CONFIGURATION.md` from the configuration dataclasses.
 
 The configuration reference is generated, not written by hand, so it cannot
-drift from the code. Everything in the document comes from four places in the
+drift from the code. Everything in the document comes from three places in the
 repository and nothing is typed twice:
 
 * `python/photonic_router/config.py` -- the `RoutingConfig` tree (the router's
@@ -10,9 +10,6 @@ repository and nothing is typed twice:
   `#:` comment or trailing docstring next to the field.
 * `python/photonic_router/flow_options.py` -- the `FlowOptions` tree (the
   flow-level choices), same four things per field.
-* `python/photonic_router/env_overlay.py` -- `ENV_OVERLAY`, the one table
-  mapping a `PHOTONIC_ROUTER_*` name to one field path of `RoutingConfig`,
-  inverted here to print the overlay name next to its field.
 * `python/photonic_router/cli.py` -- `_flow_options` (which `FlowOptions`
   field each parsed argument fills) and `_build_arg_parser` (each argument's
   option strings), read as source with `ast` so the flag column is the
@@ -48,28 +45,10 @@ if str(REPO_ROOT) not in sys.path:
 
 from photonic_router import cli as cli_module
 from photonic_router import config as config_module
-from photonic_router import env_overlay as env_overlay_module
 from photonic_router import flow_options as flow_options_module
 from photonic_router.electrical import types as electrical_types_module
 
 OUTPUT_PATH = REPO_ROOT / "docs" / "CONFIGURATION.md"
-
-#: The two `RoutingConfig` paths `env_overlay.py` applies from their own
-#: function instead of from a `ENV_OVERLAY` entry (precedence, unit
-#: conversion, validation that raises): `_apply_astar_timeout` and
-#: `_apply_long_straight_congestion_weight`. The generator asserts that the
-#: names below are exactly `env_overlay.SPECIALLY_HANDLED_NAMES`, so adding
-#: or renaming one there fails here instead of silently vanishing from the
-#: document.
-SPECIAL_ENV_PATHS: dict[tuple[str, ...], tuple[str, ...]] = {
-    ("router", "search", "astar_timeout_ms"): (
-        "PHOTONIC_ROUTER_ASTAR_TIMEOUT_MS",
-        "PHOTONIC_ROUTER_ASTAR_TIMEOUT_S",
-    ),
-    ("router", "search", "long_straight_congestion_weight"): (
-        "PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT",
-    ),
-}
 
 #: `ElectricalRoutingConfig` (`python/photonic_router/electrical/types.py`) gives every field a
 #: value but no per-field doc comment or trailing docstring, so `_field_docs` (which
@@ -224,26 +203,6 @@ def _field_docs(module: Any) -> dict[tuple[str, str], str]:
             if text:
                 docs[(node.name, name)] = text
     return docs
-
-
-# --- the environment overlay names, inverted ----------------------------
-
-
-def _env_names_by_path() -> dict[tuple[str, ...], tuple[str, ...]]:
-    """`RoutingConfig` field path -> the `PHOTONIC_ROUTER_*` names that set it."""
-    names: dict[tuple[str, ...], list[str]] = {}
-    for entry in env_overlay_module.ENV_OVERLAY:
-        names.setdefault(tuple(entry.path), []).append(entry.name)
-    special = {name for group in SPECIAL_ENV_PATHS.values() for name in group}
-    if special != set(env_overlay_module.SPECIALLY_HANDLED_NAMES):
-        raise SystemExit(
-            "env_overlay.SPECIALLY_HANDLED_NAMES changed: "
-            f"{sorted(env_overlay_module.SPECIALLY_HANDLED_NAMES)} != {sorted(special)}; "
-            "update SPECIAL_ENV_PATHS in scripts/generate_config_reference.py"
-        )
-    for path, group in SPECIAL_ENV_PATHS.items():
-        names.setdefault(path, []).extend(group)
-    return {path: tuple(value) for path, value in names.items()}
 
 
 # --- the command-line flags, out of cli.py ------------------------------
@@ -491,7 +450,6 @@ def _section(
 def render() -> str:
     config_docs = _field_docs(config_module)
     flow_docs = _field_docs(flow_options_module)
-    env_names = _env_names_by_path()
     cli_flags = _cli_flags_by_path()
 
     routing_items = _walk(config_module.RoutingConfig, (), config_docs)
@@ -512,14 +470,13 @@ def render() -> str:
         if leaf.name in electrical_cli_flags
     }
 
-    env_column = {
-        path: ", ".join(f"`{name}`" for name in names) for path, names in env_names.items()
-    }
+    # A setting is set by its path: `--set <path>=<value>` and the `[config]`
+    # table of a benchmark's file.
+    path_column = {leaf.path: f"`{'.'.join(leaf.path)}`" for leaf in routing_leaves}
     # The command-line map is keyed by (group, field), which is exactly how a
     # `FlowOptions` leaf's path reads: the tree is one group deep.
     flag_column = cli_flags
 
-    with_env = sum(1 for leaf in routing_leaves if leaf.path in env_column)
     with_flag = sum(1 for leaf in flow_leaves if leaf.path in flag_column)
     electrical_with_flag = sum(
         1 for leaf in electrical_leaves if leaf.path in electrical_flag_column
@@ -538,8 +495,7 @@ def render() -> str:
         "else does:",
         "",
         "* `RoutingConfig` (`python/photonic_router/config.py`) -- the router's own",
-        "  settings, one typed field per former `PHOTONIC_ROUTER_*` environment",
-        "  variable. Its `router` subtree mirrors Rust `RouterConfig`",
+        "  settings. Its `router` subtree mirrors Rust `RouterConfig`",
         "  (`src/config.rs`) field for field and default for default, and is what",
         "  `RouterConfig.to_rust` hands to `rust_backend.PyPhotonicRouter`.",
         "* `FlowOptions` (`python/photonic_router/flow_options.py`) -- the flow-level",
@@ -551,25 +507,25 @@ def render() -> str:
         "",
         "Precedence, lowest to highest (`python/photonic_router/config_loading.py`,",
         "`python/photonic_router/cli.py::main`): the dataclass defaults below, then the",
-        "benchmark's `[config]` table (`benchmarks/<name>.toml`), then the process environment,",
-        "then the command line. Every setting of `RoutingConfig` with a number, a switch or",
-        "a text as its value can also be set by its path in this document:",
+        "benchmark's `[config]` table (`benchmarks/<name>.toml`), then the command line's",
         "`--set <group>.<field>=<value>`, for example",
-        "`--set router.negotiation.budget_first=500000`; it wins over the table and the",
-        "environment, and a run prints every setting that differs from its default.",
-        "The environment column names the overlay variable that",
-        "reaches a field (`python/photonic_router/env_overlay.py`'s `ENV_OVERLAY`); the",
-        "command-line column names the flag `photonic_router.cli::_flow_options` fills a",
-        "field from. A field with no variable and no flag is set programmatically only.",
+        "`--set router.negotiation.budget_first=500000`. The table and `--set` name a",
+        "setting by its path, the path column below, and read its value by the rules of",
+        "`python/photonic_router/setting_values.py`: a switch takes `true` or `false`, a",
+        "list its items between commas, and `none` unsets a setting that may be unset. A",
+        "value that does not fit its setting ends the run before it routes. No environment",
+        "variable sets a setting, and a run prints every setting that differs from its",
+        "default. The command-line column names the flag `photonic_router.cli::_flow_options`",
+        "fills a field of `FlowOptions` from; a field with no flag is set in Python only.",
         "A field of the `router` subtree with an empty description is documented by its",
         "Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.",
-        "`ElectricalRoutingConfig` has no `PHOTONIC_ROUTER_*` overlay of its own, so its",
+        "`ElectricalRoutingConfig` is no part of `RoutingConfig` and has no paths, so its",
         "section below has a command-line column only, like `FlowOptions`.",
         "See `docs/ARCHITECTURE.md` for how the trees reach the stages.",
         "",
         (
-            f"Totals: {len(routing_leaves)} `RoutingConfig` fields ({with_env} with an "
-            f"overlay variable), {len(flow_leaves)} `FlowOptions` fields ({with_flag} "
+            f"Totals: {len(routing_leaves)} `RoutingConfig` fields, "
+            f"{len(flow_leaves)} `FlowOptions` fields ({with_flag} "
             f"with a command-line flag), {len(electrical_leaves)} "
             f"`ElectricalRoutingConfig` fields ({electrical_with_flag} with a "
             f"command-line flag), "
@@ -579,7 +535,7 @@ def render() -> str:
         "## `RoutingConfig` -- the router's settings",
         "",
     ]
-    lines.extend(_section(routing_items, "environment variable", env_column, "RoutingConfig"))
+    lines.extend(_section(routing_items, "path", path_column, "RoutingConfig"))
     lines.append("## `FlowOptions` -- the flow-level choices")
     lines.append("")
     lines.extend(_section(flow_items, "command line", flag_column, "FlowOptions"))
@@ -591,9 +547,7 @@ def render() -> str:
         "the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "
         '"the heater-metal pipeline as stages"). `cli.py::_flow_options` builds one '
         "`ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other "
-        "field is set programmatically only (no flag, no `PHOTONIC_ROUTER_*` overlay "
-        "variable, since `ElectricalRoutingConfig` is not part of the `RoutingConfig` "
-        "tree `ENV_OVERLAY` covers)."
+        "field is set in Python only."
     )
     lines.append("")
     lines.extend(

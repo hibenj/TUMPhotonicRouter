@@ -388,8 +388,8 @@ missing, extra or duplicate route records, endpoint-correction errors) and
 the crossing report (`crossings/crossing_verification_report.py`). The JSON
 reports go to `build/verification/<benchmark>_{photonic,crossing}_verification.json`;
 their error count is the SUMMARY's `verifier_errors`. A failing verification
-does not write the GDS unless
-`PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set. What
+does not write the GDS unless the setting
+`write_gds_on_photonic_verification_failure` is set. What
 of this is measured on geometry and what is read from the router's own
 data is listed in `PURPOSE.md` section 2.
 
@@ -477,7 +477,7 @@ way; a case that is in neither column is a defect
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that cannot be built |
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched |
-| photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless `PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE` is set) |
+| photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
 | GDS, SUMMARY (2.16) | none | none | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
 
@@ -667,7 +667,7 @@ The router holds one engine as `search_engine: Box<dyn NetSearch + Send +
 Sync>` (`src/engine/mod.rs`), chosen once at construction by
 `search_engine_for(&RouterConfig)` from `RouterConfig::search.engine`
 (`SEARCH_ENGINE_ASTAR = "astar"`, `SEARCH_ENGINE_GRID_DIJKSTRA =
-"grid-dijkstra"`; overlay variable `PHOTONIC_ROUTER_SEARCH_ENGINE`).
+"grid-dijkstra"`; the setting `router.search.engine`).
 
 **To add an engine.** (1) Write it as a module under `src/search/`
 implementing `NetSearch`; reuse the kernel's building blocks (grid setup,
@@ -736,7 +736,7 @@ before the first round:
 history weight once a net has failed, the long-straight override for the
 exempt fan-out nets) and writes its `native_negotiated_search` trace line;
 `probe.rs` answers "who blocks this net"; `trace.rs` holds the other
-`PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG` lines.
+lines of `router.diagnostics.native_repair_diag`.
 
 The loop accepts any legal path, however long, and never revisits a routed
 net unless a later net rips it up. Two opt-in measures outside the loop
@@ -753,8 +753,8 @@ an `if` on a `NegotiationParams` field, not a trait (the rip-up switch is the
 example). (3) If a configuration field selects it, add the field to
 `NegotiationConfig` on both sides (`src/config.rs`,
 `python/photonic_router/config.py`), to `RouterConfig.to_rust` and
-`PyRouterConfig`, and an `ENV_OVERLAY` entry
-(`python/photonic_router/env_overlay.py`); regenerate
+`PyRouterConfig`, and its smallest value to `MINIMUM`
+(`python/photonic_router/setting_values.py`) when it has one; regenerate
 `docs/CONFIGURATION.md` and the stub (section 8). (4) Test the policy
 directly and the loop through `run_negotiated_batch`, which needs no Python
 (`cargo test -p router-core`).
@@ -778,19 +778,18 @@ Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
    constants of `flow_config.py` that the parser uses as defaults);
 2. the benchmark's file `benchmarks/<name>.toml`: its `[flags]` table
    (flag names without `--`, in file order) is prepended to the command
-   line, its `[config]` table (`PHOTONIC_ROUTER_*` names without the prefix,
-   string values) is applied through the overlay; under
+   line, its `[config]` table (paths of settings, `<group>.<field>`) is
+   read by the rules of `setting_values.py`; under
    `--preplaced-crossing-grids true` the `--crossings` / `--crossing-mode`
    flags of the file are dropped (`stable_flags_for_configuration`);
-3. the process environment, `PHOTONIC_ROUTER_*`, through the same overlay
-   table `ENV_OVERLAY` (`env_overlay.py`, the only module that parses those
-   strings); it wins over the benchmark's `[config]`; an absent variable is
-   never applied;
-4. the command line: `--configuration`'s flags are inserted after the
+3. the command line: `--configuration`'s flags are inserted after the
    benchmark's flags and before the user's own, so an explicit flag wins;
-5. `--set <group>.<field>=<value>`, applied after the environment and in
-   the order given: it wins over the variable of the same setting, reads
-   the value by that setting's own rule, and needs no flag of its own.
+4. `--set <group>.<field>=<value>`, applied after the benchmark's
+   `[config]` table and in the order given: it wins over the table, reads
+   the value by the same rules, and needs no flag of its own.
+
+The process environment sets nothing: no `PHOTONIC_ROUTER_*` variable is
+read, so a run is determined by its command line and its benchmark's file.
 
 The three configurations are pinned in `cli.py`'s
 `_CONFIGURATION_FLAGS` (`discover` = `--crossing-mode discover`,
@@ -888,7 +887,7 @@ Top-level modules (25 files, 7,550 lines):
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
-| `config.py`, `config_loading.py`, `env_overlay.py` | 400, 40, 840 | the configuration trees, their precedence, the overlay table |
+| `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
 | `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
 | `placement_analysis.py` | 80 | the placement analysis stage: `analyze_placement` -> `PlacementAnalysis` (region graph, crossing demand), section 2.3 |
@@ -1117,8 +1116,8 @@ re-pin.
    `NODE_TYPES` and `INTERNAL_DELAYS_UM` (benchmark metadata).
 2. If it needs non-default flags or overlay settings, add
    `benchmarks/<name>.toml` with a `[flags]` table (flag names without `--`;
-   booleans as `true`/`false`) and a `[config]` table (`PHOTONIC_ROUTER_*`
-   names without the prefix, string values). A comment block at the top
+   booleans as `true`/`false`) and a `[config]` table (paths of settings,
+   `<group>.<field>`, as `docs/CONFIGURATION.md` lists them). A comment block at the top
    says why. `tests/test_benchmark_defaults.py` loads every TOML through the
    CLI helper.
 3. Run it: `.venv/bin/python -m photonic_router route <name>` and read the
@@ -1175,8 +1174,8 @@ the defaults route the paper's numbers.
   the verdicts and never re-decides them. The paper's three legacy paths
   live on at the tag `date2027-results`; the cells whose numbers moved say
   so in the `since` of their entry in `docs/routed_results.json`.
-* **Negotiation switches** (`NegotiationConfig`, overlay
-  `PHOTONIC_ROUTER_NEGOTIATED_*` and `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`):
+* **Negotiation switches** (`NegotiationConfig`, the settings
+  `router.negotiation.*`):
   `disable_braid_repair`, `crossing_free_unplanned`
   (default on), and the ablation switches `disable_source_column_widening`,
   `disable_post_ripup_guidance`, `disable_simple_route_probe`,
@@ -1191,9 +1190,9 @@ the defaults route the paper's numbers.
 * **Diagnostics**: `--debug-timing true` (stage and per-route timing),
   `--debug-meanders` (the PLM planning profile and per-candidate log),
   `--debug-svgs <selector>`, `--attempt-diagnostics`, `--verbose-routes`;
-  the kernel traces of `KernelDiagnostics` (`PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG`,
-  `PHOTONIC_ROUTER_TRACE_CROSSING*`, ...), which `reproduce_paper.sh` turns
-  on for the archived runs. `--debug-stop-after-route N` is the exception
+  the kernel traces of `KernelDiagnostics` (`router.diagnostics.native_repair_diag`,
+  `router.diagnostics.trace_crossing*`, ...), the first of which
+  `reproduce_paper.sh` turns on for the archived runs. `--debug-stop-after-route N` is the exception
   that does change the result: it routes only the first `N` nets.
 
 `scripts/results/ablation.sh` and `ablation_table.py` run and tabulate the
@@ -1209,14 +1208,12 @@ the sources can decide and runs with the fast tests.
 
 1. **No algorithm reads the environment.** No file under `crates/` calls
    `env::var` or `var_os`; on the Python side `os.environ` is read only by
-   `config_loading.py`, by the `from_environment` constructors of
-   `config.py` and by `env_overlay.py`, which parses the `PHOTONIC_ROUTER_*`
-   values (`__init__.py` reads two variables of the platform, none of the
-   router). *Checked by* `tests/test_architecture_invariants.py`.
+   `__init__.py`, which reads two variables of the platform and none of
+   the router. *Checked by* `tests/test_architecture_invariants.py`.
 2. **Python and Rust configuration mirror each other.** Every
    `RouterConfig` field exists on both sides with the same default; a field
    is added on both sides together and `docs/CONFIGURATION.md` is
-   regenerated. *Checked by* `tests/test_env_overlay.py`
+   regenerated. *Checked by* `tests/test_router_config_to_rust.py`
    (`test_router_config_default_to_rust_round_trips_defaults`) and
    `tests/test_config_reference.py`.
 3. **A search reads the map, the engine writes it.** No module under

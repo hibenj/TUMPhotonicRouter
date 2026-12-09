@@ -8,13 +8,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from photonic_router.config_loading import build_config
+
 from tests.fixtures.flows import run_flow
 
 
-def test_mixed_run_routes_a_forced_fallback_layer_with_the_guided_search(monkeypatch):
-    monkeypatch.setenv("PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS", "6")
+def test_mixed_run_routes_a_forced_fallback_layer_with_the_guided_search():
     run_flow(
         "multiportmmi_8x8",
+        config=build_config(assignments=["crossing_grid.router_layers=6"]),
         show_unrouted=False,
         show_routed=False,
         show_static_obstacles_svg=False,
