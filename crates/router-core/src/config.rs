@@ -108,15 +108,6 @@ impl Default for SearchOverrides {
     }
 }
 
-/// Crossing-engine switches (`PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CrossingEngineConfig {
-    /// `PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION`: when true, a
-    /// crossing route is not checked on the grid for intersections with
-    /// its partner routes that are not legal crossings. Off by default.
-    pub disable_rust_crossing_validation: bool,
-}
-
 /// Endpoint-bump net-name trace selector
 /// (`PHOTONIC_ROUTER_TRACE_ENDPOINT_BUMP_NETS`): unset, `*` (all nets), or a
 /// comma-separated list of net names.
@@ -246,8 +237,6 @@ pub struct RouterConfig {
     pub negotiation: NegotiationConfig,
     /// Overrides of the single-net search and the choice of search engine.
     pub search: SearchOverrides,
-    /// Switches of the crossing engine.
-    pub crossing: CrossingEngineConfig,
     /// Diagnostic and trace switches; all off or unset by default.
     pub diagnostics: KernelDiagnostics,
 }
@@ -321,12 +310,6 @@ mod tests {
     }
 
     #[test]
-    fn crossing_engine_config_defaults_to_all_off() {
-        let cfg = CrossingEngineConfig::default();
-        assert!(!cfg.disable_rust_crossing_validation);
-    }
-
-    #[test]
     fn kernel_diagnostics_default_matches_todays_defaults() {
         let cfg = KernelDiagnostics::default();
         assert!(!cfg.native_progress);
@@ -363,7 +346,6 @@ mod tests {
         let cfg = RouterConfig::default();
         assert_eq!(cfg.negotiation, NegotiationConfig::default());
         assert_eq!(cfg.search, SearchOverrides::default());
-        assert_eq!(cfg.crossing, CrossingEngineConfig::default());
         assert_eq!(cfg.diagnostics, KernelDiagnostics::default());
     }
 }

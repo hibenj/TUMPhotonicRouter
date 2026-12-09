@@ -302,8 +302,6 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_MAX_DENSE_STATES",
         "PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT",
         "PHOTONIC_ROUTER_SEARCH_ENGINE",
-        # Crossing engine
-        "PHOTONIC_ROUTER_DISABLE_RUST_CROSSING_VALIDATION",
         # Diagnostics
         "PHOTONIC_ROUTER_NATIVE_PROGRESS",
         "PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG",
@@ -423,10 +421,6 @@ def test_router_config_default_to_rust_round_trips_defaults():
         == cfg.search.long_straight_congestion_weight
     )
     assert rust_cfg.search_engine == cfg.search.engine == "astar"
-    assert (
-        rust_cfg.crossing_disable_rust_crossing_validation
-        == cfg.crossing.disable_rust_crossing_validation
-    )
     assert rust_cfg.diag_native_progress == cfg.diagnostics.native_progress
     assert (
         rust_cfg.diag_trace_crossing_candidate_max == cfg.diagnostics.trace_crossing_candidate_max

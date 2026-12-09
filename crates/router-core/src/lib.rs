@@ -21,8 +21,7 @@ pub mod search;
 pub mod static_obstacle_builder;
 
 pub use config::{
-    CrossingEngineConfig, GridSpec, KernelDiagnostics, NegotiationConfig, NetNameTrace,
-    RouterConfig, SearchOverrides,
+    GridSpec, KernelDiagnostics, NegotiationConfig, NetNameTrace, RouterConfig, SearchOverrides,
 };
 pub use crossings::{CrossingConfig, CrossingContext, CrossingPair};
 pub use engine::Router;

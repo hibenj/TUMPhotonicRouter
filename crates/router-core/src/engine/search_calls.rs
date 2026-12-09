@@ -427,12 +427,9 @@ impl Router {
         trace_crossing: bool,
     ) -> Result<CollisionCrossingValidation, String> {
         let crossed_partner_ids = Self::crossing_partner_ids_from_events(crossing_events);
-        let skip_rust_level2_validation =
-            self.router_config.crossing.disable_rust_crossing_validation;
-        let route_has_no_unresolved_grid_crossings = skip_rust_level2_validation
-            || self
-                .invalid_crossing_intersections_for_route(net_id, result, search_partner_ids)
-                .is_empty();
+        let route_has_no_unresolved_grid_crossings = self
+            .invalid_crossing_intersections_for_route(net_id, result, search_partner_ids)
+            .is_empty();
         // This function's whole purpose is to find a route that achieves a
         // crossing with at least one of `partner_ids` -- a route with zero
         // crossing events never engaged with any partner at all, so it must
@@ -454,20 +451,16 @@ impl Router {
                 crossing_events,
                 opened_cell_keys,
             );
-        let realized_violations = if skip_rust_level2_validation {
-            Vec::new()
-        } else {
-            // Pre-commit search primitive: `result` has not been
-            // committed, so it cannot have registered crossing events yet.
-            self.crossing_violations_for_route_with_ports(
-                net_id,
-                result,
-                source_port_um,
-                target_port_um,
-                opened_cell_keys,
-                false,
-            )?
-        };
+        // Pre-commit search primitive: `result` has not been committed, so
+        // it cannot have registered crossing events yet.
+        let realized_violations = self.crossing_violations_for_route_with_ports(
+            net_id,
+            result,
+            source_port_um,
+            target_port_um,
+            opened_cell_keys,
+            false,
+        )?;
         self.dump_crossing_mismatch(
             net_id,
             result,
@@ -584,11 +577,8 @@ impl Router {
         realized_violations: &[InvalidCrossingIntersection],
     ) {
         let crossed_partner_ids = Self::crossing_partner_ids_from_events(crossing_events);
-        let unresolved = if self.router_config.crossing.disable_rust_crossing_validation {
-            Vec::new()
-        } else {
-            self.invalid_crossing_intersections_for_route(net_id, result, search_partner_ids)
-        };
+        let unresolved =
+            self.invalid_crossing_intersections_for_route(net_id, result, search_partner_ids);
         eprintln!(
             "collision-crossing validation net={} crossed={:?} satisfies={} no_unresolved_grid_crossings={} partner_constraints={} unresolved={:?} realized_violations={:?}",
             net_id,

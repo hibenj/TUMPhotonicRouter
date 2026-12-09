@@ -10,8 +10,8 @@ use pyo3::prelude::*;
 
 use router_core::config::GridSpec;
 use router_core::config::{
-    CrossingEngineConfig, KernelDiagnostics, NegotiationConfig, NetNameTrace, RouterConfig,
-    SearchOverrides, SEARCH_ENGINE_ASTAR, SEARCH_ENGINE_GRID_DIJKSTRA,
+    KernelDiagnostics, NegotiationConfig, NetNameTrace, RouterConfig, SearchOverrides,
+    SEARCH_ENGINE_ASTAR, SEARCH_ENGINE_GRID_DIJKSTRA,
 };
 use router_core::crossings::CrossingConfig;
 use router_core::meander::geometry::{
@@ -648,8 +648,6 @@ pub struct PyRouterConfig {
     #[pyo3(get)]
     pub search_engine: String,
     #[pyo3(get)]
-    pub crossing_disable_rust_crossing_validation: bool,
-    #[pyo3(get)]
     pub diag_native_progress: bool,
     #[pyo3(get)]
     pub diag_native_repair_diag: bool,
@@ -724,7 +722,6 @@ impl PyRouterConfig {
         search_max_dense_states=None,
         search_long_straight_congestion_weight=None,
         search_engine=SEARCH_ENGINE_ASTAR.to_string(),
-        crossing_disable_rust_crossing_validation=false,
         diag_native_progress=false,
         diag_native_repair_diag=false,
         diag_search_failure_diag=false,
@@ -772,7 +769,6 @@ impl PyRouterConfig {
         search_max_dense_states: Option<usize>,
         search_long_straight_congestion_weight: Option<f64>,
         search_engine: String,
-        crossing_disable_rust_crossing_validation: bool,
         diag_native_progress: bool,
         diag_native_repair_diag: bool,
         diag_search_failure_diag: bool,
@@ -821,7 +817,6 @@ impl PyRouterConfig {
             search_max_dense_states,
             search_long_straight_congestion_weight,
             search_engine,
-            crossing_disable_rust_crossing_validation,
             diag_native_progress,
             diag_native_repair_diag,
             diag_search_failure_diag,
@@ -889,9 +884,6 @@ impl From<&PyRouterConfig> for RouterConfig {
                 max_dense_states: cfg.search_max_dense_states,
                 long_straight_congestion_weight: cfg.search_long_straight_congestion_weight,
                 engine: cfg.search_engine.clone(),
-            },
-            crossing: CrossingEngineConfig {
-                disable_rust_crossing_validation: cfg.crossing_disable_rust_crossing_validation,
             },
             diagnostics: KernelDiagnostics {
                 native_progress: cfg.diag_native_progress,

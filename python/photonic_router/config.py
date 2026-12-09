@@ -74,13 +74,6 @@ class SearchOverrides:
 
 
 @dataclass(frozen=True)
-class CrossingEngineConfig:
-    """Mirrors Rust `CrossingEngineConfig`."""
-
-    disable_rust_crossing_validation: bool = False
-
-
-@dataclass(frozen=True)
 class KernelDiagnostics:
     """Mirrors Rust `KernelDiagnostics`. Every field is off/unset by
     default, except `trace_crossing_candidate_max` (120, matching the
@@ -274,7 +267,6 @@ class RouterConfig:
 
     negotiation: NegotiationConfig = field(default_factory=NegotiationConfig)
     search: SearchOverrides = field(default_factory=SearchOverrides)
-    crossing: CrossingEngineConfig = field(default_factory=CrossingEngineConfig)
     diagnostics: KernelDiagnostics = field(default_factory=KernelDiagnostics)
 
     def to_rust(self, rust_backend: Any) -> Any:
@@ -283,7 +275,6 @@ class RouterConfig:
         (`crates/router-py/src/types.rs`) exposes."""
         n = self.negotiation
         s = self.search
-        c = self.crossing
         d = self.diagnostics
         if d.trace_endpoint_bump_nets == ALL_NETS:
             bump_nets: list[str] | None = None
@@ -308,7 +299,6 @@ class RouterConfig:
             search_max_dense_states=s.max_dense_states,
             search_long_straight_congestion_weight=s.long_straight_congestion_weight,
             search_engine=s.engine,
-            crossing_disable_rust_crossing_validation=c.disable_rust_crossing_validation,
             diag_native_progress=d.native_progress,
             diag_native_repair_diag=d.native_repair_diag,
             diag_search_failure_diag=d.search_failure_diag,
@@ -387,7 +377,6 @@ class RoutingConfig:
 
 __all__ = [
     "ALL_NETS",
-    "CrossingEngineConfig",
     "CrossingGridConfig",
     "CrossingPlanConfig",
     "FanoutAccessConfig",

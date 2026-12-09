@@ -446,12 +446,6 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("router", "search", "engine"),
         stripped_string,
     ),
-    # Crossing engine (`RouterConfig.crossing`)
-    EnvVar(
-        _PREFIX + "DISABLE_RUST_CROSSING_VALIDATION",
-        ("router", "crossing", "disable_rust_crossing_validation"),
-        presence,
-    ),
     # Diagnostics (`RouterConfig.diagnostics`)
     EnvVar(_PREFIX + "NATIVE_PROGRESS", ("router", "diagnostics", "native_progress"), presence),
     EnvVar(
