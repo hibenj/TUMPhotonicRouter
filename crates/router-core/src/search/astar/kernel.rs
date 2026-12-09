@@ -772,13 +772,13 @@ fn route_to_goal(
     primitives: &PrimitiveLibrary,
     diag: &SearchDiagnostics,
     frontier: &Frontier,
-    stats: &RouteSearchStats,
+    stats: &mut RouteSearchStats,
 ) -> Option<RouteResult> {
     // Harness: probe cells report on SUCCESS too (where did the
     // search go / not go), not only on failure.
     print_probe_success_report(&mut std::io::stderr(), failure_env, state, &diag.probe_ring);
     let reconstruction_start = diag.collect_detailed_timing.then(Instant::now);
-    let mut route = reconstruct_route_unified(
+    let mut route = match reconstruct_route_unified(
         source_idx,
         reached,
         reached_g,
@@ -787,7 +787,10 @@ fn route_to_goal(
         stats.clone(),
         &frontier.storage,
         &frontier.extended_nodes,
-    )?;
+    ) {
+        Ok(route) => route,
+        Err(refusal) => return refusal.count(stats),
+    };
     if let Some(reconstruction_start) = reconstruction_start {
         route.stats.reconstruction_time_us += reconstruction_start.elapsed().as_micros();
     }
@@ -1409,6 +1412,29 @@ fn push_completed_corridor<H: CrossingLegalityHook>(
     Some(())
 }
 
+/// Why the path to a reached goal did not become a route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RouteRefusal {
+    /// The parent links do not lead back to the source: an error of the
+    /// search's own bookkeeping.
+    BrokenChain,
+    /// The path crosses itself. The search does not know this while it
+    /// runs: a state holds no path, so the check is made once, on the first
+    /// path that reaches the goal, and the search ends without a route even
+    /// where a dearer path that does not cross itself exists.
+    CrossesItself,
+}
+
+impl RouteRefusal {
+    /// Counts a path refused for crossing itself; `None` either way.
+    pub(crate) fn count(self, stats: &mut RouteSearchStats) -> Option<RouteResult> {
+        if self == RouteRefusal::CrossesItself {
+            stats.self_crossing_refusals += 1;
+        }
+        None
+    }
+}
+
 pub(crate) fn route_result_from_step_chain(
     mut states_reversed: Vec<State>,
     mut primitive_steps_reversed: Vec<(State, u16)>,
@@ -1416,12 +1442,12 @@ pub(crate) fn route_result_from_step_chain(
     total_cost: f64,
     requested_target: State,
     stats: RouteSearchStats,
-) -> Option<RouteResult> {
+) -> Result<RouteResult, RouteRefusal> {
     states_reversed.reverse();
     primitive_steps_reversed.reverse();
 
-    let source = *states_reversed.first()?;
-    let reached_target = *states_reversed.last()?;
+    let source = *states_reversed.first().ok_or(RouteRefusal::BrokenChain)?;
+    let reached_target = *states_reversed.last().ok_or(RouteRefusal::BrokenChain)?;
     let mut primitive_ids = Vec::with_capacity(primitive_steps_reversed.len());
     let mut cells = Vec::new();
     let mut seen_cells = FxHashSet::default();
@@ -1430,7 +1456,8 @@ pub(crate) fn route_result_from_step_chain(
     let mut total_length_um = 0.0;
 
     for (origin, primitive_id) in primitive_steps_reversed {
-        let primitive = find_primitive(primitives, origin.angle, primitive_id)?;
+        let primitive = find_primitive(primitives, origin.angle, primitive_id)
+            .ok_or(RouteRefusal::BrokenChain)?;
         primitive_ids.push(primitive_id);
         total_length_um += primitive.length_um;
         for (dx, dy) in primitive.footprint.iter().copied() {
@@ -1444,10 +1471,10 @@ pub(crate) fn route_result_from_step_chain(
     push_if_different(&mut ordered_path, (reached_target.x, reached_target.y));
     let compressed_waypoints = compress_grid_waypoints(&ordered_path);
     if polyline_self_intersects(&compressed_waypoints) {
-        return None;
+        return Err(RouteRefusal::CrossesItself);
     }
 
-    Some(RouteResult {
+    Ok(RouteResult {
         states: states_reversed,
         primitives: primitive_ids,
         cells,
@@ -1473,10 +1500,15 @@ pub(crate) fn reconstruct_route_unified(
     stats: RouteSearchStats,
     storage: &DenseSearchStorage,
     extended_nodes: &[UnifiedExtendedNode],
-) -> Option<RouteResult> {
+) -> Result<RouteResult, RouteRefusal> {
     let reached_target = match reached {
         UnifiedOpenRef::Dense(idx) => storage.idx_to_state(idx),
-        UnifiedOpenRef::Extended(ext_idx) => extended_nodes.get(ext_idx)?.state,
+        UnifiedOpenRef::Extended(ext_idx) => {
+            extended_nodes
+                .get(ext_idx)
+                .ok_or(RouteRefusal::BrokenChain)?
+                .state
+        }
     };
     let mut states_reversed = vec![reached_target];
     let mut primitive_steps_reversed = Vec::new();
@@ -1488,19 +1520,29 @@ pub(crate) fn reconstruct_route_unified(
                 if idx == source_idx {
                     break;
                 }
-                let parent_idx_u32 = *storage.parent_idx.get(idx)?;
+                let parent_idx_u32 = *storage
+                    .parent_idx
+                    .get(idx)
+                    .ok_or(RouteRefusal::BrokenChain)?;
                 if parent_idx_u32 == NO_PARENT {
-                    return None;
+                    return Err(RouteRefusal::BrokenChain);
                 }
-                let parent_idx = usize::try_from(parent_idx_u32).ok()?;
+                let parent_idx = usize::try_from(parent_idx_u32)
+                    .ok()
+                    .ok_or(RouteRefusal::BrokenChain)?;
                 let previous = storage.idx_to_state(parent_idx);
-                let primitive_id = *storage.parent_primitive.get(idx)?;
+                let primitive_id = *storage
+                    .parent_primitive
+                    .get(idx)
+                    .ok_or(RouteRefusal::BrokenChain)?;
                 primitive_steps_reversed.push((previous, primitive_id));
                 states_reversed.push(previous);
                 cursor = UnifiedOpenRef::Dense(parent_idx);
             }
             UnifiedOpenRef::Extended(ext_idx) => {
-                let node = extended_nodes.get(ext_idx)?;
+                let node = extended_nodes
+                    .get(ext_idx)
+                    .ok_or(RouteRefusal::BrokenChain)?;
                 match node.parent {
                     UnifiedParentRef::Dense(parent_idx) => {
                         let previous = storage.idx_to_state(parent_idx);
@@ -1509,7 +1551,10 @@ pub(crate) fn reconstruct_route_unified(
                         cursor = UnifiedOpenRef::Dense(parent_idx);
                     }
                     UnifiedParentRef::Extended(parent_ext_idx) => {
-                        let previous = extended_nodes.get(parent_ext_idx)?.state;
+                        let previous = extended_nodes
+                            .get(parent_ext_idx)
+                            .ok_or(RouteRefusal::BrokenChain)?
+                            .state;
                         primitive_steps_reversed.push((previous, node.primitive_id));
                         states_reversed.push(previous);
                         cursor = UnifiedOpenRef::Extended(parent_ext_idx);

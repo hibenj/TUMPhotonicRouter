@@ -182,7 +182,7 @@ fn run_dijkstra(
 
         // Every state this engine reaches is crossing-free by construction.
         if goal_reached(&move_context, state, CrossingExtension::default()) {
-            return reconstruct_route_unified(
+            return match reconstruct_route_unified(
                 source_idx,
                 UnifiedOpenRef::Dense(idx),
                 current_g,
@@ -191,7 +191,10 @@ fn run_dijkstra(
                 stats.clone(),
                 &frontier.storage,
                 &[],
-            );
+            ) {
+                Ok(route) => Some(route),
+                Err(refusal) => refusal.count(stats),
+            };
         }
 
         frontier.storage.closed.set(idx)?;
@@ -350,9 +353,11 @@ mod tests {
     use crate::engine::NativeRouteJob;
     use crate::obstacle_map::CellKey;
     use crate::search;
+    use crate::search::astar::config::HeuristicMode;
     use crate::search::state::State;
     use crate::search::test_support::{
         crossing_search_fixture, dynamic_expansion_request_fixture, plain_request_fixture,
+        primitive_library, primitive_library_no45_bend1,
     };
     use rustc_hash::FxHashSet;
 
@@ -420,6 +425,202 @@ mod tests {
             dijkstra_cost, astar_cost,
             "dynamic expansion fixture route cost"
         );
+    }
+
+    /// A small generator of repeatable numbers for the random maps below
+    /// (the multiplier and increment of Knuth's MMIX).
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % bound
+        }
+    }
+
+    /// What the two engines made of the same random requests.
+    #[derive(Debug, Default)]
+    struct Comparison {
+        /// both found a route, of the same cost
+        same_cost: usize,
+        /// neither found a route, and neither refused a path
+        no_route: usize,
+        /// at least one engine reached the goal by a path that crosses
+        /// itself and returned no route for it
+        refused: usize,
+        /// the engines differ and no refusal explains it
+        unexplained: Vec<String>,
+    }
+
+    /// Routes `cases` random requests with both engines: a 24 x 18 map with
+    /// up to a quarter of its cells static, and a source and a target on
+    /// free cells with one of the `headings`.
+    fn compare_on_random_maps(
+        seed: u64,
+        cases: usize,
+        library: &PrimitiveLibrary,
+        headings: &[u8],
+        config: &AStarConfig,
+    ) -> Comparison {
+        let (width, height) = (24_i32, 18_i32);
+        let mut numbers = Numbers(seed);
+        let mut comparison = Comparison::default();
+        for case in 0..cases {
+            let mut map = ObstacleMap::new(width, height);
+            let pick = |numbers: &mut Numbers| {
+                (
+                    2 + numbers.below(width as u64 - 4) as i32,
+                    2 + numbers.below(height as u64 - 4) as i32,
+                    headings[numbers.below(headings.len() as u64) as usize],
+                )
+            };
+            let (sx, sy, sa) = pick(&mut numbers);
+            let (tx, ty, ta) = pick(&mut numbers);
+            let walls = numbers.below((width * height / 4) as u64);
+            for _ in 0..walls {
+                let x = numbers.below(width as u64) as i32;
+                let y = numbers.below(height as u64) as i32;
+                // keep the two ends and the cells around them free
+                if (x - sx).abs().max((y - sy).abs()) > 1 && (x - tx).abs().max((y - ty).abs()) > 1
+                {
+                    map.add_static_cell(x, y);
+                }
+            }
+            let env = search::SearchEnvironment {
+                obstacle_map: &map,
+                primitives: library,
+            };
+            let request = search::SearchRequest {
+                source: State::new(sx, sy, sa),
+                target: State::new(tx, ty, ta),
+                port_open_cells: None,
+                dynamic_expansion: None,
+                crossing: None,
+                config,
+            };
+            let astar = search::AStarSearch.search(&env, &request);
+            let dijkstra = GridDijkstraSearch.search(&env, &request);
+            let refused =
+                astar.stats.self_crossing_refusals + dijkstra.stats.self_crossing_refusals > 0;
+            let costs = (
+                astar.route.map(|route| route.total_cost),
+                dijkstra.route.map(|route| route.total_cost),
+            );
+            match costs {
+                (Some(found), Some(cheapest)) if (found - cheapest).abs() <= 1e-9 => {
+                    comparison.same_cost += 1;
+                }
+                (None, None) if !refused => comparison.no_route += 1,
+                (None, _) | (_, None) if refused => comparison.refused += 1,
+                _ => comparison.unexplained.push(format!(
+                    "case {case}: ({sx}, {sy}, {sa}) to ({tx}, {ty}, {ta}), costs {costs:?}"
+                )),
+            }
+        }
+        comparison
+    }
+
+    /// The search proper, without the window and without the simple
+    /// routes.
+    fn search_proper(heuristic_mode: HeuristicMode, bend_weight: f64) -> AStarConfig {
+        AStarConfig {
+            require_target_angle: true,
+            use_routing_window: false,
+            enable_simple_routes: false,
+            heuristic_mode,
+            bend_weight,
+            ..AStarConfig::default()
+        }
+    }
+
+    const AXIS_HEADINGS: [u8; 4] = [0, 2, 4, 6];
+    const ALL_HEADINGS: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+
+    /// The property the closed set rests on: with any of the three
+    /// heuristics the A* search finds a route where one exists, at the cost
+    /// of the cheapest. 300 random maps per heuristic, bend weight and
+    /// library, 3,600 in all.
+    ///
+    /// One exception is known and counted apart: a search whose first path
+    /// to the goal crosses itself returns no route (`RouteRefusal`), in
+    /// either engine. Which of several paths of the same cost comes first
+    /// differs between the engines, so one can refuse where the other
+    /// routes.
+    #[test]
+    fn astar_finds_the_cheapest_route_on_random_maps() {
+        let libraries = [
+            (
+                "no 45-degree turns",
+                primitive_library_no45_bend1(),
+                &AXIS_HEADINGS[..],
+            ),
+            ("45-degree turns", primitive_library(), &ALL_HEADINGS[..]),
+        ];
+        let modes = [
+            HeuristicMode::Distance,
+            HeuristicMode::HeadingAware,
+            HeuristicMode::DiagonalAware,
+        ];
+        let mut seed = 2026;
+        let (mut same_cost, mut refused) = (0, 0);
+        for (name, library, headings) in &libraries {
+            for mode in modes {
+                for bend_weight in [1.0, 12.0] {
+                    seed += 1;
+                    let config = search_proper(mode, bend_weight);
+                    let found = compare_on_random_maps(seed, 300, library, headings, &config);
+                    assert!(
+                        found.unexplained.is_empty(),
+                        "{name}, {mode:?}, bend weight {bend_weight}: {:?}",
+                        found.unexplained
+                    );
+                    same_cost += found.same_cost;
+                    refused += found.refused;
+                }
+            }
+        }
+        // The comparison is of routes, not of failures: most cases route.
+        assert!(same_cost > 3_000, "{same_cost} of 3,600 cases routed");
+        // The known exception; a search that avoids its own path brings
+        // this to zero, and then this line goes.
+        assert!(refused > 0, "no path was refused for crossing itself");
+    }
+
+    /// The known exception on one map: the source looks east and the target
+    /// lies three cells ahead and looks north, so every route is a loop. The
+    /// A* search reaches the goal first by a loop that crosses itself and
+    /// returns no route; a route of the same cost that does not cross
+    /// itself exists, and the Dijkstra engine comes to it first.
+    #[test]
+    fn a_first_path_that_crosses_itself_ends_the_search_without_a_route() {
+        let walls = [(15, 11), (15, 13), (17, 16), (18, 17)];
+        let mut map = ObstacleMap::new(24, 18);
+        for (x, y) in walls {
+            map.add_static_cell(x, y);
+        }
+        let library = primitive_library_no45_bend1();
+        let env = search::SearchEnvironment {
+            obstacle_map: &map,
+            primitives: &library,
+        };
+        let config = search_proper(HeuristicMode::HeadingAware, 1.0);
+        let request = search::SearchRequest {
+            source: State::new(12, 15, 0),
+            target: State::new(15, 15, 2),
+            port_open_cells: None,
+            dynamic_expansion: None,
+            crossing: None,
+            config: &config,
+        };
+        let astar = search::AStarSearch.search(&env, &request);
+        assert!(astar.route.is_none());
+        assert_eq!(astar.stats.self_crossing_refusals, 1);
+        let dijkstra = GridDijkstraSearch.search(&env, &request);
+        assert_eq!(dijkstra.stats.self_crossing_refusals, 0);
+        assert_eq!(dijkstra.route.map(|route| route.total_cost), Some(23.0));
     }
 
     /// A crossing request is not a search this engine can run: no route,
