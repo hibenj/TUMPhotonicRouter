@@ -221,12 +221,6 @@ def stripped_string(raw: str) -> str:
     return raw.strip()
 
 
-def string_or_unset(raw: str) -> str | None:
-    """`raw.strip() or None` -- a blank value is "unset", matching sites
-    that fall back to their own default with `.strip() or base.field`."""
-    return raw.strip() or None
-
-
 def nonempty_raw_or_none(raw: str) -> str | None:
     """`raw or None` (no `.strip()`), matching `if os.environ.get(NAME):
     ... os.environ[NAME]`."""
@@ -586,7 +580,6 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         ("crossing_grid", "corner_margin_um"),
         float_or_unset(_PREFIX + "CROSSING_GRID_CORNER_MARGIN_UM"),
     ),
-    EnvVar(_PREFIX + "CROSSING_GRID_CORNERS", ("crossing_grid", "corners"), string_or_unset),
     EnvVar(
         _PREFIX + "CROSSING_GRID_ROUTER_LAYERS",
         ("crossing_grid", "router_layers"),
@@ -827,7 +820,6 @@ __all__ = [
     "presence",
     "raw_string",
     "replace_path",
-    "string_or_unset",
     "stripped_string",
     "truthy",
     "truthy_stripped",

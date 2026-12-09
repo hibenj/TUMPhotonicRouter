@@ -148,9 +148,6 @@ class CrossingGridConfig:
     column_pitch_um: float | None = None
     #: `PHOTONIC_ROUTER_CROSSING_GRID_CORNER_MARGIN_UM` (default 14.0).
     corner_margin_um: float | None = None
-    #: `PHOTONIC_ROUTER_CROSSING_GRID_CORNERS`: string (site default
-    #: "always"); a blank value is also "unset".
-    corners: str | None = None
     #: `PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS`: comma-separated ints
     #: (non-digit tokens dropped); default empty.
     router_layers: frozenset[int] = frozenset()

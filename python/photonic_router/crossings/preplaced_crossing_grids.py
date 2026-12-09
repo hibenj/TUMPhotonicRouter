@@ -1296,39 +1296,26 @@ class _ColumnGridPlacer:
         """Decide every corner of the moving lanes; returns the ones that get a bend of their own.
 
         A lane turns from its entry row into its column and from the
-        column onto its target row. The router makes a corner only when
-        both legs (to the nearest tile port, anchor or target) leave it
-        corner_margin_um of straight room; otherwise the structure
-        pre-wires it: as a crossing-with-bend tile when the nearest
-        vertical tile is the tight one (marked on that tile), else as a
-        bare bend.
-
-        ``config.corners``: "always" (default): both corners of every
-        moving lane are pre-wired, so the router only routes straight runs
-        and no lane can stray across another lane's column
-        (multiportmmi_32x32: a tile-less lane routed diagonally through a
-        column). "auto": only corners whose legs are shorter than
-        corner_margin_um. "router": none.
+        column onto its target row. Both corners of every moving lane are
+        pre-wired, so the router only routes straight runs and no lane can
+        stray across another lane's column (multiportmmi_32x32: a
+        tile-less lane routed diagonally through a column). A corner is a
+        crossing-with-bend tile when the nearest vertical tile is closer
+        than corner_margin_um (marked on that tile), else a bare bend.
         """
-        corners_mode = self.config.corners if self.config.corners is not None else "always"
-        if corners_mode == "router":
-            return []
         corners: list[_BareCorner] = []
         for lane in self.plan.moving:
             for is_entry in (True, False):
-                corner = self._corner(lane, is_entry, tiles, always=corners_mode == "always")
+                corner = self._corner(lane, is_entry, tiles)
                 if corner is not None:
                     corners.append(corner)
         return corners
 
-    def _corner(
-        self, lane: str, is_entry: bool, tiles: list[_GridElement], *, always: bool
-    ) -> _BareCorner | None:
-        """One corner of one lane: None when the router turns it or a tile carries it."""
+    def _corner(self, lane: str, is_entry: bool, tiles: list[_GridElement]) -> _BareCorner | None:
+        """One corner of one lane: None when a tile carries it."""
         plan = self.plan
         eps = _COLUMN_GRID_EPS
         corner_margin = float(self.geometry.corner_margin_um)
-        half_tile = 0.5 * self.pass_length_um
         x_col = plan.column_x[lane]
         ye, yt = plan.span[lane]
         down = yt < ye
@@ -1340,22 +1327,6 @@ class _ColumnGridPlacer:
         first_vertical = (
             (vertical_tiles[0] if is_entry else vertical_tiles[-1]) if vertical_tiles else None
         )
-        vertical_leg = (
-            abs(first_vertical.y - corner_y) - half_tile if first_vertical else abs(yt - ye)
-        )
-        row_xs = [t.x for t in mine if t.roles[lane] == "flat" and abs(t.y - corner_y) < eps]
-        if is_entry:
-            left = [x for x in row_xs if x < x_col]
-            horizontal_leg = (
-                (x_col - max(left) - half_tile) if left else (x_col - plan.entry[lane][0])
-            )
-        else:
-            right = [x for x in row_xs if x > x_col]
-            horizontal_leg = (
-                (min(right) - x_col - half_tile) if right else (plan.target[lane][0] - x_col)
-            )
-        if not always and vertical_leg >= corner_margin and horizontal_leg >= corner_margin:
-            return None  # the router turns this one
         if first_vertical is None or abs(first_vertical.y - corner_y) >= corner_margin:
             return _BareCorner(lane=lane, entry=is_entry, down=down, x=x_col, y=corner_y)
         d = abs(first_vertical.y - corner_y)
@@ -1530,8 +1501,7 @@ def place_column_grid(
 ) -> ColumnGridPlacement:
     """Place a planned column grid in ``derived`` and split its lanes.
 
-    The router connects the pieces: straight runs between tiles and, where
-    ``config.corners`` leaves them to it, the corners of a lane. Raises
+    The router connects the pieces with straight runs between tiles. Raises
     `ValueError` when a planned pair has no single crossing point, a lane
     crosses too close to its own corner, or two crossings of one column
     are too close.
