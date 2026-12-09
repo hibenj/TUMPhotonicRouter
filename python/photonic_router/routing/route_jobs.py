@@ -156,9 +156,9 @@ def dense_fanout_min_ports(settings: SessionSettings) -> int:
     """Smallest same-instance, same-angle port group treated as a dense fanout.
 
     Default 3 (the historical `> 2`). `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`
-    overrides it; the pre-placed crossing-grid flow uses 2 so a 2x2
-    switch's port pair (1.25 um apart, inside one routing cell) gets the
-    same staggered static stubs a multiport MMI's port row gets.
+    overrides it. The pre-placed crossing-grid flow does not set it: the
+    instances it lists get their threshold of 2 from
+    `_dense_fanout_min_ports_for`.
     """
     value = settings.config.fanout.dense_fanout_min_ports
     return 3 if value is None else value
