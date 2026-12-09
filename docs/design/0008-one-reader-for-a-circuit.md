@@ -33,10 +33,12 @@ Behind the module there are already three sources of a circuit:
   heater cells (the generators `benchmarks/benes.py`, `cascade.py`).
 - **A netlist file**: the ten files under `benchmarks/data/` are
   netlists in YAML taken from the LiDAR repository. All have the
-  top-level keys `instances`, `schematic_placements` and `nets`; nine
+  top-level keys `instances`, `schematic_placements` and `nets`. Nine
   have six more (`schema`, `ports`, `schema_version`, `settings`,
-  `library`, `constraints`) and values tagged `!!python/tuple`, and are
-  read with the full loader of PyYAML;
+  `library`, `constraints`), and five of the nine hold values tagged
+  `!!python/tuple`; the tenth (`multiportmmi_8x8.yml`) has `source` and
+  `design` instead and no tag. All are read with the full loader of
+  PyYAML;
   `benchmarks/multiportmmi_yaml.py` (139 lines) turns one into a
   `Schematic`, and each circuit has a module of a few lines that names its
   file.
@@ -96,6 +98,13 @@ decides the way, and there is one way per kind of source:
 | A path ending in `.yml` | A netlist file (below) |
 | A path ending in `.gds`, with `--extraction <file>` | Extraction and rebuild, in memory |
 
+The reader works in two steps, because the run needs the two halves at
+different times: the flags and settings before the command line is
+parsed (they are its defaults), the schematic after. `find_circuit`
+resolves the source and reads the flags and settings without building
+anything; its result builds the `Circuit` when the flow asks. A wrong
+command line therefore does not first build a circuit of 20,000 nets.
+
 `flow.load_benchmark`, `load_benchmark_metadata` and the reading of the
 `.toml` become calls into the reader; the flow receives the `Circuit` and
 passes it on, and no later stage imports a module by name.
@@ -108,8 +117,10 @@ matching tables and the flags and settings of the `.toml`. A file
 without that key routes with the defaults. Whether the reader also takes
 the key names of gdsfactory itself is left to slice 3. The reader takes
 the three keys and `router`; it reads the tuple tag as a list and
-nothing else that the full loader would build, and the six further keys
-of the nine files are named in a list of keys that are skipped. Unknown keys under
+nothing else that the full loader would build. The eight further keys
+found in the ten files (the six of the nine, and `source` and `design`
+of the tenth) are named in a list of keys that are skipped; a key that
+is in neither list is an error. Unknown keys under
 `router` are an error. The YAML is read with a loader that keeps line
 numbers, and every error names file and line.
 
@@ -200,8 +211,9 @@ For the owner:
 
 Not known:
 
-- Whether a loader that keeps line numbers reads the nine files as the
-  full loader does once the tuple tag is taken as a list (slice 3 shows
+- Whether a loader that keeps line numbers reads the ten files as the
+  full loader does once the tuple tag (in five of them) is taken as a
+  list (slice 3 shows
   it by the comparison of section 6).
 - Whether every table of the matching can be written in YAML without
   loss; `INTERNAL_DELAYS_UM` holds a value that stands for "computed"
