@@ -32,8 +32,11 @@ Behind the module there are already three sources of a circuit:
 - **Written by hand or generated in Python**: Benes, the cascades, the
   heater cells (the generators `benchmarks/benes.py`, `cascade.py`).
 - **A netlist file**: the ten files under `benchmarks/data/` are
-  netlists in YAML taken from the LiDAR repository, with the top-level
-  keys `instances`, `schematic_placements` and `nets`;
+  netlists in YAML taken from the LiDAR repository. All have the
+  top-level keys `instances`, `schematic_placements` and `nets`; nine
+  have six more (`schema`, `ports`, `schema_version`, `settings`,
+  `library`, `constraints`) and values tagged `!!python/tuple`, and are
+  read with the full loader of PyYAML;
   `benchmarks/multiportmmi_yaml.py` (139 lines) turns one into a
   `Schematic`, and each circuit has a module of a few lines that names its
   file.
@@ -56,15 +59,18 @@ Goals:
   that builds it; the three places above read the record
   (`PURPOSE.md` goal 5).
 - A circuit can be given as a file, without a Python module: a netlist
-  file, or a layout with its extraction configuration.
+  file, or a layout with its extraction configuration (goal 5: a new
+  circuit is one file and no code).
 - A wrong input ends the run with the file, the line or the key, and what
   was expected (goal 1: the run says that it has no result).
-- The seven cases of ELITE can be read, for the comparison of issue 40.
+- The seven cases of ELITE can be read, for the comparison of issue 40
+  (goal 3: the quality of the matching is measured on cases that others
+  published).
 
 Non-goals:
 
 - No change to what is routed: every circuit of the repository gives the
-  same `Schematic` and the same tables as today (goal 2).
+  same `Schematic` and the same tables as today (`PURPOSE.md` goal 2).
 - No new extraction. Reading a foreign GDS whose ports are not found by
   today's rules (short edges of the waveguide polygons that touch a
   component) is not part of this note; see section 8.
@@ -76,7 +82,8 @@ Non-goals:
 **The record.** `Circuit` (frozen), in a new module
 `python/photonic_router/circuits/`: the name, the `Schematic`, the
 three tables the router reads (today's `CircuitMetadata`), the flags and
-settings of the run, and the path each part was read from. The four
+settings of the run, and the path each part was read from, which the
+errors of section 6 and the record of a run name. The four
 tables that only tests read are not taken into the record; what happens
 to them is slice 2.
 
@@ -99,7 +106,10 @@ gdsfactory, whose keys are `instances`, `placements` and `nets` or
 `routes`), with one added top-level key `router` that carries the
 matching tables and the flags and settings of the `.toml`. A file
 without that key routes with the defaults. Whether the reader also takes
-the key names of gdsfactory itself is left to slice 3. Unknown keys under
+the key names of gdsfactory itself is left to slice 3. The reader takes
+the three keys and `router`; it reads the tuple tag as a list and
+nothing else that the full loader would build, and the six further keys
+of the nine files are named in a list of keys that are skipped. Unknown keys under
 `router` are an error. The YAML is read with a loader that keeps line
 numbers, and every error names file and line.
 
@@ -120,8 +130,8 @@ the reader, because it is used once per case.
 ## 4. Alternatives considered
 
 - **Keep the modules as the only way in and generate one per file.** It
-  is today's state. Rejected for goal 2 of this note: a circuit from a
-  file stays generated source code, and an interface would have to write
+  is today's state. Rejected for the second goal of section 2: a circuit from
+  a file stays generated source code, and an interface would have to write
   Python.
 - **A format of its own (TOML or JSON).** One more format to describe and
   to convert the ten netlist files into. The netlist with these keys
@@ -167,11 +177,13 @@ cells keep running by name.
    read them from the generator directly, or the tables are removed where
    no test needs them.
 3. The netlist file with the `router` key and its errors; the ten LiDAR
-   modules read through it.
+   modules read through it. Needs the first decision of section 8.
 4. The ELITE converter and the seven cases as netlist files (start of
-   issue 40).
+   issue 40). Needs the first decision as well.
 5. A layout as a source: the extraction configuration as a file, the
-   reader's third way.
+   reader's third way. Needs the second decision; if the private
+   circuits stay generated modules, `extract_private_benchmark.py` stays
+   the one way for them and this slice is not cut.
 6. `ARCHITECTURE.md` and `docs/CONFIGURATION.md`: how a circuit is given.
 
 ## 8. Open
@@ -188,6 +200,9 @@ For the owner:
 
 Not known:
 
+- Whether a loader that keeps line numbers reads the nine files as the
+  full loader does once the tuple tag is taken as a list (slice 3 shows
+  it by the comparison of section 6).
 - Whether every table of the matching can be written in YAML without
   loss; `INTERNAL_DELAYS_UM` holds a value that stands for "computed"
   (`is_auto_internal_delay_value`), which needs a spelling in the file.
