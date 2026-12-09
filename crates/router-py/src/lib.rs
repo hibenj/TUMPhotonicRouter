@@ -553,14 +553,16 @@ impl PyPhotonicRouter {
         let correction = self
             .inner
             .route_port_corrected_centerline_checked_and_commit_compat_native(
-                net_id,
+                &EndpointCorrectionRequest {
+                    net_id,
+                    width_um,
+                    core_radius_cells,
+                    opened_cells: &opened_cell_vec,
+                    clearance_exempt_cells: &clearance_exempt_cell_vec,
+                    source_port_um,
+                    target_port_um,
+                },
                 &r,
-                width_um,
-                core_radius_cells,
-                &opened_cell_vec,
-                &clearance_exempt_cell_vec,
-                source_port_um,
-                target_port_um,
                 allow_unchecked_fallback,
             )
             .map_err(PyRuntimeError::new_err)?;
@@ -596,14 +598,16 @@ impl PyPhotonicRouter {
         let correction = self
             .inner
             .route_port_corrected_centerline_checked_native(
-                net_id,
+                &EndpointCorrectionRequest {
+                    net_id,
+                    width_um,
+                    core_radius_cells,
+                    opened_cells: &opened_cell_vec,
+                    clearance_exempt_cells: &clearance_exempt_cell_vec,
+                    source_port_um,
+                    target_port_um,
+                },
                 &r,
-                width_um,
-                core_radius_cells,
-                &opened_cell_vec,
-                &clearance_exempt_cell_vec,
-                source_port_um,
-                target_port_um,
                 allow_unchecked_fallback,
             )
             .map_err(PyRuntimeError::new_err)?;
@@ -653,14 +657,16 @@ impl PyPhotonicRouter {
             match self
                 .inner
                 .route_port_corrected_centerline_checked_and_commit_compat_native(
-                    net_id,
+                    &EndpointCorrectionRequest {
+                        net_id,
+                        width_um,
+                        core_radius_cells,
+                        opened_cells: &opened_cells,
+                        clearance_exempt_cells: &clearance_exempt_cells,
+                        source_port_um,
+                        target_port_um,
+                    },
                     &route,
-                    width_um,
-                    core_radius_cells,
-                    &opened_cells,
-                    &clearance_exempt_cells,
-                    source_port_um,
-                    target_port_um,
                     allow_unchecked_fallback,
                 ) {
                 Ok(correction) => {
@@ -723,14 +729,16 @@ impl PyPhotonicRouter {
             let route = to_route_result(&route_ref);
             drop(route_ref);
             match self.inner.route_port_corrected_centerline_checked_native(
-                net_id,
+                &EndpointCorrectionRequest {
+                    net_id,
+                    width_um,
+                    core_radius_cells,
+                    opened_cells: &opened_cells,
+                    clearance_exempt_cells: &clearance_exempt_cells,
+                    source_port_um,
+                    target_port_um,
+                },
                 &route,
-                width_um,
-                core_radius_cells,
-                &opened_cells,
-                &clearance_exempt_cells,
-                source_port_um,
-                target_port_um,
                 allow_unchecked_fallback,
             ) {
                 Ok(correction) => {
@@ -1060,14 +1068,16 @@ impl PyPhotonicRouter {
         let correction = self
             .inner
             .centerline_port_corrected_checked_native(
-                net_id,
+                &EndpointCorrectionRequest {
+                    net_id,
+                    width_um,
+                    core_radius_cells,
+                    opened_cells: &opened_cell_vec,
+                    clearance_exempt_cells: &clearance_exempt_cell_vec,
+                    source_port_um,
+                    target_port_um,
+                },
                 &centerline,
-                width_um,
-                core_radius_cells,
-                &opened_cell_vec,
-                &clearance_exempt_cell_vec,
-                source_port_um,
-                target_port_um,
             )
             .map_err(PyRuntimeError::new_err)?;
         let d = PyDict::new_bound(py);

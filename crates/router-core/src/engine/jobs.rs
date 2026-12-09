@@ -260,6 +260,30 @@ pub(crate) enum BraidRepairOutcome {
     VictimRipped(u64),
 }
 
+/// What a checked endpoint correction is asked for one net: the net and
+/// its waveguide, the cells its ports opened and the cells exempt from the
+/// clearance, and the two port positions. The route or the centerline to
+/// correct is passed beside it, since that is what differs between the
+/// functions that take a request.
+#[derive(Clone, Copy, Debug)]
+pub struct EndpointCorrectionRequest<'a> {
+    /// The net whose ends are corrected; other nets are obstacles.
+    pub net_id: u64,
+    /// Width of the waveguide (um).
+    pub width_um: f64,
+    /// Radius (cells) of the core that a corrected centerline occupies.
+    pub core_radius_cells: i32,
+    /// Cells opened in front of the two ports; static obstacles there do
+    /// not block the correction.
+    pub opened_cells: &'a [(i32, i32)],
+    /// Cells where the clearance to other nets is not required.
+    pub clearance_exempt_cells: &'a [(i32, i32)],
+    /// Position of the source port (um); `None` leaves that end as routed.
+    pub source_port_um: Option<(f64, f64)>,
+    /// Position of the target port (um); `None` leaves that end as routed.
+    pub target_port_um: Option<(f64, f64)>,
+}
+
 /// The result of an endpoint correction: the centerline that meets the port
 /// positions and the candidate that produced it.
 pub struct NativeEndpointCorrection {

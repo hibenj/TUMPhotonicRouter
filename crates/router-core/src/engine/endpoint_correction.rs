@@ -178,23 +178,22 @@ impl Router {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
     pub(crate) fn route_port_corrected_centerline_checked_and_commit_native(
         &mut self,
-        net_id: u64,
+        request: &EndpointCorrectionRequest<'_>,
         route: &RouteResult,
-        width_um: f64,
-        core_radius_cells: i32,
-        opened_cells: &[(i32, i32)],
-        clearance_exempt_cells: &[(i32, i32)],
-        source_port_um: Option<(f64, f64)>,
-        target_port_um: Option<(f64, f64)>,
         allow_unchecked_fallback: bool,
         commit_to_router: bool,
     ) -> Result<NativeEndpointCorrection, String> {
+        let EndpointCorrectionRequest {
+            net_id,
+            width_um,
+            core_radius_cells,
+            opened_cells,
+            clearance_exempt_cells,
+            source_port_um,
+            target_port_um,
+        } = *request;
         let correction = EndpointCorrection {
             net_id,
             route,
@@ -753,31 +752,15 @@ impl Router {
     /// the static cells and the other nets; the obstacle map stays as it
     /// is. `allow_unchecked_fallback` reaches the geometry as
     /// `allow_unchecked_bumps` for a route without offset-bump candidates.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
     pub fn route_port_corrected_centerline_checked_native(
         &mut self,
-        net_id: u64,
+        request: &EndpointCorrectionRequest<'_>,
         route: &RouteResult,
-        width_um: f64,
-        core_radius_cells: i32,
-        opened_cells: &[(i32, i32)],
-        clearance_exempt_cells: &[(i32, i32)],
-        source_port_um: Option<(f64, f64)>,
-        target_port_um: Option<(f64, f64)>,
         allow_unchecked_fallback: bool,
     ) -> Result<NativeEndpointCorrection, String> {
         self.route_port_corrected_centerline_checked_and_commit_native(
-            net_id,
+            request,
             route,
-            width_um,
-            core_radius_cells,
-            opened_cells,
-            clearance_exempt_cells,
-            source_port_um,
-            target_port_um,
             allow_unchecked_fallback,
             false,
         )
@@ -787,21 +770,20 @@ impl Router {
     /// whole route, tested but not committed: the plain correction when it
     /// is free, otherwise the first free offset-bump or tilt-and-scale
     /// candidate. Errors when none is free.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
     pub fn centerline_port_corrected_checked_native(
         &mut self,
-        net_id: u64,
+        request: &EndpointCorrectionRequest<'_>,
         centerline: &[(f64, f64)],
-        width_um: f64,
-        core_radius_cells: i32,
-        opened_cells: &[(i32, i32)],
-        clearance_exempt_cells: &[(i32, i32)],
-        source_port_um: Option<(f64, f64)>,
-        target_port_um: Option<(f64, f64)>,
     ) -> Result<NativeEndpointCorrection, String> {
+        let EndpointCorrectionRequest {
+            net_id,
+            width_um,
+            core_radius_cells,
+            opened_cells,
+            clearance_exempt_cells,
+            source_port_um,
+            target_port_um,
+        } = *request;
         let segment = SegmentCorrection {
             net_id,
             centerline,
@@ -1164,31 +1146,15 @@ impl Router {
     /// As `route_port_corrected_centerline_checked_native`, but the
     /// corrected cells are committed and the router's records of the net
     /// (centerline, crossing events, opened cells) are updated.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
     pub fn route_port_corrected_centerline_checked_and_commit_compat_native(
         &mut self,
-        net_id: u64,
+        request: &EndpointCorrectionRequest<'_>,
         route: &RouteResult,
-        width_um: f64,
-        core_radius_cells: i32,
-        opened_cells: &[(i32, i32)],
-        clearance_exempt_cells: &[(i32, i32)],
-        source_port_um: Option<(f64, f64)>,
-        target_port_um: Option<(f64, f64)>,
         allow_unchecked_fallback: bool,
     ) -> Result<NativeEndpointCorrection, String> {
         self.route_port_corrected_centerline_checked_and_commit_native(
-            net_id,
+            request,
             route,
-            width_um,
-            core_radius_cells,
-            opened_cells,
-            clearance_exempt_cells,
-            source_port_um,
-            target_port_um,
             allow_unchecked_fallback,
             true,
         )
