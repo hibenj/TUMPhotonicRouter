@@ -217,11 +217,11 @@ Waveguide geometry the layout and every routing stage must agree on. Read by the
 | `static_obstacle_config` | `StaticObstacleMapConfig \| None` | `None` | `--grid-size-um`, `--obstacle-mode`, `--obstacle-clearance-um`, `--heater-clearance-um`, `--chip-add-x-um`, `--chip-add-y-um`, `--clear-port-open-cells-from-static` | -- |
 | `grid_size_um` | `float` | `2.0` | `--grid-size-um` | -- |
 | `waveguide_clearance_um` | `float \| None` | `None` | `--obstacle-clearance-um` | -- |
-| `heater_clearance_um` | `float \| None` | `None` | `--heater-clearance-um` | -- |
+| `heater_clearance_um` | `float \| None` | `10.0` | `--heater-clearance-um` | -- |
 | `obstacle_clearance_um` | `float \| None` | `None` | -- | -- |
 | `chip_add_x_um` | `float` | `0.0` | `--chip-add-x-um` | -- |
 | `chip_add_y_um` | `float` | `0.0` | `--chip-add-y-um` | -- |
-| `include_heater_obstacles` | `bool` | `False` | `--include-heater-obstacles` | -- |
+| `include_heater_obstacles` | `bool` | `True` | `--include-heater-obstacles` | -- |
 
 ### `preplaced_grids` -- `PreplacedCrossingGridOptions`
 
@@ -238,7 +238,7 @@ The tile router: the pre-placed crossing grid stage (stage 2b). `standard_router
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
-| `enable_crossings` | `bool` | `False` | `--crossings` | -- |
+| `enable_crossings` | `bool \| None` | `None` | `--crossings` | None is the default of the run: crossings are allowed, unless the pre-placed grids resolve every crossing already (`FlowOptions.crossings_enabled`) |
 | `crossing_mode` | `str` | `'discover'` | `--crossing-mode` | -- |
 | `crossing_half_size_cells` | `int` | `0` | -- | -- |
 | `fanout_access_mode` | `str \| None` | `'legacy-runway'` | `--fanout-access-mode` | -- |
@@ -251,8 +251,8 @@ The tile router: the pre-placed crossing grid stage (stage 2b). `standard_router
 | `net_order` | `str \| None` | `None` | `--net-order` | -- |
 | `detour_pass_factor` | `float` | `0.0` | `--detour-pass-factor` | > 0 runs the detour pass after routing with this factor; 0 (default) off |
 | `heap_tie_breaker` | `str` | `'smaller_g'` | `--heap-tie-breaker` | -- |
-| `max_iterations` | `int` | `500000` | `--max-iterations` | -- |
-| `routing_window_scale` | `float \| None` | `None` | `--routing-window-scale` | -- |
+| `max_iterations` | `int` | `5000000` | `--max-iterations` | -- |
+| `routing_window_scale` | `float \| None` | `0.05` | `--routing-window-scale` | -- |
 | `ripup_reroute_config` | `RipupRerouteConfig \| None` | `None` | `--ripup-reroute`, `--ripup-history-weight`, `--ripup-history-increment` | -- |
 
 ### `verification` -- `VerificationOptions`
