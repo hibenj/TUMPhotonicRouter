@@ -108,7 +108,7 @@ class SessionSettings:
         """Validate the options of a session and resolve them into its settings.
 
         Raises `ValueError` for a value outside its range. The configuration
-        is read from the environment when the options carry none.
+        is the default one when the options carry none.
         """
         search = options.search
         crossings = options.crossings
@@ -116,7 +116,7 @@ class SessionSettings:
         debug = options.debug
         realization = options.realization
         resolved_config: RoutingConfig = (
-            options.config if options.config is not None else RoutingConfig.from_environment()
+            options.config if options.config is not None else RoutingConfig()
         )
         if realization.route_width_um <= 0:
             raise ValueError("route_width_um must be > 0")

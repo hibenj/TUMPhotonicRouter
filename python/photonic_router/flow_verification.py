@@ -146,7 +146,7 @@ def verify_and_attach_photonic_reports(
         _LOGGER.info(
             "      - WARNING: Photonic geometry verification failed; "
             "writing GDS anyway because "
-            "PHOTONIC_ROUTER_WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE is set."
+            "write_gds_on_photonic_verification_failure is set."
         )
         return
     raise RuntimeError(

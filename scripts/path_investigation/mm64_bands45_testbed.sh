@@ -10,10 +10,12 @@
 OUT="${OUT:-$PWD}"
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 export PYTHONUNBUFFERED=1
-export PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1
-export PHOTONIC_ROUTER_NATIVE_PROGRESS=1
-export PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_NETS="$(seq -s, 192 319)"
+SETTINGS=(
+  --set router.diagnostics.native_repair_diag=true
+  --set router.diagnostics.native_progress=true
+  --set "diagnostics.debug_route_first_nets=$(seq -s, 192 319)"
+)
 start=$(date +%s)
-timeout 7200 .venv/bin/python routing_flow.py multiportmmi_64x64 --crossing-mode discover --verbose-routes --debug-stop-after-route 128 > "$OUT/mm64_bands45.stdout.log" 2> "$OUT/mm64_bands45.stderr.log" < /dev/null
+timeout 7200 .venv/bin/python routing_flow.py multiportmmi_64x64 --crossing-mode discover --verbose-routes --debug-stop-after-route 128 "${SETTINGS[@]}" > "$OUT/mm64_bands45.stdout.log" 2> "$OUT/mm64_bands45.stderr.log" < /dev/null
 rc=$?
 echo "rc=$rc wall=$(( $(date +%s) - start ))s" > "$OUT/mm64_bands45.status"

@@ -553,7 +553,7 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
     routed_layout = None
     try:
         routed_layout = route_benchmark(
-            RoutingConfig.from_environment(),
+            RoutingConfig(),
             FlowOptions.from_names(
                 benchmark_name=benchmark,
                 debug_svgs=False,

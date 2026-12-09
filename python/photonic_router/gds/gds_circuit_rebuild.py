@@ -448,8 +448,7 @@ def defaults_toml(
 
     ``[flags]`` holds the flag tokens ``--name value ...``; a flag given twice
     keeps its last value (argparse's rule). ``[config]`` holds the
-    configuration overlay, name without the ``PHOTONIC_ROUTER_`` prefix to
-    value, when one is given.
+    settings, path of the setting to value, when any is given.
     """
     pairs: dict[str, str] = {}
     for index in range(0, len(flags), 2):

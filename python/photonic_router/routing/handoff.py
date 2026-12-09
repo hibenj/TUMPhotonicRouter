@@ -253,7 +253,7 @@ def _route_job_grid_span(state: SessionState, route_job: RouteJob) -> int:
 def _debug_hoist_instance_first(
     settings: SessionSettings, ordered: list[RouteJob]
 ) -> list[RouteJob]:
-    """Debug-only reordering: `PHOTONIC_ROUTER_DEBUG_ROUTE_FIRST_INSTANCE=<name>`
+    """Debug-only reordering: `diagnostics.debug_route_first_instance=<name>`
     hoists every net touching the named instance to the front of the
     routing order (relative order preserved on both sides), so a dense
     group can be routed and debugged on empty dynamics in minutes

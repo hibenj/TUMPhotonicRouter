@@ -40,7 +40,6 @@ from photonic_router.crossings.crossing_modes import (
     crossing_mode_from_name,
 )
 from photonic_router.electrical import ElectricalRoutingConfig
-from photonic_router.env_overlay import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
@@ -97,6 +96,7 @@ from photonic_router.flow_options import (
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import RipupRerouteConfig
 from photonic_router.reporting import show_reports
+from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 _CONFIGURATION_FLAGS: dict[str, tuple[str, ...]] = {
@@ -182,7 +182,8 @@ def _add_setting_argument(parser: argparse.ArgumentParser) -> None:
             "docs/CONFIGURATION.md, for example "
             "--set router.negotiation.budget_first=500000. May be given several "
             "times; a later one wins, and all of them win over the benchmark's "
-            "[config] table and the environment. A switch takes true or false."
+            "[config] table. A switch takes true or false; none unsets a "
+            "setting that may be unset."
         ),
     )
 
@@ -384,7 +385,7 @@ def _add_crossing_and_search_arguments(parser: argparse.ArgumentParser) -> None:
             "legalization against any committed route, with no topology pair "
             "permissions; 'guided' is the same mechanics plus the precomputed "
             "topology crossings as soft search guidance (planned crossings cost "
-            "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM, default 0, in the "
+            "crossing_plan.planned_crossing_search_loss_um, default 0, in the "
             "search; unplanned ones keep the collision price). 'lidar-pure' and "
             "'lidar-guided' are aliases of the two, in this order "
             f"(default: {SCRIPT_CROSSING_MODE})."
@@ -731,7 +732,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_CONFIG_PREFIX = "PHOTONIC_ROUTER_"
 _BENCHMARK_NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
 
@@ -761,14 +761,27 @@ def _toml_flag_token(value: object) -> str:
     return str(value)
 
 
+def _settings_by_path(table: object, prefix: str = "") -> dict[str, str]:
+    """A `[config]` table as path -> text; TOML reads a dotted key as nested tables."""
+    settings: dict[str, str] = {}
+    if not isinstance(table, dict):
+        return settings
+    for key, value in table.items():
+        if isinstance(value, dict):
+            settings |= _settings_by_path(value, f"{prefix}{key}.")
+        else:
+            settings[f"{prefix}{key}"] = _toml_flag_token(value)
+    return settings
+
+
 def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
-    """The default flags and the configuration overlay of benchmark `name`.
+    """The default flags and the settings of benchmark `name`.
 
     Read from `benchmarks/<name>.toml`: `[flags]` (keys are flag names without
     `--`, in file order) become `--<key> <value>` argv tokens, `[config]`
-    (keys are `PHOTONIC_ROUTER_*` variable names without the prefix) become
-    the overlay mapping, returned under the full variable names. A benchmark
-    without a file has no defaults: `([], {})`."""
+    (keys are paths of settings, `<group>.<field>`) becomes a mapping from
+    the path to the value as text. A benchmark without a file has no
+    defaults: `([], {})`."""
     path = _benchmark_defaults_path(name)
     if path is None:
         return [], {}
@@ -777,8 +790,7 @@ def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
     flags: list[str] = []
     for key, value in data.get("flags", {}).items():
         flags += [f"--{key}", _toml_flag_token(value)]
-    env = {f"{_CONFIG_PREFIX}{key}": str(value) for key, value in data.get("config", {}).items()}
-    return flags, env
+    return flags, _settings_by_path(data.get("config", {}))
 
 
 def _benchmark_stable_defaults(argv: list[str] | None) -> tuple[list[str], dict[str, str]]:
@@ -861,25 +873,23 @@ def main(argv: list[str] | None = None) -> Component:
     show_reports()
     user_argv = sys.argv[1:] if argv is None else list(argv)
     configuration_argv = configuration_flags(user_argv)
-    stable_flags, stable_env = _benchmark_stable_defaults(argv)
+    stable_flags, benchmark_settings = _benchmark_stable_defaults(argv)
     standard_router_crossings = _standard_router_crossings(stable_flags)
     stable_flags = stable_flags_for_configuration(
         stable_flags,
         preplaced_crossing_grids=_requests_preplaced_crossing_grids(configuration_argv + user_argv),
     )
-    # The benchmark's [config] table and the process environment go
-    # through the overlay table into one configuration object (environment
-    # wins, as os.environ.setdefault did before); nothing is written to the
-    # environment any more.
+    # The benchmark's [config] table and the assignments of --set make one
+    # configuration object; the process environment is not read.
     args = _build_arg_parser().parse_args(stable_flags + configuration_argv + user_argv)
     try:
-        config = build_config(stable_env, assignments=args.set)
+        config = build_config(benchmark_settings, assignments=args.set)
     except ValueError as error:
         raise SystemExit(f"error: {error}") from error
     if stable_flags:
         print(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
-    if stable_env:
-        print(f"      - Benchmark stable environment applied: {' '.join(sorted(stable_env))}")
+    if benchmark_settings:
+        print(f"      - Benchmark settings applied: {' '.join(sorted(benchmark_settings))}")
     for note in alias_notes(stable_flags + user_argv):
         print(f"      - {note}")
     if configuration_argv:

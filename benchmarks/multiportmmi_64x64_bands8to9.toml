@@ -1,4 +1,4 @@
-# Same block as multiportmmi_64x64.toml (the former re-export of multiportmmi_64x64's STABLE_ROUTING_* block, kept as its own file); CLI flags override, the process environment wins for [config].
+# Same block as multiportmmi_64x64.toml (the former re-export of multiportmmi_64x64's STABLE_ROUTING_* block, kept as its own file); CLI flags and --set override.
 #
 # Inherited from multiportmmi_32x32's stable configuration (2026-09-10,
 # 64x64 added for the scaling experiment); the 32x32 sibling-fanout
@@ -14,5 +14,5 @@ fanout-access-mode = "static-stubs"
 max-iterations = 20000000
 
 [config]
-LONG_STRAIGHT_CONGESTION_WEIGHT = "0.05"
-FANOUT_STUB_BEND_DEGREES = "90"
+router.search.long_straight_congestion_weight = 0.05
+fanout.fanout_stub_bend_degrees = "90"

@@ -253,7 +253,7 @@ def select_layer_structure(
         return LayerDecision(
             stage_key,
             ROUTER,
-            (StructureCandidate("forced", False, "PHOTONIC_ROUTER_CROSSING_GRID_ROUTER_LAYERS"),),
+            (StructureCandidate("forced", False, "crossing_grid.router_layers"),),
         )
     candidates: list[StructureCandidate] = []
     candidates.append(evaluate_x_array(schematic, unrouted_layout, stage_plan, geometry))

@@ -148,7 +148,7 @@ def main() -> int:
         body = parent_toml.read_text().split("\n", 1)[1]
         (ROOT / "benchmarks" / f"{args.name}.toml").write_text(
             f"# Same block as {args.parent}.toml (copied by scripts/make_mesh_slice_benchmark.py); "
-            f"CLI flags override, the process environment wins for [config].\n{body}"
+            f"CLI flags and --set override.\n{body}"
         )
     print(
         f"{args.name}: {len(out['instances'])} instances, {len(out['nets'])} nets -> {out_yaml.name}, benchmarks/{args.name}.py"

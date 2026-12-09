@@ -23,7 +23,7 @@ def run_flow(
     if names.get("stats") is not None:
         names["collect_route_stats"] = True
     return route_benchmark(
-        config if config is not None else RoutingConfig.from_environment(),
+        config if config is not None else RoutingConfig(),
         FlowOptions.from_names(benchmark_name=benchmark_name, **names),
     )
 
