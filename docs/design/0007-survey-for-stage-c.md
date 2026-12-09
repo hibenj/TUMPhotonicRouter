@@ -40,8 +40,9 @@ None has a global stage that plans the crossings, none is free of a grid,
 none optimises the loss of the worst path directly, and length matching is
 always a pass after routing. The newest one, PROPEL, is reported about 2.5
 times faster than LiDAR 2.0 and equal or worse in length and loss on most
-shared cases. No published result goes beyond 32x32 ports for a Benes
-network; this router routes 128x128.
+shared cases. Among the sources read, no result goes beyond 32x32 ports
+for a Benes network (**inferred**: section 6 lists what was not read);
+this router routes 128x128.
 
 The numbers of LiDAR 2.0 a comparison needs, as its paper gives them: a
 loss of 1.5 dB/cm, 0.005 dB per 90-degree bend and 0.52 dB per crossing,
@@ -109,9 +110,9 @@ its code. Three things of section 4 exist here in some form, and the first
 experiment has to measure against them, not against nothing:
 
 - a crossing plan made before routing (`crossing_demand.py`,
-  `crossing_plan.py`) and crossings pre-placed on tiles, which no
-  published router has; direction 1 is the question of how far these are
-  from a bound;
+  `crossing_plan.py`) and crossings pre-placed on tiles, which none of
+  the routers read has (**inferred**, with the same limit); direction 1 is
+  the question of how far these are from a bound;
 - routing up to 128x128 ports;
 - path-length matching in the flow.
 
