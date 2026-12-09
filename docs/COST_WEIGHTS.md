@@ -26,17 +26,19 @@ A straight step of one cell costs the grid pitch (2 um in the benchmark
 runs), a diagonal one the pitch times the square root of two. The heuristic
 is in the same unit and has the fixed weight 1.
 
-## 2. Two ways to start a run, two sets of values
+## 2. Two ways to start a run, one set of defaults
 
-Some weights differ by how a run is started:
+A run is started in one of two ways:
 
 - **The command line** (`routing_flow.py`, what every pinned result uses)
   takes its defaults from `python/photonic_router/flow_config.py` and then
   from the benchmark's own file `benchmarks/<name>.toml`.
-- **The package called from Python** with `FlowOptions()` takes the
-  defaults of the dataclasses, and where those say nothing, the kernel's.
+- **The package called from Python** with `FlowOptions()` takes the same
+  defaults of `flow_config.py` (a test holds the two together). It does
+  not read the benchmark's file.
 
-The table gives both where they differ.
+So the two differ only in what a benchmark's file sets; the table says
+"from Python" where that is the case.
 
 ## 3. The weights
 
@@ -61,7 +63,7 @@ They enter no cost, but every routed result depends on them too.
 
 | Number | Value in a run | Unit | Where it is set | What is known |
 | --- | --- | --- | --- | --- |
-| Window scale | command line: 0.05; from Python: 0.35 (the kernel's default) | fraction of the distance between source and target, per axis, added as margin | `--routing-window-scale` | 0.05: measured (`docs/history/profiling.md`: a smaller largest window with the same repairs and the same route; a benchmark file notes the same result 15 to 30 % faster). 0.35: no derivation recorded. |
+| Window scale | 0.05 (the kernel's own default, 0.35, applies only to a session started below the flow) | fraction of the distance between source and target, per axis, added as margin | `--routing-window-scale` | 0.05: measured (`docs/history/profiling.md`: a smaller largest window with the same repairs and the same route; a benchmark file notes the same result 15 to 30 % faster). 0.35: no derivation recorded. |
 | Least window margin | the larger of 12 and 2 x bend radius + commit radius + 2 | cells per side | `routing/router_setup.py`; no setting | No derivation recorded, for the 12 or for the formula. |
 | Window growth | 0.5; without effect, since no second window is tried | factor per further window | kernel default; no setting | The further windows were switched off on 2026-11-05: on the 27 paper cells every route came from the first window (`experiments/window-ladder/`). |
 | Heuristic | with 45-degree turns the octile distance, without the Euclidean; both plus the cheapest bend where the heading does not fit | um | `--heuristic-mode`; switched in `routing/router_setup.py` | Weight fixed at 1: the setting was removed because no paper cell ran another value (`CHANGELOG.md`). Why the mode changes with 45-degree turns: not recorded. |

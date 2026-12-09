@@ -76,13 +76,14 @@ def _texts() -> dict[str, list[str]]:
     return texts
 
 
-def _files_that_name(variable: str, texts: list[str], *, short: bool) -> int:
-    """How many of `texts` name the variable; with `short` also as the key
-    of a benchmark's `[config]` table, which drops the prefix."""
+def _files_that_name(variable: str, path: tuple[str, ...], texts: list[str], *, short: bool) -> int:
+    """How many of `texts` set the setting: by its variable, by `--set`
+    with its path, or, with `short`, as the key of a benchmark's `[config]`
+    table, which drops the prefix."""
     names = [variable] + ([variable.removeprefix(PREFIX)] if short else [])
-    pattern = re.compile(
-        "|".join(rf"(?<![A-Z0-9_]){re.escape(name)}(?![A-Z0-9_])" for name in names)
-    )
+    by_variable = "|".join(rf"(?<![A-Z0-9_]){re.escape(name)}(?![A-Z0-9_])" for name in names)
+    by_path = rf"--set[ =]{re.escape('.'.join(path))}="
+    pattern = re.compile(f"{by_variable}|{by_path}")
     return sum(1 for text in texts if pattern.search(text))
 
 
@@ -112,7 +113,7 @@ def rows() -> list[tuple[str, str, str, dict[str, int], bool, str]]:
     table = []
     for variable, path in entries:
         counts = {
-            place: _files_that_name(variable, texts[place], short=place == "benchmarks")
+            place: _files_that_name(variable, path, texts[place], short=place == "benchmarks")
             for place in PLACES
         }
         has_flag = f'"--{path[-1].replace("_", "-")}"' in cli

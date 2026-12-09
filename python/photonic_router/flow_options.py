@@ -24,12 +24,17 @@ from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
     SCRIPT_CHIP_ADD_Y_UM,
+    SCRIPT_CROSSING_MODE,
     SCRIPT_ENABLE_CROSSINGS,
     SCRIPT_FANOUT_ACCESS_MODE,
     SCRIPT_GRID_SIZE_UM,
+    SCRIPT_HEATER_CLEARANCE_UM,
+    SCRIPT_INCLUDE_HEATER_OBSTACLES,
+    SCRIPT_MAX_ITERATIONS,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
     SCRIPT_PROACTIVE_CONGESTION_WEIGHT,
+    SCRIPT_ROUTING_WINDOW_SCALE,
     DebugSvgSelector,
 )
 from photonic_router.flow_stats import RoutingFlowStats
@@ -69,11 +74,11 @@ class ObstacleOptions:
     static_obstacle_config: StaticObstacleMapConfig | None = None
     grid_size_um: float = SCRIPT_GRID_SIZE_UM
     waveguide_clearance_um: float | None = None
-    heater_clearance_um: float | None = None
+    heater_clearance_um: float | None = SCRIPT_HEATER_CLEARANCE_UM
     obstacle_clearance_um: float | None = None
     chip_add_x_um: float = SCRIPT_CHIP_ADD_X_UM
     chip_add_y_um: float = SCRIPT_CHIP_ADD_Y_UM
-    include_heater_obstacles: bool = False
+    include_heater_obstacles: bool = SCRIPT_INCLUDE_HEATER_OBSTACLES
 
 
 @dataclass(frozen=True)
@@ -94,8 +99,11 @@ class PreplacedCrossingGridOptions:
 class OpticalStageOptions:
     """`build_optical_routing_stage_config`: the optical routing stage."""
 
-    enable_crossings: bool = False
-    crossing_mode: str = "discover"
+    #: None is the default of the run: crossings are allowed, unless the
+    #: pre-placed grids resolve every crossing already
+    #: (`FlowOptions.crossings_enabled`)
+    enable_crossings: bool | None = None
+    crossing_mode: str = SCRIPT_CROSSING_MODE
     crossing_half_size_cells: int = 0
     fanout_access_mode: str | None = SCRIPT_FANOUT_ACCESS_MODE
     proactive_congestion_weight: float = SCRIPT_PROACTIVE_CONGESTION_WEIGHT
@@ -108,8 +116,8 @@ class OpticalStageOptions:
     #: > 0 runs the detour pass after routing with this factor; 0 (default) off
     detour_pass_factor: float = 0.0
     heap_tie_breaker: str = "smaller_g"
-    max_iterations: int = 500_000
-    routing_window_scale: float | None = None
+    max_iterations: int = SCRIPT_MAX_ITERATIONS
+    routing_window_scale: float | None = SCRIPT_ROUTING_WINDOW_SCALE
     ripup_reroute_config: RipupRerouteConfig | None = None
 
 
@@ -209,6 +217,15 @@ class FlowOptions:
     debug: DebugArtifactOptions = field(default_factory=DebugArtifactOptions)
     output: OutputOptions = field(default_factory=OutputOptions)
     stats: StatsOptions = field(default_factory=StatsOptions)
+
+    def crossings_enabled(self) -> bool:
+        """Whether the router may cross: `optical.enable_crossings` where
+        it is set, else on, and off with the pre-placed crossing grids."""
+        if self.optical.enable_crossings is not None:
+            return self.optical.enable_crossings
+        if self.preplaced_grids.preplaced_crossing_grids:
+            return False
+        return SCRIPT_ENABLE_CROSSINGS
 
     @classmethod
     def from_names(cls, **values: object) -> FlowOptions:
