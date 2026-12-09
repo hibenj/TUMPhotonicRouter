@@ -1,7 +1,8 @@
 # 0006: An inventory of the router and the reworks it suggests
 
-Status: **proposal of 2026-12-09; the three stages of section 5 are the
-repository owner's (2026-12-09), the order inside them is proposed.** The
+Status: **proposal of 2026-12-09; the three stages of section 5 and the
+aim of stage C are the repository owner's (2026-12-09), the contents of
+the stages and the order inside them are proposed.** The
 repository owner asked for the goals to be set and the way to be chosen
 along them (2026-12-09). This note is the list the goals are chosen from:
 what each building block is for, how well it does it today, how other
@@ -240,8 +241,9 @@ put in question, "how the grid is built etc.", and that is a new version.
 The split is the owner's. The contents of each stage and the order inside
 it are proposed.
 
-Where the rows of section 3 went: row 1 is done but for one part (section
-4, and that part since); rows 2 and 7 are stage A; row 3 and the three
+Where the rows of section 3 went: row 1 is done and belongs to no stage
+(three parts in section 4; the fourth, the reason of a failed search as a
+value, with pull request 132 after section 4 was written); rows 2 and 7 are stage A; row 3 and the three
 works of row 8 are stage B; rows 4 to 6 are stage C. Where section 4
 speaks of the order of the rows, this section replaces it.
 
