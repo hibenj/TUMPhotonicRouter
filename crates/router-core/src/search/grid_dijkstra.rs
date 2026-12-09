@@ -97,6 +97,8 @@ fn run_dijkstra(
         min_y: 0,
         max_y: obstacle_map.height() - 1,
     };
+    // As in the A* kernel: not searched until the loop below ends.
+    stats.failure = Some(SearchFailure::NotSearched);
     if !bounds.contains(source.x, source.y) || !bounds.contains(target.x, target.y) {
         return None;
     }
@@ -685,6 +687,15 @@ mod tests {
             target_tolerance_cells: -1,
             ..whole_map.clone()
         };
+        // A first window that is searched to its end, then a second whose
+        // grid is refused: the reason is that of the second.
+        let second_window_refused = AStarConfig {
+            routing_window_scale: 0.3,
+            routing_window_max_expansions: 1,
+            routing_window_growth: 4.0,
+            max_dense_states: 1_000,
+            ..one_small_window.clone()
+        };
 
         let (closed, source, target) = walled_request(false);
         let (open, _, _) = walled_request(true);
@@ -707,6 +718,10 @@ mod tests {
         assert_eq!(
             failure_of(astar, &open, ends, &refused),
             Some(SearchFailure::Rejected)
+        );
+        assert_eq!(
+            failure_of(astar, &open, ends, &second_window_refused),
+            Some(SearchFailure::NotSearched)
         );
 
         let dijkstra = &GridDijkstraSearch;

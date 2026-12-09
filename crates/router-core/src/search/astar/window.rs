@@ -116,6 +116,7 @@ where
                     expansion_idx, source.x, source.y, target.x, target.y, obstacle_map.width(), obstacle_map.height()
                 );
             }
+            stats.failure = Some(SearchFailure::NotSearched);
             return None;
         };
         if last_bounds == Some(bounds) {

@@ -541,6 +541,10 @@ pub(crate) fn run<H: CrossingLegalityHook>(
     dynamic_clearance_exempt_cells: Option<&FxHashSet<CellKey>>,
     hook: &H,
 ) -> Option<RouteResult> {
+    // Until this attempt ends in the loop below, it has not searched: every
+    // early return of the setup leaves this reason, not that of an earlier
+    // attempt.
+    stats.failure = Some(SearchFailure::NotSearched);
     let bounds = search_bounds(obstacle_map, routing_bounds, source, target)?;
     let (storage, dense_grid, ignore_dyn_flag) = build_search_grid(
         obstacle_map,
