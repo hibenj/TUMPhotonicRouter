@@ -5,7 +5,8 @@ For every setting that an environment variable reaches (`ENV_OVERLAY` and
 the three names handled apart), the script counts the tracked files that
 set it, by where they lie: the `[config]` tables of the benchmarks, the
 scripts of today, the experiments (records of their day) and the tests.
-From the counts it proposes one of four classes:
+From the counts it proposes a class: one of the three of the design note,
+or `diagnostic` for the settings the note lists apart:
 
 * `user`: a benchmark sets it, or the command line has a flag of its name;
 * `expert`: a script or an experiment sets it;
@@ -56,6 +57,10 @@ HANDLED_APART = {
 }
 
 
+# A name added to the overlay's set without its setting here fails at once.
+assert set(HANDLED_APART) == SPECIALLY_HANDLED_NAMES
+
+
 def _texts() -> dict[str, list[str]]:
     """The text of every tracked file, by the place it lies in."""
     tracked = subprocess.run(
@@ -84,7 +89,7 @@ def _files_that_name(variable: str, texts: list[str], *, short: bool) -> int:
 def _default(path: tuple[str, ...]) -> object:
     value: object = RoutingConfig()
     for part in path:
-        value = getattr(value, part, "?")
+        value = getattr(value, part)
     return value
 
 
