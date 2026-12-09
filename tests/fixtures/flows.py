@@ -16,9 +16,9 @@ def run_flow(
     """Route a benchmark with the default flow and the named options.
 
     `names` are leaf field names of `FlowOptions` (`FlowOptions.from_names`).
-    Without a `config` the configuration comes from the environment, as on
-    the command line. A test that hands in a `stats` record wants it filled,
-    so that implies `collect_route_stats`.
+    Without a `config` the configuration is the default `RoutingConfig()`.
+    A test that hands in a `stats` record wants it filled, so that implies
+    `collect_route_stats`.
     """
     if names.get("stats") is not None:
         names["collect_route_stats"] = True

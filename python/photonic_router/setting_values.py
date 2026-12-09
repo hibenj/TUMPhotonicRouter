@@ -127,12 +127,18 @@ def _number(name: str, text: str, kind: type[int | float]) -> int | float:
     return value
 
 
-def _items(text: str) -> list[str]:
-    return [item.strip() for item in text.split(",") if item.strip()]
+def _items(name: str, text: str) -> list[str]:
+    """The items of a list between commas; no text is the empty list."""
+    if not text.strip():
+        return []
+    items = [item.strip() for item in text.split(",")]
+    if not all(items):
+        raise ValueError(f"{name}: {text!r} has an empty item")
+    return items
 
 
 def _cell(name: str, text: str) -> tuple[int, int]:
-    parts = _items(text)
+    parts = _items(name, text)
     if len(parts) != 2:
         raise ValueError(f"{name}: {text!r} is not a cell, which is x,y")
     return int(_number(name, parts[0], int)), int(_number(name, parts[1], int))
@@ -153,15 +159,17 @@ def _word(name: str, text: str) -> str:
 
 
 def _whole_numbers(name: str, text: str) -> tuple[int, ...]:
-    return tuple(int(_number(name, item, int)) for item in _items(text))
+    return tuple(int(_number(name, item, int)) for item in _items(name, text))
 
 
 def _cells(name: str, text: str) -> tuple[tuple[int, int], ...]:
-    return tuple(_cell(name, pair) for pair in text.split(";") if pair.strip())
+    if not text.strip():
+        return ()
+    return tuple(_cell(name, pair) for pair in text.split(";"))
 
 
-def _net_names(_name: str, text: str) -> tuple[str, ...] | str:
-    return ALL_NETS if text == ALL_NETS else tuple(_items(text))
+def _net_names(name: str, text: str) -> tuple[str, ...] | str:
+    return ALL_NETS if text == ALL_NETS else tuple(_items(name, text))
 
 
 #: The rule that reads a value, by the declared type of the field without
@@ -173,7 +181,7 @@ _RULES: dict[str, Callable[[str, str], object]] = {
     "str": _word,
     "tuple[int, ...]": _whole_numbers,
     "frozenset[int]": lambda name, text: frozenset(_whole_numbers(name, text)),
-    "frozenset[str]": lambda _name, text: frozenset(_items(text)),
+    "frozenset[str]": lambda name, text: frozenset(_items(name, text)),
     "tuple[int, int]": _cell,
     "tuple[tuple[int, int], ...]": _cells,
     "tuple[str, ...] | str": _net_names,

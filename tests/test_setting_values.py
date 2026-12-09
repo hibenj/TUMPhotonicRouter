@@ -83,13 +83,19 @@ def test_lists_are_read_between_commas():
     assert read_value("diagnostics.debug_route_first_nets", "") == ()
     with pytest.raises(ValueError, match="is not a whole number"):
         read_value("crossing_grid.router_layers", "6,x")
+    for text in ("1,,2", "1,2,", ","):
+        with pytest.raises(ValueError, match="has an empty item"):
+            read_value("crossing_grid.router_layers", text)
 
 
 def test_cells_are_pairs_and_several_stand_between_semicolons():
     assert read_value("router.diagnostics.move_diag_cell", "3,4") == (3, 4)
     assert read_value("router.diagnostics.probe_cells", "1,2; 3,4") == ((1, 2), (3, 4))
+    assert read_value("router.diagnostics.probe_cells", "") == ()
     with pytest.raises(ValueError, match="is not a cell"):
         read_value("router.diagnostics.move_diag_cell", "3")
+    with pytest.raises(ValueError, match="is not a cell"):
+        read_value("router.diagnostics.probe_cells", "1,2;;3,4")
 
 
 def test_the_net_name_trace_takes_the_star_or_names():
