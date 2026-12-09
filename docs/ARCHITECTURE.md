@@ -787,7 +787,10 @@ Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
    strings); it wins over the benchmark's `[config]`; an absent variable is
    never applied;
 4. the command line: `--configuration`'s flags are inserted after the
-   benchmark's flags and before the user's own, so an explicit flag wins.
+   benchmark's flags and before the user's own, so an explicit flag wins;
+5. `--set <group>.<field>=<value>`, applied after the environment and in
+   the order given: it wins over the variable of the same setting, reads
+   the value by that setting's own rule, and needs no flag of its own.
 
 The three configurations are pinned in `cli.py`'s
 `_CONFIGURATION_FLAGS` (`discover` = `--crossing-mode discover`,
@@ -1260,8 +1263,8 @@ the sources can decide and runs with the fast tests.
     is printed, not a plan, a SUMMARY token or the acceptance decision; the
     kernel traces change output and time, not routes (`--verbose-routes` is
     part of the tile router configuration). *Checked by* the paper gate
-    for one trace: its runs set `PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1` and
-    match the pinned numbers. No test compares a run with and without the
+    for one trace: its runs set `router.diagnostics.native_repair_diag`
+    (`--set`) and match the pinned numbers. No test compares a run with and without the
     other traces.
 12. **Generated files cannot drift.** `docs/CONFIGURATION.md` and
     `_rust.pyi` are compared with a fresh generation. *Checked by*

@@ -6,9 +6,15 @@ from __future__ import annotations
 
 import os
 
+import pytest
 from photonic_router import cli
 from photonic_router.config import RoutingConfig
-from photonic_router.config_loading import build_config
+from photonic_router.config_loading import (
+    build_config,
+    differences_from_defaults,
+    setting_paths,
+)
+from photonic_router.env_overlay import ENV_OVERLAY
 
 WEIGHT = "PHOTONIC_ROUTER_LONG_STRAIGHT_CONGESTION_WEIGHT"
 STUB = "PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES"
@@ -59,3 +65,76 @@ def test_main_hands_the_built_config_to_the_flow_without_touching_os_environ(mon
     assert captured["crossing_mode"] == "discover"
     assert captured["config"].router.search.long_straight_congestion_weight == 0.05
     assert WEIGHT not in os.environ
+
+
+def test_set_wins_over_the_block_and_the_environment():
+    config = build_config(
+        {WEIGHT: "0.05"},
+        {WEIGHT: "1.0"},
+        ["router.search.long_straight_congestion_weight=0.25"],
+    )
+    assert config.router.search.long_straight_congestion_weight == 0.25
+
+
+def test_set_reads_a_number_by_the_rules_of_its_field():
+    config = build_config(None, {}, ["router.negotiation.budget_first=500000"])
+    assert config.router.negotiation.budget_first == 500_000
+
+
+def test_set_reads_a_switch_as_true_or_false_and_nothing_else():
+    on = build_config(None, {}, ["router.negotiation.braid_escalation=true"])
+    assert on.router.negotiation.braid_escalation is True
+    off = build_config(None, {}, ["router.negotiation.crossing_free_unplanned=false"])
+    assert off.router.negotiation.crossing_free_unplanned is False
+    # a switch that is unset by default is a switch all the same
+    unset = build_config(None, {}, ["search.routing_window_fallback_full_grid=true"])
+    assert unset.search.routing_window_fallback_full_grid is True
+    with pytest.raises(ValueError, match="a switch takes true or false"):
+        build_config(None, {}, ["router.negotiation.braid_escalation=maybe"])
+
+
+def test_a_later_set_wins_over_an_earlier_one():
+    config = build_config(
+        None,
+        {},
+        ["router.negotiation.budget_first=1", "router.negotiation.budget_first=2"],
+    )
+    assert config.router.negotiation.budget_first == 2
+
+
+def test_set_refuses_a_name_that_is_no_setting_and_names_a_close_one():
+    with pytest.raises(ValueError, match=r"did you mean router\.negotiation\.budget_first"):
+        build_config(None, {}, ["router.negotiation.budget_frist=1"])
+    with pytest.raises(ValueError, match=r"takes <group>\.<field>=<value>"):
+        build_config(None, {}, ["router.negotiation.budget_first"])
+
+
+def test_every_setting_a_variable_reaches_can_be_set_by_its_path():
+    paths = set(setting_paths())
+    assert {".".join(entry.path) for entry in ENV_OVERLAY} <= paths
+
+
+def test_the_differences_from_the_defaults_name_what_was_set():
+    assert differences_from_defaults(RoutingConfig()) == []
+    config = build_config(None, {}, ["router.negotiation.budget_first=7"])
+    assert differences_from_defaults(config) == [("router.negotiation.budget_first", 7)]
+
+
+def test_main_refuses_an_unknown_setting_before_it_routes(monkeypatch):
+    monkeypatch.setattr(cli, "route_benchmark", lambda *_: pytest.fail("routed"))
+    with pytest.raises(SystemExit, match="no setting is named"):
+        cli.main(["benes_4x4_flat", "--set", "router.nothing=1"])
+
+
+def test_every_setting_set_takes_has_a_rule_for_its_value() -> None:
+    """`--set` guesses no value from a field's type: a setting is a switch or
+    a variable's rule reads it, so a number never passes without its bounds."""
+    from photonic_router import config_loading
+
+    without_a_rule = [
+        path
+        for path in config_loading.setting_paths()
+        if not config_loading._is_switch(tuple(path.split(".")))
+        and config_loading._variable_of(tuple(path.split("."))) is None
+    ]
+    assert without_a_rule == []

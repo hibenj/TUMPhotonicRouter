@@ -169,6 +169,10 @@ What can be changed, each a flag of `CONFIGURATION.md`:
   `--obstacle-clearance-um`;
 - the bend: `--bend-radius-um`, `--allow-45-degree-turns`.
 
+A setting of the router that has no flag of its own is set by its path in
+`CONFIGURATION.md`: `--set router.negotiation.budget_first=500000`. The
+run prints every setting that differs from its default.
+
 A port that is closed in by its neighbours at the given clearance stays
 unroutable whatever the search does. The file of the failed net lists how
 many of the cells opened in front of each port are blocked by components

@@ -33,13 +33,14 @@ from pathlib import Path
 import tomllib
 from gdsfactory.component import Component
 
-from photonic_router.config_loading import build_config
+from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
     crossing_mode_alias_note,
     crossing_mode_from_name,
 )
 from photonic_router.electrical import ElectricalRoutingConfig
+from photonic_router.env_overlay import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
@@ -162,11 +163,28 @@ def configuration_flags(argv: list[str]) -> list[str]:
 
 def _parse_bool_flag(value: str) -> bool:
     normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
+    if normalized in SWITCH_ON_WORDS:
         return True
-    if normalized in {"0", "false", "no", "off"}:
+    if normalized in SWITCH_OFF_WORDS:
         return False
     raise argparse.ArgumentTypeError(f"expected boolean value, got {value!r}")
+
+
+def _add_setting_argument(parser: argparse.ArgumentParser) -> None:
+    """`--set`: one setting of the routing configuration by its path."""
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="GROUP.FIELD=VALUE",
+        help=(
+            "Set one setting of the routing configuration by its path in "
+            "docs/CONFIGURATION.md, for example "
+            "--set router.negotiation.budget_first=500000. May be given several "
+            "times; a later one wins, and all of them win over the benchmark's "
+            "[config] table and the environment. A switch takes true or false."
+        ),
+    )
 
 
 def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
@@ -709,6 +727,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     _add_obstacle_arguments(parser)
     _add_ripup_and_electrical_arguments(parser)
     _add_search_engine_arguments(parser)
+    _add_setting_argument(parser)
     return parser
 
 
@@ -852,8 +871,11 @@ def main(argv: list[str] | None = None) -> Component:
     # through the overlay table into one configuration object (environment
     # wins, as os.environ.setdefault did before); nothing is written to the
     # environment any more.
-    config = build_config(stable_env)
     args = _build_arg_parser().parse_args(stable_flags + configuration_argv + user_argv)
+    try:
+        config = build_config(stable_env, assignments=args.set)
+    except ValueError as error:
+        raise SystemExit(f"error: {error}") from error
     if stable_flags:
         print(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
     if stable_env:
@@ -864,6 +886,12 @@ def main(argv: list[str] | None = None) -> Component:
         print(
             f"      - Configuration '{args.configuration}' flags applied: "
             f"{' '.join(configuration_argv)}"
+        )
+    differences = differences_from_defaults(config)
+    if differences:
+        print(
+            "      - Settings that differ from their defaults: "
+            + ", ".join(f"{path}={value!r}" for path, value in differences)
         )
     options = _flow_options(args)
     preplaced_grids = replace(

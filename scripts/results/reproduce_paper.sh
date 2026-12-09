@@ -17,12 +17,15 @@
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$R" || exit 1
 export RESULTS_ROOT="${RESULTS_ROOT:-$R/results_paper}"; mkdir -p "$RESULTS_ROOT"
-export PHOTONIC_ROUTER_NATIVE_REPAIR_DIAG=1
+# Every run: the diagnostics of the repair, which the summary reads.
+# EXTRA_ROUTING_FLAGS: more flags for every run, e.g. the `--set` of an
+# ablation variant (scripts/results/ablation.sh).
+read -r -a EXTRA <<< "--set router.diagnostics.native_repair_diag=true ${EXTRA_ROUTING_FLAGS:-}"
 what="${1:-all}"
 log="$RESULTS_ROOT/reproduce.txt"; say() { echo "$(date -Is) $*" >> "$log"; }
 ours() { # <config> <benchmark> <cap_s> <args...>
   [ -f "$RESULTS_ROOT/STOP" ] && { say "STOP: skipped $1 $2"; return; }
-  local out; out=$(timeout -s TERM -k 30 "$3" scripts/results/run_and_archive.sh "$1" "$2" "${@:4}" 2>&1 | tail -2 | tr '\n' ' ')
+  local out; out=$(timeout -s TERM -k 30 "$3" scripts/results/run_and_archive.sh "$1" "$2" "${@:4}" "${EXTRA[@]}" 2>&1 | tail -2 | tr '\n' ' ')
   say "$1 $2 | $out"
 }
 say "paper reproduction ($what) start commit=$(git rev-parse --short HEAD) kernel=$(stat -c %y python/photonic_router/_rust.abi3.so | cut -c1-19)"
