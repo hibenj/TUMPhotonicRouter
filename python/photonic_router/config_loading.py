@@ -20,13 +20,11 @@ from photonic_router.config import RoutingConfig
 from photonic_router.env_overlay import (
     ENV_OVERLAY,
     SPECIALLY_HANDLED_NAMES,
+    SWITCH_OFF_WORDS,
+    SWITCH_ON_WORDS,
     apply_env_overlay,
     replace_path,
 )
-
-#: The words `--set` reads as a switch that is on, and as one that is off.
-_TRUE_WORDS = frozenset({"1", "true", "on", "yes"})
-_FALSE_WORDS = frozenset({"0", "false", "off", "no"})
 
 #: The fields the three variables that are handled apart reach. The timeout
 #: has two variables; `--set` takes the one in milliseconds, as the field is.
@@ -103,21 +101,17 @@ def _set_one(config: RoutingConfig, assignment: str) -> RoutingConfig:
         hint = f"; did you mean {', '.join(close)}?" if close else ""
         raise ValueError(f"--set: no setting is named {name!r}{hint}")
     path = tuple(name.split("."))
-    default = _value_at(RoutingConfig(), path)
     if _is_switch(path):
         word = raw.strip().lower()
-        if word not in _TRUE_WORDS | _FALSE_WORDS:
+        if word not in SWITCH_ON_WORDS | SWITCH_OFF_WORDS:
             raise ValueError(f"--set {name}: a switch takes true or false, not {raw!r}")
-        return replace_path(config, path, word in _TRUE_WORDS)
+        return replace_path(config, path, word in SWITCH_ON_WORDS)
     variable = _variable_of(path)
     if variable is not None:
         # the rules of the overlay for this field: its parser and its bounds
         return apply_env_overlay(config, {variable: raw})
-    if isinstance(default, int | float | str):
-        try:
-            return replace_path(config, path, type(default)(raw))
-        except ValueError as error:
-            raise ValueError(f"--set {name}: {raw!r} is not {type(default).__name__}") from error
+    # No rule reads a value for this field, and none is guessed from its type:
+    # a number would pass without its bounds.
     raise ValueError(f"--set {name}: this setting is set in Python only")
 
 

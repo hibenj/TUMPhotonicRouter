@@ -787,7 +787,10 @@ Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
    strings); it wins over the benchmark's `[config]`; an absent variable is
    never applied;
 4. the command line: `--configuration`'s flags are inserted after the
-   benchmark's flags and before the user's own, so an explicit flag wins.
+   benchmark's flags and before the user's own, so an explicit flag wins;
+5. `--set <group>.<field>=<value>`, applied after the environment and in
+   the order given: it wins over the variable of the same setting, reads
+   the value by that setting's own rule, and needs no flag of its own.
 
 The three configurations are pinned in `cli.py`'s
 `_CONFIGURATION_FLAGS` (`discover` = `--crossing-mode discover`,

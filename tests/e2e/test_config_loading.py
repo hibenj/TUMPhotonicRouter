@@ -124,3 +124,17 @@ def test_main_refuses_an_unknown_setting_before_it_routes(monkeypatch):
     monkeypatch.setattr(cli, "route_benchmark", lambda *_: pytest.fail("routed"))
     with pytest.raises(SystemExit, match="no setting is named"):
         cli.main(["benes_4x4_flat", "--set", "router.nothing=1"])
+
+
+def test_every_setting_set_takes_has_a_rule_for_its_value() -> None:
+    """`--set` guesses no value from a field's type: a setting is a switch or
+    a variable's rule reads it, so a number never passes without its bounds."""
+    from photonic_router import config_loading
+
+    without_a_rule = [
+        path
+        for path in config_loading.setting_paths()
+        if not config_loading._is_switch(tuple(path.split(".")))
+        and config_loading._variable_of(tuple(path.split("."))) is None
+    ]
+    assert without_a_rule == []

@@ -80,6 +80,12 @@ def not_zero(raw: str) -> bool:
     return raw != "0"
 
 
+#: The words that switch a setting on, and the ones that switch it off, on
+#: the command line (`--set` and the flags that take true or false).
+SWITCH_ON_WORDS = frozenset({"1", "true", "yes", "on"})
+SWITCH_OFF_WORDS = frozenset({"0", "false", "no", "off"})
+
+
 def enabled_words(raw: str) -> bool:
     """Lowercased value in `{1, true, on, yes, enabled}`."""
     return raw.strip().lower() in {"1", "true", "on", "yes", "enabled"}
@@ -703,7 +709,7 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
     EnvVar(
         _PREFIX + "WRITE_GDS_ON_PHOTONIC_VERIFICATION_FAILURE",
         ("write_gds_on_photonic_verification_failure",),
-        lambda raw: raw.strip().lower() in {"1", "true", "yes", "on"},
+        lambda raw: raw.strip().lower() in SWITCH_ON_WORDS,
     ),
 )
 

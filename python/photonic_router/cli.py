@@ -40,6 +40,7 @@ from photonic_router.crossings.crossing_modes import (
     crossing_mode_from_name,
 )
 from photonic_router.electrical import ElectricalRoutingConfig
+from photonic_router.env_overlay import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
@@ -162,9 +163,9 @@ def configuration_flags(argv: list[str]) -> list[str]:
 
 def _parse_bool_flag(value: str) -> bool:
     normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
+    if normalized in SWITCH_ON_WORDS:
         return True
-    if normalized in {"0", "false", "no", "off"}:
+    if normalized in SWITCH_OFF_WORDS:
         return False
     raise argparse.ArgumentTypeError(f"expected boolean value, got {value!r}")
 
