@@ -507,11 +507,6 @@ def test_heater_s_mod_stable_configuration_routes_matches_and_wires():
         enable_electrical_routing=True,
         waveguide_clearance_um=3.0,
         enable_crossings=False,
-        # CLI defaults that `FlowOptions()` does not share (the 1500-cell
-        # net 37 exhausts the API default of 500k iterations).
-        max_iterations=5_000_000,
-        routing_window_scale=0.05,
-        heater_clearance_um=10.0,
         collect_route_stats=True,
         stats=stats,
     )

@@ -933,13 +933,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
             preplaced_crossing_grids=args.preplaced_crossing_grids,
         ),
         optical=OpticalStageOptions(
-            # `--crossings` unset means "the script default, unless the
-            # pre-placed grids resolve every crossing already".
-            enable_crossings=(
-                args.crossings
-                if args.crossings is not None
-                else (False if args.preplaced_crossing_grids else SCRIPT_ENABLE_CROSSINGS)
-            ),
+            enable_crossings=args.crossings,
             crossing_mode=args.crossing_mode,
             fanout_access_mode=args.fanout_access_mode,
             proactive_congestion_weight=args.proactive_congestion_weight,
