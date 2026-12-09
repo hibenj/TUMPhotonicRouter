@@ -290,6 +290,10 @@ pub struct RouteSearchStats {
     /// `crossing` part). 0 everywhere else, including every ordinary search
     /// failure. Nothing but the engine's own tests reads it.
     pub unsupported_request: u32,
+    /// Searches that reached the goal by a path that crosses itself and
+    /// returned no route for that reason (`RouteRefusal::CrossesItself`).
+    /// Not counted for the simple routes. Read by the search's tests.
+    pub self_crossing_refusals: u32,
 }
 
 pub(crate) fn find_primitive(
