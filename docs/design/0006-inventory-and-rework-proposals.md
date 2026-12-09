@@ -4,7 +4,8 @@ Status: **proposal of 2026-12-09; nothing here is decided.** The
 repository owner asked for the goals to be set and the way to be chosen
 along them (2026-12-09). This note is the list the goals are chosen from:
 what each building block is for, how well it does it today, how other
-routers do the same, and what a rework would aim at. Section 4 is open.
+routers do the same, and what a rework would aim at. Section 4 holds the first measurements; section 5
+is open.
 
 ## 1. How it was made
 
@@ -40,8 +41,9 @@ detailed routing, and no other source suggests a better one for a grid.
   distance is also a lower bound there and larger, so the search expands
   more states than it must (**inferred**; the gain is not measured).
 - A state is closed once and not reopened. That the heuristic allows this
-  is shown on three fixtures and two comparisons with the Dijkstra engine,
-  not by a test over many maps.
+  was shown on three fixtures and two comparisons with the Dijkstra engine
+  when this was written; a test over 3,600 random maps shows it since
+  (section 4).
 - A search that fails does not say why. "The window was too small", "the
   budget ran out" and "no route exists" lead to the same rip-up
   (**inferred**).
@@ -70,6 +72,7 @@ detailed routing, and no other source suggests a better one for a grid.
   finishes" (`engine/mod.rs`) and no code resets it (**checked**: it is
   written at the start of a batch and in tests only). A commit after the
   first batch still adds history. Whether that moves a result is not known.
+  (Reset since, without a moved result: section 4.)
 - LiDAR routes the nets of one device and side as a group, reserves room
   for the group's unrouted nets, and on a conflict reorders the chain of
   blocking nets. Its ablation names the reserved room as what removes the
@@ -177,7 +180,56 @@ the algorithm and are ordered by what 1 finds. The file splits of design
 note 0003 follow each rework instead of going first, so that no file is
 split that is then rewritten.
 
-## 4. Open
+## 4. What the first measurements found
+
+Row 1 of the table, measured on 2026-12-09. Three of its four parts are
+done; the reason of a failed search as a value is not.
+
+**The search is right.** A test routes 3,600 random requests with the A*
+search and the Dijkstra engine (pull request 129): wherever both route,
+the costs are equal, with each of the three heuristics. The doubt of 2.2
+about the closed set is answered for the search without crossings.
+
+**A search loses a route when its first path crosses itself.** The check
+is made after the search, on the first path that reaches the goal, and the
+search ends without a route though another path may exist. 124 of the
+3,600 random requests end so; on the nine paper cells one search does.
+The random requests ask for loops far more often than a circuit does.
+
+**Few routes are refused after the search.** Counted with markers in a
+kernel built for the purpose, per run: the routes a search found, and
+those refused afterwards.
+
+| Cell | Way | Routes found | Refused after the search |
+| --- | --- | --- | --- |
+| Benes 4x4, 8x8, ADEPT 8x8 | discover | 290 | 8 |
+| the same | guided | 282 | 2 |
+| the same | tiles | 428 | 0 |
+| Benes 16x16, ADEPT 16x16 | discover | 590 | 11 |
+| the same | guided | 576 | 1 |
+| the same | tiles | 980 | 0 |
+| ADEPT 32x32 | discover | 458 | 1 |
+| Benes 32x32 (stopped after 270 s) | discover | 492 | 10 |
+
+Every refusal is of one kind: the committed route fails the check of its
+realized crossings and is rolled back. No commit was refused by the
+obstacle map, and no route of the crossing search failed its validation
+before the commit. The refused routes are under 3 % of the routes found
+in every row, and none where the crossings are planned on tiles.
+
+**The history increment was never reset** (2.3). It is now (pull request
+130); no pinned result moved.
+
+What follows for the order of section 3:
+
+- Row 6 (crossings in the search) loses its urgency. Its goal stays right
+  but is worth few routes; the test that the three judgements apply one
+  rule is the part to keep, and it fits into row 4.
+- Row 4 (the search) gains a part: a search that does not end at a first
+  path that crosses itself.
+- Rows 2 and 3 are untouched by the measurements and stay next.
+
+## 5. Open
 
 1. Whether the order of section 3 is the one to follow, and which of the
    reworks 3 to 6 is wanted at all before the three large ones of row 8.
