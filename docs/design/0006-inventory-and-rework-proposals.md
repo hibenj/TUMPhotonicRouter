@@ -1,11 +1,13 @@
 # 0006: An inventory of the router and the reworks it suggests
 
-Status: **proposal of 2026-12-09; nothing here is decided.** The
+Status: **proposal of 2026-12-09; the three stages of section 5 and the
+aim of stage C are the repository owner's (2026-12-09), the contents of
+the stages and the order inside them are proposed.** The
 repository owner asked for the goals to be set and the way to be chosen
 along them (2026-12-09). This note is the list the goals are chosen from:
 what each building block is for, how well it does it today, how other
-routers do the same, and what a rework would aim at. Section 4 holds the first measurements; section 5
-is open.
+routers do the same, and what a rework would aim at. Section 4 holds the first measurements, section 5 the structure the work
+follows, and section 6 is open.
 
 ## 1. How it was made
 
@@ -229,10 +231,75 @@ What follows for the order of section 3:
   path that crosses itself.
 - Rows 2 and 3 are untouched by the measurements and stay next.
 
-## 5. Open
+## 5. Three stages
 
-1. Whether the order of section 3 is the one to follow, and which of the
-   reworks 3 to 6 is wanted at all before the three large ones of row 8.
+The table of section 3 put three kinds of work into one row of numbers.
+The repository owner asked on 2026-12-09 for them to be parted by the size
+of the change: for now the router keeps what it does, the issues are
+resolved and the features built in; after that the router itself may be
+put in question, "how the grid is built etc.", and that is a new version.
+The split is the owner's. The contents of each stage and the order inside
+it are proposed.
+
+Where the rows of section 3 went: row 1 is done and belongs to no stage
+(three parts in section 4; the fourth, the reason of a failed search as a
+value, with pull request 132 after section 4 was written); rows 2 and 7 are stage A; row 3 and the three
+works of row 8 are stage B; rows 4 to 6 are stage C. Where section 4
+speaks of the order of the rows, this section replaces it.
+
+### Stage A: tidy, with the behaviour unchanged
+
+Days each. Rows 2 and 7 of section 3 (one record of counters, a typed
+realized crossing, traces apart from the search), the typed boundary
+([issue 47](https://github.com/hibenj/TUMPhotonicRouter/issues/47)), names
+([issue 52](https://github.com/hibenj/TUMPhotonicRouter/issues/52)) and the
+file splits
+([issue 49](https://github.com/hibenj/TUMPhotonicRouter/issues/49)).
+
+Not done as a block before stage B: each part is done where the next
+feature lands, so nothing is tidied that the feature then rewrites.
+
+### Stage B: features and issues, on the router as it is
+
+Weeks each. In the proposed order:
+
+| # | Work | Size | Why here |
+| --- | --- | --- | --- |
+| 1 | Fan-out with one way and derived spacings (row 3, [issue 116](https://github.com/hibenj/TUMPhotonicRouter/issues/116)) | medium | the tiles and the reading of a circuit rest on it |
+| 2 | Reading circuits and a GDS ([issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41)) | medium | every later feature is checked on more circuits than the pinned families |
+| 3 | Path-length matching ([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40)) | large | the feature named first by the owner; needs the papers and a measure (section 6) |
+| 4 | A verifier that reads the written GDS ([issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55)) | medium | beside 3: it is what makes 3's results trusted |
+| 5 | Circuits outside the pinned families, run time and memory ([issue 51](https://github.com/hibenj/TUMPhotonicRouter/issues/51), [issue 50](https://github.com/hibenj/TUMPhotonicRouter/issues/50)) | medium | |
+| 6 | The graphical interface ([issue 42](https://github.com/hibenj/TUMPhotonicRouter/issues/42)) | large | last: it sits on an interface that has stopped moving |
+| 7 | Installable by a second person, documentation ([issue 56](https://github.com/hibenj/TUMPhotonicRouter/issues/56), [issue 57](https://github.com/hibenj/TUMPhotonicRouter/issues/57)) | medium | then the first stable release |
+
+Two things are not held back by "the router as it is":
+
+- An error of today's router is fixed when a circuit meets it, also where
+  the fix is in the algorithm (the search that ends at a path crossing
+  itself, section 4).
+- A feature changes the kernel where it needs to (several meanders on one
+  net, a search for a length).
+
+### Stage C: the router in question
+
+A new version. Rows 4 to 6 of section 3 belong here, and the heater-metal
+router ([issue 54](https://github.com/hibenj/TUMPhotonicRouter/issues/54)):
+the grid and its moves, the negotiation between nets, crossings as a part
+of the search.
+
+The aim is the owner's: a router clearly better than LiDAR. LiDAR is one
+source among many and not the measure; section 2 leans on it more than
+stage C should. Stage C starts with a survey as wide as can be had (other
+open routers of photonics, of circuit boards and of chips, the papers
+behind them, and ideas of this project's own or combined from several) and
+a design note of its own. The measurements of section 4 are its first
+inputs: the search is right and few routes are refused after it, so
+stage C is not needed to repair today's router.
+
+## 6. Open
+
+1. Whether the order inside stage B is the one to follow.
 2. What "works" means for the path-length matching: which circuits, which
    tolerance, and whether the number of bends is matched as well.
 3. The papers of ELITE and its two predecessors have to be read before
