@@ -219,7 +219,9 @@ and ports, and the two `Port` records. The job holds no grid state and no
 opened cell; the endpoint states (cell plus heading), the opened cells and
 the clearance-exempt cells are computed in phase 5 (2.8). For dense
 multi-port instances the phase prepares the fan-out access
-(`--fanout-access-mode`: runways, static stubs, virtual anchor ports). It runs in three steps, each
+(`--fanout-access-mode`: `static-stubs`, which pre-routes stubs to virtual
+anchor ports, or `off`; the staggered runways at dense target ports are
+reserved in both). It runs in three steps, each
 returning one frozen record of `routing/products.py` that the phase stores in
 its slot of the state before the next step reads it there: `EndpointIndex`
 (`state.endpoints`), `FanoutStubs` (`state.fanout`) and `DenseRunways`
