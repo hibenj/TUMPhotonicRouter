@@ -1,6 +1,10 @@
 # 0008: One reader for a circuit
 
-Status: **proposal of 2026-12-09, not agreed.** Written from
+Status: **proposal of 2026-12-09; the sources of a circuit decided by
+the repository owner on 2026-12-10**, decision
+[0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
+Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
+Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
 of stage B in note
 [0006](0006-inventory-and-rework-proposals.md), section 5. Section 8
@@ -60,11 +64,11 @@ Goals:
 - One record that holds everything read for one circuit, and one function
   that builds it; the three places above read the record
   (`PURPOSE.md` goal 5).
-- A circuit can be given as a file, without a Python module: a netlist
-  file, or a layout with its extraction configuration (goal 5: a new
-  circuit is one file and no code).
-- A wrong input ends the run with the file, the line or the key, and what
-  was expected (goal 1: the run says that it has no result).
+- A circuit is given in one of the two forms that users of gdsfactory
+  have: Python that builds it, or a GDS (goal 5: a new circuit needs no
+  change to the router and no generated source code).
+- A wrong input ends the run with the file, the name or the key that is
+  wrong, and what was expected (goal 1: the run says that it has no result).
 - The seven cases of ELITE can be read, for the comparison of issue 40
   (goal 3: the quality of the matching is measured on cases that others
   published).
@@ -94,9 +98,14 @@ decides the way, and there is one way per kind of source:
 
 | Source | Way |
 |---|---|
-| A name (`benes_16x16_flat`, `private.x`) | The module of that name, as today, with its `.toml` |
-| A path ending in `.yml` | A netlist file (below) |
+| A name (`benes_16x16_flat`, `private.x`) | The module of that name under `benchmarks/`, as today, with its `.toml` |
+| A path ending in `.py` | A Python file anywhere with `build_schematic()`, with a `.toml` beside it if there is one |
 | A path ending in `.gds`, with `--extraction <file>` | Extraction and rebuild, in memory |
+
+The first two are one way, Python with gdsfactory: the name is a short
+form for a file under `benchmarks/`. The decision of 2026-12-10 names
+these two forms because they are what users of gdsfactory normally
+have; a file format of the router's own is not added.
 
 The reader works in two steps, because the run needs the two halves at
 different times: the flags and settings before the command line is
@@ -109,20 +118,9 @@ command line therefore does not first build a circuit of 20,000 nets.
 `.toml` become calls into the reader; the flow receives the `Circuit` and
 passes it on, and no later stage imports a module by name.
 
-**The netlist file.** The format of the ten files that exist
-(`instances`, `schematic_placements`, `nets`; close to the netlist of
-gdsfactory, whose keys are `instances`, `placements` and `nets` or
-`routes`), with one added top-level key `router` that carries the
-matching tables and the flags and settings of the `.toml`. A file
-without that key routes with the defaults. Whether the reader also takes
-the key names of gdsfactory itself is left to slice 3. The reader takes
-the three keys and `router`; it reads the tuple tag as a list and
-nothing else that the full loader would build. The eight further keys
-found in the ten files (the six of the nine, and `source` and `design`
-of the tenth) are named in a list of keys that are skipped; a key that
-is in neither list is an error. Unknown keys under
-`router` are an error. The YAML is read with a loader that keeps line
-numbers, and every error names file and line.
+**The ten netlist files** under `benchmarks/data/` stay what they are:
+data that the modules of the ten circuits read through
+`benchmarks/multiportmmi_yaml.py`. They are not a way into the router.
 
 **A layout.** The extraction and the rebuild stay as they are; the
 reader calls them and takes the `Schematic` instead of writing a module.
@@ -134,8 +132,8 @@ until the private circuits have been moved (section 8).
 **ELITE.** A case of ELITE (`path.yml`) is not a layout: it gives pins
 on a grid of 10 um with a direction each, a bounding box, obstacles,
 matching groups and a target length. A converter
-(`scripts/convert_elite_case.py`) writes a netlist file in which each pin
-is a one-port component at its place. It is a script and not a way of
+(`scripts/convert_elite_case.py`) writes a Python module in which each
+pin is a one-port component at its place. It is a script and not a way of
 the reader, because it is used once per case.
 
 ## 4. Alternatives considered
@@ -144,10 +142,11 @@ the reader, because it is used once per case.
   is today's state. Rejected for the second goal of section 2: a circuit from
   a file stays generated source code, and an interface would have to write
   Python.
-- **A format of its own (TOML or JSON).** One more format to describe and
-  to convert the ten netlist files into. The netlist with these keys
-  exists and is what LiDAR publishes its circuits in; only the `router`
-  key is new.
+- **A netlist file as a third source** (the YAML of the ten LiDAR files
+  with an added key for the matching tables and the settings; the first
+  version of this note proposed it). Not taken, by the decision of
+  2026-12-10: users have Python or a GDS, and a third form would have to
+  be described, checked and kept.
 - **Nets and matching groups as labels in the GDS.** One file instead of
   two, but it cannot be read or changed without a layout tool, and the
   private layouts would have to be edited. Not taken as the first way;
@@ -160,21 +159,20 @@ the reader, because it is used once per case.
 ## 5. Effect on the pins
 
 None is intended. Slice 1 changes where the parts are read and not what
-they are; the full check holds all routed results. From slice 2 on a new
-way in exists beside the old; for the ten LiDAR circuits both ways are
-compared in a test (same instances, placements, nets), and the pinned
-cells keep running by name.
+they are; the full check holds all routed results. The pinned cells keep
+running by name. A layout as a source is compared in a test with the
+module that the extraction script writes from the same layout (same
+instances, placements, nets).
 
 ## 6. Checks
 
 - A test that `read_circuit(name)` gives, for every module under
   `benchmarks/`, the schematic and the tables that the three places give
   today (slice 1; removed with the old functions).
-- A test per kind of wrong input (unknown key under `router`, a net to a
-  port that does not exist, a placement without an instance, a missing
-  file) that the error names file and line.
-- The ten LiDAR circuits read from the file and through their module
-  give the same circuit.
+- A test per kind of wrong input (a file that does not exist, a Python
+  file without `build_schematic()`, a function that returns something
+  else, a misspelt table name, an unknown key in the extraction
+  configuration) that the error names the file and what was expected.
 - The logic harness gets a statement: no module outside
   `photonic_router/circuits/` imports from `benchmarks`.
 
@@ -187,37 +185,35 @@ cells keep running by name.
    table is refused). The four tables that only tests read: the tests
    read them from the generator directly, or the tables are removed where
    no test needs them.
-3. The netlist file with the `router` key and its errors; the ten LiDAR
-   modules read through it. Needs the first decision of section 8.
-4. The ELITE converter and the seven cases as netlist files (start of
-   issue 40). Needs the first decision as well.
-5. A layout as a source: the extraction configuration as a file, the
-   reader's third way. Needs the second decision; if the private
-   circuits stay generated modules, `extract_private_benchmark.py` stays
-   the one way for them and this slice is not cut.
+3. A path to a Python file as a source.
+4. A layout as a source: the extraction configuration as a file, the
+   reader's way for a GDS, for a layout that today's extraction reads
+   (waveguides drawn, ports at their ends).
+5. The ELITE converter and the seven cases as modules (start of
+   issue 40).
 6. `ARCHITECTURE.md` and `docs/CONFIGURATION.md`: how a circuit is given.
 
 ## 8. Open
 
 For the owner:
 
-- Whether the netlist of the ten files with a `router` key is the
-  described format (section 3), or one of the alternatives of section 4.
-- Whether the private circuits move to the third way (layout and
-  configuration file, nothing generated) or stay generated modules.
+- Where the nets come from for a GDS that holds placed components and
+  no waveguides. Today's extraction reads the nets from the drawn
+  waveguides, so it reads a routed layout and routes it again. For an
+  unrouted layout the nets have to be given beside it; the candidates
+  are a table in the extraction configuration, labels in the GDS, or the
+  Python that placed the components (which is then the first way).
 - How ports are to be found in a GDS that today's rules do not read (pin
   layers, labels, a port table). No such layout is at hand; the question
   is left until one is.
+- Whether the private circuits move to the GDS way once slice 4 exists
+  or stay generated modules; until then `extract_private_benchmark.py`
+  stays the one way for them.
+- Where the matching tables of a GDS are written (the extraction
+  configuration is proposed, since it already names the components).
 
 Not known:
 
-- Whether a loader that keeps line numbers reads the ten files as the
-  full loader does once the tuple tag (in five of them) is taken as a
-  list (slice 3 shows
-  it by the comparison of section 6).
-- Whether every table of the matching can be written in YAML without
-  loss; `INTERNAL_DELAYS_UM` holds a value that stands for "computed"
-  (`is_auto_internal_delay_value`), which needs a spelling in the file.
 - Whether the cases of ELITE convert without loss: their pins lie on a
   10 um grid with a "terminal access" rule of their own, and their
   lengths are counted in grid steps.
