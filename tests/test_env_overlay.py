@@ -288,7 +288,6 @@ RUST_SIDE_NAMES: frozenset[str] = frozenset(
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST",
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_FIRST_RETRY",
         "PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY",
-        "PHOTONIC_ROUTER_NEGOTIATED_BRAID_ESCALATION",
         "PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED",
         "PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR",
         "PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING",
@@ -407,7 +406,6 @@ def test_router_config_default_to_rust_round_trips_defaults():
     assert rust_cfg.negotiation_budget_first == cfg.negotiation.budget_first
     assert rust_cfg.negotiation_budget_first_retry == cfg.negotiation.budget_first_retry
     assert rust_cfg.negotiation_budget_retry == cfg.negotiation.budget_retry
-    assert rust_cfg.negotiation_braid_escalation == cfg.negotiation.braid_escalation
     assert rust_cfg.negotiation_crossing_free_unplanned == cfg.negotiation.crossing_free_unplanned
     assert rust_cfg.negotiation_disable_braid_repair == cfg.negotiation.disable_braid_repair
     assert (

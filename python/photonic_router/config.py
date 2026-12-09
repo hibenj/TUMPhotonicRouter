@@ -40,7 +40,6 @@ class NegotiationConfig:
     #: `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY`: expansion budget of every attempt of a net that has
     #: already failed a round; the last round is unbounded.
     budget_retry: int = 30_000_000
-    braid_escalation: bool = False
     crossing_free_unplanned: bool = True
     disable_braid_repair: bool = False
     #: `PHOTONIC_ROUTER_NEGOTIATED_DISABLE_SOURCE_COLUMN_WIDENING`: presence. Ablation switch:
@@ -299,7 +298,6 @@ class RouterConfig:
             negotiation_budget_first=n.budget_first,
             negotiation_budget_first_retry=n.budget_first_retry,
             negotiation_budget_retry=n.budget_retry,
-            negotiation_braid_escalation=n.braid_escalation,
             negotiation_crossing_free_unplanned=n.crossing_free_unplanned,
             negotiation_disable_braid_repair=n.disable_braid_repair,
             negotiation_disable_source_column_widening=n.disable_source_column_widening,

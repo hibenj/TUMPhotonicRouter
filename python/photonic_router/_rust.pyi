@@ -570,7 +570,6 @@ class RouterConfig:
         negotiation_budget_first: Any = 2000000,
         negotiation_budget_first_retry: Any = 10000000,
         negotiation_budget_retry: Any = 30000000,
-        negotiation_braid_escalation: Any = False,
         negotiation_crossing_free_unplanned: Any = True,
         negotiation_disable_braid_repair: Any = False,
         negotiation_disable_source_column_widening: Any = False,
@@ -670,8 +669,6 @@ class RouterConfig:
     @property
     def diag_window_reachability_diag(self) -> Any: ...
     def equals_kernel_default(self, /) -> Any: ...
-    @property
-    def negotiation_braid_escalation(self) -> Any: ...
     @property
     def negotiation_budget_first(self) -> Any: ...
     @property

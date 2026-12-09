@@ -239,25 +239,19 @@ pub(crate) enum PlainRouteOutcome {
 }
 
 /// Result of `try_ripup_single_victim_and_reroute_with`: both nets routed
-/// (`Both`), the net routed but the victim could not be rerouted and, on
-/// request, stays ripped with the net's new route kept (`NetOnly`), or the
-/// attempt was rolled back entirely (`Failed`).
+/// (`Both`), or the attempt was rolled back entirely (`Failed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VictimRerouteOutcome {
     Both,
-    NetOnly,
     Failed,
 }
 
-/// Result of one `try_braid_repair` pass: the pair was repaired (`Kept`),
-/// rolled back to the braid (`Failed`), or -- the negotiated engine's
-/// escalation -- the net now holds its braid-free route and the partner stays ripped
-/// for the caller to re-queue (`VictimRipped`).
+/// Result of one `try_braid_repair` pass: the pair was repaired (`Kept`)
+/// or rolled back to the braid (`Failed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BraidRepairOutcome {
     Kept(u64),
     Failed(u64),
-    VictimRipped(u64),
 }
 
 /// What a checked endpoint correction is asked for one net: the net and

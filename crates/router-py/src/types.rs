@@ -626,8 +626,6 @@ pub struct PyRouterConfig {
     #[pyo3(get)]
     pub negotiation_budget_retry: u64,
     #[pyo3(get)]
-    pub negotiation_braid_escalation: bool,
-    #[pyo3(get)]
     pub negotiation_crossing_free_unplanned: bool,
     #[pyo3(get)]
     pub negotiation_disable_braid_repair: bool,
@@ -716,7 +714,6 @@ impl PyRouterConfig {
         negotiation_budget_first=2_000_000,
         negotiation_budget_first_retry=10_000_000,
         negotiation_budget_retry=30_000_000,
-        negotiation_braid_escalation=false,
         negotiation_crossing_free_unplanned=true,
         negotiation_disable_braid_repair=false,
         negotiation_disable_source_column_widening=false,
@@ -765,7 +762,6 @@ impl PyRouterConfig {
         negotiation_budget_first: u64,
         negotiation_budget_first_retry: u64,
         negotiation_budget_retry: u64,
-        negotiation_braid_escalation: bool,
         negotiation_crossing_free_unplanned: bool,
         negotiation_disable_braid_repair: bool,
         negotiation_disable_source_column_widening: bool,
@@ -815,7 +811,6 @@ impl PyRouterConfig {
             negotiation_budget_first,
             negotiation_budget_first_retry,
             negotiation_budget_retry,
-            negotiation_braid_escalation,
             negotiation_crossing_free_unplanned,
             negotiation_disable_braid_repair,
             negotiation_disable_source_column_widening,
@@ -882,7 +877,6 @@ impl From<&PyRouterConfig> for RouterConfig {
                 budget_first: cfg.negotiation_budget_first,
                 budget_first_retry: cfg.negotiation_budget_first_retry,
                 budget_retry: cfg.negotiation_budget_retry,
-                braid_escalation: cfg.negotiation_braid_escalation,
                 crossing_free_unplanned: cfg.negotiation_crossing_free_unplanned,
                 disable_braid_repair: cfg.negotiation_disable_braid_repair,
                 disable_source_column_widening: cfg.negotiation_disable_source_column_widening,

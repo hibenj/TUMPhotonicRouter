@@ -27,8 +27,6 @@ pub struct NegotiationConfig {
     /// `PHOTONIC_ROUTER_NEGOTIATED_BUDGET_RETRY`: expansion budget for every
     /// retry after the first.
     pub budget_retry: u64,
-    /// `PHOTONIC_ROUTER_NEGOTIATED_BRAID_ESCALATION`: `== "1"`.
-    pub braid_escalation: bool,
     /// `PHOTONIC_ROUTER_NEGOTIATED_CROSSING_FREE_UNPLANNED`: `!= "0"`.
     pub crossing_free_unplanned: bool,
     /// `PHOTONIC_ROUTER_DISABLE_BRAID_REPAIR`: presence.
@@ -56,7 +54,6 @@ impl Default for NegotiationConfig {
             budget_first: 2_000_000,
             budget_first_retry: 10_000_000,
             budget_retry: 30_000_000,
-            braid_escalation: false,
             crossing_free_unplanned: true,
             disable_braid_repair: false,
             disable_source_column_widening: false,
@@ -308,7 +305,6 @@ mod tests {
         assert_eq!(cfg.budget_first, 2_000_000);
         assert_eq!(cfg.budget_first_retry, 10_000_000);
         assert_eq!(cfg.budget_retry, 30_000_000);
-        assert!(!cfg.braid_escalation);
         assert!(cfg.crossing_free_unplanned);
         assert!(!cfg.disable_braid_repair);
         assert!(!cfg.disable_source_column_widening);

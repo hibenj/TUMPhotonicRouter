@@ -83,13 +83,6 @@ impl NetQueue {
         }
     }
 
-    /// Partners a braid escalation of this net left ripped
-    /// (`BraidRepairOutcome::VictimRipped`) -- requeued exactly like any
-    /// other victim.
-    pub(crate) fn requeue_braid_victims(&mut self, victims: &[u64]) {
-        self.requeue_front_preserving_order(victims);
-    }
-
     /// The blockers of this net's most recent probe, for
     /// `global_ripup_round` to consult at round end.
     pub(crate) fn record_blockers(&mut self, net_id: u64, blockers: Vec<u64>) {
@@ -211,22 +204,6 @@ mod tests {
             queue.order.iter().copied().collect::<Vec<u64>>(),
             vec![7, 8, 9, 10],
             "victims go to the front in their original order"
-        );
-        assert_eq!(queue.failed_count(7), 2);
-        assert_eq!(queue.failed_count(8), 1);
-        assert!(queue.ripped_once.contains(&7) && queue.ripped_once.contains(&8));
-    }
-
-    #[test]
-    fn requeue_braid_victims_is_the_same_front_requeue() {
-        let mut queue = NetQueue::new([9u64, 10]);
-        queue.failed_counts.insert(7, 1);
-
-        queue.requeue_braid_victims(&[7, 8]);
-
-        assert_eq!(
-            queue.order.iter().copied().collect::<Vec<u64>>(),
-            vec![7, 8, 9, 10]
         );
         assert_eq!(queue.failed_count(7), 2);
         assert_eq!(queue.failed_count(8), 1);
