@@ -5,7 +5,7 @@
 
 use crate::obstacle_map::ObstacleMap;
 use crate::search::astar::config::AStarConfig;
-use crate::search::state::{RouteResult, RouteSearchStats, State};
+use crate::search::state::{RouteResult, RouteSearchStats, SearchFailure, State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RoutingBounds {
@@ -104,6 +104,7 @@ where
                     expansion_idx, stats.expanded_states, config.total_expansion_budget
                 );
             }
+            stats.failure = Some(SearchFailure::BudgetRanOut);
             return None;
         }
         let Some(bounds) =

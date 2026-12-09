@@ -31,7 +31,7 @@ use crate::search::astar::window::{window_area, RoutingBounds};
 use crate::search::geometry::{
     compress_grid_waypoints, polyline_self_intersects, push_if_different,
 };
-use crate::search::state::{find_primitive, RouteResult, RouteSearchStats, State};
+use crate::search::state::{find_primitive, RouteResult, RouteSearchStats, SearchFailure, State};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -616,6 +616,7 @@ pub(crate) fn run<H: CrossingLegalityHook>(
         loop_start: config.collect_detailed_timing.then(Instant::now),
         timeout_start: (config.max_search_time_ms > 0).then(Instant::now),
         failure_env: &failure_env,
+        whole_map: routing_bounds.is_none(),
     };
 
     while let Some((entry, current_ref)) = frontier.pop_best() {
@@ -672,6 +673,8 @@ struct SearchEnd<'a> {
     loop_start: Option<Instant>,
     timeout_start: Option<Instant>,
     failure_env: &'a SearchFailureEnv<'a>,
+    /// The search has no window: its bounds are the map.
+    whole_map: bool,
 }
 
 impl SearchEnd<'_> {
@@ -707,6 +710,12 @@ impl SearchEnd<'_> {
         stats: &mut RouteSearchStats,
     ) {
         self.add_loop_time(stats);
+        stats.failure = Some(match kind {
+            "timeout" => SearchFailure::TimedOut,
+            "iteration_cap" => SearchFailure::BudgetRanOut,
+            _ if self.whole_map => SearchFailure::NoRoute,
+            _ => SearchFailure::WindowExhausted,
+        });
         if kind == "timeout" {
             trace_search_timeout(
                 "unified_astar",
@@ -1430,6 +1439,7 @@ impl RouteRefusal {
     pub(crate) fn count(self, stats: &mut RouteSearchStats) -> Option<RouteResult> {
         if self == RouteRefusal::CrossesItself {
             stats.self_crossing_refusals += 1;
+            stats.failure = Some(SearchFailure::PathCrossesItself);
         }
         None
     }

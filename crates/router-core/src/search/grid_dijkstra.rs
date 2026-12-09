@@ -44,7 +44,7 @@ use crate::search::astar::kernel::{
     build_search_grid, reconstruct_route_unified, seed_open_set, OpenSet, UnifiedOpenRef,
 };
 use crate::search::astar::window::{effective_max_iterations, RoutingBounds};
-use crate::search::state::{RouteResult, RouteSearchStats};
+use crate::search::state::{RouteResult, RouteSearchStats, SearchFailure};
 use crate::search::{
     anchor_open_cells, NetSearch, SearchEnvironment, SearchOutcome, SearchRequest,
 };
@@ -63,13 +63,14 @@ impl NetSearch for GridDijkstraSearch {
                 route: None,
                 stats: RouteSearchStats {
                     unsupported_request: 1,
+                    failure: Some(SearchFailure::Rejected),
                     ..RouteSearchStats::default()
                 },
             };
         }
         let mut stats = RouteSearchStats::default();
         let route = run_dijkstra(env, request, &mut stats);
-        SearchOutcome { route, stats }
+        SearchOutcome::of(route, stats)
     }
 }
 
@@ -171,6 +172,7 @@ fn run_dijkstra(
         stats.heap_pops += 1;
         iterations += 1;
         if iterations > max_iterations {
+            stats.failure = Some(SearchFailure::BudgetRanOut);
             return None;
         }
         let idx = entry.idx;
@@ -210,6 +212,7 @@ fn run_dijkstra(
         )?;
     }
 
+    stats.failure = Some(SearchFailure::NoRoute);
     None
 }
 
@@ -618,9 +621,104 @@ mod tests {
         let astar = search::AStarSearch.search(&env, &request);
         assert!(astar.route.is_none());
         assert_eq!(astar.stats.self_crossing_refusals, 1);
+        assert_eq!(astar.stats.failure, Some(SearchFailure::PathCrossesItself));
         let dijkstra = GridDijkstraSearch.search(&env, &request);
         assert_eq!(dijkstra.stats.self_crossing_refusals, 0);
         assert_eq!(dijkstra.route.map(|route| route.total_cost), Some(23.0));
+    }
+
+    /// A wall across the map at x = 10 with one gap far from the straight
+    /// line, and a request from one side of it to the other.
+    fn walled_request(gap: bool) -> (ObstacleMap, State, State) {
+        let mut map = ObstacleMap::new(40, 40);
+        for y in 0..40 {
+            if !(gap && (34..=37).contains(&y)) {
+                map.add_static_cell(10, y);
+            }
+        }
+        (map, State::new(5, 20, 0), State::new(15, 20, 0))
+    }
+
+    fn failure_of(
+        engine: &dyn NetSearch,
+        map: &ObstacleMap,
+        (source, target): (State, State),
+        config: &AStarConfig,
+    ) -> Option<SearchFailure> {
+        let library = primitive_library_no45_bend1();
+        let env = search::SearchEnvironment {
+            obstacle_map: map,
+            primitives: &library,
+        };
+        let request = search::SearchRequest {
+            source,
+            target,
+            port_open_cells: None,
+            dynamic_expansion: None,
+            crossing: None,
+            config,
+        };
+        let outcome = engine.search(&env, &request);
+        assert_eq!(outcome.route.is_none(), outcome.stats.failure.is_some());
+        outcome.stats.failure
+    }
+
+    /// A search without a route says why, and only `NoRoute` says that
+    /// none exists: the same wall gives four reasons, by what the search
+    /// was allowed.
+    #[test]
+    fn a_search_without_a_route_names_its_reason() {
+        let whole_map = search_proper(HeuristicMode::HeadingAware, 1.0);
+        let one_small_window = AStarConfig {
+            use_routing_window: true,
+            routing_window_min_margin_cells: 3,
+            routing_window_scale: 0.0,
+            routing_window_max_expansions: 0,
+            routing_window_fallback_full_grid: false,
+            ..whole_map.clone()
+        };
+        let ten_iterations = AStarConfig {
+            max_iterations: 10,
+            ..whole_map.clone()
+        };
+        let refused = AStarConfig {
+            target_tolerance_cells: -1,
+            ..whole_map.clone()
+        };
+
+        let (closed, source, target) = walled_request(false);
+        let (open, _, _) = walled_request(true);
+        let ends = (source, target);
+        let astar = &search::AStarSearch;
+
+        assert_eq!(failure_of(astar, &open, ends, &whole_map), None);
+        assert_eq!(
+            failure_of(astar, &closed, ends, &whole_map),
+            Some(SearchFailure::NoRoute)
+        );
+        assert_eq!(
+            failure_of(astar, &open, ends, &one_small_window),
+            Some(SearchFailure::WindowExhausted)
+        );
+        assert_eq!(
+            failure_of(astar, &open, ends, &ten_iterations),
+            Some(SearchFailure::BudgetRanOut)
+        );
+        assert_eq!(
+            failure_of(astar, &open, ends, &refused),
+            Some(SearchFailure::Rejected)
+        );
+
+        let dijkstra = &GridDijkstraSearch;
+        assert_eq!(failure_of(dijkstra, &open, ends, &whole_map), None);
+        assert_eq!(
+            failure_of(dijkstra, &closed, ends, &whole_map),
+            Some(SearchFailure::NoRoute)
+        );
+        assert_eq!(
+            failure_of(dijkstra, &open, ends, &ten_iterations),
+            Some(SearchFailure::BudgetRanOut)
+        );
     }
 
     /// A crossing request is not a search this engine can run: no route,
@@ -647,6 +745,7 @@ mod tests {
         let outcome = GridDijkstraSearch.search(&env, &request);
         assert!(outcome.route.is_none(), "no route for a crossing request");
         assert_eq!(outcome.stats.unsupported_request, 1);
+        assert_eq!(outcome.stats.failure, Some(SearchFailure::Rejected));
         assert_eq!(
             outcome.stats.expanded_states, 0,
             "the request must not have been searched at all"

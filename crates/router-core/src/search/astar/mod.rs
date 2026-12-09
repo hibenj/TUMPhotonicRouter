@@ -25,7 +25,7 @@ use config::AStarConfig;
 use crossing_rules::{CrossingHookContext, NoCrossingHook};
 use window::{run_windowed_single_net_search, RoutingBounds};
 
-use crate::search::state::{RouteResult, RouteSearchStats, State};
+use crate::search::state::{RouteResult, RouteSearchStats, SearchFailure, State};
 use rustc_hash::FxHashSet;
 use std::time::Instant;
 
@@ -106,7 +106,10 @@ pub fn route_single_net_with_config(
 fn rejected_outcome() -> SearchOutcome {
     SearchOutcome {
         route: None,
-        stats: RouteSearchStats::default(),
+        stats: RouteSearchStats {
+            failure: Some(SearchFailure::Rejected),
+            ..RouteSearchStats::default()
+        },
     }
 }
 
@@ -248,7 +251,7 @@ fn run_search(env: &SearchEnvironment, request: &SearchRequest) -> SearchOutcome
     )
     .map(|route| with_route_search_total_time(route, route_search_total_start.as_ref()));
 
-    SearchOutcome { route, stats }
+    SearchOutcome::of(route, stats)
 }
 
 #[cfg(test)]

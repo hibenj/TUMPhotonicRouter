@@ -294,6 +294,34 @@ pub struct RouteSearchStats {
     /// returned no route for that reason (`RouteRefusal::CrossesItself`).
     /// Not counted for the simple routes. Read by the search's tests.
     pub self_crossing_refusals: u32,
+    /// Why the search found no route: how its last attempt ended. `None`
+    /// when it found one.
+    pub failure: Option<SearchFailure>,
+}
+
+/// Why a search found no route. Of these only `NoRoute` says that none
+/// exists; after every other one a search with a larger window, more
+/// budget or more time may still find one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SearchFailure {
+    /// The request was not searched: an entry guard refused it, or the
+    /// engine cannot serve its kind.
+    Rejected,
+    /// Every state that can be reached on the whole map was expanded.
+    NoRoute,
+    /// Every state that can be reached inside the last window was expanded;
+    /// the map outside it was not searched.
+    WindowExhausted,
+    /// The cap on iterations or the expansion budget of the call ran out.
+    BudgetRanOut,
+    /// The time limit of the search ran out.
+    TimedOut,
+    /// The first path to the goal crosses itself (`RouteRefusal`).
+    PathCrossesItself,
+    /// The search could not be set up or ended on an error of its own
+    /// bookkeeping (no window holds both ends, the dense grid was refused,
+    /// a broken chain of parents).
+    NotSearched,
 }
 
 pub(crate) fn find_primitive(

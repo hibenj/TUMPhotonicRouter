@@ -444,6 +444,7 @@ pub(crate) fn to_route_result(route: &PyRouteResult) -> RouteResult {
             // it can never carry an unsupported-request marker.
             unsupported_request: 0,
             self_crossing_refusals: 0,
+            failure: None,
         },
     }
 }
