@@ -169,17 +169,6 @@ class FanoutAccessConfig:
     #: then alias-normalized). `None` = unset -> the constructor
     #: argument/default is used.
     fanout_access_mode: str | None = None
-    #: `PHOTONIC_ROUTER_FANOUT_LANE_SPACING_CELLS`: non-negative int, else
-    #: raises. `None` = unset (site defaults: 11 at
-    #: `_build_static_fanout_anchors`, 3 at the three other sites).
-    fanout_lane_spacing_cells: int | None = None
-    #: `PHOTONIC_ROUTER_FANOUT_PROTECTED_LANE_SPACING_CELLS`: non-negative
-    #: int, else raises. `None` = unset -> falls back to
-    #: `fanout_lane_spacing_cells`, then 3.
-    fanout_protected_lane_spacing_cells: int | None = None
-    #: `PHOTONIC_ROUTER_TARGET_PROTECTED_LANE_SPACING_CELLS`: non-negative
-    #: int, else raises. `None` = unset -> outermost of that fallback chain.
-    target_protected_lane_spacing_cells: int | None = None
     #: `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES`: alias table (see
     #: `fanout_stub_bend_steps`), site default `"90"`. `None` = unset.
     fanout_stub_bend_degrees: str | None = None

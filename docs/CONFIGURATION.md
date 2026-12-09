@@ -39,7 +39,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 74 `RoutingConfig` fields (74 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
+Totals: 71 `RoutingConfig` fields (71 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 158 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -150,9 +150,6 @@ Mirrors the fan-out-related env reads of `python/photonic_router/routing/`.
 | `dense_fanout_instances` | `frozenset[str] \| None` | `None` | `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES` | `PHOTONIC_ROUTER_DENSE_FANOUT_INSTANCES`: comma-separated instance names. Unset (`None`) means no override. Also SELF-SET: the pre-placed crossing-grid stage computes this set and the flow folds it into the routing-stage config (see `python/photonic_router/crossings/preplaced_crossing_grids.py`'s `_derive_crossing_tiles`). |
 | `dense_fanout_min_ports` | `int \| None` | `None` | `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS` | `PHOTONIC_ROUTER_DENSE_FANOUT_MIN_PORTS`: int >= 2, else raises. `None` = unset (site default 3). |
 | `fanout_access_mode` | `str \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_ACCESS_MODE` | `PHOTONIC_ROUTER_FANOUT_ACCESS_MODE`: today this OVERRIDES the constructor argument (`os.environ.get(NAME, default_or_ctor_arg)`, then alias-normalized). `None` = unset -> the constructor argument/default is used. |
-| `fanout_lane_spacing_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_LANE_SPACING_CELLS` | `PHOTONIC_ROUTER_FANOUT_LANE_SPACING_CELLS`: non-negative int, else raises. `None` = unset (site defaults: 11 at `_build_static_fanout_anchors`, 3 at the three other sites). |
-| `fanout_protected_lane_spacing_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_PROTECTED_LANE_SPACING_CELLS` | `PHOTONIC_ROUTER_FANOUT_PROTECTED_LANE_SPACING_CELLS`: non-negative int, else raises. `None` = unset -> falls back to `fanout_lane_spacing_cells`, then 3. |
-| `target_protected_lane_spacing_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_TARGET_PROTECTED_LANE_SPACING_CELLS` | `PHOTONIC_ROUTER_TARGET_PROTECTED_LANE_SPACING_CELLS`: non-negative int, else raises. `None` = unset -> outermost of that fallback chain. |
 | `fanout_stub_bend_degrees` | `str \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES` | `PHOTONIC_ROUTER_FANOUT_STUB_BEND_DEGREES`: alias table (see `fanout_stub_bend_steps`), site default `"90"`. `None` = unset. |
 | `fanout_stub_forward_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS` | `PHOTONIC_ROUTER_FANOUT_STUB_FORWARD_CELLS`: non-negative int, else raises. `None` = unset (site computes `max(3, bend_radius_cells + 3)`). |
 | `fanout_stub_x_offset_cells` | `int \| None` | `None` | `PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS` | `PHOTONIC_ROUTER_FANOUT_STUB_X_OFFSET_CELLS`: non-negative int, else raises. `None` = unset (site default 1). |
