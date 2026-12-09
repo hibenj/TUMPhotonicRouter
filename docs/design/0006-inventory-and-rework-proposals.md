@@ -41,8 +41,9 @@ detailed routing, and no other source suggests a better one for a grid.
   distance is also a lower bound there and larger, so the search expands
   more states than it must (**inferred**; the gain is not measured).
 - A state is closed once and not reopened. That the heuristic allows this
-  is shown on three fixtures and two comparisons with the Dijkstra engine,
-  not by a test over many maps.
+  was shown on three fixtures and two comparisons with the Dijkstra engine
+  when this was written; a test over 3,600 random maps shows it since
+  (section 4).
 - A search that fails does not say why. "The window was too small", "the
   budget ran out" and "no route exists" lead to the same rip-up
   (**inferred**).
@@ -71,6 +72,7 @@ detailed routing, and no other source suggests a better one for a grid.
   finishes" (`engine/mod.rs`) and no code resets it (**checked**: it is
   written at the start of a batch and in tests only). A commit after the
   first batch still adds history. Whether that moves a result is not known.
+  (Reset since, without a moved result: section 4.)
 - LiDAR routes the nets of one device and side as a group, reserves room
   for the group's unrouted nets, and on a conflict reorders the chain of
   blocking nets. Its ablation names the reserved room as what removes the
