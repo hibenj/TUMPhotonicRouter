@@ -436,9 +436,11 @@ impl Router {
         }
     }
 
-    /// Both returns of the loop clear the per-batch field it set.
+    /// Both returns of the loop clear the per-batch fields it set. With the
+    /// increment back at 0, a commit outside a batch adds no history.
     fn finish_negotiated_batch(&mut self) {
         self.negotiated_batch_start = None;
+        self.commit_history_increment = 0;
     }
 
     /// The job tables and the two policies, chosen once for the batch.
@@ -1009,6 +1011,39 @@ mod tests {
             "no repair rule ran: {:?}",
             batch.repair_trace
         );
+    }
+
+    /// A commit adds history inside a batch only: the batch sets the
+    /// increment and takes it back when it ends, so a single route
+    /// committed afterwards leaves no history on its cells.
+    #[test]
+    fn a_commit_after_the_batch_adds_no_history() {
+        let mut router = small_test_router();
+        let straight = |net_id: u64, y: i32| {
+            NativeRouteJob::new(
+                net_id,
+                State::new(1, y, 0),
+                State::new(17, y, 0),
+                Vec::new(),
+                Vec::new(),
+                None,
+                None,
+            )
+        };
+        router
+            .run_negotiated_batch(vec![straight(1, 2)], &plain_params(4))
+            .expect("the negotiated loop must not raise");
+        assert!(
+            router.obstacle_map.get_history_cost(9, 2) > 0,
+            "a commit of the batch adds history"
+        );
+
+        let job = straight(2, 12);
+        router
+            .route_and_commit(&SearchCall::plain(&job, SearchRadii::new(0, None, None)))
+            .expect("the single net routes");
+        assert!(!router.get_net_cells(2).is_empty());
+        assert_eq!(router.obstacle_map.get_history_cost(9, 12), 0);
     }
 
     /// (2) The negotiation itself, end to end: the horizontal net 1
