@@ -1,8 +1,9 @@
 # 0008: One reader for a circuit
 
 Status: **proposal of 2026-12-09; the sources of a circuit decided by
-the repository owner on 2026-12-10** (section 3: Python with gdsfactory,
-or a GDS; no file format of the router's own). The rest is not agreed.
+the repository owner on 2026-12-10**, decision
+[0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
+Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
 of stage B in note
@@ -66,8 +67,8 @@ Goals:
 - A circuit is given in one of the two forms that users of gdsfactory
   have: Python that builds it, or a GDS (goal 5: a new circuit needs no
   change to the router and no generated source code).
-- A wrong input ends the run with the file, the line or the key, and what
-  was expected (goal 1: the run says that it has no result).
+- A wrong input ends the run with the file, the name or the key that is
+  wrong, and what was expected (goal 1: the run says that it has no result).
 - The seven cases of ELITE can be read, for the comparison of issue 40
   (goal 3: the quality of the matching is measured on cases that others
   published).
