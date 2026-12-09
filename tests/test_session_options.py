@@ -55,6 +55,42 @@ def test_default_options_are_the_default_session() -> None:
     assert settings.collect_pipeline_timing is False
 
 
+def test_a_bare_session_differs_from_a_run_in_the_named_options_only() -> None:
+    """`SessionOptions()` is the bare session of the routing layer and
+    `FlowOptions()` the default run. An option both have has one default,
+    except the ones named here; a new difference fails."""
+    from dataclasses import is_dataclass
+
+    from photonic_router.flow_options import FlowOptions
+
+    def leaves(node: object) -> dict[str, object]:
+        assert is_dataclass(node) and not isinstance(node, type)
+        found: dict[str, object] = {}
+        for item in fields(node):
+            value = getattr(node, item.name)
+            if is_dataclass(value) and item.name != "config":
+                found |= leaves(value)
+            else:
+                found[item.name] = value
+        return found
+
+    session, run = leaves(SessionOptions()), leaves(FlowOptions())
+    different = {name for name in session.keys() & run.keys() if session[name] != run[name]}
+
+    # the bare session does less than a run
+    bare = {
+        "enable_crossings",
+        "include_heater_obstacles",
+        "max_iterations",
+        "routing_window_scale",
+    }
+    # unset in one record and derived where it is read: the flow derives the
+    # net order from the configuration, the session the fan-out access mode
+    # and the bend radius
+    derived = {"bend_radius_um", "fanout_access_mode", "net_order"}
+    assert different == bare | derived
+
+
 def test_no_option_group_exceeds_the_record_size_the_standards_question() -> None:
     groups = [
         SessionOptions,
