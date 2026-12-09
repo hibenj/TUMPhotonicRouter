@@ -43,10 +43,17 @@ _LOGGER = logging.getLogger(__name__)
 
 #: Cells between two neighbouring lanes of the static stubs of a dense
 #: fan-out (`static-stubs` access mode). Found by stepping 8, 9, 10, 11 on
-#: multiportmmi_8x8 in July 2026; no derivation from a size is recorded.
+#: multiportmmi_8x8 in July 2026. A measured number, not a derived one: the
+#: sweep of 2026-12-09 on that circuit (5 to 22 cells) routes with every
+#: value at the 2 um cell and 5 um bend radius, with 33 crossings for all
+#: but one, so that circuit does not fix the number. At a 1 um cell it
+#: needs 10 cells or more, twice the bend radius in cells; at a 7.5 um and
+#: a 10 um radius the values that route are not one range, and 11 is among
+#: them each time. The table is on issue 48.
 STATIC_STUB_LANE_SPACING_CELLS = 11
 #: Cells by which the protected lane of a port grows per rank, at a dense
-#: fan-out and at the targets. No derivation is recorded.
+#: fan-out and at the targets. A measured number as well: the same sweep
+#: (1 to 8 cells) routes multiportmmi_8x8 with every value.
 PROTECTED_LANE_SPACING_CELLS = 3
 
 
