@@ -40,7 +40,6 @@ from photonic_router.env_overlay import (
     u64_positive_or_default,
     usize_or_default,
     usize_positive,
-    zero_one_crossing_budget,
 )
 
 from tests.fixtures.sessions import session_options
@@ -228,16 +227,6 @@ def test_positive_int_or_raise_maps_empty_to_none_and_enforces_the_floor_of_one(
         parse("abc")
 
 
-def test_zero_one_crossing_budget_accepts_only_0_or_1():
-    parse = zero_one_crossing_budget("PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET")
-    assert parse("0") is False
-    assert parse("1") is True
-    with pytest.raises(ValueError):
-        parse("2")
-    with pytest.raises(ValueError):
-        parse("")
-
-
 def test_heap_tie_breaker_override_only_accepts_the_two_literal_values():
     assert heap_tie_breaker_override("smaller_g") == "smaller_g"
     assert heap_tie_breaker_override("larger_g") == "larger_g"
@@ -336,7 +325,6 @@ PYTHON_SIDE_NAMES: frozenset[str] = frozenset(
         # Crossing plan (python/photonic_router/crossings/crossing_plan_record.py)
         "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM",
         "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM",
-        "PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET",
         # Crossing grid (python/photonic_router/crossings/preplaced_crossing_grids.py, crossing_structures.py)
         "PHOTONIC_ROUTER_CROSSING_GRID_BAND_MARGIN_UM",
         "PHOTONIC_ROUTER_CROSSING_GRID_BEND_RADIUS_UM",
@@ -621,15 +609,6 @@ def test_routing_config_from_environment_applies_the_whole_table():
 
 def test_routing_config_from_environment_empty_environ_returns_all_defaults():
     assert RoutingConfig.from_environment({}) == RoutingConfig()
-
-
-def test_planned_crossing_budget_raises_through_routing_config_from_environment():
-    """0/1 are legal; every other value raises the same way `RouterConfig`'s
-    other raising variables do -- validated once, at config-build time."""
-    cfg = RoutingConfig.from_environment({"PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET": "1"})
-    assert cfg.crossing_plan.planned_crossing_budget is True
-    with pytest.raises(ValueError):
-        RoutingConfig.from_environment({"PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET": "2"})
 
 
 def test_debug_execution_limit_raises_through_routing_config_from_environment():

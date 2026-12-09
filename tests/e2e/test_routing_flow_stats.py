@@ -1780,7 +1780,7 @@ def test_guided_builds_the_plan_as_guidance_not_constraints():
     assert info["event_count"] == 33  # the multiportmmi_8x8 plan
     assert info["guidance"]["planned_pair_count"] == 33
     assert info["guidance"]["planned_crossing_loss"] == pytest.approx(0.0)
-    assert info["guidance"]["single_discounted_crossing_per_pair"] is False  # S2 off by default
+    assert info["guidance"]["single_discounted_crossing_per_pair"] is False
     assert len(cast(list, captured["guidance_pairs"])) == 33
     assert captured["guidance_loss"] == pytest.approx(0.0)
     assert captured["guidance_single"] is False
@@ -1828,57 +1828,6 @@ def test_planned_crossing_search_loss_env_override(monkeypatch):
     monkeypatch.setenv(PLANNED_CROSSING_SEARCH_LOSS_ENV, "-1")
     with pytest.raises(ValueError):
         RoutingConfig.from_environment()
-
-
-def test_planned_crossing_budget_env_switches_s2_off(monkeypatch):
-    """`PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET=0` (default, owner 2026-09-04) =
-    every crossing of a planned partner discounted (S1); `1` = one per pair (S2)."""
-    from photonic_router.config import RoutingConfig
-    from photonic_router.crossings.crossing_plan_record import (
-        PLANNED_CROSSING_BUDGET_ENV,
-        _effective_single_discounted_crossing_per_pair,
-    )
-
-    assert _effective_single_discounted_crossing_per_pair() is False
-    monkeypatch.setenv(PLANNED_CROSSING_BUDGET_ENV, "1")
-    assert (
-        _effective_single_discounted_crossing_per_pair(
-            RoutingConfig.from_environment().crossing_plan
-        )
-        is True
-    )
-    monkeypatch.setenv(PLANNED_CROSSING_BUDGET_ENV, "0")
-    assert (
-        _effective_single_discounted_crossing_per_pair(
-            RoutingConfig.from_environment().crossing_plan
-        )
-        is False
-    )
-    monkeypatch.setenv(PLANNED_CROSSING_BUDGET_ENV, "2")
-    with pytest.raises(ValueError):
-        RoutingConfig.from_environment()
-
-    captured: dict[str, object] = {}
-    router, backend = _fake_crossing_plan_router_and_backend(captured)
-    jobs, schematic, layout = _mm8_route_jobs()
-    monkeypatch.setenv(PLANNED_CROSSING_BUDGET_ENV, "1")
-    info = build_crossing_plan_info(
-        rust_backend=backend,
-        router=router,
-        schematic=schematic,
-        unrouted_layout=layout,
-        route_jobs=jobs,
-        request=CrossingPlanRequest(
-            enable_crossings=True,
-            crossing_mode="guided",
-            crossing_loss=0.0,
-            crossing_search_loss=DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
-            crossing_half_size_cells=3,
-            plan_config=RoutingConfig.from_environment().crossing_plan,
-        ),
-    )
-    assert info["guidance"]["single_discounted_crossing_per_pair"] is True
-    assert captured["guidance_single"] is True
 
 
 def test_guided_shares_the_discover_search_penalty():

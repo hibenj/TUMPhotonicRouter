@@ -331,21 +331,6 @@ def positive_int_or_raise(name: str) -> Callable[[str], int | None]:
     return parse
 
 
-def zero_one_crossing_budget(name: str) -> Callable[[str], bool]:
-    """`"0"` -> unlimited (False), `"1"` -> one discounted crossing per
-    planned pair (True); any other value raises."""
-
-    def parse(raw: str) -> bool:
-        value = raw.strip()
-        if value == "1":
-            return True
-        if value == "0":
-            return False
-        raise ValueError(f"{name} must be 0 (unlimited) or 1 (one per pair)")
-
-    return parse
-
-
 def heap_tie_breaker_override(raw: str) -> str | None:
     """Only exactly `"smaller_g"` or `"larger_g"` (after `.strip()`)
     override; anything else means "no override" (`None`), matching the
@@ -548,11 +533,6 @@ ENV_OVERLAY: tuple[EnvVar, ...] = (
         _PREFIX + "PLANNED_CROSSING_SEARCH_LOSS_UM",
         ("crossing_plan", "planned_crossing_search_loss_um"),
         f64_finite_nonneg(_PREFIX + "PLANNED_CROSSING_SEARCH_LOSS_UM"),
-    ),
-    EnvVar(
-        _PREFIX + "PLANNED_CROSSING_BUDGET",
-        ("crossing_plan", "planned_crossing_budget"),
-        zero_one_crossing_budget(_PREFIX + "PLANNED_CROSSING_BUDGET"),
     ),
     # Crossing grid (python/photonic_router/crossings/preplaced_crossing_grids.py, crossing_structures.py)
     EnvVar(
@@ -826,6 +806,5 @@ __all__ = [
     "u64_positive_or_default",
     "usize_or_default",
     "usize_positive",
-    "zero_one_crossing_budget",
     "zero_one_or_unset",
 ]

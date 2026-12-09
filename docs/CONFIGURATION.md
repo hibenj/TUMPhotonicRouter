@@ -39,7 +39,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 75 `RoutingConfig` fields (75 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 162 in total.
+Totals: 74 `RoutingConfig` fields (74 with an overlay variable), 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -126,7 +126,6 @@ Mirrors the env reads of `python/photonic_router/crossings/crossing_plan_record.
 | --- | --- | --- | --- | --- |
 | `collision_crossing_search_loss_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM` | `PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_LOSS_UM`: float, finite and non-negative. `None` = unset (site default `DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM` = 200.0). |
 | `planned_crossing_search_loss_um` | `float \| None` | `None` | `PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM` | `PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM`: float, finite and non-negative. `None` = unset (site default `DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM` = 0.0). |
-| `planned_crossing_budget` | `bool \| None` | `None` | `PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET` | `PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET`: `"0"` -> False, `"1"` -> True, anything else raises. `None` = unset (site default `DEFAULT_SINGLE_DISCOUNTED_CROSSING_PER_PAIR` = False). |
 
 ### `crossing_grid` -- `CrossingGridConfig`
 

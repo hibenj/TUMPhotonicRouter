@@ -124,10 +124,6 @@ class CrossingPlanConfig:
     #: non-negative. `None` = unset (site default
     #: `DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM` = 0.0).
     planned_crossing_search_loss_um: float | None = None
-    #: `PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET`: `"0"` -> False, `"1"` ->
-    #: True, anything else raises. `None` = unset (site default
-    #: `DEFAULT_SINGLE_DISCOUNTED_CROSSING_PER_PAIR` = False).
-    planned_crossing_budget: bool | None = None
 
 
 @dataclass(frozen=True)

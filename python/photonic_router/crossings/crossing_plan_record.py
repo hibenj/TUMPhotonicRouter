@@ -76,12 +76,12 @@ COLLISION_CROSSING_SEARCH_LOSS_ENV = "PHOTONIC_ROUTER_COLLISION_CROSSING_SEARCH_
 # unplanned ones keep `COLLISION_CROSSING_SEARCH_LOSS`.
 DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM = 0.0
 PLANNED_CROSSING_SEARCH_LOSS_ENV = "PHOTONIC_ROUTER_PLANNED_CROSSING_SEARCH_LOSS_UM"
-# S2: how many crossings of one planned pair are discounted: 0 = unlimited
-# (default, owner decision 2026-09-04: the budget changed no route on any
-# benchmark and cost +7.5 % search on benes_32x32) or 1 = exactly one per
-# pair (the plan's semantics; a second one is a braid and pays the full price).
-PLANNED_CROSSING_BUDGET_ENV = "PHOTONIC_ROUTER_PLANNED_CROSSING_BUDGET"
-DEFAULT_SINGLE_DISCOUNTED_CROSSING_PER_PAIR = False
+# How many crossings of one planned pair the guidance of the plan discounts:
+# every one. A limit of one per pair (a second one is a braid and pays the
+# full price) was tried and left off (decision of 2026-09-04: it changed no
+# route on any benchmark and cost 7.5 % more search on benes_32x32). The
+# kernel keeps the limit for the guidance it builds itself after a rip-up.
+SINGLE_DISCOUNTED_CROSSING_PER_PAIR = False
 
 
 def resolve_crossing_half_size_cells(
@@ -170,17 +170,6 @@ def _effective_planned_crossing_search_loss(config: CrossingPlanConfig | None = 
     if config.planned_crossing_search_loss_um is None:
         return DEFAULT_PLANNED_CROSSING_SEARCH_LOSS_UM
     return config.planned_crossing_search_loss_um
-
-
-def _effective_single_discounted_crossing_per_pair(
-    config: CrossingPlanConfig | None = None,
-) -> bool:
-    """S2 switch: True = one discounted crossing per planned pair (default: off)."""
-
-    config = config if config is not None else CrossingPlanConfig()
-    if config.planned_crossing_budget is None:
-        return DEFAULT_SINGLE_DISCOUNTED_CROSSING_PER_PAIR
-    return config.planned_crossing_budget
 
 
 @dataclass(frozen=True)
@@ -403,12 +392,11 @@ def build_crossing_plan_info(
         (record["net_id_a"], record["net_id_b"]) for record in event_records if record.get("loaded")
     ]
     planned_loss = _effective_planned_crossing_search_loss(config)
-    single_per_pair = _effective_single_discounted_crossing_per_pair(config)
-    router.set_crossing_guidance(planned_pairs, planned_loss, single_per_pair)
+    router.set_crossing_guidance(planned_pairs, planned_loss, SINGLE_DISCOUNTED_CROSSING_PER_PAIR)
     info["guidance"] = {
         "planned_pair_count": len(planned_pairs),
         "planned_crossing_loss": float(planned_loss),
-        "single_discounted_crossing_per_pair": bool(single_per_pair),
+        "single_discounted_crossing_per_pair": SINGLE_DISCOUNTED_CROSSING_PER_PAIR,
     }
 
     info["missing_event_count"] = len(missing_events)
