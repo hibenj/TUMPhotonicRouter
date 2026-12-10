@@ -46,6 +46,8 @@ Note:
 
 from __future__ import annotations
 
+import itertools
+import math
 from collections import Counter
 from typing import Any
 
@@ -101,9 +103,44 @@ def check_realized(realized: Any) -> list[Finding]:
     width_um = float(realized.route_width_um)
     findings = check_polygons(polygons, realized.records, width_um, components)
     if realized.matched is not None:
-        lengths = polygon_lengths_um(polygons, realized.records, width_um, components)
-        findings.extend(check_layout_matching(realized.matched, lengths))
+        measured = polygon_lengths_um(polygons, realized.records, width_um, components)
+        lengths = drawn_centerline_lengths_um(realized.records)
+        findings.extend(
+            check_layout_matching(
+                realized.matched, {name: lengths[name] for name in measured if name in lengths}
+            )
+        )
     return findings
+
+
+def drawn_centerline_lengths_um(records: list[Any]) -> dict[str, float]:
+    """Per net name, the length of the centre line its polygon is drawn from.
+
+    The polygon of a net is its centre line widened to the route width
+    (`records.polygon_realization`): the points of the record's
+    `corrected_centerline_um`, and for a net with a meander those points
+    with the plan's run `selected_run_start_index..=selected_run_end_index`
+    replaced by the points of `selected_meander_centerline`. The length of
+    that line of points is the length of what is drawn, to the rounding of
+    the numbers; the area of the polygon by the route width is not (a
+    meander of 10 mm is some 36 000 points, and the measure is off by up
+    to a micrometre, issue 148). A net whose record has no centre line is
+    left out.
+    """
+    lengths: dict[str, float] = {}
+    for record in records:
+        points = [(float(x), float(y)) for x, y in record.corrected_centerline_um or ()]
+        if len(points) < 2:
+            continue
+        plan = record.meander_auto_plan
+        if plan is not None:
+            meander = [(float(x), float(y)) for x, y in plan["selected_meander_centerline"]]
+            start, end = int(plan["selected_run_start_index"]), int(plan["selected_run_end_index"])
+            points = [*points[:start], *meander, *points[end + 1 :]]
+        lengths[str(record.net_name)] = sum(
+            math.dist(first, second) for first, second in itertools.pairwise(points)
+        )
+    return lengths
 
 
 def polygon_lengths_um(
@@ -114,6 +151,8 @@ def polygon_lengths_um(
 ) -> dict[str, float]:
     """Per net name, the length drawn on the route layer: polygon area by route width.
 
+    The measure of `realized.length_not_the_record`, to its relative
+    tolerance; the arrivals are compared on `drawn_centerline_lengths_um`.
     Only the nets whose polygons hold their whole length: a net through a
     crossing component is left out (the component's footprint is not a
     route polygon), and so is a net without a polygon.

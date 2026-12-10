@@ -63,8 +63,14 @@ COMPACT_COLUMN_PITCH_UM = 620.0
 # 750 / 610 / 660 um (8 modes to 700 once the verifier's spacing check got
 # its tolerance); 16 modes fail at 650 um because the path-length matching
 # can no longer place its meanders, 12 modes at 600 um at the optical spot
-# of the diagonal. 700 um keeps 40 um over the meander limit.
-FOLDED_COMPACT_COLUMN_PITCH_UM = 700.0
+# of the diagonal. 700 um kept 40 um over that meander limit.
+# Since the MMIs carry their physical length as internal delay (decision
+# 0012; sweep of 2026-12-10, 16 modes only): the fold fails at 700 to
+# 750 um, where the matching finds no meander for the two nets into
+# `gc_out_0` and `gc_out_1` (9649.92 um each), and routes clean at 760,
+# 780 and 800 um. 800 um keeps the 40 um over the limit; the 8- and
+# 12-mode folds were not swept again.
+FOLDED_COMPACT_COLUMN_PITCH_UM = 800.0
 CASCADE_HEATER_DX_UM = 140.0
 CASCADE_SECOND_MMI_DX_UM = 560.0
 CASCADE_CENTER_Y_STEP_UM = MMI_LOWER_INPUT_OFFSET_Y_UM - MMI_UPPER_INPUT_OFFSET_Y_UM  # -1.25
@@ -148,10 +154,25 @@ def node_types(n_modes: int) -> dict[str, str]:
     return types
 
 
+#: The light's path through the default `mmi2x2`: its body (`length_mmi`,
+#: 5.5 um) and its two tapers (`length_taper`, 10 um each). The internal
+#: delay of a component is its physical length (decision 0012).
+MMI_PATH_LENGTH_UM = 25.5
+
+
+def internal_delay_um(instance_name: str) -> float | str:
+    """The internal delay of an instance of the cascades and of `heater_s_mod`, by its name:
+    "auto" for a heater (its own length), the MMI's path for an MMI, 0.0 for a coupler."""
+    if instance_name.startswith("heater_"):
+        return "auto"
+    if instance_name.startswith("mmi_"):
+        return MMI_PATH_LENGTH_UM
+    return 0.0
+
+
 def internal_delays_um(n_modes: int) -> dict[str, float | str]:
-    """ "auto" for heaters, 0.0 otherwise -- same rule as `heater_s_mod`."""
-    types = node_types(n_modes)
-    return {name: ("auto" if name.startswith("heater_") else 0.0) for name in types}
+    """The internal delay of every instance (`internal_delay_um`)."""
+    return {name: internal_delay_um(name) for name in node_types(n_modes)}
 
 
 def _column_of(mzi_index: int, layout: Layout) -> int:
