@@ -25,6 +25,8 @@ from __future__ import annotations
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
+from benchmarks.cascade import MMI_PATH_LENGTH_UM
+
 HEATER_COMPONENT = "straight_heater_metal"
 
 NODE_TYPES = {
@@ -40,10 +42,10 @@ NODE_TYPES = {
 INTERNAL_DELAYS_UM = {
     "gc_0": 0.0,
     "gc_1": 0.0,
-    "mmi_0": 0.0,
+    "mmi_0": MMI_PATH_LENGTH_UM,
     # Resolved from straight_heater_metal.info.length at metadata load time.
     "heater_0": "auto",
-    "mmi_1": 0.0,
+    "mmi_1": MMI_PATH_LENGTH_UM,
     "gc_2": 0.0,
     "gc_3": 0.0,
 }

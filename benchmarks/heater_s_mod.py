@@ -12,6 +12,8 @@ from __future__ import annotations
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
+from benchmarks.cascade import internal_delay_um
+
 LANE_COUNT = 4
 
 
@@ -50,8 +52,7 @@ def _node_types() -> dict[str, str]:
 NODE_TYPES = _node_types()
 
 INTERNAL_DELAYS_UM = {
-    instance_name: ("auto" if instance_name.startswith("heater_") else 0.0)
-    for instance_name in NODE_TYPES
+    instance_name: internal_delay_um(instance_name) for instance_name in NODE_TYPES
 }
 
 
