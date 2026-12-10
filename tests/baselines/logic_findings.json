@@ -291,20 +291,26 @@
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 62,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     }
   },
   "cascade_16_folded_compact": {
@@ -312,20 +318,26 @@
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 62,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 62,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 90,
-      "realized.net_with_meander": 57
+      "realized.group_not_matched": 1,
+      "realized.net_with_meander": 57,
+      "realized.outputs_not_matched": 1
     }
   },
   "cascade_8_compact": {

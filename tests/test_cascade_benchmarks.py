@@ -229,3 +229,17 @@ def test_layout_from_schematic_builds():
     print(f"cascade_16_diagonal bbox: width={width} height={height}")
     assert width > 0
     assert height > 0
+
+
+def test_an_mmi_carries_the_length_of_the_default_mmi2x2_as_its_internal_delay():
+    """Decision 0012: the internal delay is the physical length, body and two tapers."""
+    import gdsfactory as gf
+
+    cascade.build_cascade_schematic(8, "compact")  # activates the PDK
+    settings = gf.get_component("mmi2x2").settings
+    assert settings["length_mmi"] + 2 * settings["length_taper"] == cascade.MMI_PATH_LENGTH_UM
+
+    delays = cascade.internal_delays_um(8)
+    assert delays["mmi_a_0"] == delays["mmi_extra_0"] == cascade.MMI_PATH_LENGTH_UM
+    assert delays["heater_0"] == "auto"
+    assert delays["gc_in_0"] == delays["gc_out_0"] == 0.0

@@ -40,6 +40,17 @@ KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
         "the standard router does not converge on the random permutation within 10 "
         "rounds; the design is made for guided and tiles, which route it"
     ),
+    **{
+        (benchmark, configuration, check): (
+            "issue 148: the length measured on the polygons is off by up to 0.9 um on a net "
+            "with a long meander, and since the MMIs carry their length (decision 0013) the "
+            "nets of one group no longer carry the same deviation; the statement on the "
+            "recorded lengths holds"
+        )
+        for benchmark in ("cascade_16_folded", "cascade_16_folded_compact")
+        for configuration in ("discover", "guided", "tiles")
+        for check in ("realized.group_not_matched", "realized.outputs_not_matched")
+    },
 }
 
 
