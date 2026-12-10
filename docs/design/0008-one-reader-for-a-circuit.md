@@ -125,10 +125,10 @@ passes it on, and no later stage imports a module by name.
 data that the modules of the ten circuits read through
 `benchmarks/multiportmmi_yaml.py`. They are not a way into the router.
 
-**A layout.** Section 9 proposes something else for where the
-configuration and the tables of a GDS are written (the circuit's own
-`.toml`); until it is agreed or declined, this paragraph is the first
-proposal and section 9 the second. The extraction and the rebuild stay as they are; the
+**A layout.** The nets of a GDS are decided since (a SPICE netlist
+beside it, decision 0010, section 9). For the configuration and the
+tables of a GDS, section 9 proposes the circuit's own `.toml` in place
+of what this paragraph proposes; neither is agreed. The extraction and the rebuild stay as they are; the
 reader calls them and takes the `Schematic` instead of writing a module.
 The extraction configuration becomes a file (TOML) with the rules that
 are a Python table today; it stays outside the repository for the
