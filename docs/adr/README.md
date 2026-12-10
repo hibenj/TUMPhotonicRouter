@@ -24,3 +24,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0007](0007-main-follows-code-decisions.md) | The main branch follows code decisions; the paper state is frozen beside it | 2026-12-02 |
 | [0008](0008-the-meander-fallback-nothing-took.md) | The meander fallback that nothing took is removed | 2026-12-08 |
 | [0009](0009-a-circuit-is-read-from-python-or-a-gds.md) | A circuit is read from Python with gdsfactory or from a GDS | 2026-12-10 |
+| [0010](0010-the-nets-of-a-gds-are-a-spice-netlist-beside-it.md) | The nets of a GDS are given by a SPICE netlist beside it | 2026-12-10 |
