@@ -180,7 +180,4 @@ fallbacks.
 
 A decision of the owner is one file under [`adr/`](adr/README.md): context,
 decision, consequences. An accepted record is not rewritten; a later record
-supersedes it. The records so far: the order of the goals (0001), the
-non-goals (0002), the final crossing repair as a step of the pipeline
-(0003), the statistics of a run are not an interface (0004), and unused
-paths and dead code (0005).
+supersedes it. The records are listed in [`adr/README.md`](adr/README.md).
