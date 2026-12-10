@@ -4,8 +4,8 @@ Status: **proposal of 2026-12-09; the sources of a circuit decided by
 the repository owner on 2026-12-10**, decision
 [0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
 Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
-Slices 1 to 3 are built (pull requests 140, 141 for the first half of
-slice 2, and 142). Section 9, added on 2026-12-10, is a proposal for the
+Built: slice 1 (pull request 140), the first half of slice 2 (141; the
+four tables that only tests read are untouched) and slice 3 (142). Section 9, added on 2026-12-10, is a proposal for the
 GDS way and is not agreed.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
@@ -125,7 +125,10 @@ passes it on, and no later stage imports a module by name.
 data that the modules of the ten circuits read through
 `benchmarks/multiportmmi_yaml.py`. They are not a way into the router.
 
-**A layout.** The extraction and the rebuild stay as they are; the
+**A layout.** Section 9 proposes something else for where the
+configuration and the tables of a GDS are written (the circuit's own
+`.toml`); until it is agreed or declined, this paragraph is the first
+proposal and section 9 the second. The extraction and the rebuild stay as they are; the
 reader calls them and takes the `Schematic` instead of writing a module.
 The extraction configuration becomes a file (TOML) with the rules that
 are a Python table today; it stays outside the repository for the
@@ -201,20 +204,19 @@ instances, placements, nets).
 
 For the owner:
 
-- Where the nets come from for a GDS that holds placed components and
-  no waveguides. Today's extraction reads the nets from the drawn
-  waveguides, so it reads a routed layout and routes it again. For an
-  unrouted layout the nets have to be given beside it; the candidates
-  are a table in the extraction configuration, labels in the GDS, or the
-  Python that placed the components (which is then the first way).
+- Where the nets of a GDS without drawn waveguides are written:
+  section 9 proposes the circuit's `.toml` and lists what else was
+  looked at.
 - How ports are to be found in a GDS that today's rules do not read (pin
   layers, labels, a port table). No such layout is at hand; the question
   is left until one is.
 - Whether the private circuits move to the GDS way once slice 4 exists
   or stay generated modules; until then `extract_private_benchmark.py`
   stays the one way for them.
-- Where the matching tables of a GDS are written (the extraction
-  configuration is proposed, since it already names the components).
+- Where the matching tables and the extraction configuration of a GDS
+  are written: section 3 proposed a file of its own for the extraction,
+  section 9 proposes the circuit's `.toml` for all of it. One of the two
+  stands once the owner has decided.
 
 Not known:
 
