@@ -128,6 +128,20 @@ def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(
         read_circuit("c")
 
 
+def test_a_name_close_to_a_constant_that_only_tests_read_is_no_misspelt_table(
+    benchmarks_package: Path,
+) -> None:
+    # `NODE_DEPTHS` is a constant of the Benes modules and no table of the router
+    (benchmarks_package / "c.py").write_text(
+        "from gdsfactory.schematic import Schematic\n"
+        "NODE_DEPTH = {}\n"
+        "def build_schematic():\n    return Schematic()\n",
+        encoding="utf-8",
+    )
+
+    assert read_circuit("c").tables.node_types == {}
+
+
 def test_other_constants_of_a_module_are_no_misspelt_tables(benchmarks_package: Path) -> None:
     from types import ModuleType
 
