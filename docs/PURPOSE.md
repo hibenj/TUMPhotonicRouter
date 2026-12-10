@@ -178,6 +178,7 @@ fallbacks.
 
 ## 7. Decisions
 
-A decision of the owner is one file under [`adr/`](adr/README.md): context,
-decision, consequences. An accepted record is not rewritten; a later record
+A decision of the owner, which is a choice between alternatives that were
+put to them (record [0011](adr/0011-a-decision-is-an-explicit-choice.md)),
+is one file under [`adr/`](adr/README.md): context, decision, consequences. An accepted record is not rewritten; a later record
 supersedes it. The records are listed in [`adr/README.md`](adr/README.md).
