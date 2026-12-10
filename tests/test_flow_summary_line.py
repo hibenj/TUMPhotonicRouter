@@ -220,7 +220,7 @@ def test_a_failing_run_still_ends_with_the_summary_line(monkeypatch, capsys):
     def explode(schematic, config, options):
         raise RuntimeError("stage failed")
 
-    monkeypatch.setattr(routing_flow, "route_schematic", explode)
+    monkeypatch.setattr(routing_flow, "route_circuit", explode)
     with pytest.raises(RuntimeError, match="stage failed"):
         run_flow("FAKE_FAILING")
     out = capsys.readouterr().out

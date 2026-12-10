@@ -1,8 +1,9 @@
 """The photonic routing flow: two entry points over the stage modules.
 
-`route_benchmark(config, options)` loads the benchmark named in
-`options.loading` and hands the schematic to `route_schematic(schematic,
-config, options)`, which runs every stage after the load:
+`route_benchmark(config, options)` reads the circuit named in
+`options.loading` (`photonic_router.circuits`) and hands it to
+`route_circuit(circuit, config, options)`, which runs every stage after
+the load:
 
 1. Translate the schematic to an unrouted layout
 2. Optionally place topology-derived crossing grids (the tile router)
@@ -20,7 +21,6 @@ is `photonic_router.cli`, which builds both objects and calls
 
 from __future__ import annotations
 
-import importlib
 import logging
 import time
 from collections.abc import Mapping
@@ -30,6 +30,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
+from photonic_router.circuits import Circuit, read_circuit
 from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
 from photonic_router.electrical import ElectricalRoutingResult
@@ -116,55 +117,18 @@ def _component_bbox_um(component: Component) -> tuple[float, float, float, float
     return (float(box.left), float(box.bottom), float(box.right), float(box.top))
 
 
-def load_benchmark(benchmark_name: str) -> Schematic:
-    """Load a benchmark schematic from the benchmarks directory.
-
-    Parameters:
-        benchmark_name: The name of the benchmark module (e.g., 'heater_s_mod').
-                       The module must have a `build_schematic()` function.
-
-    Returns:
-        A gdsfactory Schematic object.
-
-    Raises:
-        ModuleNotFoundError: If the benchmark module is not found.
-        AttributeError: If the benchmark doesn't have a `build_schematic()` function.
-    """
-    module_name = f"benchmarks.{benchmark_name}"
-    try:
-        benchmark_module = importlib.import_module(module_name)
-    except ModuleNotFoundError as e:
-        # Only the benchmark itself missing reads as "not found"; a module the
-        # benchmark imports and that is missing is that module's error.
-        if e.name is None or not module_name.startswith(e.name):
-            raise
-        raise ModuleNotFoundError(
-            f"Benchmark '{benchmark_name}' not found in benchmarks/ directory"
-        ) from e
-    build_schematic = getattr(benchmark_module, "build_schematic", None)
-    if build_schematic is None:
-        raise AttributeError(
-            f"Benchmark '{benchmark_name}' must have a 'build_schematic()' function"
-        )
-    schematic = build_schematic()
-    if not isinstance(schematic, Schematic):
-        raise TypeError(
-            f"Expected Schematic from {benchmark_name}.build_schematic(), got {type(schematic)}"
-        )
-    return schematic
-
-
 def _load_benchmark_stage(
     *,
     benchmark_name: str,
     total_steps: int,
     stats: RoutingFlowStats | None,
     debug_meanders: bool,
-) -> Schematic:
-    """Load the schematic and record the load-stage stats/output."""
+) -> Circuit:
+    """Read the circuit and record the load-stage stats/output."""
     step_load_start = time.perf_counter()
     _LOGGER.info(f"\n[1/{total_steps}] Loading benchmark: {benchmark_name}...")
-    schematic = load_benchmark(benchmark_name)
+    circuit = read_circuit(benchmark_name)
+    schematic = circuit.schematic
     step_load_end = time.perf_counter()
     if stats is not None:
         stats.instance_count = len(schematic.netlist.instances)
@@ -178,7 +142,7 @@ def _load_benchmark_stage(
     else:
         _LOGGER.info(f"      - Instances: {len(schematic.netlist.instances)}")
         _LOGGER.info(f"      - Placements: {len(schematic.placements)}")
-    return schematic
+    return circuit
 
 
 def _layout_from_schematic_stage(
@@ -305,7 +269,7 @@ def _preplaced_crossing_grids_stage(
     The fourth element names the nets of layers without a feasible pre-placed
     structure; the flow routes them with the guided crossing search. The
     fifth element is the dense-fanout-instance set the stage computed for its
-    own static-fanout probe (`None` when none), which `route_schematic`
+    own static-fanout probe (`None` when none), which `route_circuit`
     folds into the routing-stage config so the actual routing run's fan-out
     access agrees with the probe's.
 
@@ -318,7 +282,7 @@ def _preplaced_crossing_grids_stage(
     The stage needs a band-layered design: every net confined to the band
     between two adjacent component columns. A design with nets outside that
     model (`CrossingDemand.require_band_layered`) is refused here with the
-    nets and reasons, before anything is placed. `_route_schematic` does
+    nets and reasons, before anything is placed. `_route_circuit` does
     not get here with such a design: it routes it with the standard router
     (`_standard_router_fallback`).
     """
@@ -377,7 +341,7 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
 
     This is the human entry point underneath the command line (D6): the flow
     header, the benchmark load, the flow timer and the footer, with every
-    routing stage in `route_schematic`.
+    routing stage in `route_circuit`.
 
     Raises:
         RunNotInOrderError: the run finished without an error and its
@@ -413,14 +377,14 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
     if debug_svgs_enabled:
         cleanup_debug_artifacts(benchmark_name)
 
-    schematic = _load_benchmark_stage(
+    circuit = _load_benchmark_stage(
         benchmark_name=benchmark_name,
         total_steps=total_steps,
         stats=stats,
         debug_meanders=options.debug.debug_meanders,
     )
     try:
-        routed_layout = route_schematic(schematic, config, options)
+        routed_layout = route_circuit(circuit, config, options)
         if options.debug.debug_timing:
             total = time.perf_counter() - t_flow_start
             _LOGGER.info(f"\nTiming summary for {benchmark_name}:\n  total: {total:.4f} s")
@@ -659,28 +623,27 @@ def _write_routes_overview(benchmark_name: str, optical_result: OpticalRoutingSt
     )
 
 
-def route_schematic(schematic: Schematic, config: RoutingConfig, options: FlowOptions) -> Component:
-    """Route one already-loaded schematic: every stage after the load.
+def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions) -> Component:
+    """Route one circuit that was read: every stage after the load.
 
     With `options.debug.verify_stages` every stage's product is checked by
     the logic harness as it is handed on, and an error ends the run
     (`logic_checks.stages.StageVerificationError`).
     """
     if not options.debug.verify_stages:
-        return _route_schematic(schematic, config, options)
+        return _route_circuit(circuit, config, options)
     with verify_stages():
-        return _route_schematic(schematic, config, options)
+        return _route_circuit(circuit, config, options)
 
 
-def _route_schematic(
-    schematic: Schematic, config: RoutingConfig, options: FlowOptions
-) -> Component:
-    """The stages of `route_schematic`.
+def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions) -> Component:
+    """The stages of `route_circuit`.
 
     Keep the body below as the stage outline; detailed behavior belongs in the
     stage modules and the small helpers above.
     """
     fallbacks.reset()
+    schematic = circuit.schematic
     benchmark_name = options.loading.benchmark_name
     stats = options.stats.stats
     debug = options.debug
@@ -754,6 +717,7 @@ def _route_schematic(
     optical_result = run_photonic_routing_stage(
         benchmark_name=benchmark_name,
         schematic=schematic,
+        tables=circuit.tables,
         unrouted_layout=unrouted_layout,
         total_steps=total_steps,
         config=optical_config,

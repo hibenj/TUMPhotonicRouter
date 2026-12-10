@@ -3,9 +3,42 @@
 from __future__ import annotations
 
 import importlib
+from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Any, cast
 
 from photonic_router.schematic_protocols import SchematicLike
+
+
+@dataclass(frozen=True)
+class DeclaredTables:
+    """The tables a benchmark module declares for the path-length analysis, as written.
+
+    The internal delays are not resolved: an entry may ask for the
+    component's own length (`is_auto_internal_delay_value`), and which
+    instances exist is known only from the schematic that is routed
+    (`resolve_internal_delays_for_instances`).
+    """
+
+    node_types: dict[str, str] = field(default_factory=dict)
+    internal_delays_um: dict[str, float | str] = field(default_factory=dict)
+    #: component -> its input-side ports (every other port is its output
+    #: side; no ports: a coupler)
+    input_ports_by_component: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+def declared_tables(benchmark_module: ModuleType) -> DeclaredTables:
+    """Read the three tables the router uses from a benchmark module."""
+    return DeclaredTables(
+        node_types=getattr(benchmark_module, "NODE_TYPES", {}),
+        internal_delays_um=dict(getattr(benchmark_module, "INTERNAL_DELAYS_UM", {})),
+        input_ports_by_component={
+            str(component): tuple(str(port) for port in ports)
+            for component, ports in dict(
+                getattr(benchmark_module, "INPUT_PORTS_BY_COMPONENT", {})
+            ).items()
+        },
+    )
 
 
 def _coerce_nonnegative_float(value: Any) -> float | None:
@@ -185,16 +218,10 @@ def load_benchmark_metadata(
     an error of that function is the benchmark's and is not caught.
     """
     benchmark_module = importlib.import_module(f"benchmarks.{benchmark_name}")
-    node_types = getattr(benchmark_module, "NODE_TYPES", {})
-    internal_delays_um = dict(getattr(benchmark_module, "INTERNAL_DELAYS_UM", {}))
-    # the fan-in of the benchmark's own cells: component -> its input-side
-    # ports (every other port is its output side; no ports: a coupler)
-    input_ports_by_component = {
-        str(component): tuple(str(port) for port in ports)
-        for component, ports in dict(
-            getattr(benchmark_module, "INPUT_PORTS_BY_COMPONENT", {})
-        ).items()
-    }
+    tables = declared_tables(benchmark_module)
+    node_types = tables.node_types
+    declared_delays_um = dict(tables.internal_delays_um)
+    input_ports_by_component = tables.input_ports_by_component
     topology_metadata = getattr(benchmark_module, "TOPOLOGY_METADATA", {})
     node_depths = getattr(benchmark_module, "NODE_DEPTHS", {})
     node_ranks = getattr(benchmark_module, "NODE_RANKS", {})
@@ -208,10 +235,10 @@ def load_benchmark_metadata(
     if schematic is not None:
         internal_delays_um = resolve_internal_delays_for_instances(
             schematic,
-            internal_delays_um,
+            declared_delays_um,
         )
     else:
-        internal_delays_um = normalize_internal_delays(internal_delays_um)
+        internal_delays_um = normalize_internal_delays(declared_delays_um)
 
     return {
         "node_types": node_types,

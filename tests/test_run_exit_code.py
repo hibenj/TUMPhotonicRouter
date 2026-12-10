@@ -16,6 +16,7 @@ from photonic_router import flow as routing_flow
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
 
+from tests.fixtures.circuits import circuit_of
 from tests.fixtures.path_length import FakeLayout, schematic_from_links
 
 REPO = Path(__file__).resolve().parents[1]
@@ -26,9 +27,9 @@ def _run(monkeypatch, capsys, route_schematic) -> tuple[object, str]:
     schematic = schematic_from_links(
         ["a", "b", "c"], {"n0": {"a,o1": "c,i0"}, "n1": {"b,o1": "c,i1"}}
     )
-    monkeypatch.setattr(routing_flow, "load_benchmark", lambda _: schematic)
+    monkeypatch.setattr(routing_flow, "read_circuit", lambda _: circuit_of(schematic))
     monkeypatch.setattr(routing_flow, "layout_from_schematic", lambda _: FakeLayout())
-    monkeypatch.setattr(routing_flow, "route_schematic", route_schematic)
+    monkeypatch.setattr(routing_flow, "route_circuit", route_schematic)
     try:
         result: object = routing_flow.route_benchmark(
             RoutingConfig(), FlowOptions.from_names(benchmark_name="x")

@@ -22,17 +22,13 @@ reproduction scripts and the benchmark stable blocks use it).
 from __future__ import annotations
 
 import argparse
-import importlib
-import importlib.util
-import re
 import sys
 from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 
-import tomllib
 from gdsfactory.component import Component
 
+from photonic_router.circuits import find_circuit
 from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
@@ -730,48 +726,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_BENCHMARK_NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
-
-
-def _benchmark_defaults_path(name: str) -> Path | None:
-    """`benchmarks/<name>.toml` (a dotted name such as `private.x` is a
-    sub-directory), or None when the benchmark has no such file."""
-    if not _BENCHMARK_NAME.fullmatch(name):
-        return None
-    try:
-        spec = importlib.util.find_spec("benchmarks")
-    except (ImportError, ValueError):
-        return None
-    if spec is None or not spec.submodule_search_locations:
-        return None
-    for location in spec.submodule_search_locations:
-        path = Path(location).joinpath(*name.split(".")).with_suffix(".toml")
-        if path.is_file():
-            return path
-    return None
-
-
-def _toml_flag_token(value: object) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        return repr(value)
-    return str(value)
-
-
-def _settings_by_path(table: object, prefix: str = "") -> dict[str, str]:
-    """A `[config]` table as path -> text; TOML reads a dotted key as nested tables."""
-    settings: dict[str, str] = {}
-    if not isinstance(table, dict):
-        return settings
-    for key, value in table.items():
-        if isinstance(value, dict):
-            settings |= _settings_by_path(value, f"{prefix}{key}.")
-        else:
-            settings[f"{prefix}{key}"] = _toml_flag_token(value)
-    return settings
-
-
 def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
     """The default flags and the settings of benchmark `name`.
 
@@ -780,15 +734,11 @@ def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
     (keys are paths of settings, `<group>.<field>`) becomes a mapping from
     the path to the value as text. A benchmark without a file has no
     defaults: `([], {})`."""
-    path = _benchmark_defaults_path(name)
-    if path is None:
-        return [], {}
-    with path.open("rb") as handle:
-        data = tomllib.load(handle)
+    source = find_circuit(name)
     flags: list[str] = []
-    for key, value in data.get("flags", {}).items():
-        flags += [f"--{key}", _toml_flag_token(value)]
-    return flags, _settings_by_path(data.get("config", {}))
+    for key, value in source.flags.items():
+        flags += [f"--{key}", value]
+    return flags, dict(source.settings)
 
 
 def _benchmark_stable_defaults(argv: list[str] | None) -> tuple[list[str], dict[str, str]]:

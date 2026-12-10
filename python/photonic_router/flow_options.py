@@ -2,7 +2,7 @@
 stage that consumes it.
 
 `FlowOptions` is the second argument of `photonic_router.flow.route_benchmark`
-and `route_schematic`; the first is the `RoutingConfig` built by
+and `route_circuit`; the first is the `RoutingConfig` built by
 `photonic_router.config_loading.build_config`. The split is deliberate:
 `RoutingConfig` carries the router's own settings, `FlowOptions` carries the
 flow-level choices - which benchmark, which stages run, which artifacts are

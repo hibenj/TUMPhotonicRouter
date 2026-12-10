@@ -19,8 +19,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from photonic_router.circuits import read_circuit
 from photonic_router.config import RoutingConfig
-from photonic_router.flow import RunNotInOrderError, load_benchmark, route_benchmark
+from photonic_router.flow import RunNotInOrderError, route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
@@ -611,7 +612,7 @@ def _run_single_benchmark(benchmark: str, args: argparse.Namespace) -> dict[str,
         error = f"{type(exc).__name__}: {exc}"
         if stats.instance_count == 0 and stats.net_count == 0:
             try:
-                schematic = load_benchmark(benchmark)
+                schematic = read_circuit(benchmark).schematic
             except Exception:
                 schematic = None
             if schematic is not None:

@@ -10,6 +10,7 @@ from typing import cast
 
 import pytest
 from photonic_router import benchmark_metadata
+from photonic_router.circuits import read_circuit
 from photonic_router.cli import _build_arg_parser
 from photonic_router.crossings.crossing_plan_record import (
     DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
@@ -26,7 +27,6 @@ from photonic_router.electrical import (
     DEFAULT_WIRE_WIDTH_UM,
     ElectricalRoutingConfig,
 )
-from photonic_router.flow import load_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ELECTRICAL_BUS_WIDTH_UM,
     SCRIPT_ELECTRICAL_PAD_PITCH_UM,
@@ -64,6 +64,7 @@ from photonic_router.verify.photonic_verification import (
     verify_photonic_routing,
 )
 
+from tests.fixtures.circuits import circuit_of
 from tests.fixtures.flows import NOT_VERIFIED, NOT_WIRED, leave_out_of_the_verdict, run_flow
 from tests.fixtures.sessions import route_electrical_benchmark_result, session_options
 from tests.fixtures.synthetic_layouts import path_length_schematic
@@ -310,7 +311,7 @@ def test_benchmarks_route_with_astar_only(benchmark_name):
 
 
 def _route_heater_s_mod_for_regression(waveguide_clearance_um: float):
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     unrouted_layout = layout_from_schematic(schematic)
     metadata = benchmark_metadata.load_benchmark_metadata(
         "heater_s_mod",
@@ -390,7 +391,7 @@ def test_heater_s_mod_90_degree_plm_regression(waveguide_clearance_um):
 def _route_heater_s_mod_sibling_pair(crossing_mode: str | None):
     """Route only the first two nets of ``heater_s_mod`` (both into ``mmi_a_0``,
     whose inputs are 1.25 um apart) at 3 um clearance and 90 degrees."""
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     unrouted_layout = layout_from_schematic(schematic)
     return route_match_and_realize(
         unrouted_layout,
@@ -838,12 +839,6 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {
-            "node_types": None,
-            "internal_delays_um": None,
-        }
-
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
@@ -899,9 +894,10 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
     from photonic_router import flow as routing_flow
     from photonic_router import flow_optical
 
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     ripup_config = RipupRerouteConfig(enabled=True)
@@ -937,9 +933,6 @@ def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
             name="unrouted_layout",
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
-
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
@@ -1012,9 +1005,10 @@ def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
     from photonic_router import flow_optical
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     routed = run_flow(
@@ -1055,9 +1049,6 @@ def test_the_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_path):
             name="unrouted_layout",
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
-
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
@@ -1121,9 +1112,10 @@ def test_the_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_path):
     from photonic_router import flow_optical
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     with pytest.raises(RuntimeError, match="Crossing verification failed"):
@@ -1175,9 +1167,6 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
             name="unrouted_layout",
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
-
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
@@ -1246,9 +1235,10 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
     from photonic_router import flow_optical, flow_verification
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
     monkeypatch.setattr(
         flow_verification,
@@ -1286,9 +1276,6 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
             name="unrouted_layout",
             bbox=(0.0, 0.0, 10.0, 10.0),
         )
-
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {"node_types": None, "internal_delays_um": None}
 
     def fake_route_match_and_realize(
         _layout: object,
@@ -1378,9 +1365,10 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
     from photonic_router import flow as routing_flow
     from photonic_router import flow_optical
 
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", fake_layout_from_schematic)
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(flow_optical, "route_match_and_realize", fake_route_match_and_realize)
 
     stats = RoutingFlowStats()
@@ -1545,9 +1533,6 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
     def fake_layout_from_schematic(_schematic: object):
         return optical_layout
 
-    def fake_load_metadata(_benchmark_name: str, schematic: object):
-        return {"node_types": None, "internal_delays_um": None}
-
     def fake_route_match_and_realize(
         _layout: object,
         _schematic: object,
@@ -1605,7 +1590,9 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
     from photonic_router import flow as routing_flow
     from photonic_router import flow_electrical, flow_optical
 
-    monkeypatch.setattr(routing_flow, "load_benchmark", fake_load_benchmark)
+    monkeypatch.setattr(
+        routing_flow, "read_circuit", lambda name: circuit_of(fake_load_benchmark(name))
+    )
     # the stand-in layout has no shapes to draw in the routes overview
     monkeypatch.setattr(routing_flow, "layout_overview_shapes", lambda _layout: ([], []))
     monkeypatch.setattr(routing_flow, "_component_bbox_um", lambda _layout: (0.0, 0.0, 10.0, 10.0))
@@ -1614,7 +1601,6 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
         "layout_from_schematic",
         fake_layout_from_schematic,
     )
-    monkeypatch.setattr(flow_optical, "load_benchmark_metadata", fake_load_metadata)
     monkeypatch.setattr(
         flow_optical,
         "route_match_and_realize",
@@ -1682,7 +1668,7 @@ def test_lidar_multiportmmi_yaml_benchmarks_load(
     expected_instances,
     expected_nets,
 ):
-    schematic = load_benchmark(benchmark_name)
+    schematic = read_circuit(benchmark_name).schematic
 
     assert len(schematic.netlist.instances) == expected_instances
     assert len(schematic.placements) == expected_instances

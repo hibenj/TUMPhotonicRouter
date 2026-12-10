@@ -13,8 +13,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from photonic_router.circuits import read_circuit
 from photonic_router.config import RoutingConfig
-from photonic_router.flow import load_benchmark, route_benchmark
+from photonic_router.flow import route_benchmark
 from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.reporting import show_reports
@@ -52,7 +53,7 @@ def run_benchmark(
     max_iterations: int,
     crossing_half_size_cells: int,
 ) -> dict[str, Any]:
-    schematic = load_benchmark(benchmark)
+    schematic = read_circuit(benchmark).schematic
     net_count = len(schematic.netlist.routes)
     stats = RoutingFlowStats()
     start = time.perf_counter()

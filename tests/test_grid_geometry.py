@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Protocol, cast
 
-from photonic_router.flow import load_benchmark
+from photonic_router.circuits import read_circuit
 from photonic_router.records.grid_geometry import physical_point_to_grid_cell
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_records import _grid_cell_center_um
@@ -85,7 +85,7 @@ def test_grid_cell_center_um_preserves_none_and_negative_origin_cases():
 def test_rust_routed_layout_uses_waveguide_geometry():
     # heater_s_mod routes under the current rules; TOY does not (placement
     # clearance shortage at an MMI input, 2026-08-18). Retargeted 2026-09-22.
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     layout = run_flow(
         "heater_s_mod",
         show_unrouted=False,
