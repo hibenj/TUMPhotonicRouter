@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, cast
 
+from photonic_router.circuit_error import CircuitError
 from photonic_router.schematic_protocols import SchematicLike
 
 
@@ -60,13 +61,13 @@ def declared_tables(benchmark_module: ModuleType) -> DeclaredTables:
     """Read the three tables the router uses from a benchmark module.
 
     Raises:
-        ValueError: the module defines a name that is almost a table name
+        CircuitError: the module defines a name that is almost a table name
             (`misspelt_table_names`).
     """
     misspelt = misspelt_table_names(benchmark_module)
     if misspelt:
         where = getattr(benchmark_module, "__file__", None) or benchmark_module.__name__
-        raise ValueError(
+        raise CircuitError(
             f"{where}: "
             + "; ".join(
                 f"'{name}' is not the name of a table, '{meant}' is"

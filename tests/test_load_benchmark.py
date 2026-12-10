@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from photonic_router.circuits import read_circuit
+from photonic_router.circuits import CircuitError, read_circuit
 
 
 @pytest.fixture
@@ -22,7 +22,9 @@ def benchmarks_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_a_benchmark_that_does_not_exist_is_not_found(benchmarks_package: Path) -> None:
-    with pytest.raises(ModuleNotFoundError, match="Benchmark 'nowhere' not found"):
+    with pytest.raises(
+        CircuitError, match=r"circuit 'nowhere' not found: .*benchmarks/nowhere\.py"
+    ):
         read_circuit("nowhere")
 
 
@@ -39,7 +41,9 @@ def test_a_missing_import_inside_a_benchmark_is_reported_as_that_import(
 def test_a_benchmark_without_build_schematic_says_so(benchmarks_package: Path) -> None:
     (benchmarks_package / "empty.py").write_text("X = 1\n", encoding="utf-8")
 
-    with pytest.raises(AttributeError, match="must have a 'build_schematic\\(\\)' function"):
+    with pytest.raises(
+        CircuitError, match=r"empty\.py: a circuit must have a 'build_schematic\(\)' function"
+    ):
         read_circuit("empty")
 
 

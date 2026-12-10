@@ -28,7 +28,7 @@ from dataclasses import replace
 
 from gdsfactory.component import Component
 
-from photonic_router.circuits import find_circuit
+from photonic_router.circuits import CircuitError, find_circuit
 from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
@@ -808,6 +808,20 @@ def _requests_preplaced_crossing_grids(argv: list[str]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> Component:
+    """Route the circuit the command line names (`_route`) and return the routed layout.
+
+    A circuit that cannot be read as it was given (`CircuitError`) ends the
+    run with one line `error: <message>` on the error stream and exit code
+    2, as argparse ends it for a wrong flag.
+    """
+    try:
+        return _route(argv)
+    except CircuitError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+
+
+def _route(argv: list[str] | None = None) -> Component:
     """Route the benchmark the command line names and return the routed layout.
 
     `argv` is the argument list without the program name; None reads

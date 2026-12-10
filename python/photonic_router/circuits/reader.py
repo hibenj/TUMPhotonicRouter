@@ -28,6 +28,7 @@ import tomllib
 from gdsfactory.schematic import Schematic
 
 from photonic_router.benchmark_metadata import DeclaredTables, declared_tables
+from photonic_router.circuit_error import CircuitError
 
 _NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
@@ -65,12 +66,11 @@ class CircuitSource:
         """Build the circuit: its schematic and its tables.
 
         Raises:
-            ModuleNotFoundError: there is no module `benchmarks.<name>`.
-            FileNotFoundError: the file the circuit was given by is gone.
-            AttributeError: the module has no `build_schematic()`.
-            TypeError: `build_schematic()` returned something else than a `Schematic`.
-            ValueError: the module defines a name that is almost the name of
-                a table (`benchmark_metadata.misspelt_table_names`).
+            CircuitError: there is no module `benchmarks.<name>`; the file
+                the circuit was given by is gone; the module has no
+                `build_schematic()`, or it returned something else than a
+                `Schematic`; the module defines a name that is almost the
+                name of a table (`benchmark_metadata.misspelt_table_names`).
         """
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
@@ -88,13 +88,14 @@ def find_circuit(source: str) -> CircuitSource:
     checked by `CircuitSource.read`.
 
     Raises:
-        FileNotFoundError: `source` is a path and there is no such file.
+        CircuitError: `source` is a path and there is no such file, or the
+            `.toml` of the circuit is not valid TOML.
     """
     file: Path | None = None
     if source.endswith(".py"):
         file = Path(source).resolve()
         if not file.is_file():
-            raise FileNotFoundError(f"circuit file '{source}' not found")
+            raise CircuitError(f"circuit file '{source}' not found")
         name = file.stem
         defaults = file.with_suffix(".toml")
         path = defaults if defaults.is_file() else None
@@ -103,8 +104,11 @@ def find_circuit(source: str) -> CircuitSource:
         path = _defaults_path(name)
     if path is None:
         return CircuitSource(name=name, file=file)
-    with path.open("rb") as handle:
-        data = tomllib.load(handle)
+    try:
+        with path.open("rb") as handle:
+            data = tomllib.load(handle)
+    except tomllib.TOMLDecodeError as error:
+        raise CircuitError(f"{path}: not valid TOML: {error}") from error
     return CircuitSource(
         name=name,
         file=file,
@@ -145,26 +149,41 @@ def _module(name: str) -> ModuleType:
         # benchmark imports and that is missing is that module's error.
         if e.name is None or not module_name.startswith(e.name):
             raise
-        raise ModuleNotFoundError(f"Benchmark '{name}' not found in benchmarks/ directory") from e
+        raise CircuitError(
+            f"circuit '{name}' not found: there is no benchmarks/{name.replace('.', '/')}.py; "
+            "a circuit is the name of a file under benchmarks/ or the path of a file ending in .py"
+        ) from e
 
 
 def _module_of_file(file: Path) -> ModuleType:
     """Run the Python file `file` as a module of its own; what it imports must be importable."""
+    if not file.is_file():
+        raise CircuitError(f"circuit file '{file}' not found")
     spec = importlib.util.spec_from_file_location(f"photonic_router_circuit_{file.stem}", file)
     if spec is None or spec.loader is None:
-        raise ImportError(f"circuit file '{file}' cannot be loaded as Python")
+        raise CircuitError(f"circuit file '{file}' cannot be loaded as Python")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def _where(name: str, module: ModuleType) -> str:
+    """The file of the circuit's module, or its name when the module has no file."""
+    return getattr(module, "__file__", None) or f"circuit '{name}'"
+
+
 def _build_schematic(name: str, module: ModuleType) -> Schematic:
     build_schematic = getattr(module, "build_schematic", None)
     if build_schematic is None:
-        raise AttributeError(f"Benchmark '{name}' must have a 'build_schematic()' function")
+        raise CircuitError(
+            f"{_where(name, module)}: a circuit must have a 'build_schematic()' function"
+        )
     schematic = build_schematic()
     if not isinstance(schematic, Schematic):
-        raise TypeError(f"Expected Schematic from {name}.build_schematic(), got {type(schematic)}")
+        raise CircuitError(
+            f"{_where(name, module)}: build_schematic() must return a gdsfactory Schematic, "
+            f"it returned {type(schematic).__name__}"
+        )
     return schematic
 
 

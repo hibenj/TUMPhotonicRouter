@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from gdsfactory.schematic import Schematic
-from photonic_router.circuits import find_circuit, read_circuit
+from photonic_router.circuits import CircuitError, find_circuit, read_circuit
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(
     )
 
     with pytest.raises(
-        ValueError, match=rf"c\.py: '{written}' is not the name of a table, '{meant}' is"
+        CircuitError, match=rf"c\.py: '{written}' is not the name of a table, '{meant}' is"
     ):
         read_circuit("c")
 
@@ -206,7 +206,7 @@ def test_a_python_file_without_defaults_beside_it_has_none(tmp_path: Path) -> No
 
 
 def test_a_path_to_a_file_that_is_not_there_is_refused_when_it_is_named(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match=r"circuit file '.*gone\.py' not found"):
+    with pytest.raises(CircuitError, match=r"circuit file '.*gone\.py' not found"):
         find_circuit(str(tmp_path / "gone.py"))
 
 
@@ -216,9 +216,9 @@ def test_a_python_file_gets_the_same_errors_as_a_module(tmp_path: Path) -> None:
     misspelt = tmp_path / "misspelt.py"
     misspelt.write_text("NODE_TYPE = {}\n", encoding="utf-8")
 
-    with pytest.raises(AttributeError, match="'empty' must have a 'build_schematic\\(\\)'"):
+    with pytest.raises(CircuitError, match=r"empty\.py: a circuit must have a 'build_schematic"):
         read_circuit(str(empty))
-    with pytest.raises(ValueError, match=r"misspelt\.py: 'NODE_TYPE' is not the name of a table"):
+    with pytest.raises(CircuitError, match=r"misspelt\.py: 'NODE_TYPE' is not the name of a table"):
         read_circuit(str(misspelt))
 
 
@@ -238,3 +238,73 @@ def test_the_command_line_names_a_file_by_its_stem_and_keeps_its_path(tmp_path: 
         None,
         "heater_s_mod",
     )
+
+
+def test_a_circuit_whose_toml_is_not_toml_is_refused_with_the_file_and_the_place(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "bare.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+    file.with_suffix(".toml").write_text("[flags\ncrossings = false\n", encoding="utf-8")
+
+    with pytest.raises(CircuitError, match=r"bare\.toml: not valid TOML: .*line 1"):
+        find_circuit(str(file))
+
+
+def test_build_schematic_that_returns_something_else_is_refused_with_what_it_returned(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "wrong.py"
+    file.write_text("def build_schematic():\n    return {}\n", encoding="utf-8")
+
+    with pytest.raises(
+        CircuitError, match=r"wrong\.py: build_schematic\(\) must return .* it returned dict"
+    ):
+        read_circuit(str(file))
+
+
+@pytest.mark.parametrize(
+    "source,message",
+    (
+        ("gone.py", "error: circuit file 'gone.py' not found\n"),
+        (
+            "no_such_circuit",
+            (
+                "error: circuit 'no_such_circuit' not found: there is no "
+                "benchmarks/no_such_circuit.py; a circuit is the name of a file under "
+                "benchmarks/ or the path of a file ending in .py\n"
+            ),
+        ),
+    ),
+)
+def test_the_command_line_shows_an_unreadable_circuit_as_one_line_and_ends_with_code_2(
+    source: str, message: str, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Design note 0009, section 8: `error: <message>` and exit code 2, no traceback."""
+    from photonic_router import cli
+
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main([source])
+
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == message
+
+
+def test_an_error_inside_the_code_of_a_circuit_keeps_its_own_kind(tmp_path: Path) -> None:
+    file = tmp_path / "faulty.py"
+    file.write_text("def build_schematic():\n    return 1 / 0\n", encoding="utf-8")
+
+    with pytest.raises(ZeroDivisionError):
+        read_circuit(str(file))
+
+
+def test_a_file_that_is_gone_when_the_circuit_is_built_is_refused(tmp_path: Path) -> None:
+    file = tmp_path / "bare.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+    source = find_circuit(str(file))
+    file.unlink()
+
+    with pytest.raises(CircuitError, match=r"circuit file '.*bare\.py' not found"):
+        source.read()
