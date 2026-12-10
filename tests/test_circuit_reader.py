@@ -112,7 +112,6 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
         ("NODE_TYPE", "NODE_TYPES"),
         ("INTERNAL_DELAYS", "INTERNAL_DELAYS_UM"),
         ("INPUT_PORTS_BY_COMPONENTS", "INPUT_PORTS_BY_COMPONENT"),
-        ("NODE_DEPTH", "NODE_DEPTHS"),
     ],
 )
 def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(

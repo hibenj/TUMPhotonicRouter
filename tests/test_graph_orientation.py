@@ -8,12 +8,11 @@ the graph takes its direction from that, whichever way a net was written.
 
 from __future__ import annotations
 
-import sys
 import types
 from types import SimpleNamespace
 
 import pytest
-from photonic_router.benchmark_metadata import load_benchmark_metadata
+from photonic_router.benchmark_metadata import declared_tables
 from photonic_router.plm.path_length_graph import (
     PathLengthGraphAnnotations,
     build_graph_from_schematic,
@@ -302,15 +301,10 @@ def test_a_benchmark_declares_the_fan_in_of_its_own_cells():
     # a cell declared with no input ports is a coupler: no role of its own
     assert component_port_role("x", "o1", {"x": ()}) is None
     assert component_port_role("x", "o2", {"x": ("o1",)}) == "output"
-    # the metadata loader reads the declaration from the benchmark module
+    # the declaration is read from the benchmark module
     module = types.ModuleType("benchmarks.declared_fan_in")
     module.INPUT_PORTS_BY_COMPONENT = {"switch": ["i0", "i1"]}
-    sys.modules["benchmarks.declared_fan_in"] = module
-    try:
-        metadata = load_benchmark_metadata("declared_fan_in")
-    finally:
-        del sys.modules["benchmarks.declared_fan_in"]
-    assert metadata["input_ports_by_component"] == {"switch": ("i0", "i1")}
+    assert declared_tables(module).input_ports_by_component == {"switch": ("i0", "i1")}
 
 
 def test_a_folded_section_runs_its_components_against_their_numbering():

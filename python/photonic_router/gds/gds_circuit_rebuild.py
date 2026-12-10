@@ -323,7 +323,7 @@ def benchmark_metadata(
     node_type_overrides: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], dict[str, float]]:
     """``NODE_TYPES`` and ``INTERNAL_DELAYS_UM`` of the generated module, for the path-length
-    analysis (`photonic_router.benchmark_metadata.load_benchmark_metadata`).
+    analysis (`photonic_router.benchmark_metadata.declared_tables`).
 
     A coupler whose net ends on the input side of the component it feeds
     (`port_roles.INPUT_PORTS_BY_COMPONENT`, the components' fan-in) is an

@@ -1,9 +1,8 @@
-"""Benchmark metadata loading and component-derived delay resolution."""
+"""The tables a benchmark module declares, and component-derived delay resolution."""
 
 from __future__ import annotations
 
 import difflib
-import importlib
 from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, cast
@@ -28,31 +27,17 @@ class DeclaredTables:
     input_ports_by_component: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-#: The names under which a benchmark module declares a table. The first
-#: three are read by the router (`declared_tables`); the other four are
-#: read by `load_benchmark_metadata` for tests only (design note 0008,
-#: section 1).
+#: The names under which a benchmark module declares a table that the
+#: router reads (`declared_tables`).
 _NODE_TYPES = "NODE_TYPES"
 _INTERNAL_DELAYS_UM = "INTERNAL_DELAYS_UM"
 _INPUT_PORTS_BY_COMPONENT = "INPUT_PORTS_BY_COMPONENT"
-_TOPOLOGY_METADATA = "TOPOLOGY_METADATA"
-_NODE_DEPTHS = "NODE_DEPTHS"
-_NODE_RANKS = "NODE_RANKS"
-_EDGE_RANKS = "EDGE_RANKS"
-TABLE_NAMES = (
-    _NODE_TYPES,
-    _INTERNAL_DELAYS_UM,
-    _INPUT_PORTS_BY_COMPONENT,
-    _TOPOLOGY_METADATA,
-    _NODE_DEPTHS,
-    _NODE_RANKS,
-    _EDGE_RANKS,
-)
+TABLE_NAMES = (_NODE_TYPES, _INTERNAL_DELAYS_UM, _INPUT_PORTS_BY_COMPONENT)
 
 #: How alike a name must be to a table name to count as a misspelling of
 #: it (`difflib` ratio). `NODE_TYPE` and `INTERNAL_DELAYS` are above it;
-#: the closest pair of real names, `NODE_RANKS` and `EDGE_RANKS`, is at
-#: 0.8.
+#: of the other constants of the Benes modules the closest,
+#: `NODE_DEPTHS`, is at 0.67 to `NODE_TYPES`.
 _MISSPELLING_RATIO = 0.9
 
 
@@ -208,26 +193,6 @@ def component_internal_delay_um(component_name: str) -> float | None:
     return None
 
 
-def normalize_internal_delays(internal_delays_um: dict[str, Any]) -> dict[str, float]:
-    """The declared internal delays as floats in um, without a schematic at hand.
-
-    An entry that asks for the component's own length
-    (`is_auto_internal_delay_value`) cannot be resolved here and becomes
-    0.0, as does a value that does not convert to a float. Returns a new
-    dict; the argument is not modified.
-    """
-    normalized: dict[str, float] = {}
-    for instance_name, raw_delay in internal_delays_um.items():
-        if is_auto_internal_delay_value(raw_delay):
-            normalized[instance_name] = 0.0
-            continue
-        try:
-            normalized[instance_name] = float(raw_delay)
-        except (TypeError, ValueError):
-            normalized[instance_name] = 0.0
-    return normalized
-
-
 def resolve_internal_delays_for_instances(
     schematic: SchematicLike,
     internal_delays_um: dict[str, Any],
@@ -265,46 +230,3 @@ def resolve_internal_delays_for_instances(
             resolved_delays[instance_name] = 0.0
 
     return resolved_delays
-
-
-def load_benchmark_metadata(
-    benchmark_name: str,
-    schematic: SchematicLike | None = None,
-) -> dict[str, Any]:
-    """Load optional benchmark metadata used by path-length analysis.
-
-    Without `schematic` the benchmark's own `build_schematic()` gives it;
-    an error of that function is the benchmark's and is not caught.
-    """
-    benchmark_module = importlib.import_module(f"benchmarks.{benchmark_name}")
-    tables = declared_tables(benchmark_module)
-    node_types = tables.node_types
-    declared_delays_um = dict(tables.internal_delays_um)
-    input_ports_by_component = tables.input_ports_by_component
-    topology_metadata = getattr(benchmark_module, _TOPOLOGY_METADATA, {})
-    node_depths = getattr(benchmark_module, _NODE_DEPTHS, {})
-    node_ranks = getattr(benchmark_module, _NODE_RANKS, {})
-    edge_ranks = getattr(benchmark_module, _EDGE_RANKS, {})
-
-    if schematic is None:
-        build_schematic = getattr(benchmark_module, "build_schematic", None)
-        if callable(build_schematic):
-            schematic = cast(SchematicLike, build_schematic())
-
-    if schematic is not None:
-        internal_delays_um = resolve_internal_delays_for_instances(
-            schematic,
-            declared_delays_um,
-        )
-    else:
-        internal_delays_um = normalize_internal_delays(declared_delays_um)
-
-    return {
-        "node_types": node_types,
-        "internal_delays_um": internal_delays_um,
-        "input_ports_by_component": input_ports_by_component,
-        "topology_metadata": topology_metadata,
-        "node_depths": node_depths,
-        "node_ranks": node_ranks,
-        "edge_ranks": edge_ranks,
-    }
