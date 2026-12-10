@@ -1,7 +1,10 @@
 # Decision records
 
 One file per decision of the repository owner: the context, the decision
-and what follows from it. A record that is accepted is not rewritten; a
+and what follows from it. A decision is what the owner chooses when
+alternatives were put to them as a decision; anything else the owner says
+about how something should be is a direction and is written into its
+design note (record [0011](0011-a-decision-is-an-explicit-choice.md)). A record that is accepted is not rewritten; a
 later record supersedes it and says so. Decisions made before 2026-12-01
 are in [`CHANGELOG.md`](../../CHANGELOG.md), with their date and number
 where they had one; the ones the code still cites are listed in
@@ -25,3 +28,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0008](0008-the-meander-fallback-nothing-took.md) | The meander fallback that nothing took is removed | 2026-12-08 |
 | [0009](0009-a-circuit-is-read-from-python-or-a-gds.md) | A circuit is read from Python with gdsfactory or from a GDS | 2026-12-10 |
 | [0010](0010-the-nets-of-a-gds-are-a-spice-netlist-beside-it.md) | The nets of a GDS are given by a SPICE netlist beside it | 2026-12-10 |
+| [0011](0011-a-decision-is-an-explicit-choice.md) | A decision is an explicit choice; the rest is a direction | 2026-12-10 |

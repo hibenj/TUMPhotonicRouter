@@ -48,7 +48,10 @@ changes are known. The note is written from the issue when the work
 starts, and names it.
 
 A note is a proposal until the owner agrees; the note says which of the
-two it is, with the date. When the change is merged the note is marked
+two it is, with the date. A direction the owner gave without choosing
+between alternatives is written into the note as the current state, with
+its date, and is no decision record
+([0011](../adr/0011-a-decision-is-an-explicit-choice.md)). When the change is merged the note is marked
 *implemented* and `ARCHITECTURE.md` describes the result; the note is kept
 as the record of why, and is not kept in step with later changes.
 

@@ -7,7 +7,9 @@ A logic review asks whether the repository makes sense from the top down:
 the pipeline, the rules it is written by, the harnesses that check it and
 the workflow in which a contributor or an agent changes it. It changes no
 code. Its result is a list of findings; what is done about a finding is the
-owner's decision and becomes a record under [`../adr/`](../adr/README.md).
+owner's to say. A choice between alternatives becomes a record under
+[`../adr/`](../adr/README.md); any other answer is a direction and is
+written where the finding is tracked (record 0011).
 
 What the code is for is [`../PURPOSE.md`](../PURPOSE.md); the review measures
 against it and does not restate it.
@@ -160,7 +162,8 @@ reviewed [3].
 
 ## 6. After the review
 
-1. The owner decides each finding; a decision is a record under `adr/`.
+1. The owner decides each finding; a choice between alternatives is a
+   record under `adr/`, any other answer a direction (record 0011).
 2. A decided finding becomes a slice, in a pull request of its own
    ([`CHANGES.md`](CHANGES.md)); one that changes how a stage works gets a
    design note first ([`DESIGN_NOTES.md`](DESIGN_NOTES.md)).
