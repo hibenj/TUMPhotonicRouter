@@ -138,7 +138,7 @@ to paste. With matching off a gap is no error.
   of the circuit (a coupler: no input ports) is an input when its net
   arrives at an input port and an output when it leaves an output port.
   This is the rule the extraction of the private layouts uses
-  (`gds/gds_circuit_rebuild.py`). Measured: it gives the 16 declared
+  (`python/photonic_router/gds/gds_circuit_rebuild.py`). Measured: it gives the 16 declared
   inputs and outputs of `cascade_8_compact` and of `heater_s_mod`.
 - **Internal delay**: the `.toml`, else 0 for an end of the circuit, else
   a rule per kind from the settings in the file (an MMI: body and two

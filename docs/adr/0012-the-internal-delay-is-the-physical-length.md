@@ -9,7 +9,7 @@ component to the lengths of the waveguides (`INTERNAL_DELAYS_UM`). The
 repository has two habits for it. The handwritten benchmark modules
 (`benchmarks/cascade.py`, `benchmarks/heater_s_mod.py`) give a heater
 its length and everything else 0, also an MMI. The extraction of the
-private layouts (`gds/gds_circuit_rebuild.py`) gives an MMI its body and
+private layouts (`python/photonic_router/gds/gds_circuit_rebuild.py`) gives an MMI its body and
 two tapers, 25.5 um for the default `mmi2x2`. Design note
 [0009](../design/0009-reading-a-gds.md) derives the delays of a circuit
 read from a GDS and can follow only one of the two.

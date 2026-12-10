@@ -215,10 +215,11 @@ For the owner:
 - Whether the private circuits move to the GDS way once slice 4 exists
   or stay generated modules; until then `extract_private_benchmark.py`
   stays the one way for them.
-- Where the matching tables and the extraction configuration of a GDS
-  are written: section 3 proposed a file of its own for the extraction,
-  section 9 proposes the circuit's `.toml` for all of it. One of the two
-  stands once the owner has decided.
+- Where the extraction configuration of a routed GDS is written:
+  section 3 proposed a file of its own, section 9 the circuit's `.toml`.
+  (For a GDS that is not routed, the matching tables are derived and
+  what is not known is written per kind in the `.toml`: note 0009,
+  section 5.)
 
 Not known:
 
@@ -255,9 +256,11 @@ table `[nets]` in the `.toml`; decision 0010 holds why it was dropped.
 **Proposal for the rest.** The `.toml` that every circuit already has
 for its flags and settings carries what the netlist does not:
 
-- `[tables.node_types]`, `[tables.internal_delays_um]`,
-  `[tables.input_ports_by_component]`: the three tables a Python file
-  declares as attributes.
+- The three tables a Python file declares as attributes. This note
+  proposed them as `[tables.node_types]`, `[tables.internal_delays_um]`
+  and `[tables.input_ports_by_component]`; note
+  [0009](0009-reading-a-gds.md), section 5, replaces that: the tables
+  are derived, and what is not known is written per kind.
 - For case B only, `[ports]`: per cell, its ports with place, direction
   and width; or `[ports] pin_layer = [1, 10]` when the cells carry pin
   marks, which the reader then reads with KLayout.
@@ -277,11 +280,7 @@ Why this and not the others:
   the installed version (9.51.0) fails on a file it wrote itself; the
   marks would be read with KLayout, as the extraction reads shapes.
 
-Open, for the owner:
-
-- Whether the `.toml` beside the GDS carries the three tables.
-
-Not known: how the names of the netlist are matched to those of the GDS
+Not known (note 0009 takes these up): how the names of the netlist are matched to those of the GDS
 (the SPICE reader of the installed KLayout turns names into capitals,
 tried on a netlist of two instances); whether instance names survive in a GDS from every writer
 (they did here); a hierarchical GDS; a GDS of a foundry PDK.
