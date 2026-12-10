@@ -79,6 +79,31 @@ cascades spend two to five times the meander length of the compact ones
 (`cascade_16_folded`: 140 481 um of 302 244 um is meander), which is the
 cost phase 6 is about; the baseline records it, it does not judge it.
 
+## Re-pin of 2026-12-10: the MMIs carry their physical length
+
+The capture above is the state of 2026-10-29. Since decision
+[0013](../adr/0013-the-benchmark-tables-take-the-physical-mmi-length.md)
+the tables give an `mmi2x2` 25.5 um instead of 0, and the compact fold
+has a column pitch of 800 um instead of 700. Measured on the workstation
+with `scripts/results/plm_baseline.sh`; `docs/plm_baseline.json` holds
+the new numbers. All thirteen route clean as before.
+
+| circuit | meander before, um | after, um | GDS length before, um | after, um | verdict, nets, errors, groups, over tolerance, spreads |
+|---|---|---|---|---|---|
+| heater_s_mod | 23582.107 | 25112.107 | 68839.215 | 70369.189 | unchanged |
+| cascade_8_compact | 6304.83 | 7834.83 | 56025.116 | 57555.236 | unchanged |
+| cascade_8_diagonal | 6344.447 | 7874.447 | 65190.465 | 66720.451 | unchanged |
+| cascade_8_folded | 23536.447 | 25066.447 | 68839.222 | 70369.195 | unchanged |
+| cascade_8_folded_compact | 23536.447 | 25066.447 | 66439.222 | 68769.196 | unchanged |
+| cascade_12_compact | 15550.543 | 20140.543 | 120375.664 | 124965.867 | unchanged |
+| cascade_12_diagonal | 15926.182 | 20516.182 | 152705.493 | 157295.802 | unchanged |
+| cascade_12_folded | 69958.182 | 74548.182 | 163651.201 | 168241.715 | unchanged |
+| cascade_12_folded_compact | 69958.182 | 74548.182 | 152851.202 | 161041.715 | unchanged |
+| cascade_16_compact | 29021.448 | 38303.448 | 212471.658 | 221753.793 | unchanged |
+| cascade_16_diagonal | 29961.024 | 39243.024 | 280353.835 | 289636.242 | unchanged |
+| cascade_16_folded | 140481.024 | 149763.024 | 302243.93 | 311526.933 | unchanged |
+| cascade_16_folded_compact | 140481.024 | 149763.024 | 278243.931 | 295526.934 | unchanged |
+
 ## Re-run and compare
 
 ```

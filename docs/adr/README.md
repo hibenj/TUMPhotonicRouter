@@ -30,3 +30,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0010](0010-the-nets-of-a-gds-are-a-spice-netlist-beside-it.md) | The nets of a GDS are given by a SPICE netlist beside it | 2026-12-10 |
 | [0011](0011-a-decision-is-an-explicit-choice.md) | A decision is an explicit choice; the rest is a direction | 2026-12-10 |
 | [0012](0012-the-internal-delay-is-the-physical-length.md) | The internal delay of a component is its physical length | 2026-12-10 |
+| [0013](0013-the-benchmark-tables-take-the-physical-mmi-length.md) | The benchmark tables take the physical MMI length; the compact fold is 800 um | 2026-12-10 |
