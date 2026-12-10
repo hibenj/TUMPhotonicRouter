@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from gdsfactory.schematic import Schematic
-from photonic_router.benchmark_metadata import load_benchmark_metadata
 from photonic_router.circuits import find_circuit, read_circuit
 
 
@@ -55,13 +54,53 @@ def test_a_name_without_a_file_of_defaults_has_none(name: str) -> None:
     assert (dict(source.flags), dict(source.settings)) == ({}, {})
 
 
-def test_a_circuit_carries_its_schematic_and_the_tables_the_router_reads() -> None:
+def test_a_circuit_carries_its_schematic_and_its_tables_as_declared() -> None:
+    import benchmarks.heater_s_mod as module
+
     circuit = read_circuit("heater_s_mod")
 
-    tables = load_benchmark_metadata("heater_s_mod", schematic=circuit.schematic)
     assert circuit.name == "heater_s_mod"
     assert isinstance(circuit.schematic, Schematic)
-    assert circuit.metadata.node_types == tables["node_types"]
-    assert circuit.metadata.internal_delays_um == tables["internal_delays_um"]
-    assert circuit.metadata.input_ports_by_component == tables["input_ports_by_component"]
-    assert circuit.metadata.node_types and circuit.metadata.internal_delays_um
+    assert circuit.tables.node_types == module.NODE_TYPES
+    assert circuit.tables.internal_delays_um == module.INTERNAL_DELAYS_UM
+    assert circuit.tables.node_types and circuit.tables.internal_delays_um
+
+
+def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The schematic that is routed may hold instances the circuit did not
+    declare (the crossing tiles): each gets an internal delay there."""
+    from types import SimpleNamespace
+
+    from photonic_router import flow_optical
+    from photonic_router.benchmark_metadata import DeclaredTables
+
+    from tests.fixtures.path_length import schematic_from_links
+
+    routed = schematic_from_links(["a", "b", "tile"], {"n0": {"a,o1": "tile,i0"}})
+    seen: dict[str, object] = {}
+
+    class _Stop(Exception):
+        pass
+
+    def capture(_layout: object, _schematic: object, _session: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+        raise _Stop
+
+    monkeypatch.setattr(flow_optical, "route_match_and_realize", capture)
+    monkeypatch.setattr(flow_optical, "report_partial_debug_artifacts", lambda *_, **__: None)
+
+    with pytest.raises(_Stop):
+        flow_optical.run_photonic_routing_stage(
+            benchmark_name="x",
+            schematic=routed,
+            tables=DeclaredTables(node_types={"a": "input"}, internal_delays_um={"a": 5, "b": "x"}),
+            unrouted_layout=object(),  # type: ignore[arg-type]
+            total_steps=3,
+            config=SimpleNamespace(session=None, matching=None, debug_svgs_enabled=False),  # type: ignore[arg-type]
+        )
+
+    metadata = seen["metadata"]
+    assert metadata.internal_delays_um == {"a": 5.0, "b": 0.0, "tile": 0.0}  # type: ignore[attr-defined]
+    assert metadata.node_types == {"a": "input"}  # type: ignore[attr-defined]

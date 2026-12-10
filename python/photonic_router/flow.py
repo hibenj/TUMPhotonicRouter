@@ -717,7 +717,7 @@ def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions
     optical_result = run_photonic_routing_stage(
         benchmark_name=benchmark_name,
         schematic=schematic,
-        metadata=circuit.metadata,
+        tables=circuit.tables,
         unrouted_layout=unrouted_layout,
         total_steps=total_steps,
         config=optical_config,

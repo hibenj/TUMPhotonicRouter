@@ -16,6 +16,10 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
+from photonic_router.benchmark_metadata import (
+    DeclaredTables,
+    resolve_internal_delays_for_instances,
+)
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_reporting import (
@@ -157,13 +161,24 @@ def run_photonic_routing_stage(
     *,
     benchmark_name: str,
     schematic: Schematic,
-    metadata: CircuitMetadata,
+    tables: DeclaredTables,
     unrouted_layout: Component,
     total_steps: int,
     config: OpticalRoutingStageConfig,
 ) -> OpticalRoutingStageResult:
-    """Route optical nets, collect route records, and emit optional timing."""
+    """Route optical nets, collect route records, and emit optional timing.
+
+    `tables` are the circuit's tables as declared; the internal delays are
+    resolved here against `schematic`, the one that is routed.
+    """
     _LOGGER.info(f"\n[3/{total_steps}] Routing nets with Rust backend...")
+    metadata = CircuitMetadata(
+        node_types=tables.node_types,
+        internal_delays_um=resolve_internal_delays_for_instances(
+            schematic, dict(tables.internal_delays_um)
+        ),
+        input_ports_by_component=tables.input_ports_by_component,
+    )
     t_route_start = time.perf_counter()
     try:
         route_result = route_match_and_realize(

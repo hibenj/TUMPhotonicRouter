@@ -20,12 +20,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 
 import tomllib
 from gdsfactory.schematic import Schematic
 
-from photonic_router.benchmark_metadata import load_benchmark_metadata
-from photonic_router.routing.options import CircuitMetadata
+from photonic_router.benchmark_metadata import DeclaredTables, declared_tables
 
 _NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
@@ -36,8 +36,11 @@ class Circuit:
 
     name: str
     schematic: Schematic
-    #: what the circuit declares beyond its netlist, for the path-length analysis
-    metadata: CircuitMetadata
+    #: what the circuit declares beyond its netlist, for the path-length
+    #: analysis, as it is written. The stage that routes resolves the
+    #: internal delays against the schematic it routes, which may hold
+    #: more instances than this one (the crossing tiles).
+    tables: DeclaredTables = field(default_factory=DeclaredTables)
 
 
 @dataclass(frozen=True)
@@ -61,16 +64,11 @@ class CircuitSource:
             AttributeError: the module has no `build_schematic()`.
             TypeError: `build_schematic()` returned something else than a `Schematic`.
         """
-        schematic = _build_schematic(self.name)
-        tables = load_benchmark_metadata(self.name, schematic=schematic)
+        module = _module(self.name)
         return Circuit(
             name=self.name,
-            schematic=schematic,
-            metadata=CircuitMetadata(
-                node_types=tables.get("node_types"),
-                internal_delays_um=tables.get("internal_delays_um"),
-                input_ports_by_component=tables.get("input_ports_by_component"),
-            ),
+            schematic=_build_schematic(self.name, module),
+            tables=declared_tables(module),
         )
 
 
@@ -115,16 +113,19 @@ def _defaults_path(name: str) -> Path | None:
     return None
 
 
-def _build_schematic(name: str) -> Schematic:
+def _module(name: str) -> ModuleType:
     module_name = f"benchmarks.{name}"
     try:
-        module = importlib.import_module(module_name)
+        return importlib.import_module(module_name)
     except ModuleNotFoundError as e:
         # Only the benchmark itself missing reads as "not found"; a module the
         # benchmark imports and that is missing is that module's error.
         if e.name is None or not module_name.startswith(e.name):
             raise
         raise ModuleNotFoundError(f"Benchmark '{name}' not found in benchmarks/ directory") from e
+
+
+def _build_schematic(name: str, module: ModuleType) -> Schematic:
     build_schematic = getattr(module, "build_schematic", None)
     if build_schematic is None:
         raise AttributeError(f"Benchmark '{name}' must have a 'build_schematic()' function")

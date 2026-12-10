@@ -93,7 +93,9 @@ repository root, which the reproduction scripts call) both run
 and a `FlowOptions` (`cli._flow_options`), and calls
 `photonic_router.flow.route_benchmark(config, options)`, which reads the
 circuit (`circuits.read_circuit`: the schematic of `benchmarks.<name>` and
-the tables of its path-length analysis, as one `Circuit`) and calls
+the tables of its path-length analysis as declared, as one `Circuit`; the
+optical stage resolves the internal delays against the schematic it
+routes) and calls
 `route_circuit(circuit, config, options)`. `photonic_router/circuits/` is
 the one place that finds a circuit by its name (design note 0008).
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
@@ -889,7 +891,7 @@ Top-level modules (25 files, 7,550 lines):
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
 | `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
-| `circuits/reader.py` | 130 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and tables) |
+| `circuits/reader.py` | 160 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
