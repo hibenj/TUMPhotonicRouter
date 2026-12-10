@@ -29,16 +29,24 @@ class DeclaredTables:
 
 
 #: The names under which a benchmark module declares a table. The first
-#: three are read by the router; the other four are read by tests only
-#: (design note 0008, section 1).
+#: three are read by the router (`declared_tables`); the other four are
+#: read by `load_benchmark_metadata` for tests only (design note 0008,
+#: section 1).
+_NODE_TYPES = "NODE_TYPES"
+_INTERNAL_DELAYS_UM = "INTERNAL_DELAYS_UM"
+_INPUT_PORTS_BY_COMPONENT = "INPUT_PORTS_BY_COMPONENT"
+_TOPOLOGY_METADATA = "TOPOLOGY_METADATA"
+_NODE_DEPTHS = "NODE_DEPTHS"
+_NODE_RANKS = "NODE_RANKS"
+_EDGE_RANKS = "EDGE_RANKS"
 TABLE_NAMES = (
-    "NODE_TYPES",
-    "INTERNAL_DELAYS_UM",
-    "INPUT_PORTS_BY_COMPONENT",
-    "TOPOLOGY_METADATA",
-    "NODE_DEPTHS",
-    "NODE_RANKS",
-    "EDGE_RANKS",
+    _NODE_TYPES,
+    _INTERNAL_DELAYS_UM,
+    _INPUT_PORTS_BY_COMPONENT,
+    _TOPOLOGY_METADATA,
+    _NODE_DEPTHS,
+    _NODE_RANKS,
+    _EDGE_RANKS,
 )
 
 #: How alike a name must be to a table name to count as a misspelling of
@@ -76,17 +84,17 @@ def declared_tables(benchmark_module: ModuleType) -> DeclaredTables:
         raise ValueError(
             f"{where}: "
             + "; ".join(
-                f"'{name}' is not a table the router reads, '{meant}' is"
+                f"'{name}' is not the name of a table, '{meant}' is"
                 for name, meant in sorted(misspelt.items())
             )
         )
     return DeclaredTables(
-        node_types=getattr(benchmark_module, "NODE_TYPES", {}),
-        internal_delays_um=dict(getattr(benchmark_module, "INTERNAL_DELAYS_UM", {})),
+        node_types=getattr(benchmark_module, _NODE_TYPES, {}),
+        internal_delays_um=dict(getattr(benchmark_module, _INTERNAL_DELAYS_UM, {})),
         input_ports_by_component={
             str(component): tuple(str(port) for port in ports)
             for component, ports in dict(
-                getattr(benchmark_module, "INPUT_PORTS_BY_COMPONENT", {})
+                getattr(benchmark_module, _INPUT_PORTS_BY_COMPONENT, {})
             ).items()
         },
     )
@@ -273,10 +281,10 @@ def load_benchmark_metadata(
     node_types = tables.node_types
     declared_delays_um = dict(tables.internal_delays_um)
     input_ports_by_component = tables.input_ports_by_component
-    topology_metadata = getattr(benchmark_module, "TOPOLOGY_METADATA", {})
-    node_depths = getattr(benchmark_module, "NODE_DEPTHS", {})
-    node_ranks = getattr(benchmark_module, "NODE_RANKS", {})
-    edge_ranks = getattr(benchmark_module, "EDGE_RANKS", {})
+    topology_metadata = getattr(benchmark_module, _TOPOLOGY_METADATA, {})
+    node_depths = getattr(benchmark_module, _NODE_DEPTHS, {})
+    node_ranks = getattr(benchmark_module, _NODE_RANKS, {})
+    edge_ranks = getattr(benchmark_module, _EDGE_RANKS, {})
 
     if schematic is None:
         build_schematic = getattr(benchmark_module, "build_schematic", None)

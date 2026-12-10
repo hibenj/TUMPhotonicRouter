@@ -112,6 +112,7 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
         ("NODE_TYPE", "NODE_TYPES"),
         ("INTERNAL_DELAYS", "INTERNAL_DELAYS_UM"),
         ("INPUT_PORTS_BY_COMPONENTS", "INPUT_PORTS_BY_COMPONENT"),
+        ("NODE_DEPTH", "NODE_DEPTHS"),
     ],
 )
 def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(
@@ -122,7 +123,9 @@ def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match=rf"c\.py: '{written}' is not a table .* '{meant}' is"):
+    with pytest.raises(
+        ValueError, match=rf"c\.py: '{written}' is not the name of a table, '{meant}' is"
+    ):
         read_circuit("c")
 
 
