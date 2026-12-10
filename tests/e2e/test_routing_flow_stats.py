@@ -64,6 +64,7 @@ from photonic_router.verify.photonic_verification import (
     verify_photonic_routing,
 )
 
+from tests.fixtures.benchmark_tables import load_benchmark_metadata
 from tests.fixtures.circuits import circuit_of
 from tests.fixtures.flows import NOT_VERIFIED, NOT_WIRED, leave_out_of_the_verdict, run_flow
 from tests.fixtures.sessions import route_electrical_benchmark_result, session_options
@@ -313,7 +314,7 @@ def test_benchmarks_route_with_astar_only(benchmark_name):
 def _route_heater_s_mod_for_regression(waveguide_clearance_um: float):
     schematic = read_circuit("heater_s_mod").schematic
     unrouted_layout = layout_from_schematic(schematic)
-    metadata = benchmark_metadata.load_benchmark_metadata(
+    metadata = load_benchmark_metadata(
         "heater_s_mod",
         schematic=schematic,
     )
@@ -477,7 +478,7 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
             extra = polyline_length(meander) - math.dist(meander[0], meander[-1])
         realized.append(replace(record, total_length_um=record.total_length_um + extra))
 
-    metadata = benchmark_metadata.load_benchmark_metadata("heater_s_mod", schematic=schematic)
+    metadata = load_benchmark_metadata("heater_s_mod", schematic=schematic)
     analysis, _edges = analyze_path_length_matching(
         schematic,
         routed_net_records=realized,

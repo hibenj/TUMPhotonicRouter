@@ -4,8 +4,9 @@ Status: **proposal of 2026-12-09; the sources of a circuit decided by
 the repository owner on 2026-12-10**, decision
 [0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
 Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
-Built: slice 1 (pull request 140), the first half of slice 2 (141; the
-four tables that only tests read are untouched) and slice 3 (142). Section 9, added on 2026-12-10, is about the GDS way: its netlist and
+Built: slice 1 (pull request 140), slice 2 (141, and the four tables
+that only tests read: their reading moved to `tests/fixtures/`) and
+slice 3 (142). Section 9, added on 2026-12-10, is about the GDS way: its netlist and
 its first case are decided (decision 0010), the rest of it is not agreed.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
@@ -32,7 +33,9 @@ says so. Of the seven tables the flow passes three to the router
 (`CircuitMetadata` in `routing/options.py`: node types, internal delays,
 input ports by component). The other four (`TOPOLOGY_METADATA`,
 `NODE_DEPTHS`, `NODE_RANKS`, `EDGE_RANKS`) are declared by the 13 Benes
-modules and read from the returned table by tests only.
+modules and read from the returned table by tests only. (Since slice 2
+the tests read them through `tests/fixtures/benchmark_tables.py`, and
+the router's module knows three names.)
 
 Behind the module there are already three sources of a circuit:
 

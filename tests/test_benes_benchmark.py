@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from photonic_router.benchmark_metadata import load_benchmark_metadata
 from photonic_router.crossings.crossing_plan import CrossingEvent, CrossingPlan, build_crossing_plan
 from photonic_router.crossings.crossing_plan_record import resolve_crossing_half_size_cells
 from photonic_router.plm.path_length_graph import build_graph_from_schematic
@@ -35,6 +34,7 @@ from benchmarks.benes_8x8 import (
 )
 from benchmarks.benes_16x16 import build_schematic as build_schematic_16x16
 from benchmarks.benes_32x32 import build_schematic as build_schematic_32x32
+from tests.fixtures.benchmark_tables import load_benchmark_metadata
 from tests.fixtures.topology_analysis import analyze_schematic_topology
 
 

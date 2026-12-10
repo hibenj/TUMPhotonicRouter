@@ -16,7 +16,6 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from photonic_router.benchmark_metadata import load_benchmark_metadata
 from photonic_router.crossings.crossing_demand import (
     CHIP_BOUNDARY,
     NON_ADJACENT_WALLS,
@@ -32,6 +31,7 @@ from photonic_router.crossings.routing_regions import Column, build_region_graph
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 
+from tests.fixtures.benchmark_tables import load_benchmark_metadata
 from tests.fixtures.topology_analysis import analyze_schematic_topology
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

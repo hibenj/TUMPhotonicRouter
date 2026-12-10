@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from photonic_router.benchmark_metadata import load_benchmark_metadata
 from photonic_router.crossings.crossing_demand import build_crossing_demand
 from photonic_router.plm.path_length_graph import build_graph_from_schematic
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 from benchmarks.benes_4x4 import build_schematic
+from tests.fixtures.benchmark_tables import load_benchmark_metadata
 
 
 def test_base_graph_edges_do_not_hold_plm_annotations():

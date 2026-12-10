@@ -191,7 +191,7 @@ def two_instance_s_bend_schematic(
 # The path-length tests need the smallest schematic that carries a matching
 # requirement: two inputs entering one gate (so their arrival lengths must
 # match) and two outputs leaving it (so their departure lengths must match).
-# Node types and internal delays are what `load_benchmark_metadata` returns
+# Node types and internal delays are what `benchmark_tables.load_benchmark_metadata` returns
 # for a benchmark module, without a benchmark module: every instance is a
 # passive coupler or splitter, so no internal delay is inferred.
 PATH_LENGTH_NODE_TYPES: dict[str, str] = {
