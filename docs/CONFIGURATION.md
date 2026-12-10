@@ -38,7 +38,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 71 `RoutingConfig` fields, 50 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 158 in total.
+Totals: 71 `RoutingConfig` fields, 51 `FlowOptions` fields (40 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 159 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -192,11 +192,12 @@ No fields of its own.
 
 ### `loading` -- `LoadingOptions`
 
-Stage 1, `load_benchmark`: which benchmark module the flow routes.
+Stage 1, `load_benchmark`: which circuit the flow routes.
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
-| `benchmark_name` | `str` | `'benes_16x16'` | `<benchmark>` (positional) | -- |
+| `benchmark_name` | `str` | `'benes_16x16'` | -- | the circuit's name: outputs and reports are named after it |
+| `circuit_file` | `Path \| None` | `None` | -- | the Python file the circuit is read from, when it was given by its path; None reads the module `benchmarks.<benchmark_name>` |
 
 ### `layout` -- `LayoutOptions`
 

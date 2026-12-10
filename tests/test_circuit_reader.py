@@ -155,3 +155,73 @@ def test_no_benchmark_of_the_repository_has_a_misspelt_table() -> None:
     assert len(names) > 40
     for name in names:
         assert misspelt_table_names(importlib.import_module(f"benchmarks.{name}")) == {}, name
+
+
+_CIRCUIT_FILE = """
+from gdsfactory.schematic import Schematic
+
+NODE_TYPES = {"a": "input"}
+
+
+def build_schematic():
+    return Schematic()
+"""
+
+
+def test_a_python_file_is_a_circuit_by_its_path(tmp_path: Path) -> None:
+    file = tmp_path / "my_circuit.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+    file.with_suffix(".toml").write_text("[flags]\ncrossings = true\n", encoding="utf-8")
+
+    source = find_circuit(str(file))
+    circuit = source.read()
+
+    assert (source.name, source.file) == ("my_circuit", file.resolve())
+    assert dict(source.flags) == {"crossings": "true"}
+    assert circuit.name == "my_circuit"
+    assert isinstance(circuit.schematic, Schematic)
+    assert circuit.tables.node_types == {"a": "input"}
+
+
+def test_a_python_file_without_defaults_beside_it_has_none(tmp_path: Path) -> None:
+    file = tmp_path / "bare.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+
+    source = find_circuit(str(file))
+
+    assert (dict(source.flags), dict(source.settings)) == ({}, {})
+
+
+def test_a_path_to_a_file_that_is_not_there_is_refused_when_it_is_named(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match=r"circuit file '.*gone\.py' not found"):
+        find_circuit(str(tmp_path / "gone.py"))
+
+
+def test_a_python_file_gets_the_same_errors_as_a_module(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.py"
+    empty.write_text("X = 1\n", encoding="utf-8")
+    misspelt = tmp_path / "misspelt.py"
+    misspelt.write_text("NODE_TYPE = {}\n", encoding="utf-8")
+
+    with pytest.raises(AttributeError, match="'empty' must have a 'build_schematic\\(\\)'"):
+        read_circuit(str(empty))
+    with pytest.raises(ValueError, match=r"misspelt\.py: 'NODE_TYPE' is not the name of a table"):
+        read_circuit(str(misspelt))
+
+
+def test_the_command_line_names_a_file_by_its_stem_and_keeps_its_path(tmp_path: Path) -> None:
+    from photonic_router.cli import _loading_options
+
+    file = tmp_path / "my_circuit.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+
+    by_path = _loading_options(str(file))
+    by_name = _loading_options("heater_s_mod")
+
+    assert (by_path.benchmark_name, by_path.circuit_file) == ("my_circuit", file.resolve())
+    assert by_path.source == str(file.resolve())
+    assert (by_name.benchmark_name, by_name.circuit_file, by_name.source) == (
+        "heater_s_mod",
+        None,
+        "heater_s_mod",
+    )

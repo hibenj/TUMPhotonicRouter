@@ -97,7 +97,11 @@ the tables of its path-length analysis as declared, as one `Circuit`; the
 optical stage resolves the internal delays against the schematic it
 routes) and calls
 `route_circuit(circuit, config, options)`. `photonic_router/circuits/` is
-the one place that finds a circuit by its name (design note 0008).
+the one place that finds a circuit (design note 0008): by its name, which
+stands for `benchmarks/<name>.py`, or by the path of a Python file
+anywhere, whose defaults are in the `.toml` of the same name beside it.
+The outputs and reports of a run are named after the circuit's name, for
+a file its name without the ending.
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
 reads the environment.
 

@@ -1,9 +1,11 @@
 """One reader for a circuit (design note 0008).
 
-A circuit is named on the command line and is a Python module
-`benchmarks/<name>.py` with a function `build_schematic()`, tables for the
-path-length analysis as module attributes, and a file `<name>.toml` beside
-it with the flags and settings it routes with.
+A circuit is Python with gdsfactory (decision 0009): a file with a
+function `build_schematic()`, tables for the path-length analysis as
+module attributes, and a file of the same name ending in `.toml` beside
+it with the flags and settings it routes with. The command line gives it
+as a name, which stands for `benchmarks/<name>.py`, or as the path of a
+Python file anywhere.
 
 The run needs the two halves at different times. The flags and settings
 are the defaults of the command line, so they are read before it is
@@ -48,6 +50,9 @@ class CircuitSource:
     """A circuit that was found and not yet built, with the defaults of its run."""
 
     name: str
+    #: the Python file the circuit is in, when it was given by its path;
+    #: None for a name, which is the module `benchmarks.<name>`
+    file: Path | None = None
     #: the `[flags]` table of the circuit's `.toml`, in file order: flag name
     #: without `--` to its value as the command line spells it. Empty
     #: without a file.
@@ -61,37 +66,56 @@ class CircuitSource:
 
         Raises:
             ModuleNotFoundError: there is no module `benchmarks.<name>`.
+            FileNotFoundError: the file the circuit was given by is gone.
             AttributeError: the module has no `build_schematic()`.
             TypeError: `build_schematic()` returned something else than a `Schematic`.
             ValueError: the module defines a name that is almost the name of
                 a table (`benchmark_metadata.misspelt_table_names`).
         """
-        module = _module(self.name)
+        module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
         return Circuit(name=self.name, schematic=_build_schematic(self.name, module), tables=tables)
 
 
-def find_circuit(name: str) -> CircuitSource:
-    """Resolve `name` and read the defaults of its run; build nothing.
+def find_circuit(source: str) -> CircuitSource:
+    """Resolve what the command line names and read the defaults of its run; build nothing.
 
-    A name without a `.toml`, and a name that is no module name, has no
-    defaults. That the module exists is checked by `CircuitSource.read`.
+    `source` ending in `.py` is the path of a Python file; its name is the
+    file's name without the ending, and its defaults are in the `.toml`
+    of the same name beside it. Anything else is a name under
+    `benchmarks/`. A circuit without a `.toml`, and a name that is no
+    module name, has no defaults. That the module of a name exists is
+    checked by `CircuitSource.read`.
+
+    Raises:
+        FileNotFoundError: `source` is a path and there is no such file.
     """
-    path = _defaults_path(name)
+    file: Path | None = None
+    if source.endswith(".py"):
+        file = Path(source).resolve()
+        if not file.is_file():
+            raise FileNotFoundError(f"circuit file '{source}' not found")
+        name = file.stem
+        defaults = file.with_suffix(".toml")
+        path = defaults if defaults.is_file() else None
+    else:
+        name = source
+        path = _defaults_path(name)
     if path is None:
-        return CircuitSource(name=name)
+        return CircuitSource(name=name, file=file)
     with path.open("rb") as handle:
         data = tomllib.load(handle)
     return CircuitSource(
         name=name,
+        file=file,
         flags={key: _as_text(value) for key, value in data.get("flags", {}).items()},
         settings=_settings_by_path(data.get("config", {})),
     )
 
 
-def read_circuit(name: str) -> Circuit:
-    """Find the circuit `name` and build it."""
-    return find_circuit(name).read()
+def read_circuit(source: str) -> Circuit:
+    """Find the circuit `source` names (`find_circuit`) and build it."""
+    return find_circuit(source).read()
 
 
 def _defaults_path(name: str) -> Path | None:
@@ -122,6 +146,16 @@ def _module(name: str) -> ModuleType:
         if e.name is None or not module_name.startswith(e.name):
             raise
         raise ModuleNotFoundError(f"Benchmark '{name}' not found in benchmarks/ directory") from e
+
+
+def _module_of_file(file: Path) -> ModuleType:
+    """Run the Python file `file` as a module of its own; what it imports must be importable."""
+    spec = importlib.util.spec_from_file_location(f"photonic_router_circuit_{file.stem}", file)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"circuit file '{file}' cannot be loaded as Python")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _build_schematic(name: str, module: ModuleType) -> Schematic:

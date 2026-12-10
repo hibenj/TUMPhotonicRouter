@@ -190,7 +190,10 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
         "benchmark",
         nargs="?",
         default=SCRIPT_BENCHMARK,
-        help=f"Benchmark module name from benchmarks/ (default: {SCRIPT_BENCHMARK}).",
+        help=(
+            "The circuit: a module name from benchmarks/, or the path of a Python "
+            f"file with build_schematic() (default: {SCRIPT_BENCHMARK})."
+        ),
     )
     parser.add_argument(
         "--configuration",
@@ -858,6 +861,12 @@ def main(argv: list[str] | None = None) -> Component:
     return route_benchmark(config, replace(options, preplaced_grids=preplaced_grids))
 
 
+def _loading_options(source: str) -> LoadingOptions:
+    """The circuit the command line names, as its name and, for a path, its file."""
+    found = find_circuit(source)
+    return LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
+
+
 def _flow_options(args: argparse.Namespace) -> FlowOptions:
     """The parsed command line as the flow's option tree.
 
@@ -865,7 +874,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
     `main` sets it from the benchmark's stable block.
     """
     return FlowOptions(
-        loading=LoadingOptions(benchmark_name=args.benchmark),
+        loading=_loading_options(args.benchmark),
         layout=LayoutOptions(
             allow_45_degree_turns=args.allow_45_degree_turns,
             bend_radius_um=args.bend_radius_um,
