@@ -42,7 +42,8 @@ owner chose 800 um.
 
 The tables of `heater_s_mod`, `heater_single` and the cascades give an
 MMI its physical length. The column pitch of the compact fold is 800 um:
-the smallest pitch of the sweep that routes clean, and 40 um.
+the smallest pitch of the sweep that routes clean, 760 um, plus the
+40 um to spare that 700 um had.
 
 ## Consequences
 

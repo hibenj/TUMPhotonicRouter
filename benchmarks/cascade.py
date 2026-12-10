@@ -10,8 +10,9 @@ cascade) to any even mode count >= 4, in two layouts:
   1000 um column pitch.
 - "compact": the diagonal at the smallest column pitch that routes clean
   (`COMPACT_COLUMN_PITCH_UM`, measured by the sweep its comment records).
-- "folded_compact": the fold at the smallest column pitch that routes
-  clean (`FOLDED_COMPACT_COLUMN_PITCH_UM`, measured the same way).
+- "folded_compact": the fold at a compact column pitch: 40 um over the
+  smallest at which the 16-mode fold routes clean
+  (`FOLDED_COMPACT_COLUMN_PITCH_UM`, whose comment records the sweeps).
   Every layout takes an explicit `column_pitch_um` too.
 
 Topology: state preparation (`N/2` lanes, each MMI, phase shifter, MMI,
