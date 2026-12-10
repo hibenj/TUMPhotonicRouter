@@ -7,7 +7,9 @@ Python with gdsfactory, or a GDS; no further input format). The rest is not agre
 Built: slice 1 (pull request 140), slice 2 (141, and the four tables
 that only tests read: their reading moved to `tests/fixtures/`) and
 slice 3 (142). Section 9, added on 2026-12-10, is about the GDS way: its netlist and
-its first case are decided (decision 0010), the rest of it is not agreed.
+its first case are decided (decision 0010). How a GDS is read is worked
+out in note [0009](0009-reading-a-gds.md), which takes over slice 4 and
+replaces what section 9 proposes for the tables of a GDS.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
 of stage B in note
