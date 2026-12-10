@@ -147,9 +147,8 @@ to paste. With matching off a gap is no error.
   warning, else not known. The rules move to one place that the
   extraction and the reader both call. Decision 0012: the delay is the
   physical length. The handwritten tables of the cascades and of
-  `heater_s_mod` say 0 for an MMI, the rule says 25.5 um for the default
-  one; the benchmarks keep their tables until that is measured and put
-  to the owner.
+  `heater_s_mod` said 0 for an MMI where the rule says 25.5 um for the
+  default one; since decision 0013 they say 25.5 um too.
 
 `"auto"` is not used by the reader: it builds the component without the
 settings of the instance, so a heater of 500 um gets the 320 um of the

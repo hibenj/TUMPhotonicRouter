@@ -50,14 +50,12 @@ the smallest pitch of the sweep that routes clean, and 40 um.
   three compact folds (8, 12 and 16 modes) are wider than before.
 - The 8- and 12-mode compact folds were not swept again; they take the
   pitch of the 16-mode one, as before.
-- The logic harness reports two errors on `cascade_16_folded` and on
-  `cascade_16_folded_compact` that it did not report before: arrivals
-  measured on the polygons differ by up to 1.07 um in one group and by
-  0.60 um at the outputs. The recorded lengths match to 0.001 um. The
-  measure on polygons was off by up to 0.5 um per net before as well;
-  whether the drawn meander is as long as recorded is not known
+- The logic harness reported two errors on `cascade_16_folded` and on
+  `cascade_16_folded_compact` with these tables: arrivals measured on
+  the area of the polygons differed by up to 1.07 um. That was the
+  measure and not the layout: the centre lines the meanders are drawn
+  from have the recorded length, and the harness compares on them since
   ([issue 148](https://github.com/hibenj/TUMPhotonicRouter/issues/148)).
-  The findings are listed as known errors.
 - `clements_8x8` keeps its table, which gives its `mmi2x2` instances 0:
   its defaults do not turn the path-length matching on, and no pin holds
   a matching result of it. It is left for a change of its own.
