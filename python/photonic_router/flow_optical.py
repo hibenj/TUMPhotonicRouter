@@ -16,7 +16,6 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.benchmark_metadata import load_benchmark_metadata
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_reporting import (
@@ -158,13 +157,13 @@ def run_photonic_routing_stage(
     *,
     benchmark_name: str,
     schematic: Schematic,
+    metadata: CircuitMetadata,
     unrouted_layout: Component,
     total_steps: int,
     config: OpticalRoutingStageConfig,
 ) -> OpticalRoutingStageResult:
     """Route optical nets, collect route records, and emit optional timing."""
     _LOGGER.info(f"\n[3/{total_steps}] Routing nets with Rust backend...")
-    metadata = load_benchmark_metadata(benchmark_name, schematic=schematic)
     t_route_start = time.perf_counter()
     try:
         route_result = route_match_and_realize(
@@ -172,11 +171,7 @@ def run_photonic_routing_stage(
             schematic,
             config.session,
             matching=config.matching,
-            metadata=CircuitMetadata(
-                node_types=metadata.get("node_types"),
-                internal_delays_um=metadata.get("internal_delays_um"),
-                input_ports_by_component=metadata.get("input_ports_by_component"),
-            ),
+            metadata=metadata,
         )
     except Exception:
         _LOGGER.info("      \u2717 Routing failed.")

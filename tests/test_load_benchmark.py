@@ -1,4 +1,4 @@
-"""`flow.load_benchmark` says what is wrong with a benchmark it cannot load."""
+"""`read_circuit` says what is wrong with a benchmark it cannot load."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from photonic_router import flow
+from photonic_router.circuits import read_circuit
 
 
 @pytest.fixture
@@ -23,7 +23,7 @@ def benchmarks_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_a_benchmark_that_does_not_exist_is_not_found(benchmarks_package: Path) -> None:
     with pytest.raises(ModuleNotFoundError, match="Benchmark 'nowhere' not found"):
-        flow.load_benchmark("nowhere")
+        read_circuit("nowhere")
 
 
 def test_a_missing_import_inside_a_benchmark_is_reported_as_that_import(
@@ -32,7 +32,7 @@ def test_a_missing_import_inside_a_benchmark_is_reported_as_that_import(
     (benchmarks_package / "broken.py").write_text("import a_module_nobody_has\n", encoding="utf-8")
 
     with pytest.raises(ModuleNotFoundError, match="a_module_nobody_has") as error:
-        flow.load_benchmark("broken")
+        read_circuit("broken")
     assert "not found in benchmarks" not in str(error.value)
 
 
@@ -40,7 +40,7 @@ def test_a_benchmark_without_build_schematic_says_so(benchmarks_package: Path) -
     (benchmarks_package / "empty.py").write_text("X = 1\n", encoding="utf-8")
 
     with pytest.raises(AttributeError, match="must have a 'build_schematic\\(\\)' function"):
-        flow.load_benchmark("empty")
+        read_circuit("empty")
 
 
 def test_an_attribute_error_inside_build_schematic_is_not_rewritten(
@@ -51,4 +51,4 @@ def test_an_attribute_error_inside_build_schematic_is_not_rewritten(
     )
 
     with pytest.raises(AttributeError, match="no_such_attribute"):
-        flow.load_benchmark("faulty")
+        read_circuit("faulty")

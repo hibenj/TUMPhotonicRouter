@@ -16,12 +16,12 @@ from uuid import uuid4
 
 import pytest
 from gdsfactory.component import Component
+from photonic_router.circuits import read_circuit
 from photonic_router.electrical import (
     ElectricalRoutingConfig,
     ElectricalRoutingResult,
     route_electrical_heaters,
 )
-from photonic_router.flow import load_benchmark
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.routing import crossing_plan_stage as crossing_plan_stage_module
 from photonic_router.routing import dispatch as dispatch_module
@@ -322,6 +322,6 @@ def route_electrical_benchmark_result(benchmark_name: str) -> ElectricalRoutingR
     the flow-level electrical tests in `tests/e2e/test_routing_flow_stats.py`.
     """
 
-    schematic = load_benchmark(benchmark_name)
+    schematic = read_circuit(benchmark_name).schematic
     component = layout_from_schematic(schematic)
     return route_electrical_heaters(component, schematic, ElectricalRoutingConfig())

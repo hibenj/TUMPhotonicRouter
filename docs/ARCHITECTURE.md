@@ -54,7 +54,7 @@ from `crates/router-py`, whose only job is to convert at the boundary.
 Both sides are organised the same way: one declared interface per
 replaceable concern (a Rust `trait`, a Python `typing.Protocol`), one module
 per concern, and a top-level function that reads as the sequence of stage
-calls (`photonic_router.flow.route_schematic`,
+calls (`photonic_router.flow.route_circuit`,
 `photonic_router.routing.session.run`, `Router::run_negotiated_batch`,
 `photonic_router.electrical.route_electrical.route_electrical_heaters`).
 
@@ -89,10 +89,13 @@ benchmark module ──build_schematic()──> Schematic
 `python routing_flow.py <benchmark> [flags]` (a five-line shim at the
 repository root, which the reproduction scripts call) both run
 `photonic_router.cli.main`. It reads the benchmark's defaults from
-`benchmarks/<name>.toml`, builds a `RoutingConfig` (`config_loading.build_config`)
+`benchmarks/<name>.toml` (`circuits.find_circuit`), builds a `RoutingConfig` (`config_loading.build_config`)
 and a `FlowOptions` (`cli._flow_options`), and calls
-`photonic_router.flow.route_benchmark(config, options)`, which loads
-`benchmarks.<name>` and calls `route_schematic(schematic, config, options)`.
+`photonic_router.flow.route_benchmark(config, options)`, which reads the
+circuit (`circuits.read_circuit`: the schematic of `benchmarks.<name>` and
+the tables of its path-length analysis, as one `Circuit`) and calls
+`route_circuit(circuit, config, options)`. `photonic_router/circuits/` is
+the one place that finds a circuit by its name (design note 0008).
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
 reads the environment.
 
@@ -885,7 +888,8 @@ Top-level modules (25 files, 7,550 lines):
 | module | lines | responsibility |
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
-| `flow.py` | 800 | `route_benchmark`, `route_schematic` (the stage outline) |
+| `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
+| `circuits/reader.py` | 130 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and tables) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
@@ -1069,7 +1073,7 @@ after a stage, and an observer can end the run with `StopAfterStage`).
 `logic_checks/stages.py` says which checks read which stage
 (`stage_findings`) and has the two readers' common part:
 
-* `--verify-stages` (`verify_stages()` around `route_schematic`) checks
+* `--verify-stages` (`verify_stages()` around `route_circuit`) checks
   every stage of a normal run as it is handed on, prints one line per
   stage and ends the run with `StageVerificationError` at the first stage
   with an error. Off by default; a run without it pays one lookup per

@@ -10,12 +10,12 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, ".")
+from photonic_router.circuits import read_circuit
 from photonic_router.crossings.crossing_demand import build_crossing_demand
-from photonic_router.flow import load_benchmark
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 b = sys.argv[1]
-sch = load_benchmark(b)
+sch = read_circuit(b).schematic
 plan = build_crossing_demand(sch, layout_from_schematic(sch)).plan
 plan_pairs = Counter(frozenset((e.edge_a.net_name, e.edge_b.net_name)) for e in plan.events)
 d = json.load(open(f"build/verification/{b}_crossing_verification.json"))

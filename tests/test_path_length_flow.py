@@ -25,6 +25,7 @@ from photonic_router.routing import api as routing_api
 from photonic_router.routing.api import route_match_and_realize
 from photonic_router.routing.options import CircuitMetadata, MatchingOptions
 
+from tests.fixtures.circuits import circuit_of
 from tests.fixtures.flows import NOT_VERIFIED, leave_out_of_the_verdict, run_flow
 from tests.fixtures.path_length import (
     FakeLayout,
@@ -377,14 +378,14 @@ def test_main_flow_flag_enables_path_length_matching(monkeypatch):
     }
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(routing_flow, "load_benchmark", lambda _: schematic)
     monkeypatch.setattr(
-        flow_optical,
-        "load_benchmark_metadata",
-        lambda *args, **kwargs: {
-            "node_types": {"src0": "input", "src1": "input", "gate0": "gate"},
-            "internal_delays_um": {},
-        },
+        routing_flow,
+        "read_circuit",
+        lambda _: circuit_of(
+            schematic,
+            node_types={"src0": "input", "src1": "input", "gate0": "gate"},
+            internal_delays_um={},
+        ),
     )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", lambda _: FakeLayout())
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED)  # the fake routing below verifies nothing
@@ -452,14 +453,14 @@ def test_main_flow_matching_uses_record_lengths(monkeypatch):
         {"n0": {"src0,o1": "gate0,i0"}, "n1": {"src1,o1": "gate0,i1"}},
     )
 
-    monkeypatch.setattr(routing_flow, "load_benchmark", lambda _: schematic)
     monkeypatch.setattr(
-        flow_optical,
-        "load_benchmark_metadata",
-        lambda *args, **kwargs: {
-            "node_types": {"src0": "input", "src1": "input", "gate0": "gate"},
-            "internal_delays_um": {},
-        },
+        routing_flow,
+        "read_circuit",
+        lambda _: circuit_of(
+            schematic,
+            node_types={"src0": "input", "src1": "input", "gate0": "gate"},
+            internal_delays_um={},
+        ),
     )
     monkeypatch.setattr(routing_flow, "layout_from_schematic", lambda _: FakeLayout("dummy"))
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED)  # the fake routing below verifies nothing

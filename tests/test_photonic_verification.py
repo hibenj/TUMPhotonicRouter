@@ -1476,12 +1476,12 @@ def test_realized_record_region_equals_component_path():
     # `tests/e2e/test_routing_flow_stats.py::test_heater_s_mod_90_degree_plm_regression`
     # loads and routes it), every routed record.
     from photonic_router import benchmark_metadata
-    from photonic_router.flow import load_benchmark
+    from photonic_router.circuits import read_circuit
     from photonic_router.records.layout_from_schematic import layout_from_schematic
     from photonic_router.routing.api import route_match_and_realize
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     unrouted_layout = layout_from_schematic(schematic)
     metadata = benchmark_metadata.load_benchmark_metadata("heater_s_mod", schematic=schematic)
     result = route_match_and_realize(

@@ -15,7 +15,7 @@ from.
 | benchmark | A circuit the router can be run on: a module under `benchmarks/` with a `build_schematic()` and a file `benchmarks/<name>.toml` with its defaults. | 2.1, 8.2 |
 | schematic | The input: instances, their placements and the nets between their ports. | 1 |
 | net | One connection between two ports. The router draws it as one waveguide. | 1 |
-| flow | The sequence of stages from the schematic to the GDS file, `photonic_router.flow.route_schematic`. | 2 |
+| flow | The sequence of stages from the schematic to the GDS file, `photonic_router.flow.route_circuit`. | 2 |
 | stage, phase | A stage is one step of the flow. The routing session is one stage, and its nine steps are called phases. | 2, 2.4 to 2.12 |
 | session | One run of the nine phases on one design. | 2.4 to 2.12 |
 | kernel | The Rust part (`crates/router-core`), which the Python package calls through `photonic_router._rust`. | 1, 7 |

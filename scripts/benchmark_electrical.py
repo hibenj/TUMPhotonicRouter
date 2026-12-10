@@ -15,8 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from photonic_router.circuits import read_circuit
 from photonic_router.electrical import ElectricalRoutingConfig, route_electrical_heaters
-from photonic_router.flow import load_benchmark
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 DEFAULT_BENCHMARK = "heater_lanes_ripup"
@@ -248,7 +248,7 @@ def run_electrical_benchmark(
     """Run one electrical benchmark and return a stable JSON-compatible row."""
 
     config = config or ElectricalRoutingConfig()
-    schematic = load_benchmark(benchmark_name)
+    schematic = read_circuit(benchmark_name).schematic
     component = layout_from_schematic(schematic)
     result = route_electrical_heaters(
         component,

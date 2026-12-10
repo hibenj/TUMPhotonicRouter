@@ -171,12 +171,12 @@ def test_heater_s_mod_pass0_characterizes_current_port_alignment():
     if load_rust_backend() is None:
         pytest.skip("Rust backend unavailable for heater_s_mod alignment diagnostics.")
 
-    from photonic_router.flow import load_benchmark
+    from photonic_router.circuits import read_circuit
     from photonic_router.records.layout_from_schematic import layout_from_schematic
     from photonic_router.routing.session import route_nets_rust
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     layout = layout_from_schematic(schematic)
 
     _, artifacts = route_nets_rust(
@@ -232,14 +232,14 @@ def test_heater_s_mod_route_match_uses_corrected_records_for_realization():
         pytest.skip("Rust backend unavailable for heater_s_mod endpoint correction.")
 
     from photonic_router.benchmark_metadata import resolve_internal_delays_for_instances
-    from photonic_router.flow import load_benchmark
+    from photonic_router.circuits import read_circuit
     from photonic_router.records.layout_from_schematic import layout_from_schematic
     from photonic_router.routing.api import route_match_and_realize
     from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
     from benchmarks.heater_s_mod import INTERNAL_DELAYS_UM, NODE_TYPES
 
-    schematic = load_benchmark("heater_s_mod")
+    schematic = read_circuit("heater_s_mod").schematic
     layout = layout_from_schematic(schematic)
     result = route_match_and_realize(
         layout,
