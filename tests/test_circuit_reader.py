@@ -104,3 +104,54 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
     metadata = seen["metadata"]
     assert metadata.internal_delays_um == {"a": 5.0, "b": 0.0, "tile": 0.0}  # type: ignore[attr-defined]
     assert metadata.node_types == {"a": "input"}  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("written", "meant"),
+    [
+        ("NODE_TYPE", "NODE_TYPES"),
+        ("INTERNAL_DELAYS", "INTERNAL_DELAYS_UM"),
+        ("INPUT_PORTS_BY_COMPONENTS", "INPUT_PORTS_BY_COMPONENT"),
+        ("NODE_DEPTH", "NODE_DEPTHS"),
+    ],
+)
+def test_a_table_under_a_misspelt_name_is_refused_with_the_name_meant(
+    benchmarks_package: Path, written: str, meant: str
+) -> None:
+    (benchmarks_package / "c.py").write_text(
+        f"{written} = {{}}\ndef build_schematic():\n    raise AssertionError('not reached')\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError, match=rf"c\.py: '{written}' is not the name of a table, '{meant}' is"
+    ):
+        read_circuit("c")
+
+
+def test_other_constants_of_a_module_are_no_misspelt_tables(benchmarks_package: Path) -> None:
+    from types import ModuleType
+
+    from photonic_router.benchmark_metadata import misspelt_table_names
+
+    module = ModuleType("m")
+    for name in ("N_MODES", "NETWORK_SIZE", "NET_SPECS", "NODE_RANKS", "EDGE_RANKS", "NODE_DEPTHS"):
+        setattr(module, name, 1)
+
+    assert misspelt_table_names(module) == {}
+
+
+def test_no_benchmark_of_the_repository_has_a_misspelt_table() -> None:
+    import importlib
+
+    from photonic_router.benchmark_metadata import misspelt_table_names
+
+    names = sorted(
+        path.stem
+        for path in (Path(__file__).resolve().parents[1] / "benchmarks").glob("*.py")
+        if path.stem != "__init__"
+    )
+
+    assert len(names) > 40
+    for name in names:
+        assert misspelt_table_names(importlib.import_module(f"benchmarks.{name}")) == {}, name

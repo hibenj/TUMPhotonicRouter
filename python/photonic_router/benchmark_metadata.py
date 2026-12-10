@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import importlib
 from dataclasses import dataclass, field
 from types import ModuleType
@@ -27,15 +28,73 @@ class DeclaredTables:
     input_ports_by_component: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
+#: The names under which a benchmark module declares a table. The first
+#: three are read by the router (`declared_tables`); the other four are
+#: read by `load_benchmark_metadata` for tests only (design note 0008,
+#: section 1).
+_NODE_TYPES = "NODE_TYPES"
+_INTERNAL_DELAYS_UM = "INTERNAL_DELAYS_UM"
+_INPUT_PORTS_BY_COMPONENT = "INPUT_PORTS_BY_COMPONENT"
+_TOPOLOGY_METADATA = "TOPOLOGY_METADATA"
+_NODE_DEPTHS = "NODE_DEPTHS"
+_NODE_RANKS = "NODE_RANKS"
+_EDGE_RANKS = "EDGE_RANKS"
+TABLE_NAMES = (
+    _NODE_TYPES,
+    _INTERNAL_DELAYS_UM,
+    _INPUT_PORTS_BY_COMPONENT,
+    _TOPOLOGY_METADATA,
+    _NODE_DEPTHS,
+    _NODE_RANKS,
+    _EDGE_RANKS,
+)
+
+#: How alike a name must be to a table name to count as a misspelling of
+#: it (`difflib` ratio). `NODE_TYPE` and `INTERNAL_DELAYS` are above it;
+#: the closest pair of real names, `NODE_RANKS` and `EDGE_RANKS`, is at
+#: 0.8.
+_MISSPELLING_RATIO = 0.9
+
+
+def misspelt_table_names(benchmark_module: ModuleType) -> dict[str, str]:
+    """Upper-case names of the module that are almost a table name: name -> the table meant.
+
+    A table under such a name would be read as empty without a word.
+    """
+    misspelt: dict[str, str] = {}
+    for name in vars(benchmark_module):
+        if not name.isupper() or name in TABLE_NAMES:
+            continue
+        close = difflib.get_close_matches(name, TABLE_NAMES, n=1, cutoff=_MISSPELLING_RATIO)
+        if close:
+            misspelt[name] = close[0]
+    return misspelt
+
+
 def declared_tables(benchmark_module: ModuleType) -> DeclaredTables:
-    """Read the three tables the router uses from a benchmark module."""
+    """Read the three tables the router uses from a benchmark module.
+
+    Raises:
+        ValueError: the module defines a name that is almost a table name
+            (`misspelt_table_names`).
+    """
+    misspelt = misspelt_table_names(benchmark_module)
+    if misspelt:
+        where = getattr(benchmark_module, "__file__", None) or benchmark_module.__name__
+        raise ValueError(
+            f"{where}: "
+            + "; ".join(
+                f"'{name}' is not the name of a table, '{meant}' is"
+                for name, meant in sorted(misspelt.items())
+            )
+        )
     return DeclaredTables(
-        node_types=getattr(benchmark_module, "NODE_TYPES", {}),
-        internal_delays_um=dict(getattr(benchmark_module, "INTERNAL_DELAYS_UM", {})),
+        node_types=getattr(benchmark_module, _NODE_TYPES, {}),
+        internal_delays_um=dict(getattr(benchmark_module, _INTERNAL_DELAYS_UM, {})),
         input_ports_by_component={
             str(component): tuple(str(port) for port in ports)
             for component, ports in dict(
-                getattr(benchmark_module, "INPUT_PORTS_BY_COMPONENT", {})
+                getattr(benchmark_module, _INPUT_PORTS_BY_COMPONENT, {})
             ).items()
         },
     )
@@ -222,10 +281,10 @@ def load_benchmark_metadata(
     node_types = tables.node_types
     declared_delays_um = dict(tables.internal_delays_um)
     input_ports_by_component = tables.input_ports_by_component
-    topology_metadata = getattr(benchmark_module, "TOPOLOGY_METADATA", {})
-    node_depths = getattr(benchmark_module, "NODE_DEPTHS", {})
-    node_ranks = getattr(benchmark_module, "NODE_RANKS", {})
-    edge_ranks = getattr(benchmark_module, "EDGE_RANKS", {})
+    topology_metadata = getattr(benchmark_module, _TOPOLOGY_METADATA, {})
+    node_depths = getattr(benchmark_module, _NODE_DEPTHS, {})
+    node_ranks = getattr(benchmark_module, _NODE_RANKS, {})
+    edge_ranks = getattr(benchmark_module, _EDGE_RANKS, {})
 
     if schematic is None:
         build_schematic = getattr(benchmark_module, "build_schematic", None)
