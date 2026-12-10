@@ -20,10 +20,10 @@ or verdicts the matching computed. Whether the analysis oriented a net
 along the light is not checked here.
 
 `check_layout_matching` makes the same statement about the drawn layout:
-the length of a net is the area of its polygons divided by the route
-width (`realized.polygon_lengths_um`). That measure follows the recorded
-lengths to a few hundredths of a micrometre per net, so the tolerance is
-wider.
+the length of a net is the length of the centre line its polygon is
+drawn from, the meander's points included
+(`realized.drawn_centerline_lengths_um`). That is the length of what is
+drawn to the rounding of the numbers, so the tolerance is the same.
 
 Errors:
 
@@ -39,15 +39,15 @@ Errors:
 - `matching.outputs_not_matched`: with output matching, the arrivals at
   the outputs of one scope differ by more than `TOLERANCE_UM`
 - `realized.group_not_matched`, `realized.outputs_not_matched`: the same
-  two statements on the polygons, to `LAYOUT_TOLERANCE_UM`
+  two statements on the drawn centre lines, to `LAYOUT_TOLERANCE_UM`
 
 Notes:
 
 - `matching.group_declared_unmatched`: a group that differs and that the
   benchmark declared (`path_length_declared_unmatched_groups`)
-- `realized.matching_not_measured`: a net of the graph has no measured
-  polygon length (it runs through a crossing component, whose footprint
-  is not route polygon), so the layout statement is not made
+- `realized.matching_not_measured`: a net of the graph has no drawn
+  length (it runs through a crossing component, whose footprint is not
+  drawn from the centre line), so the layout statement is not made
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 
 #: the matching's own tolerance for realized arrivals (`REALIZED_PATH_LENGTH_TOLERANCE_UM`)
 TOLERANCE_UM = 1e-3
-#: for lengths measured on polygons: a path of some ten nets, each to a few hundredths
-LAYOUT_TOLERANCE_UM = 0.5
+#: for the lengths of the drawn centre lines, which follow the records to 1e-10 um
+LAYOUT_TOLERANCE_UM = TOLERANCE_UM
 
 
 def final_lengths_um(records: list[Any]) -> dict[str, float]:
@@ -112,10 +112,11 @@ def check_matched(matched: Any) -> list[Finding]:
 def check_layout_matching(
     matched: Any, polygon_length_by_net: Mapping[str, float]
 ) -> list[Finding]:
-    """The arrival statements of `check_matched` on lengths measured on the polygons.
+    """The arrival statements of `check_matched` on the lengths of what is drawn.
 
     `polygon_length_by_net` has the nets whose polygons hold their whole
-    length (`realized.polygon_lengths_um`).
+    length, each with the length of the centre line its polygon is drawn
+    from (`realized.drawn_centerline_lengths_um`).
     """
     timings = matched.analysis.node_timings
     missing = sorted(
@@ -132,7 +133,7 @@ def check_layout_matching(
                 "realized.matching_not_measured",
                 NOTE,
                 missing[0],
-                f"{len(missing)} net(s) without a measured polygon length",
+                f"{len(missing)} net(s) without a drawn length",
             )
         ]
     return arrival_findings(

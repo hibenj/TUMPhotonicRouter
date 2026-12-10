@@ -24,7 +24,11 @@ from photonic_router.logic_checks.matching import (
     check_matched,
     final_lengths_um,
 )
-from photonic_router.logic_checks.realized import polygon_lengths_um, route_layer_polygons
+from photonic_router.logic_checks.realized import (
+    drawn_centerline_lengths_um,
+    polygon_lengths_um,
+    route_layer_polygons,
+)
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 
 
@@ -45,8 +49,9 @@ def cascade():
         cli.main(["cascade_8_compact"])
     realized = seen["realized"]
     polygons = route_layer_polygons(realized.routed_layout, realized.route_layer)
-    lengths = polygon_lengths_um(polygons, realized.records, realized.route_width_um, [])
-    return SimpleNamespace(matched=seen["matched"], lengths=lengths)
+    areas = polygon_lengths_um(polygons, realized.records, realized.route_width_um, [])
+    lengths = drawn_centerline_lengths_um(realized.records)
+    return SimpleNamespace(matched=seen["matched"], lengths=lengths, areas=areas)
 
 
 def _net_into(matched, *, node_type: str, incoming: int) -> tuple[str, str]:
@@ -76,8 +81,17 @@ def test_the_real_product_is_matched_in_the_records_and_in_the_layout(cascade) -
 @pytest.mark.e2e
 def test_the_layout_follows_the_records_far_inside_the_layout_tolerance(cascade) -> None:
     recorded = final_lengths_um(cascade.matched.records)
+    assert set(cascade.lengths) == set(recorded)
     worst = max(abs(cascade.lengths[net] - recorded[net]) for net in recorded)
-    assert worst < LAYOUT_TOLERANCE_UM / 5
+    assert worst < LAYOUT_TOLERANCE_UM / 1000
+
+
+@pytest.mark.e2e
+def test_the_area_of_a_polygon_gives_its_length_less_closely_than_its_centre_line(cascade) -> None:
+    """Issue 148: why the arrivals are not compared on the areas."""
+    recorded = final_lengths_um(cascade.matched.records)
+    worst_area = max(abs(cascade.areas[net] - recorded[net]) for net in cascade.areas)
+    assert LAYOUT_TOLERANCE_UM < worst_area < 1.0
 
 
 @pytest.mark.e2e
