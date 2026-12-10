@@ -16,6 +16,7 @@ or a test.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
+from pathlib import Path
 
 from photonic_router.electrical import ElectricalRoutingConfig
 from photonic_router.flow_config import (
@@ -44,9 +45,18 @@ from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 @dataclass(frozen=True)
 class LoadingOptions:
-    """Stage 1, `load_benchmark`: which benchmark module the flow routes."""
+    """Stage 1, `load_benchmark`: which circuit the flow routes."""
 
+    #: the circuit's name: outputs and reports are named after it
     benchmark_name: str = SCRIPT_BENCHMARK
+    #: the Python file the circuit is read from, when it was given by its
+    #: path; None reads the module `benchmarks.<benchmark_name>`
+    circuit_file: Path | None = None
+
+    @property
+    def source(self) -> str:
+        """What the reader of circuits is given: the file's path, or the name."""
+        return self.benchmark_name if self.circuit_file is None else str(self.circuit_file)
 
 
 @dataclass(frozen=True)

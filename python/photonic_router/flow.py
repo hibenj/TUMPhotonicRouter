@@ -120,6 +120,7 @@ def _component_bbox_um(component: Component) -> tuple[float, float, float, float
 def _load_benchmark_stage(
     *,
     benchmark_name: str,
+    source: str,
     total_steps: int,
     stats: RoutingFlowStats | None,
     debug_meanders: bool,
@@ -127,7 +128,7 @@ def _load_benchmark_stage(
     """Read the circuit and record the load-stage stats/output."""
     step_load_start = time.perf_counter()
     _LOGGER.info(f"\n[1/{total_steps}] Loading benchmark: {benchmark_name}...")
-    circuit = read_circuit(benchmark_name)
+    circuit = read_circuit(source)
     schematic = circuit.schematic
     step_load_end = time.perf_counter()
     if stats is not None:
@@ -379,6 +380,7 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
 
     circuit = _load_benchmark_stage(
         benchmark_name=benchmark_name,
+        source=options.loading.source,
         total_steps=total_steps,
         stats=stats,
         debug_meanders=options.debug.debug_meanders,
