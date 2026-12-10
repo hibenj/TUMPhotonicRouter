@@ -63,13 +63,12 @@ class CircuitSource:
             ModuleNotFoundError: there is no module `benchmarks.<name>`.
             AttributeError: the module has no `build_schematic()`.
             TypeError: `build_schematic()` returned something else than a `Schematic`.
+            ValueError: the module defines a name that is almost the name of
+                a table (`benchmark_metadata.misspelt_table_names`).
         """
         module = _module(self.name)
-        return Circuit(
-            name=self.name,
-            schematic=_build_schematic(self.name, module),
-            tables=declared_tables(module),
-        )
+        tables = declared_tables(module)  # first: a wrong name is found without building
+        return Circuit(name=self.name, schematic=_build_schematic(self.name, module), tables=tables)
 
 
 def find_circuit(name: str) -> CircuitSource:
