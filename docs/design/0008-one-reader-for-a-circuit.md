@@ -4,6 +4,9 @@ Status: **proposal of 2026-12-09; the sources of a circuit decided by
 the repository owner on 2026-12-10**, decision
 [0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
 Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
+Built: slice 1 (pull request 140), the first half of slice 2 (141; the
+four tables that only tests read are untouched) and slice 3 (142). Section 9, added on 2026-12-10, is a proposal for the
+GDS way and is not agreed.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
 of stage B in note
@@ -122,7 +125,10 @@ passes it on, and no later stage imports a module by name.
 data that the modules of the ten circuits read through
 `benchmarks/multiportmmi_yaml.py`. They are not a way into the router.
 
-**A layout.** The extraction and the rebuild stay as they are; the
+**A layout.** Section 9 proposes something else for where the
+configuration and the tables of a GDS are written (the circuit's own
+`.toml`); until it is agreed or declined, this paragraph is the first
+proposal and section 9 the second. The extraction and the rebuild stay as they are; the
 reader calls them and takes the `Schematic` instead of writing a module.
 The extraction configuration becomes a file (TOML) with the rules that
 are a Python table today; it stays outside the repository for the
@@ -186,9 +192,10 @@ instances, placements, nets).
    read them from the generator directly, or the tables are removed where
    no test needs them.
 3. A path to a Python file as a source.
-4. A layout as a source: the extraction configuration as a file, the
-   reader's way for a GDS, for a layout that today's extraction reads
-   (waveguides drawn, ports at their ends).
+4. A layout as a source, by the cases of section 9 once they are
+   agreed: first a GDS written by gdsfactory with its nets in the
+   `.toml`; then the extraction configuration of a routed layout as a
+   file.
 5. The ELITE converter and the seven cases as modules (start of
    issue 40).
 6. `ARCHITECTURE.md` and `docs/CONFIGURATION.md`: how a circuit is given.
@@ -197,23 +204,80 @@ instances, placements, nets).
 
 For the owner:
 
-- Where the nets come from for a GDS that holds placed components and
-  no waveguides. Today's extraction reads the nets from the drawn
-  waveguides, so it reads a routed layout and routes it again. For an
-  unrouted layout the nets have to be given beside it; the candidates
-  are a table in the extraction configuration, labels in the GDS, or the
-  Python that placed the components (which is then the first way).
+- Where the nets of a GDS without drawn waveguides are written:
+  section 9 proposes the circuit's `.toml` and lists what else was
+  looked at.
 - How ports are to be found in a GDS that today's rules do not read (pin
   layers, labels, a port table). No such layout is at hand; the question
   is left until one is.
 - Whether the private circuits move to the GDS way once slice 4 exists
   or stay generated modules; until then `extract_private_benchmark.py`
   stays the one way for them.
-- Where the matching tables of a GDS are written (the extraction
-  configuration is proposed, since it already names the components).
+- Where the matching tables and the extraction configuration of a GDS
+  are written: section 3 proposed a file of its own for the extraction,
+  section 9 proposes the circuit's `.toml` for all of it. One of the two
+  stands once the owner has decided.
 
 Not known:
 
 - Whether the cases of ELITE convert without loss: their pins lie on a
   10 um grid with a "terminal access" rule of their own, and their
   lengths are counted in grid steps.
+
+## 9. A GDS as a source: three cases (proposal of 2026-12-10)
+
+Not agreed. After decision 0009 the owner said on the same day that a
+GDS needs its nets defined in some way and that a file beside it is
+possible again; the ideas were to be looked at first. This section is
+that look. The measurements are in a comment on
+[issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41#issuecomment-7571648556)
+and its correction below it; they were made on one circuit
+(`heater_s_mod`, 63 instances, 81 nets) and are a first reading.
+
+What a GDS holds depends on who wrote it:
+
+| The GDS | Components and places | Ports | Nets |
+|---|---|---|---|
+| A. Written by gdsfactory, not routed | in the file | in the file (gdsfactory's own information) | not in the file |
+| B. Written by another tool, not routed | in the file | not in the file | not in the file |
+| C. Routed already (today's extraction) | in the file | read from the ends of the drawn waveguides | read from the drawn waveguides |
+
+**Proposal.** The file beside the GDS is the `.toml` that every circuit
+already has for its flags and settings, with further tables. No new kind
+of file is added:
+
+- `[nets]`: one line per net, `"inst,port" = "inst,port"`, the spelling
+  gdsfactory uses for the links of a route.
+- `[tables.node_types]`, `[tables.internal_delays_um]`,
+  `[tables.input_ports_by_component]`: the three tables a Python file
+  declares as attributes.
+- For case B only, `[ports]`: per cell, its ports with place, direction
+  and width; or `[ports] pin_layer = [1, 10]` when the cells carry pin
+  marks, which the reader then reads with KLayout.
+
+Case A is built first: it needs only `[nets]`, and it is what a user of
+gdsfactory has after placing. Case C stays what it is, with its
+configuration moved from a Python table to the same `.toml`. Case B
+waits for a layout that needs it.
+
+Why this and not the others:
+
+- **gdsfactory's netlist in YAML beside the GDS.** It repeats the
+  instances and placements that the GDS already holds, so the two can
+  disagree, and it is a second file beside the `.toml`.
+- **Nets as labels in the GDS.** One file, but not readable or
+  changeable without a layout tool.
+- **Pins by gdsfactory's own reader.** `add_ports_from_siepic_pins` of
+  the installed version (9.51.0) fails on a file it wrote itself; the
+  marks would be read with KLayout, as the extraction reads shapes.
+
+Open, for the owner:
+
+- Whether the `.toml` beside the GDS carries the nets and the tables.
+- Whether case A is the first one to build.
+- Decision 0009 says "no further input format". The proposal adds
+  tables to a file that exists; whether that is within the decision is
+  the owner's to say.
+
+Not known: whether instance names survive in a GDS from every writer
+(they did here); a hierarchical GDS; a GDS of a foundry PDK.
