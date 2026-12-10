@@ -54,6 +54,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from photonic_router import cli
+from photonic_router.circuits import CircuitError
 from photonic_router.logic_checks import ERROR, NOTE, Finding, count_by_check
 from photonic_router.logic_checks.stages import stage_findings
 from photonic_router.records import fallbacks
@@ -176,7 +177,7 @@ def _findings_of_run(benchmark: str, configuration: str, last: str) -> list[Find
             cli.main([benchmark, "--configuration", configuration])
     except StopAfterStage:
         return findings
-    except (RuntimeError, ValueError) as error:
+    except (RuntimeError, ValueError, CircuitError) as error:
         findings.append(_ended_run(benchmark, seen, error))
         return findings
     raise RuntimeError(

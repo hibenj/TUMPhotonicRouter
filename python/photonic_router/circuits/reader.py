@@ -107,8 +107,15 @@ def find_circuit(source: str) -> CircuitSource:
     try:
         with path.open("rb") as handle:
             data = tomllib.load(handle)
-    except tomllib.TOMLDecodeError as error:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise CircuitError(f"{path}: not valid TOML: {error}") from error
+    except OSError as error:
+        raise CircuitError(f"{path}: cannot be read: {error.strerror}") from error
+    for table in ("flags", "config"):
+        if not isinstance(data.get(table, {}), dict):
+            raise CircuitError(
+                f"{path}: '{table}' must be a table ([{table}]), it is {type(data[table]).__name__}"
+            )
     return CircuitSource(
         name=name,
         file=file,
@@ -147,12 +154,23 @@ def _module(name: str) -> ModuleType:
     except ModuleNotFoundError as e:
         # Only the benchmark itself missing reads as "not found"; a module the
         # benchmark imports and that is missing is that module's error.
-        if e.name is None or not module_name.startswith(e.name):
+        if e.name is None or e.name not in _packages_and_module(module_name):
             raise
+        expected = (
+            f"there is no benchmarks/{name.replace('.', '/')}.py"
+            if _NAME.fullmatch(name) and not name.lower().endswith((".py", ".gds"))
+            else "it is no name of a module"
+        )
         raise CircuitError(
-            f"circuit '{name}' not found: there is no benchmarks/{name.replace('.', '/')}.py; "
-            "a circuit is the name of a file under benchmarks/ or the path of a file ending in .py"
+            f"circuit '{name}' not found: {expected}; a circuit is the name of a file "
+            "under benchmarks/ or the path of a file ending in .py"
         ) from e
+
+
+def _packages_and_module(module_name: str) -> set[str]:
+    """`a.b.c` as `{a, a.b, a.b.c}`: the modules whose absence means `a.b.c` is not there."""
+    parts = module_name.split(".")
+    return {".".join(parts[: count + 1]) for count in range(len(parts))}
 
 
 def _module_of_file(file: Path) -> ModuleType:

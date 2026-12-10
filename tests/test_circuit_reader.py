@@ -277,19 +277,24 @@ def test_build_schematic_that_returns_something_else_is_refused_with_what_it_ret
         ),
     ),
 )
-def test_the_command_line_shows_an_unreadable_circuit_as_one_line_and_ends_with_code_2(
+def test_the_program_shows_an_unreadable_circuit_as_one_line_and_ends_with_code_2(
     source: str, message: str, tmp_path: Path, monkeypatch, capsys
 ) -> None:
-    """Design note 0009, section 8: `error: <message>` and exit code 2, no traceback."""
+    """Design note 0009, section 8: `error: <message>` and exit code 2, no traceback.
+
+    `cli.main` itself raises the `CircuitError`, for a caller from Python.
+    """
     from photonic_router import cli
 
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit) as stop:
-        cli.main([source])
+        cli.run_as_program(lambda: cli.main([source]))
 
     assert stop.value.code == 2
     assert capsys.readouterr().err == message
+    with pytest.raises(CircuitError):
+        cli.main([source])
 
 
 def test_an_error_inside_the_code_of_a_circuit_keeps_its_own_kind(tmp_path: Path) -> None:
@@ -308,3 +313,35 @@ def test_a_file_that_is_gone_when_the_circuit_is_built_is_refused(tmp_path: Path
 
     with pytest.raises(CircuitError, match=r"circuit file '.*bare\.py' not found"):
         source.read()
+
+
+@pytest.mark.parametrize(
+    "text,message",
+    (
+        ("flags = 3\n", r"bare\.toml: 'flags' must be a table \(\[flags\]\), it is int"),
+        ("config = 'x'\n", r"bare\.toml: 'config' must be a table \(\[config\]\), it is str"),
+    ),
+)
+def test_a_toml_whose_flags_or_config_is_no_table_is_refused(
+    text: str, message: str, tmp_path: Path
+) -> None:
+    file = tmp_path / "bare.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+    file.with_suffix(".toml").write_text(text, encoding="utf-8")
+
+    with pytest.raises(CircuitError, match=message):
+        find_circuit(str(file))
+
+
+def test_a_toml_that_is_not_text_is_refused_as_not_valid_toml(tmp_path: Path) -> None:
+    file = tmp_path / "bare.py"
+    file.write_text(_CIRCUIT_FILE, encoding="utf-8")
+    file.with_suffix(".toml").write_bytes(b'[flags]\nname = "\xff\xfe"\n')
+
+    with pytest.raises(CircuitError, match=r"bare\.toml: not valid TOML"):
+        find_circuit(str(file))
+
+
+def test_a_name_that_is_no_module_name_is_not_given_a_path_that_cannot_be() -> None:
+    with pytest.raises(CircuitError, match=r"circuit 'chip\.gds' not found: it is no name of"):
+        read_circuit("chip.gds")

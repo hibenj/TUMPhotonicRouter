@@ -808,20 +808,6 @@ def _requests_preplaced_crossing_grids(argv: list[str]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> Component:
-    """Route the circuit the command line names (`_route`) and return the routed layout.
-
-    A circuit that cannot be read as it was given (`CircuitError`) ends the
-    run with one line `error: <message>` on the error stream and exit code
-    2, as argparse ends it for a wrong flag.
-    """
-    try:
-        return _route(argv)
-    except CircuitError as error:
-        print(f"error: {error}", file=sys.stderr)
-        raise SystemExit(2) from error
-
-
-def _route(argv: list[str] | None = None) -> Component:
     """Route the benchmark the command line names and return the routed layout.
 
     `argv` is the argument list without the program name; None reads
@@ -832,7 +818,8 @@ def _route(argv: list[str] | None = None) -> Component:
     benchmark's `[config]` table is turned into the `RoutingConfig` by
     `build_config`. Prints one line per group that was applied.
 
-    Raises `SystemExit` (argparse) on an invalid command line, and whatever
+    Raises `SystemExit` (argparse) on an invalid command line, `CircuitError`
+    for a circuit that cannot be read as it was given, and whatever
     `route_benchmark` raises.
     """
     show_reports()
@@ -975,8 +962,10 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
 
     A run that finishes and is `ok=no` raises `RunNotInOrderError`; the
     program then ends with exit code 1 and one line on standard error, not
-    with the traceback of an error that is none of the program. The three
-    entry points (`routing_flow.py`, `python -m photonic_router`,
+    with the traceback of an error that is none of the program. A circuit
+    that cannot be read as it was given (`CircuitError`) ends it the same
+    way with exit code 2, the code argparse gives a wrong flag (design
+    note 0009, section 8). The three entry points (`routing_flow.py`, `python -m photonic_router`,
     `python -m photonic_router.cli`) all go through here.
     """
     try:
@@ -984,6 +973,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     except RunNotInOrderError as not_in_order:
         sys.stderr.write(f"error: {not_in_order}\n")
         raise SystemExit(1) from None
+    except CircuitError as unreadable:
+        sys.stderr.write(f"error: {unreadable}\n")
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

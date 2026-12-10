@@ -38,6 +38,16 @@ def test_a_missing_import_inside_a_benchmark_is_reported_as_that_import(
     assert "not found in benchmarks" not in str(error.value)
 
 
+def test_a_missing_import_whose_name_begins_like_the_benchmark_is_that_import(
+    benchmarks_package: Path,
+) -> None:
+    """`bench` is a prefix of `benchmarks.short` as text and is not that module."""
+    (benchmarks_package / "short.py").write_text("import bench\n", encoding="utf-8")
+
+    with pytest.raises(ModuleNotFoundError, match="bench"):
+        read_circuit("short")
+
+
 def test_a_benchmark_without_build_schematic_says_so(benchmarks_package: Path) -> None:
     (benchmarks_package / "empty.py").write_text("X = 1\n", encoding="utf-8")
 

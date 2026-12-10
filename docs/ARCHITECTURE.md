@@ -460,8 +460,10 @@ field: a run that finishes without an error and is `ok=no` ends with
 `flow.RunNotInOrderError`, raised after the line is printed and the GDS is
 written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
-1 with one line on standard error (`cli.run_as_program`). A run that ends
-by another error keeps that error. A caller of `route_benchmark` from
+1 with one line on standard error (`cli.run_as_program`). A circuit that
+cannot be read as it was given (`circuits.CircuitError`) ends there with
+exit code 2 and one line. A run that ends by another error keeps that
+error. A caller of `route_benchmark` from
 Python gets the same: the error in place of a returned layout, with the
 layout as its `routed_layout`.
 
