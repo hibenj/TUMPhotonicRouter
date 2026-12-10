@@ -5,8 +5,8 @@ the repository owner on 2026-12-10**, decision
 [0009](../adr/0009-a-circuit-is-read-from-python-or-a-gds.md) (section 3:
 Python with gdsfactory, or a GDS; no further input format). The rest is not agreed.
 Built: slice 1 (pull request 140), the first half of slice 2 (141; the
-four tables that only tests read are untouched) and slice 3 (142). Section 9, added on 2026-12-10, is a proposal for the
-GDS way and is not agreed.
+four tables that only tests read are untouched) and slice 3 (142). Section 9, added on 2026-12-10, is about the GDS way: its netlist and
+its first case are decided (decision 0010), the rest of it is not agreed.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41); row 2
 of stage B in note
@@ -192,9 +192,9 @@ instances, placements, nets).
    read them from the generator directly, or the tables are removed where
    no test needs them.
 3. A path to a Python file as a source.
-4. A layout as a source, by the cases of section 9 once they are
-   agreed: first a GDS written by gdsfactory with its nets in the
-   `.toml`; then the extraction configuration of a routed layout as a
+4. A layout as a source, by the cases of section 9: first a GDS
+   written by gdsfactory with its nets in a SPICE netlist beside it
+   (decision 0010); then the extraction configuration of a routed layout as a
    file.
 5. The ELITE converter and the seven cases as modules (start of
    issue 40).
@@ -204,9 +204,6 @@ instances, placements, nets).
 
 For the owner:
 
-- Where the nets of a GDS without drawn waveguides are written:
-  section 9 proposes the circuit's `.toml` and lists what else was
-  looked at.
 - How ports are to be found in a GDS that today's rules do not read (pin
   layers, labels, a port table). No such layout is at hand; the question
   is left until one is.
@@ -226,7 +223,10 @@ Not known:
 
 ## 9. A GDS as a source: three cases (proposal of 2026-12-10)
 
-Not agreed. After decision 0009 the owner said on the same day that a
+Decided by the owner on 2026-12-10, decision
+[0010](../adr/0010-the-nets-of-a-gds-are-a-spice-netlist-beside-it.md):
+the nets are read from a SPICE netlist beside the GDS, and case A is
+built first. The rest of this section is not agreed. After decision 0009 the owner said on the same day that a
 GDS needs its nets defined in some way and that a file beside it is
 possible again; the ideas were to be looked at first. This section is
 that look. The measurements are in a comment on
@@ -242,12 +242,14 @@ What a GDS holds depends on who wrote it:
 | B. Written by another tool, not routed | in the file | not in the file | not in the file |
 | C. Routed already (today's extraction) | in the file | read from the ends of the drawn waveguides | read from the drawn waveguides |
 
-**Proposal.** The file beside the GDS is the `.toml` that every circuit
-already has for its flags and settings, with further tables. No new kind
-of file is added:
+**The nets (decided).** A SPICE netlist beside the GDS: one line per
+instance with the net of each of its ports, and one `.subckt` line per
+cell that gives the order of the ports. The first proposal here was a
+table `[nets]` in the `.toml`; decision 0010 holds why it was dropped.
 
-- `[nets]`: one line per net, `"inst,port" = "inst,port"`, the spelling
-  gdsfactory uses for the links of a route.
+**Proposal for the rest.** The `.toml` that every circuit already has
+for its flags and settings carries what the netlist does not:
+
 - `[tables.node_types]`, `[tables.internal_delays_um]`,
   `[tables.input_ports_by_component]`: the three tables a Python file
   declares as attributes.
@@ -255,16 +257,15 @@ of file is added:
   and width; or `[ports] pin_layer = [1, 10]` when the cells carry pin
   marks, which the reader then reads with KLayout.
 
-Case A is built first: it needs only `[nets]`, and it is what a user of
-gdsfactory has after placing. Case C stays what it is, with its
+Case A is built first (decided): it needs only the netlist, and it is
+what a user of gdsfactory has after placing. Case C stays what it is, with its
 configuration moved from a Python table to the same `.toml`. Case B
 waits for a layout that needs it.
 
 Why this and not the others:
 
-- **gdsfactory's netlist in YAML beside the GDS.** It repeats the
-  instances and placements that the GDS already holds, so the two can
-  disagree, and it is a second file beside the `.toml`.
+- **Other forms of a netlist** (LEF/DEF, gdsfactory's YAML, Verilog,
+  EDIF): in decision 0010.
 - **Nets as labels in the GDS.** One file, but not readable or
   changeable without a layout tool.
 - **Pins by gdsfactory's own reader.** `add_ports_from_siepic_pins` of
@@ -273,11 +274,9 @@ Why this and not the others:
 
 Open, for the owner:
 
-- Whether the `.toml` beside the GDS carries the nets and the tables.
-- Whether case A is the first one to build.
-- Decision 0009 says "no further input format". The proposal adds
-  tables to a file that exists; whether that is within the decision is
-  the owner's to say.
+- Whether the `.toml` beside the GDS carries the three tables.
 
-Not known: whether instance names survive in a GDS from every writer
+Not known: how the names of the netlist are matched to those of the GDS
+(the SPICE reader of the installed KLayout turns names into capitals,
+tried on a netlist of two instances); whether instance names survive in a GDS from every writer
 (they did here); a hierarchical GDS; a GDS of a foundry PDK.
