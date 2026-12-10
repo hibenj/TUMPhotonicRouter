@@ -1063,11 +1063,12 @@ docstring:
   records' final lengths and the lengths inside the instances, are equal
   to 1 nm unless the benchmark declared the group unmatched, and so are
   the arrivals at the outputs when they are matched. At `realized` the
-  same two statements are made on the layout itself, with each net's
-  length taken as the length of the centre line its polygon is drawn
-  from, the meander's points included (to 1 nm as well; the area of a
-  polygon by the route width is off by up to a micrometre on a long
-  meander and is not used for this). The orientation of the nets
+  same two statements are made on the centre lines the polygons are
+  drawn from, the meander's points included, to 1 nm as well. They are
+  not made on the polygons: the area of a polygon by the route width is
+  off by up to a micrometre on a long meander, and that a polygon is its
+  centre line widened is held by `realized.length_not_the_record` to
+  0.5 %. The orientation of the nets
   along the light is taken from the analysis and not checked.
 * `electrical.py`, the result of the flow's electrical step: every heater has one terminal on the common bus and
   the other wired to a pad of its own, by exactly one wire; no pad slot

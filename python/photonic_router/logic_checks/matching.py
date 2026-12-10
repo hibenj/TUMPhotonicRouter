@@ -19,11 +19,12 @@ of the record's meander plan. It does not read the arrivals, requirements
 or verdicts the matching computed. Whether the analysis oriented a net
 along the light is not checked here.
 
-`check_layout_matching` makes the same statement about the drawn layout:
-the length of a net is the length of the centre line its polygon is
-drawn from, the meander's points included
-(`realized.drawn_centerline_lengths_um`). That is the length of what is
-drawn to the rounding of the numbers, so the tolerance is the same.
+`check_layout_matching` makes the same statement about the centre lines
+the polygons are drawn from, not about the polygons: the length of a net
+is the length of its centre line, the meander's points included
+(`realized.drawn_centerline_lengths_um`). That a polygon is its centre
+line widened is another check's statement
+(`realized.length_not_the_record`, on the polygon's area, to 0.5 %).
 
 Errors:
 
@@ -109,12 +110,10 @@ def check_matched(matched: Any) -> list[Finding]:
     return findings
 
 
-def check_layout_matching(
-    matched: Any, polygon_length_by_net: Mapping[str, float]
-) -> list[Finding]:
+def check_layout_matching(matched: Any, drawn_length_by_net: Mapping[str, float]) -> list[Finding]:
     """The arrival statements of `check_matched` on the lengths of what is drawn.
 
-    `polygon_length_by_net` has the nets whose polygons hold their whole
+    `drawn_length_by_net` has the nets whose polygons hold their whole
     length, each with the length of the centre line its polygon is drawn
     from (`realized.drawn_centerline_lengths_um`).
     """
@@ -125,7 +124,7 @@ def check_layout_matching(
             for timing in timings.values()
             for edge in timing.incoming_edges
         }
-        - set(polygon_length_by_net)
+        - set(drawn_length_by_net)
     )
     if missing:
         return [
@@ -139,7 +138,7 @@ def check_layout_matching(
     return arrival_findings(
         "realized",
         timings,
-        polygon_length_by_net,
+        drawn_length_by_net,
         tolerance_um=LAYOUT_TOLERANCE_UM,
         declared_unmatched=frozenset(matched.declared_unmatched_groups),
         output_scope=matched.output_scope,
