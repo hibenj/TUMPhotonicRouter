@@ -239,8 +239,7 @@ class RustRouteDebugArtifacts:
     The routed-net records, the search statistics and the grid and obstacle
     data that path-length matching, verification and reporting read
     afterwards. ``obstacle_svg`` and ``route_svgs`` are the debug SVG files
-    of the run. ``routed_edge_lengths_um`` is the recorded length per routed
-    edge. ``static_blocked_cells`` are the obstacle map's blocked cells,
+    of the run. ``static_blocked_cells`` are the obstacle map's blocked cells,
     sorted, without the port-access reservations.
     ``realization_grid_spec`` is (width in cells, height in cells, cell size
     in um, origin x in um, origin y in um); ``routable_bbox_um`` is (x min,
@@ -250,7 +249,6 @@ class RustRouteDebugArtifacts:
 
     obstacle_svg: Path | None
     route_svgs: list[Path]
-    routed_edge_lengths_um: dict[RoutedEdgeKey, float]
     routed_net_records: list[RoutedNetRecord] = field(default_factory=list)
     route_search_summary: RouteSearchSummary = field(default_factory=lambda: RouteSearchSummary())
     route_attempt_records: list[RouteAttemptRecord] = field(default_factory=list)

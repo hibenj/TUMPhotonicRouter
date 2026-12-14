@@ -54,9 +54,7 @@ def test_flow_writes_the_routes_overview_with_realized_lengths_and_a_legend(monk
     from photonic_router.flow_reporting import report_debug_svgs
     from photonic_router.records.route_types import RustRouteDebugArtifacts
 
-    artifacts = RustRouteDebugArtifacts(
-        obstacle_svg=None, route_svgs=[route_svgs[0]], routed_edge_lengths_um={}
-    )
+    artifacts = RustRouteDebugArtifacts(obstacle_svg=None, route_svgs=[route_svgs[0]])
     report_debug_svgs(
         debug_artifacts=artifacts,
         electrical_result=None,

@@ -126,9 +126,6 @@ def test_endpoint_correction_failure_prints_net_and_endpoints(capsys):
         def route_port_corrected_centerline(self, route, **kwargs):
             raise ValueError("port endpoint correction would require an unsupported terminal stub")
 
-        def centerline_length_um(self, centerline):
-            return 0.0
-
     route_obj = SimpleNamespace(
         states=[
             SimpleNamespace(x=10, y=20),
@@ -715,9 +712,6 @@ class _FakeEndpointRouter:
         **kwargs: object,
     ) -> list[tuple[float, float]]:
         return [(0.0, 1.0), (2.0, 1.0), (4.0, 1.0), (6.0, 1.0), (9.0, 1.0), (11.0, 1.0)]
-
-    def centerline_length_um(self, centerline: list[tuple[float, float]]) -> float:
-        return _centerline_length_um(tuple(centerline))
 
     def realize_centerline_polygon_with_terminal_tangents(
         self,

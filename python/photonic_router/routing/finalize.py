@@ -15,8 +15,10 @@ from photonic_router.crossings.crossing_verification import (
 from photonic_router.records.grid_geometry import compress_centerline
 from photonic_router.records.route_records import (
     EndpointCorrectionRouter,
+    append_centerline_points,
     center_of_port_um,
     centerline_tuple,
+    with_centerline,
 )
 from photonic_router.records.route_types import (
     EndpointCorrectionCategory,
@@ -26,7 +28,6 @@ from photonic_router.records.route_types import (
 )
 from photonic_router.routing import timing
 from photonic_router.routing.dispatch import (
-    append_centerline_points,
     clearance_exempt_cells_for_job,
     routing_endpoint_center_um,
     state_openings_for_job,
@@ -42,10 +43,8 @@ from photonic_router.verify.endpoint_correction import (
     EndpointCorrectionSetup,
     apply_crossing_aware_endpoint_correction_to_record,
     dedupe_centerline,
-    kernel_centerline_length_um,
     legal_crossing_points_by_net_id,
     merge_terminal_corrected_route_centerline,
-    polyline_length_um,
     primitive_centerline_for_record,
 )
 
@@ -295,15 +294,7 @@ def _take_checked_corrections(
         if state.run.collect_timing:
             state.search.timing_buckets["endpoint_correction"].record_elapsed(elapsed_per_job_s)
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            record,
-            total_length_um=float(correction["total_length_um"]),
-            base_total_length_um=(
-                record.base_total_length_um
-                if record.base_total_length_um is not None
-                else float(record.total_length_um)
-            ),
-            corrected_centerline_um=centerline,
-            endpoint_correction_error=None,
+            with_centerline(record, centerline), endpoint_correction_error=None
         )
     return failed_net_ids
 
@@ -587,15 +578,7 @@ def _take_fanout_stub_corrections(
         if state.run.collect_timing:
             state.search.timing_buckets["endpoint_correction"].record_elapsed(elapsed_per_job_s)
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            record,
-            total_length_um=kernel_centerline_length_um(state.kernel.router, merged_centerline),
-            base_total_length_um=(
-                record.base_total_length_um
-                if record.base_total_length_um is not None
-                else float(record.total_length_um)
-            ),
-            corrected_centerline_um=merged_centerline,
-            endpoint_correction_error=None,
+            with_centerline(record, merged_centerline), endpoint_correction_error=None
         )
     return failed_net_ids
 
@@ -1133,12 +1116,8 @@ def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
         new_centerline = compress_centerline(tuple(points))
         if len(new_centerline) < 2:
             continue
-        new_total_length_um = float(polyline_length_um(new_centerline))
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            record,
-            corrected_centerline_um=new_centerline,
-            total_length_um=new_total_length_um,
-            target_port_center_um=true_port_um,
+            with_centerline(record, new_centerline), target_port_center_um=true_port_um
         )
 
 

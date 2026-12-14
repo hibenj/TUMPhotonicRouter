@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -222,20 +224,6 @@ def route_edge_key(job: RouteJob) -> RoutedEdgeKey:
     )
 
 
-def routed_edge_lengths_from_records(
-    records: list[RoutedNetRecord],
-) -> dict[RoutedEdgeKey, float]:
-    """Map the edge key of each record to the record's total length in um."""
-    return {
-        RoutedEdgeKey(
-            net_name=record.net_name,
-            source=record.source,
-            target=record.target,
-        ): float(record.total_length_um)
-        for record in records
-    }
-
-
 def centerline_tuple(points: object) -> tuple[tuple[float, float], ...]:
     """Convert a list of (x, y) points to a tuple of float pairs.
 
@@ -253,6 +241,79 @@ def centerline_tuple(points: object) -> tuple[tuple[float, float], ...]:
         except (TypeError, ValueError):
             return ()
     return tuple(out)
+
+
+#: two points closer than this (um) are one point of a centerline (the kernel's `EPS`)
+REPEATED_POINT_UM = 1.0e-9
+
+
+def polyline_length_um(points: Iterable[tuple[float, float]]) -> float:
+    """Return the summed length of the straight pieces between consecutive ``points``.
+
+    A piece is ``sqrt(dx * dx + dy * dy)``, the arithmetic of the kernel's
+    `centerline_length_um` (`crates/router-core/src/geometry_realization.rs`),
+    so the sum is the kernel's to the last bit; `math.hypot` is not (one unit
+    in the last place on some centerlines).
+    """
+    total = 0.0
+    for start, end in itertools.pairwise(points):
+        dx = float(end[0]) - float(start[0])
+        dy = float(end[1]) - float(start[1])
+        total += math.sqrt(dx * dx + dy * dy)
+    return total
+
+
+def append_centerline_points(
+    out: list[tuple[float, float]],
+    points: Iterable[tuple[float, float]],
+) -> None:
+    """Append points to ``out`` in place, skipping a point within 1e-9 of the last one in it."""
+    for raw_x, raw_y in points:
+        point = (float(raw_x), float(raw_y))
+        if out:
+            last_x, last_y = out[-1]
+            if math.hypot(point[0] - last_x, point[1] - last_y) <= REPEATED_POINT_UM:
+                continue
+        out.append(point)
+
+
+def with_centerline(
+    record: RoutedNetRecord, points: Iterable[tuple[float, float]]
+) -> RoutedNetRecord:
+    """Return ``record`` with ``points`` as its centerline and their length as its length.
+
+    ``total_length_um`` is `polyline_length_um` of the points stored. Every
+    place that gives a record a line calls this, except
+    `RouteBookkeeping.record_route`, which stores the line a route is first
+    recorded with beside the length its caller names. A record that had no
+    centerline keeps the length it had as ``base_total_length_um``.
+
+    Raises:
+        ValueError: fewer than two points, a point that is not finite or
+            two consecutive points within 1e-9 um of each other (what the
+            kernel's `centerline_length_um` refuses).
+    """
+    centerline = tuple((float(x_um), float(y_um)) for x_um, y_um in points)
+    if len(centerline) < 2:
+        raise ValueError(
+            f"centerline of net {record.net_name!r} has {len(centerline)} point(s); it needs two"
+        )
+    for start, end in itertools.pairwise(centerline):
+        piece_um = math.hypot(end[0] - start[0], end[1] - start[1])
+        if not REPEATED_POINT_UM < piece_um < math.inf:
+            raise ValueError(
+                f"centerline of net {record.net_name!r} has a piece of length {piece_um} um "
+                f"from {start} to {end}"
+            )
+    base_total_length_um = record.base_total_length_um
+    if base_total_length_um is None and not record.corrected_centerline_um:
+        base_total_length_um = float(record.total_length_um)
+    return replace(
+        record,
+        total_length_um=polyline_length_um(centerline),
+        base_total_length_um=base_total_length_um,
+        corrected_centerline_um=centerline,
+    )
 
 
 class RoutedPath(Protocol):
@@ -276,10 +337,6 @@ class EndpointCorrectionRouter(Protocol):
         allow_unchecked_bumps: bool = True,
     ) -> object:
         """Return the centerline of ``route`` in um with its ends corrected to the port centers."""
-        ...
-
-    def centerline_length_um(self, centerline: list[tuple[float, float]]) -> float:
-        """Return the length in um of a centerline given in um."""
         ...
 
     def route_primitive_centerline(self, route: object) -> object:
@@ -358,20 +415,7 @@ def apply_port_endpoint_corrections(
                 _LOGGER.info("ERROR: " + message)
             updated.append(replace(record, endpoint_correction_error=message))
             continue
-        corrected_length_um = float(router.centerline_length_um(list(centerline)))
-        updated.append(
-            replace(
-                record,
-                total_length_um=corrected_length_um,
-                base_total_length_um=(
-                    record.base_total_length_um
-                    if record.base_total_length_um is not None
-                    else float(record.total_length_um)
-                ),
-                corrected_centerline_um=centerline,
-                endpoint_correction_error=None,
-            )
-        )
+        updated.append(replace(with_centerline(record, centerline), endpoint_correction_error=None))
     return updated
 
 
@@ -536,7 +580,7 @@ def build_route_debug_artifacts(
 ) -> RustRouteDebugArtifacts:
     """Assemble the `RustRouteDebugArtifacts` of a routing run from its records and obstacle map.
 
-    The edge lengths, the static blocked cells and their counts, the port alignment
+    The static blocked cells and their counts, the port alignment
     diagnostics and the routable bounding box are derived here; the other arguments
     are passed through, with empty defaults for the statistics left at None. The static
     blocked cells are the ``blocked_cells`` of the obstacle map only, without the
@@ -547,7 +591,6 @@ def build_route_debug_artifacts(
     return RustRouteDebugArtifacts(
         obstacle_svg=obstacle_svg,
         route_svgs=route_svgs,
-        routed_edge_lengths_um=routed_edge_lengths_from_records(routed_net_records),
         routed_net_records=routed_net_records,
         route_search_summary=route_search_summary or RouteSearchSummary(),
         route_attempt_records=list(route_attempt_records or []),

@@ -342,6 +342,17 @@ into the record, the map keeps the grid route. `EndpointCorrectionCategory`
 (`records/route_types.py`) names which pass treats which net (fan-out
 stubs, crossing nets, plain nets).
 
+A record's line and its length are written together by `with_centerline`
+(`records/route_records.py`): `total_length_um` is `polyline_length_um` of
+the points stored, the sum of the straight pieces in the kernel's
+arithmetic, and a line the kernel would refuse (fewer than two points, a
+point that is not finite, a repeated point) is refused there. The
+corrections of this phase and the fan-out stub passes call it. One place
+does not: `RouteBookkeeping.record_route`, which stores the line a route
+is first recorded with beside the length its caller names; for a route
+joined to its source fan-out stub that is the route's own length, without
+the stub, until a correction of this phase writes the line again.
+
 Phase 7b, only with `--detour-pass-factor F > 0` (`routing/detour_pass.py`):
 every net whose recorded length exceeds `F` times its free lower bound
 (Manhattan distance of its port centres plus two bends) is ripped up and the

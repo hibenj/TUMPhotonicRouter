@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -16,7 +15,11 @@ from photonic_router.records import fallbacks
 from photonic_router.records.grid_geometry import (
     compress_centerline,
 )
-from photonic_router.records.route_records import center_of_port_um, centerline_tuple
+from photonic_router.records.route_records import (
+    append_centerline_points,
+    center_of_port_um,
+    centerline_tuple,
+)
 from photonic_router.records.route_types import (
     AttemptOutcome,
     RouteJob,
@@ -113,20 +116,6 @@ def _report_long_straight_congestion(
             f"{len(segments)} long straight(s), "
             f"marked_cells={marked_cells}, lengths=[{lengths}]"
         )
-
-
-def append_centerline_points(
-    out: list[tuple[float, float]],
-    points: Iterable[tuple[float, float]],
-) -> None:
-    """Append points to ``out`` in place, skipping a point within 1e-9 of the last one in it."""
-    for raw_x, raw_y in points:
-        point = (float(raw_x), float(raw_y))
-        if out:
-            last_x, last_y = out[-1]
-            if math.hypot(point[0] - last_x, point[1] - last_y) <= 1.0e-9:
-                continue
-        out.append(point)
 
 
 def _fanout_stubbed_centerline(
