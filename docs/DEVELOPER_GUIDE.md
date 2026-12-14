@@ -85,9 +85,10 @@ all stages passed (full).` What its parts compare:
 ### 1.7 When a pinned number moves
 
 A change that moves a pinned number re-pins it in the same commit and says
-why in the message (`CONTRIBUTING.md`, "The two gates"). A change that adds
-or removes a test moves `python_passed` or `rust_passed` and is such a
-change. The message of such a commit has a paragraph that starts with
+why in the message (`CONTRIBUTING.md`, "The two gates"). `python_passed`
+and `rust_passed` are lower bounds: a change that adds tests leaves them
+alone, a change that removes tests lowers them and is such a change.
+The message of such a commit has a paragraph that starts with
 `Pin:`, and a job of the CI looks for it (`scripts/pin_reasons.py`). A
 commit that changes a reproduced crossing count or length also runs the
 full reproduction of the 27 cells.

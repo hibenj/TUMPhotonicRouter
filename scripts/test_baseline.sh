@@ -4,8 +4,12 @@
 # tests/baselines/test_baseline.txt (Rust pass count, Python pass count, and the
 # sorted list of Python failures, which is empty).
 # Exit 0 only when the Rust suite has no failures, the Python list of failed
-# and errored tests equals the pinned one, and both pass counts equal the
-# pinned ones: a test that disappears is seen like one that is added. Run from the repository root with the kernel built.
+# and errored tests equals the pinned one, and neither pass count is below
+# the pinned one. The pinned count is a lower bound: a change that adds tests
+# need not touch the pin, so two pull requests that add tests do not meet in
+# one line of it; a change that removes tests lowers it and says why. What
+# the bound does not see: tests that disappear in a change that adds as many.
+# Run from the repository root with the kernel built.
 #   TEST_BASELINE_UPDATE=1  rewrites the pinned file from this run instead.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$R" || exit 1
@@ -43,10 +47,10 @@ rc=0
 [ "${rust_failed:-0}" = 0 ] || { echo "RUST FAILURES"; rc=1; }
 if ! diff <(sed -n '/^python_failures:/,$p' "$pin") <(sed -n '/^python_failures:/,$p' "$tmp/current.txt"); then echo "PYTHON FAILURE LIST DIFFERS FROM BASELINE"; rc=1; fi
 pinned_rust=$(grep "^rust_passed=" "$pin" | cut -d= -f2); pinned_py=$(grep "^python_passed=" "$pin" | cut -d= -f2)
-[ "$rust_passed" = "$pinned_rust" ] || { echo "rust pass count is $rust_passed, pinned $pinned_rust (re-pin with TEST_BASELINE_UPDATE=1 when tests were added or removed on purpose)"; rc=1; }
-[ "${py_passed:-none}" = "$pinned_py" ] || { echo "python pass count is ${py_passed:-none}, pinned $pinned_py (re-pin with TEST_BASELINE_UPDATE=1 when tests were added or removed on purpose)"; rc=1; }
+[ "${rust_passed:-0}" -ge "$pinned_rust" ] || { echo "rust pass count is $rust_passed, below the pinned $pinned_rust (re-pin with TEST_BASELINE_UPDATE=1 when tests were removed on purpose)"; rc=1; }
+[ "${py_passed:-0}" -ge "$pinned_py" ] || { echo "python pass count is ${py_passed:-none}, below the pinned $pinned_py (re-pin with TEST_BASELINE_UPDATE=1 when tests were removed on purpose)"; rc=1; }
 if ! awk -v s="$not_e2e_seconds" 'BEGIN { exit !(s < 60) }'; then
   echo "'-m not e2e' run took ${not_e2e_seconds}s, must be under 60s"; rc=1
 fi
-[ $rc = 0 ] && echo "test baseline: OK (rust $rust_passed, python $py_passed, failures as pinned, not-e2e ${not_e2e_seconds}s)"
+[ $rc = 0 ] && echo "test baseline: OK (rust $rust_passed of at least $pinned_rust, python $py_passed of at least $pinned_py, failures as pinned, not-e2e ${not_e2e_seconds}s)"
 rm -rf "$tmp"; exit $rc
