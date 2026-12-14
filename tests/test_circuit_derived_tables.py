@@ -174,6 +174,7 @@ def test_matching_switched_on_by_the_toml_ends_the_run_the_same_way(
     assert not (tmp_path / "build").exists()
 
 
+@pytest.mark.e2e
 def test_the_stop_ends_the_program_with_the_message_and_no_traceback(tmp_path: Path) -> None:
     gds_file = _as_gds("benes_4x4", tmp_path)
 
