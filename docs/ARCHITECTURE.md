@@ -427,6 +427,16 @@ does not write the GDS unless the setting
 of this is measured on geometry and what is read from the router's own
 data is listed in `PURPOSE.md` section 2.
 
+`verify/gds_lengths.py` measures the length of every net in a written
+GDS, from the file and the circuit's nets alone (design note
+[0010](design/0010-a-yardstick-for-path-length-matching.md), section
+3.1): the polygon of a net is the merged polygon of the route layer that
+ends at the net's two ports, and its length is the mean of its two side
+lengths. A polygon that is more than one strip (a third end, a hole, an
+area that is not the strip's) and a net drawn in pieces through a
+crossing component are reported as not measured, with the reason. No stage of the flow calls it yet; the command
+`python -m photonic_router lengths <circuit> <gds file>` does.
+
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
 With `--electrical-routing true` (off by default; the files of thirteen
@@ -912,13 +922,13 @@ holds a router's path-length-matching state and syncs on the router's
 occupancy prefix and a static reset drops the registration.
 `python/photonic_router/_rust.pyi` (760 lines) is the generated type stub.
 
-### 7.4 The Python package `python/photonic_router/` (about 49,300 lines)
+### 7.4 The Python package `python/photonic_router/` (about 49,700 lines)
 
-Top-level modules (25 files, 6,870 lines) and `circuits/`:
+Top-level modules (25 files, 6,960 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
+| `__main__.py`, `cli.py` | 90, 940 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
 | `flow.py` | 820 | `route_benchmark`, `route_circuit` (the stage outline) |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 130 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
@@ -941,7 +951,7 @@ Sub-packages:
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,910) |
-| `verify/` | 3, 2,140 | `photonic_verification.py` (1,310, the geometry verifier), `endpoint_correction.py` (830) |
+| `verify/` | 4, 2,520 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (330, the length of every net measured in a written GDS, and the report of the command `lengths`) |
 | `records/` | 11, 3,820 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
