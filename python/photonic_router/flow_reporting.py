@@ -14,6 +14,7 @@ from pathlib import Path
 
 from gdsfactory.component import Component
 
+from photonic_router.circuits.gds_result import write_file_with_routes
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.gds.gds_write_options import gds_save_options
 from photonic_router.records.route_types import (
@@ -529,8 +530,14 @@ def write_or_show_routed_layout(
     benchmark_name: str,
     routed_layout: Component,
     show_klayout: bool,
+    circuit_file: Path | None = None,
 ) -> None:
-    """Show the final layout in KLayout or write the benchmark GDS."""
+    """Show the final layout in KLayout or write the benchmark GDS.
+
+    A circuit read from a GDS is written as that file with the routes
+    added (`circuits/gds_result.py`), so that the cells of the file stand
+    in the result as they were given.
+    """
     if show_klayout:
         try:
             _LOGGER.info("      - Opening routed layout in KLayout...")
@@ -540,7 +547,15 @@ def write_or_show_routed_layout(
         return
 
     _LOGGER.info("      - Write GDS...")
-    routed_layout.write_gds(f"build/routed_{benchmark_name}.gds", save_options=gds_save_options())
+    out_file = Path(f"build/routed_{benchmark_name}.gds")
+    if circuit_file is not None and circuit_file.suffix == ".gds":
+        if write_file_with_routes(circuit_file, routed_layout, out_file):
+            return
+        _LOGGER.warning(
+            f"{circuit_file}: the routed layout does not hold each cell of the file once, "
+            f"so {out_file} holds flat copies of the cells in place of the cells of the file"
+        )
+    routed_layout.write_gds(out_file, save_options=gds_save_options())
 
 
 def _format_debug_route_indices(indices: set[int]) -> str:

@@ -1,0 +1,151 @@
+"""The routed result of a GDS circuit is the user's file with the routes added."""
+
+from __future__ import annotations
+
+import importlib
+from pathlib import Path
+
+import gdsfactory as gf
+import klayout.db as kdb
+import pytest
+from gdsfactory.schematic import Instance, Placement, Schematic
+from photonic_router.circuits import read_circuit
+from photonic_router.circuits.gds_result import write_file_with_routes
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+
+from tests.fixtures.gds_circuits import write_gds_and_netlist
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _flat(layout: kdb.Layout, top: kdb.Cell) -> dict[tuple[int, int], kdb.Region]:
+    """Per layer with shapes, everything below `top`, in micrometres times 1000."""
+    scale = kdb.ICplxTrans(layout.dbu / 0.001)
+    flat = {}
+    for index in layout.layer_indexes():
+        region = kdb.Region(layout.begin_shapes(top.cell_index(), index))
+        if not region.is_empty():
+            info = layout.get_info(index)
+            flat[(info.layer, info.datatype)] = region.transformed(scale)
+    return flat
+
+
+def _same_shapes(routed: gf.Component, result: kdb.Layout) -> None:
+    of_router = _flat(routed.kcl.layout, routed.kdb_cell)
+    of_file = _flat(result, result.top_cell())
+    assert of_router.keys() == of_file.keys()
+    assert {
+        layer: (of_router[layer] ^ of_file[layer]).area() for layer in of_router
+    } == dict.fromkeys(of_router, 0)
+
+
+def _read(gds_file: Path) -> kdb.Layout:
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    return layout
+
+
+def _two_mmis(tmp_path: Path) -> Path:
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
+    schematic.add_instance("b", Instance(component="mmi2x2"), Placement(x=300, y=50))
+    gds_file = tmp_path / "two.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    return gds_file
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("benchmark", "flags", "added_cells"),
+    [
+        ("benes_4x4", ["--crossings", "true"], True),
+        ("heater_s_mod", ["--path-length-matching", "false"], False),
+    ],
+)
+def test_the_written_gds_is_the_file_with_what_the_router_added(
+    benchmark: str,
+    flags: list[str],
+    added_cells: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Routed with crossings (cells the router adds) and with the electrical routing
+    (wires and pads): the result draws what the router's own layout draws, on every
+    layer, and holds every cell of the file under its name, with the top cell."""
+    from photonic_router import cli
+
+    monkeypatch.chdir(tmp_path)
+    gds_file = tmp_path / "chip.gds"
+    write_gds_and_netlist(
+        importlib.import_module(f"benchmarks.{benchmark}").build_schematic(), gds_file
+    )
+    toml = REPO_ROOT / "benchmarks" / f"{benchmark}.toml"
+    if toml.exists():
+        (tmp_path / "chip.toml").write_text(toml.read_text(encoding="utf-8"), encoding="utf-8")
+    given = _read(gds_file)
+
+    routed = cli.main([str(gds_file), *flags])
+
+    result = _read(tmp_path / "build" / "routed_chip.gds")
+    _same_shapes(routed, result)
+    assert result.top_cell().name == given.top_cell().name
+    given_cells = {cell.name for cell in given.each_cell()}
+    result_cells = {cell.name for cell in result.each_cell()}
+    assert given_cells <= result_cells
+    assert (result_cells > given_cells) == added_cells
+    waveguides = result.layer(1, 0)
+    assert not result.top_cell().shapes(waveguides).is_empty()
+    assert given.top_cell().shapes(given.layer(1, 0)).is_empty()
+
+
+def test_a_cell_the_router_adds_under_a_name_of_the_file_stands_beside_that_cell(
+    tmp_path: Path,
+) -> None:
+    """The file was written in this process, so the `mmi2x2` of gdsfactory has the name
+    of the file's cell. Added as a third instance, it must not replace that cell."""
+    gds_file = _two_mmis(tmp_path)
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    layout.add_ref(gf.get_component("mmi2x2"), name="added").move((600, 0))
+    layout.add_polygon([(100, 0), (200, 0), (200, 1), (100, 1)], layer=(1, 0))
+    out_file = tmp_path / "out.gds"
+
+    assert write_file_with_routes(gds_file, layout, out_file)
+
+    result = _read(out_file)
+    _same_shapes(layout, result)
+    assert sum(1 for _ in result.top_cell().each_inst()) == 3
+    assert result.cells() == _read(gds_file).cells() + 1
+
+
+def test_nothing_is_written_when_the_routed_layout_lacks_a_cell_of_the_file(
+    tmp_path: Path,
+) -> None:
+    gds_file = _two_mmis(tmp_path)
+    schematic = read_circuit(str(gds_file)).schematic
+    one = Schematic()
+    one.add_instance("a", schematic.netlist.instances["a"], schematic.placements["a"])
+    out_file = tmp_path / "out.gds"
+
+    assert not write_file_with_routes(gds_file, layout_from_schematic(one), out_file)
+    assert not out_file.exists()
+
+
+def test_what_the_top_cell_of_the_file_draws_is_in_the_result_once(tmp_path: Path) -> None:
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_polygon([(-60, -60), (60, -60), (60, 60), (-60, 60)], layer=(99, 0))
+    gds_file = tmp_path / "frame.gds"
+    top.write_gds(gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top n1 n2 n3 n4\nXa n1 n2 n3 n4 mmi\n.ends\n",
+        encoding="utf-8",
+    )
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    out_file = tmp_path / "out.gds"
+
+    assert write_file_with_routes(gds_file, layout, out_file)
+
+    result = _read(out_file)
+    _same_shapes(layout, result)
+    frame = kdb.Region(result.top_cell().shapes(result.layer(99, 0)))
+    assert frame.count() == 1

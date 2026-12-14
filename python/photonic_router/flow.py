@@ -794,6 +794,7 @@ def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions
         benchmark_name=benchmark_name,
         routed_layout=routed_layout,
         show_klayout=show_klayout,
+        circuit_file=options.loading.circuit_file,
     )
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
