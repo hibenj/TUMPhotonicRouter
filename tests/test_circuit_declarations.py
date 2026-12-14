@@ -46,20 +46,25 @@ def test_the_input_ports_of_a_kind_point_its_nets_along_the_light(benes: Path) -
 
 
 def test_the_declarations_are_the_tables_of_the_circuit(benes: Path) -> None:
-    """The entry of an instance wins over the entry of its kind, and the input ports
-    stand under the name the schematic gives the component."""
+    """The entry of an instance wins over the entry of its kind and over what is derived
+    (`out_0` would be an output), and the input ports stand under the name the schematic
+    gives the component."""
     _toml(
         benes,
         f'[kinds.{SWITCH}]\ninput_ports = ["o1", "o2"]\ninternal_delay_um = 12.5\n\n'
-        '[instances.in_0]\nnode_type = "input"\n\n'
+        '[instances.out_0]\nnode_type = "sink"\n\n'
         "[instances.sw_s0_0]\ninternal_delay_um = 3\n",
     )
 
     circuit = read_circuit(str(benes))
 
     tables = circuit.tables
-    assert tables.node_types == {"in_0": "input"}
-    assert tables.internal_delays_um == {
+    assert tables.node_types["out_0"] == "sink"
+    assert tables.node_types["out_1"] == "output"
+    switches = {
+        name: delay for name, delay in tables.internal_delays_um.items() if name.startswith("sw")
+    }
+    assert switches == {
         "sw_s0_0": 3.0,
         "sw_s0_1": 12.5,
         "sw_s1_0": 12.5,
@@ -68,7 +73,7 @@ def test_the_declarations_are_the_tables_of_the_circuit(benes: Path) -> None:
         "sw_s2_1": 12.5,
     }
     switch = circuit.schematic.netlist.instances["sw_s1_0"].component
-    assert tables.input_ports_by_component == {switch: ("o1", "o2")}
+    assert tables.input_ports_by_component[switch] == ("o1", "o2")
 
 
 def _an_mmi_and_a_splitter(tmp_path: Path) -> Path:
@@ -94,7 +99,7 @@ def test_a_kind_declared_with_no_input_ports_is_an_end_of_the_circuit(tmp_path: 
 
     assert _nets(gds_file) == {("z,o1", "a,o1")}
     splitter = read_circuit(str(gds_file)).schematic.netlist.instances["z"].component
-    assert read_circuit(str(gds_file)).tables.input_ports_by_component == {splitter: ()}
+    assert read_circuit(str(gds_file)).tables.input_ports_by_component[splitter] == ()
 
 
 def test_the_toml_wins_over_the_built_in_table(tmp_path: Path) -> None:
@@ -158,10 +163,19 @@ def test_the_path_length_graph_of_the_declared_circuit_is_that_of_the_python_mod
     }
 
 
-def test_a_gds_without_these_tables_declares_nothing(benes: Path) -> None:
-    assert read_circuit(str(benes)).tables == DeclaredTables()
+def test_a_gds_without_these_tables_has_what_the_file_gives(benes: Path) -> None:
+    """Of `benes_4x4` that is the couplers as ends with no delay; their side hangs on
+    the switch, of which nothing is known (`tests/test_gds_tables_derived.py`)."""
+    couplers = [f"{side}_{index}" for index in range(4) for side in ("in", "out")]
+    coupler = read_circuit(str(benes)).schematic.netlist.instances["in_0"].component
+    of_the_file = DeclaredTables(
+        internal_delays_um=dict.fromkeys(couplers, 0.0),
+        input_ports_by_component={coupler: ()},
+    )
+
+    assert read_circuit(str(benes)).tables == of_the_file
     _toml(benes, "[flags]\ncrossings = true\n")
-    assert read_circuit(str(benes)).tables == DeclaredTables()
+    assert read_circuit(str(benes)).tables == of_the_file
 
 
 @pytest.mark.parametrize(

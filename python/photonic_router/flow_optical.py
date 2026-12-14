@@ -173,7 +173,7 @@ def run_photonic_routing_stage(
 ) -> OpticalRoutingStageResult:
     """Route optical nets, collect route records, and emit optional timing.
 
-    `tables` are the circuit's tables as declared; the internal delays are
+    `tables` are the circuit's tables as it was read; the internal delays are
     resolved here against `schematic`, the one that is routed.
     """
     _LOGGER.info(f"\n[3/{total_steps}] Routing nets with Rust backend...")

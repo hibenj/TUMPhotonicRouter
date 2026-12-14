@@ -30,7 +30,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.circuits import Circuit, read_circuit
+from photonic_router.circuits import Circuit, CircuitError, read_circuit
 from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
 from photonic_router.electrical import ElectricalRoutingResult
@@ -115,6 +115,18 @@ def _component_bbox_um(component: Component) -> tuple[float, float, float, float
     """A gdsfactory component's bounding box as (xmin, ymin, xmax, ymax) in um."""
     box = component.bbox()
     return (float(box.left), float(box.bottom), float(box.right), float(box.top))
+
+
+def _what_matching_lacks(circuit: Circuit) -> str:
+    """The message that ends a run with matching on for a circuit whose tables have gaps."""
+    lines = "\n\n".join(circuit.missing_for_matching)
+    count = len(circuit.missing_for_matching)
+    return (
+        f"the path-length matching of '{circuit.name}' needs "
+        f"{count} {'entry' if count == 1 else 'entries'} that neither the GDS nor its `.toml` "
+        f"holds. Add what follows to '{circuit.toml_file}' with a value for each `?`, or "
+        f"route without matching (--path-length-matching false):\n\n{lines}"
+    )
 
 
 def _load_benchmark_stage(
@@ -631,7 +643,14 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
     With `options.debug.verify_stages` every stage's product is checked by
     the logic harness as it is handed on, and an error ends the run
     (`logic_checks.stages.StageVerificationError`).
+
+    Raises:
+        CircuitError: path-length matching is on and the tables of a GDS
+            circuit have gaps (`Circuit.missing_for_matching`); nothing
+            is routed.
     """
+    if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
+        raise CircuitError(_what_matching_lacks(circuit))
     if not options.debug.verify_stages:
         return _route_circuit(circuit, config, options)
     with verify_stages():
