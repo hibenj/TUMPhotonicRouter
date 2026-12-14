@@ -9,6 +9,11 @@ and the internal delay of a component
 ([0012](../adr/0012-the-internal-delay-is-the-physical-length.md)).
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
+Built: slice 1 (pull request 152), the reader of slice 2
+(`python/photonic_router/circuits/gds_source.py`) and slice 3 in it.
+The result as the file with the routes added, tried by hand with slice
+2, is built (`python/photonic_router/circuits/gds_result.py`): see
+section 4.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41). It
 takes over slice 4 of note
@@ -108,11 +113,35 @@ without it): the flag is the answer, and no question is asked.
   does not have, or other ports, ends the run with a message that names
   the cell. The whole circuit is read one way, never mixed.
 
-Open, to be tried in the slice that builds the first way: whether the
-routed GDS can be the user's file with the routes added, so that the
-cells of the file stand in the result unchanged, with their names and
-their inner structure, also without a PDK. If that works, the flat copy
-is a stand-in during routing only.
+Built (`circuits/gds_result.py`), after a trial by hand on 2026-12-14:
+the routed GDS of a GDS circuit is the user's file with the routes
+added. The shapes of the routed top cell (waveguides, wires and pads)
+and its instances that are no copy of a cell of the file (the
+crossings) are put into the top cell of the file. The result draws what the router's own layout draws, on
+every layer (held by tests for `benes_4x4` with crossings and
+`heater_s_mod` with the electrical routing), and holds the cells of the
+file unchanged, with their names, their inner structure and their
+texts, under the top cell's own name. The flat copy is a stand-in
+during routing only. A cell the router adds under a name the file uses
+gets a suffix. When the routed layout does not hold one copy for each
+instance of the file at its place, when the database unit of the file
+is no whole fraction of the routed layout's (the routes would be moved
+onto the coarser grid), or when the router added an array, the router's
+own layout is written and a warning says so; no stage does the first or
+the last today. The tile router was tried on `benes_4x4` from its GDS
+in a review (file with the routes written, same shapes). `--show-klayout` still shows the
+router's own layout.
+
+A shape the top cell of the file draws itself (a frame, a marker) is no
+component: the reader hands it on as one more cell without ports, so
+that the result holds it and the router keeps clear of it where it is on
+a layer the router takes obstacles from (the waveguide layer and, with
+the default settings, the heater and metal layers). The placement
+analysis and the check of overlapping instances pass over an instance
+without ports, so a frame around the chip does not count as a component.
+Open ([issue 154](https://github.com/hibenj/TUMPhotonicRouter/issues/154)):
+the preplaced crossing tiles take their grid origin from the bounding
+box of the whole layout, so a frame moves them off the routing grid.
 
 Alternative not taken: always rebuild from the PDK (the first reader).
 It needs the PDK installed in the same version for every circuit, routes
@@ -180,11 +209,21 @@ this needs none.
   the input ports of section 5. A net without a role at either end
   starts at the end the netlist names first; the report counts them. In
   the 29 benchmark modules tried, no written net would be turned by this
-  rule.
+  rule. Built with slice 3 for the kinds in the table of
+  `port_roles.py`, and only for a cell that has exactly the optical
+  ports the table lists for its kind: the kind is the bare name of the
+  building function, and `mzi` is the 1x1 of the table and the 2x2
+  whose `o2` is an input. A kind the table does not hold (the switch of
+  `benes_4x4`: 4 of its 16 nets come back against the Python module)
+  gives no role until slice 4 reads its input ports from the `.toml`,
+  and the count in the report comes with slice 7. Nothing later in the
+  flow corrects the direction: the path-length graph finds no sides for
+  the cells of a GDS circuit and keeps the reader's.
 - **Order.** The order in which the nets first appear on the instance
   lines of the netlist, top to bottom and left to right. KLayout's own
-  order puts the pins of the top circuit first, so the reader walks the
-  lines itself.
+  order puts the pins of the top circuit first; its reader numbers the
+  instance lines in file order and the ports of a line from the left,
+  and the reader sorts by these two numbers.
 
 A circuit from a GDS is therefore the same circuit as its Python twin,
 and not always the same routed result: a Python module declares its
@@ -259,8 +298,10 @@ declares none.
 - Not measured: that a GDS circuit and its Python twin with the same
   order and names route to the same result with path-length matching on
   (the layout was compared, and `benes_4x4` without matching).
-- Not tried: the tile router and the electrical router on cells the
-  reader registers; a GDS written with a PDK other than the generic one;
+- Tried by hand for `heater_s_mod`: the electrical router on cells the
+  reader registers (21 heaters, 22 pads, 0 failed wires, as from
+  Python).
+- Not tried: a GDS written with a PDK other than the generic one;
   whether any tool a user of gdsfactory has writes the SPICE netlist of
   an unrouted layout.
 - KLayout's SPICE reader misread an instance line with a quoted
