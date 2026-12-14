@@ -44,5 +44,7 @@ case and no failing gate. The choice was made by selecting the option.
 - The eight cases are not added to `REQUIRED_CELLS` and
   `plm_baseline.sh`. A case that does not work is an open target of
   issue 40.
-- As public benchmark modules they still get their entries in
-  `tests/baselines/logic_findings.json`.
+
+Not a consequence of the choice but of the rules for every public
+benchmark module: the eight get their entries in
+`tests/baselines/logic_findings.json`.

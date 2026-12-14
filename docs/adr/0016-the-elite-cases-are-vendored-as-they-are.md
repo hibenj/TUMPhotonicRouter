@@ -47,5 +47,7 @@ licence. The choice was made by selecting the option.
   `path.yml` is not an input format of the router.
 - Note 0008, section 3 and slice 5, are replaced in this point by note
   0010; no converter script is written.
-- The circuits are called cases after ELITE: its absolute target length
-  and its grid are not taken over (note 0010, section 4.2).
+
+Design of note 0010 and not part of the choice: the circuits are called
+cases after ELITE, because its absolute target length and its grid are
+not taken over (section 4.2 of the note).
