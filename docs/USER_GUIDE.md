@@ -39,6 +39,17 @@ takes a few seconds and leaves three things:
 
 `--show-klayout` also opens the layout in KLayout.
 
+The length of every net in a written layout, measured in the file:
+
+```bash
+.venv/bin/python -m photonic_router lengths cascade_8_compact build/routed_cascade_8_compact.gds
+```
+
+It prints one line per net, the length in um or the reason why the net
+could not be measured, and a last line `LENGTHS ...` with the counts; the
+exit code is 1 when a net was not measured. The file is read as it is:
+the polygon of a net is the one that ends at its two ports.
+
 ## 3. Read the SUMMARY line
 
 Every run ends with one line, a failed run too:
