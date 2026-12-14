@@ -51,7 +51,8 @@ whose papers were not read.
 - Seven circuits after ELITE's cases are benchmarks with a table of their
   own, the yardstick the rework of issue 40 is measured against (goal 3).
 - No pinned number of the 27 paper cells and the 13 matching circuits
-  moves (goal 2).
+  moves (goal 2), but for slice 1a, should it be built: it moves booked
+  lengths by nanometres and re-pins what follows from them (section 6).
 - The user writes nothing new: the check needs the circuit and the file
   (the owner's "möglichst nutzerfreundliche Eingabe" of 2026-12-10,
   which note 0009 ties to goal 5).
