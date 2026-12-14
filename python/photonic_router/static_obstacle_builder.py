@@ -655,6 +655,25 @@ def resolve_die_bbox(
     ).die_bbox
 
 
+def grid_spec_of_component(component: object, config: StaticObstacleMapConfig) -> GridSpec:
+    """The grid `build_static_obstacle_map` gives `component`, without rasterising it.
+
+    The box is the one the map is built on: the geometry on
+    `config.obstacle_layers` and the ports, not everything the layout holds.
+    A shape on another layer (a frame around a circuit read from a GDS) does
+    not move it.
+    """
+    benchmark = extract_benchmark(component, layers=config.obstacle_layers, as_bounding_boxes=True)
+    return make_grid_spec(
+        benchmark,
+        grid_size_um=config.grid_size_um,
+        security_margin_um=config.security_margin_um,
+        die_bbox=config.die_bbox,
+        chip_add_x_um=config.chip_add_x_um,
+        chip_add_y_um=config.chip_add_y_um,
+    )
+
+
 def expand_bbox(bbox: BBox, margin_um: float) -> BBox:
     """Expand a physical bbox by `margin_um` on every side."""
 

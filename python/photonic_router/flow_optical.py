@@ -78,6 +78,8 @@ class OpticalRoutingStageConfig:
     session: SessionOptions
     matching: MatchingOptions
     debug_svgs_enabled: bool
+    #: open the SVGs of a failed run in the browser (`--open-debug-svgs`)
+    open_debug_svgs: bool = False
 
 
 def build_optical_routing_stage_config(
@@ -133,7 +135,10 @@ def build_optical_routing_stage_config(
         debug_meanders=debug.debug_meanders,
     )
     return OpticalRoutingStageConfig(
-        session=session, matching=matching, debug_svgs_enabled=inputs.debug_svgs_enabled
+        session=session,
+        matching=matching,
+        debug_svgs_enabled=inputs.debug_svgs_enabled,
+        open_debug_svgs=debug.open_debug_svgs,
     )
 
 
@@ -193,6 +198,7 @@ def run_photonic_routing_stage(
         report_partial_debug_artifacts(
             benchmark_name,
             debug_svgs_enabled=config.debug_svgs_enabled,
+            open_in_browser=config.open_debug_svgs,
         )
         raise
 

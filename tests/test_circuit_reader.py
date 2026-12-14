@@ -98,7 +98,9 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
             tables=DeclaredTables(node_types={"a": "input"}, internal_delays_um={"a": 5, "b": "x"}),
             unrouted_layout=object(),  # type: ignore[arg-type]
             total_steps=3,
-            config=SimpleNamespace(session=None, matching=None, debug_svgs_enabled=False),  # type: ignore[arg-type]
+            config=SimpleNamespace(  # type: ignore[arg-type]
+                session=None, matching=None, debug_svgs_enabled=False, open_debug_svgs=False
+            ),
         )
 
     metadata = seen["metadata"]
