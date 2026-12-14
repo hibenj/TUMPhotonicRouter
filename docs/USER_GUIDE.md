@@ -48,7 +48,11 @@ The length of every net in a written layout, measured in the file:
 It prints one line per net, the length in um or the reason why the net
 could not be measured, and a last line `LENGTHS ...` with the counts; the
 exit code is 1 when a net was not measured. The file is read as it is:
-the polygon of a net is the one that ends at its two ports.
+the polygon of a net is the one that ends at its two ports. A net that
+runs through a crossing component is drawn in pieces and is reported as
+not measured, so the command ends with 1 on a circuit with crossings
+(`benes_4x4_flat`: 4 of 40 nets). A file that cannot be read ends it
+with 2.
 
 ## 3. Read the SUMMARY line
 

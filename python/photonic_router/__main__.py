@@ -46,7 +46,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def _lengths(argv: list[str]) -> int:
-    """`lengths <circuit> <gds file>`: 0 when every net was measured, 1 otherwise."""
+    """`lengths <circuit> <gds file>`: 0 when every net was measured, 1 otherwise.
+
+    A file that cannot be read ends the command with 2 and one line.
+    """
     parser = argparse.ArgumentParser(
         prog="python -m photonic_router lengths",
         description=(
@@ -59,7 +62,11 @@ def _lengths(argv: list[str]) -> int:
         "gds_file", type=Path, help="the written file, e.g. build/routed_<name>.gds"
     )
     args = parser.parse_args(argv)
-    return report_net_lengths(args.circuit, args.gds_file)
+    try:
+        return report_net_lengths(args.circuit, args.gds_file)
+    except ValueError as error:
+        # a file that is no layout, or nets the measure cannot name: no result, like a usage error
+        parser.exit(2, f"lengths: {error}\n")
 
 
 def main(argv: list[str] | None = None) -> Component:

@@ -22,11 +22,18 @@ joins.
   section 3.1a).
 
 A net that cannot be measured this way is reported with the reason and
-without a number.
+without a number. That includes a polygon that is more than one strip:
+it has to have exactly two ends of the width of its caps (a stub that
+ends at no port is a third), and its area has to be the area of a strip
+of the measured length (a shape grown onto its side, or two runs that
+touch, are not). A bump smaller than `AREA_TOLERANCE_UM` of length is
+not seen by these two; a join cut by a mitre limit is not detected (the
+realization draws none).
 """
 
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -41,6 +48,16 @@ if TYPE_CHECKING:
 #: how far the mid-point of a cap may lie from its port, in database units
 #: per axis (the two are rounded to the grid independently)
 CAP_TOLERANCE_DBU = 1.0
+
+#: how far the two caps of a net, and any other end of its polygon, may
+#: differ in length, in database units
+CAP_LENGTH_TOLERANCE_DBU = 2.0
+
+#: how far area by width may be from the measured length before the
+#: polygon is taken for more than a strip: absolute in um, plus a part of
+#: the length (area by width is off by up to 0.13 % on a diagonal run)
+AREA_TOLERANCE_UM = 1.0
+AREA_TOLERANCE_PART = 0.005
 
 _PORT_META_PREFIX = "kfactory:ports:"
 
@@ -90,17 +107,29 @@ class GdsFileView:
         dbu: float,
         ports: Mapping[tuple[str, str], FilePort],
         polygons: list[kdb.Polygon],
+        instances_named_twice: frozenset[str] = frozenset(),
     ) -> None:
         self.dbu = dbu
         self.ports = dict(ports)
         self.polygons = polygons
+        #: instance names the file gives to more than one instance; none of
+        #: their ports is in `ports`
+        self.instances_named_twice = instances_named_twice
         self._caps = _caps_at_ports(polygons, self.ports)
 
     @classmethod
     def read(cls, gds_file: Path | str, route_layer: tuple[int, int] = (1, 0)) -> GdsFileView:
-        """Read `gds_file`; a file without exactly one top cell is refused."""
+        """Read `gds_file`.
+
+        Raises:
+            ValueError: the file cannot be read as a layout, or it does not
+                have exactly one top cell.
+        """
         layout = kdb.Layout()
-        layout.read(str(gds_file))
+        try:
+            layout.read(str(gds_file))
+        except RuntimeError as error:
+            raise ValueError(f"{gds_file}: cannot be read as a layout ({error})") from error
         tops = layout.top_cells()
         if len(tops) != 1:
             raise ValueError(f"{gds_file}: {len(tops)} top cells, expected one")
@@ -108,7 +137,8 @@ class GdsFileView:
         layer_index = layout.find_layer(*route_layer)
         region = kdb.Region() if layer_index is None else kdb.Region(top.shapes(layer_index))
         region.merge()
-        return cls(float(layout.dbu), _instance_ports(top), list(region.each()))
+        ports, named_twice = _instance_ports(top)
+        return cls(float(layout.dbu), ports, list(region.each()), named_twice)
 
     def caps_at(self, instance: str, port: str) -> list[_Cap]:
         """The caps that lie at a port (one for a net that is drawn to it)."""
@@ -117,6 +147,8 @@ class GdsFileView:
     def net_length(self, net: str, ends: NetEnds) -> NetLength:
         """The length of the polygon that joins the two ports of `ends`."""
         for end in ends:
+            if end[0] in self.instances_named_twice:
+                return NetLength(net, None, f"the file has two instances named {end[0]}")
             if end not in self.ports:
                 return NetLength(net, None, f"the file has no port {end[0]},{end[1]}")
         first, second = (self.caps_at(*end) for end in ends)
@@ -127,34 +159,79 @@ class GdsFileView:
                 )
         if first[0].polygon != second[0].polygon:
             return NetLength(net, None, "the two ports are not joined by one polygon")
-        polygon = self.polygons[first[0].polygon]
-        if polygon.holes():
-            return NetLength(net, None, "the polygon has a hole (it closes on itself)")
-        others = sum(
-            1
-            for key, caps in self._caps.items()
-            if key not in ends and any(cap.polygon == first[0].polygon for cap in caps)
+        length_um, reason = self._strip_length(
+            self.polygons[first[0].polygon], first[0].length_dbu, second[0].length_dbu
         )
-        if others:
-            return NetLength(net, None, f"the polygon also ends at {others} other port(s)")
-        sides_dbu = float(polygon.perimeter()) - first[0].length_dbu - second[0].length_dbu
-        return NetLength(net, 0.5 * sides_dbu * self.dbu)
+        return NetLength(net, length_um, reason)
+
+    def _strip_length(
+        self, polygon: kdb.Polygon, cap_dbu: float, other_cap_dbu: float
+    ) -> tuple[float | None, str]:
+        """The length in um of a polygon with the two caps, or why it is not one strip."""
+        if polygon.holes():
+            return None, "the polygon has a hole (it closes on itself)"
+        if abs(other_cap_dbu - cap_dbu) > CAP_LENGTH_TOLERANCE_DBU:
+            return None, (
+                f"the polygon is {cap_dbu * self.dbu:g} um wide at one port and "
+                f"{other_cap_dbu * self.dbu:g} um at the other"
+            )
+        ends_of_polygon = _count_ends(polygon, cap_dbu)
+        if ends_of_polygon != 2:
+            return None, f"the polygon has {ends_of_polygon} ends, expected two"
+        length_um = 0.5 * (float(polygon.perimeter()) - cap_dbu - other_cap_dbu) * self.dbu
+        by_area_um = float(polygon.area()) * self.dbu / cap_dbu
+        if abs(by_area_um - length_um) > AREA_TOLERANCE_UM + AREA_TOLERANCE_PART * length_um:
+            return None, (
+                f"the polygon is not one strip: its sides give {length_um:.3f} um and its "
+                f"area {by_area_um:.3f} um"
+            )
+        return length_um, ""
 
     def net_lengths(self, nets: Mapping[str, NetEnds]) -> dict[str, NetLength]:
         """`net_length` for every net of `nets`, by net name."""
         return {name: self.net_length(name, ends) for name, ends in nets.items()}
 
 
-def _instance_ports(top: kdb.Cell) -> dict[tuple[str, str], FilePort]:
+def _count_ends(polygon: kdb.Polygon, cap_dbu: float) -> int:
+    """How many ends a polygon has: edges as long as a cap between two corners that turn alike.
+
+    A strip has two, its caps. A stub that leaves it and ends at no port
+    is a third.
+    """
+    points = list(polygon.each_point_hull())
+    count = len(points)
+    ends = 0
+    for index in range(count):
+        a, b = points[index], points[(index + 1) % count]
+        if abs(math.hypot(b.x - a.x, b.y - a.y) - cap_dbu) > CAP_LENGTH_TOLERANCE_DBU:
+            continue
+        before, after = points[index - 1], points[(index + 2) % count]
+        turn_in = (a.x - before.x) * (b.y - a.y) - (a.y - before.y) * (b.x - a.x)
+        turn_out = (b.x - a.x) * (after.y - b.y) - (b.y - a.y) * (after.x - b.x)
+        # a hull runs clockwise in KLayout: at a convex corner it turns right
+        if turn_in < 0 and turn_out < 0:
+            ends += 1
+    return ends
+
+
+def _instance_ports(top: kdb.Cell) -> tuple[dict[tuple[str, str], FilePort], frozenset[str]]:
     """The ports of the top cell's named instances, in the top cell's coordinates.
 
     An array of instances and an instance without a name (property 0) have
-    no ports here: a net that names one is reported as not measured.
+    no ports here: a net that names one is reported as not measured. So is
+    a net at an instance whose name the file gives twice; those names are
+    the second value.
     """
+    names = [
+        instance.property(0)
+        for instance in top.each_inst()
+        if isinstance(instance.property(0), str)
+    ]
+    named_twice = frozenset(name for name in names if names.count(name) > 1)
     ports: dict[tuple[str, str], FilePort] = {}
     for instance in top.each_inst():
         name = instance.property(0)
-        if not isinstance(name, str) or instance.is_regular_array():
+        if not isinstance(name, str) or instance.is_regular_array() or name in named_twice:
             continue
         placed = instance.cplx_trans
         for meta in instance.cell.each_meta_info():
@@ -178,7 +255,7 @@ def _instance_ports(top: kdb.Cell) -> dict[tuple[str, str], FilePort]:
                 y_dbu=int(at.y),
                 port_type=str(value.get("port_type", "")),
             )
-    return ports
+    return ports, named_twice
 
 
 def _caps_at_ports(
@@ -207,11 +284,25 @@ def _caps_at_ports(
 
 
 def net_ends_of_schematic(schematic: Schematic) -> dict[str, NetEnds]:
-    """The two ports of every net of a circuit, by net name (`<instance>,<port>` each)."""
+    """The two ports of every net of a circuit, by net name (`<instance>,<port>` each).
+
+    Raises:
+        ValueError: a net has no name, two nets have one name, or an end
+            is not `<instance>,<port>`.
+    """
     ends: dict[str, NetEnds] = {}
     for net in schematic.nets:
-        first, second = (tuple(str(end).split(",", 1)) for end in (net.p1, net.p2))
-        ends[str(net.name)] = ((first[0], first[1]), (second[0], second[1]))
+        if not net.name:
+            raise ValueError(f"the net {net.p1} to {net.p2} has no name")
+        if str(net.name) in ends:
+            raise ValueError(f"two nets are named {net.name}")
+        pair = []
+        for end in (net.p1, net.p2):
+            instance, comma, port = str(end).partition(",")
+            if not comma or not instance or not port:
+                raise ValueError(f"net {net.name}: the end {end!r} is not <instance>,<port>")
+            pair.append((instance, port))
+        ends[str(net.name)] = (pair[0], pair[1])
     return ends
 
 

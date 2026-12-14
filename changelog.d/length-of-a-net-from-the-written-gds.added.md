@@ -4,4 +4,6 @@
   two ports, and the mean of its two side lengths. The command
   `python -m photonic_router lengths <circuit> <gds file>` prints the
   lengths. Measured against the booked lengths of `cascade_8_compact`:
-  all 81 nets within 5 nm + 5 ppm. No stage of the flow calls it yet.
+  all 81 nets within 5 nm + 5 ppm. A net through a crossing component
+  is drawn in pieces and is reported as not measured. No stage of the
+  flow calls it yet.
