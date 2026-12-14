@@ -23,7 +23,9 @@ def _flat(layout: kdb.Layout, top: kdb.Cell) -> dict[tuple[int, int], kdb.Region
     scale = kdb.ICplxTrans(layout.dbu / 0.001)
     flat = {}
     for index in layout.layer_indexes():
-        region = kdb.Region(layout.begin_shapes(top.cell_index(), index))
+        shapes = layout.begin_shapes(top.cell_index(), index)
+        shapes.shape_flags = kdb.Shapes.SRegions  # a text draws nothing
+        region = kdb.Region(shapes)
         if not region.is_empty():
             info = layout.get_info(index)
             flat[(info.layer, info.datatype)] = region.transformed(scale)
@@ -134,6 +136,7 @@ def test_what_the_top_cell_of_the_file_draws_is_in_the_result_once(tmp_path: Pat
     top = gf.Component()
     top.add_ref(gf.get_component("mmi2x2"), name="a")
     top.add_polygon([(-60, -60), (60, -60), (60, 60), (-60, 60)], layer=(99, 0))
+    top.add_label("chip 7", position=(0, 30), layer=(66, 0))
     gds_file = tmp_path / "frame.gds"
     top.write_gds(gds_file)
     gds_file.with_suffix(".cir").write_text(
@@ -149,3 +152,28 @@ def test_what_the_top_cell_of_the_file_draws_is_in_the_result_once(tmp_path: Pat
     _same_shapes(layout, result)
     frame = kdb.Region(result.top_cell().shapes(result.layer(99, 0)))
     assert frame.count() == 1
+    assert [shape.text.string for shape in result.top_cell().shapes(result.layer(66, 0))] == [
+        "chip 7"
+    ]
+
+
+def test_a_text_in_the_top_cell_of_the_file_is_in_the_result(tmp_path: Path) -> None:
+    """The reader copies no text, so a top cell with texts only has no copy of its own."""
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_label("chip 7", position=(0, 30), layer=(66, 0))
+    gds_file = tmp_path / "text.gds"
+    top.write_gds(gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top n1 n2 n3 n4\nXa n1 n2 n3 n4 mmi\n.ends\n",
+        encoding="utf-8",
+    )
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    out_file = tmp_path / "out.gds"
+
+    assert write_file_with_routes(gds_file, layout, out_file)
+
+    result = _read(out_file)
+    assert [shape.text.string for shape in result.top_cell().shapes(result.layer(66, 0))] == [
+        "chip 7"
+    ]

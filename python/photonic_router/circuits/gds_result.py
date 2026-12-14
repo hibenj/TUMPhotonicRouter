@@ -50,7 +50,10 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
         if not is_copy_of_a_cell_of_a_file(routed.cell(instance.cell_index).name)
     ]
     copies = sum(1 for _ in routed_top.each_inst()) - len(added)
-    own_shapes = any(not top.shapes(index).is_empty() for index in result.layer_indexes())
+    # as the reader decides it: texts are no shape it copies
+    own_shapes = any(
+        not kdb.Region(top.shapes(index)).is_empty() for index in result.layer_indexes()
+    )
     if copies != sum(1 for _ in top.each_inst()) + (1 if own_shapes else 0):
         return False
 
