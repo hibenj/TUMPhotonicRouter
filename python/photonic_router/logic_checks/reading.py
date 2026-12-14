@@ -28,8 +28,10 @@ Notes (legal; a later stage has to handle them):
 
 - `reading.rotation_not_right_angle`: an instance placed at another angle
   than a multiple of 90 degrees
-- `reading.instances_overlap`: the bounding boxes of two instances overlap
-  with an area (an outline around the die does this on purpose)
+- `reading.instances_overlap`: the bounding boxes of two instances that
+  have ports overlap with an area (an outline around the die placed as a
+  component does this on purpose); an instance without ports, the frame
+  of a GDS circuit, is no component and is passed over
 - `reading.port_recessed`: a linked port lies inside its instance's
   bounding box, short of the face it points at, so the waveguide's first
   stretch runs over the instance's own box
