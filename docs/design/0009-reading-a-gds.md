@@ -12,8 +12,9 @@ The rest is not agreed.
 Built: slice 1 (pull request 152), the reader of slice 2
 (`python/photonic_router/circuits/gds_source.py`), slice 3 in it,
 slice 4 (`python/photonic_router/circuits/declarations.py`), slice 5
-(`python/photonic_router/circuits/derived_tables.py`) and the guard of
-section 7.
+(`python/photonic_router/circuits/derived_tables.py`), the guard of
+section 7 and slice 7
+(`python/photonic_router/circuits/description.py`).
 The result as the file with the routes added, tried by hand with slice
 2, is built (`python/photonic_router/circuits/gds_result.py`): see
 section 4.
@@ -380,6 +381,72 @@ of a `taper` is no port the router joins.
 - A wrong input ends the run with `error: <message>` and exit code 2,
   not a traceback. Every message names the file and what was expected.
 
+**Built with slice 7** (`circuits/description.py`, `netlist_to_fill_in`
+in `circuits/gds_source.py`, the switch in `cli.py`, the lines in the
+load step of `flow.py`).
+
+The load step of a run of a GDS says, in two to four lines: the two
+files with the number of instances, kinds and nets; the number of
+inputs and outputs of the circuit (and of sinks and of undecided ends,
+when there are any); the number of nets of which the direction is not
+known, when there are any; the number of entries missing for
+path-length matching, when there are any, with the switch that shows
+them. The warnings follow as before.
+
+`--describe-circuit true` prints, and routes nothing:
+
+- the three files (for the `.toml` whether it was read or is not
+  there), the number of instances, kinds and nets, and the number of
+  nets of which the direction is not known;
+- for each kind on a net its input ports and its internal delay, each
+  with what says it: `the .toml, [kinds]`, `the .toml, [instances]`,
+  `the built-in table`, `the settings of its cell`,
+  `an end of the circuit`, or `not known`. Instances of one kind with
+  different values are counted per value: one kind stands for cells
+  with different ports (`mzi`), and one instance may have a delay of
+  its own;
+- the kinds on no net, of which nothing is asked;
+- the ends of the circuit by name: inputs, outputs and sinks with what
+  says each (the `.toml`, or the component at the other end of its
+  net), the ends the `.toml` gives another type, and the undecided
+  ones with what decides them;
+- the width and layer of the waveguide and the obstacle layers, as
+  fixed in the router, with the flag that leaves the heater and metal
+  layers out;
+- what is missing for path-length matching, as the lines to write, and
+  the warnings.
+
+For a GDS without a netlist the switch prints a netlist in which every
+port has a net of its own, with comment lines that say how to join two
+ports and which ports the router joins. The netlist is read back with
+the file before it is printed, so a file the reader refuses gets the
+reader's error and no netlist, and so does a file with a name a SPICE
+netlist does not hold. Two names that would read the same get a number
+(`h_l_e1` of the heater `h`, `h_l_e1_2` of the pad `h_l`). Saved as it
+is printed, the netlist is read as a circuit without nets.
+
+The switch checks the command line and the configuration as a run
+does, and it is refused in the `[flags]` of a `.toml`, where it would
+turn every run of the circuit into a report.
+
+Chosen while building slice 7 and not agreed with the owner:
+
+- The netlist goes to the standard output, alone, and the program
+  writes no file.
+- The switch ends the program with exit code 0, also when something is
+  missing for the matching: the report is what was asked for.
+- For a Python circuit the switch is refused (`error:`, exit code 2).
+  Its tables are declared in its module, so nothing is derived that
+  the report could show; a report of a Python circuit is not built.
+- The technology values have one source today (they are fixed in the
+  router), which the report says once instead of per value.
+- The report counts the nets of which the direction is not known and
+  does not list them. The count holds the nets of which nothing says
+  the direction and those of which both ends say the same.
+- The report does not tell an undecided end that follows once the
+  input ports of a kind are written from one that needs a `node_type`
+  of its own; it names both ways for all of them.
+
 ## 9. Effect on the pins, and checks
 
 No pinned circuit is read from a GDS, so no pinned number moves. Two
@@ -406,7 +473,7 @@ and for every instance on a net; one test per message.
    something is missing. The guard of section 7 is a change of its own
    after it, and is built.
 6. `--pdk`.
-7. The report and `--describe-circuit`.
+7. The report and `--describe-circuit`. Built.
 8. Documents: a guide "route your own GDS" with a worked example.
 
 Later, each its own work: the technology values; a heater of an unknown

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 
 from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuits.declarations import INSTANCES, KINDS, Declarations, header
@@ -61,6 +62,40 @@ class CellOfFile:
     own_length_um: float | None = None
 
 
+class Source(Enum):
+    """What says a value of the tables; the text is what a report of the circuit shows."""
+
+    TOML_KIND = "the .toml, [kinds]"
+    TOML_INSTANCE = "the .toml, [instances]"
+    TABLE = "the built-in table"
+    OTHER_END = "the component at the other end of its net"
+    SETTINGS = "the settings of its cell"
+    END = "an end of the circuit"
+
+
+@dataclass(frozen=True)
+class InstanceFacts:
+    """What the tables hold of one instance on a net, and what says each value.
+
+    A value that nothing says is None, and so is its source.
+    """
+
+    name: str
+    kind: str
+    input_ports: tuple[str, ...] | None
+    input_ports_from: Source | None
+    #: None also for an instance that is no end of the circuit and has no type written
+    node_type: str | None
+    node_type_from: Source | None
+    internal_delay_um: float | None
+    internal_delay_from: Source | None
+
+    @property
+    def is_end(self) -> bool:
+        """An end of the circuit: a component the light enters by no port."""
+        return self.input_ports == ()
+
+
 @dataclass(frozen=True)
 class DerivedTables:
     """The tables of a GDS circuit, and what could not be derived for them."""
@@ -71,6 +106,8 @@ class DerivedTables:
     #: and under it the keys nothing says, each with `?` for its value
     #: and a comment on what is asked
     missing: tuple[str, ...] = ()
+    #: one per instance a net touches, in the order the nets name them, for a report
+    facts: tuple[InstanceFacts, ...] = ()
 
 
 def input_ports_of(cell: CellOfFile, declarations: Declarations) -> tuple[str, ...] | None:
@@ -83,12 +120,18 @@ def input_ports_of(cell: CellOfFile, declarations: Declarations) -> tuple[str, .
     describes and the 2x2 whose `o2` is an input, and a cell of the
     user's own may be called `straight`.
     """
+    return _input_ports_and_their_source(cell, declarations)[0]
+
+
+def _input_ports_and_their_source(
+    cell: CellOfFile, declarations: Declarations
+) -> tuple[tuple[str, ...] | None, Source | None]:
     declared = declarations.kinds.get(cell.kind)
     if declared is not None and declared.input_ports is not None:
-        return declared.input_ports
+        return declared.input_ports, Source.TOML_KIND
     if OPTICAL_PORTS_BY_COMPONENT.get(cell.kind) == cell.optical_ports:
-        return tuple(sorted(INPUT_PORTS_BY_COMPONENT[cell.kind]))
-    return None
+        return tuple(sorted(INPUT_PORTS_BY_COMPONENT[cell.kind])), Source.TABLE
+    return None, None
 
 
 def port_side(cell: CellOfFile, port: str, declarations: Declarations) -> str | None:
@@ -120,12 +163,13 @@ def derive_tables(
         ends_of.setdefault(second_instance, []).append((first_instance, first_port))
 
     found = _Found(declarations)
+    facts: list[InstanceFacts] = []
     shapes_of: dict[str, set[frozenset[str]]] = {}
     for name in ends_of:
         shapes_of.setdefault(cells[name].kind, set()).add(cells[name].optical_ports)
     for name in ends_of:
         cell = cells[name]
-        ports = input_ports_of(cell, declarations)
+        ports, ports_from = _input_ports_and_their_source(cell, declarations)
         if ports is not None:
             found.input_ports_by_component[cell.component] = ports
         elif len(shapes_of[cell.kind]) > 1:
@@ -143,8 +187,21 @@ def derive_tables(
                 "input_ports = ?  # a list of the ports the light enters by, of "
                 f"{', '.join(sorted(cell.optical_ports))}; [] for an end of the circuit",
             )
-        _node_type(name, ports, ends_of[name], cells, declarations, found)
-        _internal_delay(name, cell, ports, declarations, found)
+        node_type_from = _node_type(name, ports, ends_of[name], cells, declarations, found)
+        delay_from = _internal_delay(name, cell, ports, declarations, found)
+        delay = found.internal_delays_um.get(name)
+        facts.append(
+            InstanceFacts(
+                name=name,
+                kind=cell.kind,
+                input_ports=ports,
+                input_ports_from=ports_from,
+                node_type=found.node_types.get(name),
+                node_type_from=node_type_from,
+                internal_delay_um=float(delay) if isinstance(delay, (int, float)) else None,
+                internal_delay_from=delay_from,
+            )
+        )
     return DerivedTables(
         tables=DeclaredTables(
             node_types=found.node_types,
@@ -152,6 +209,7 @@ def derive_tables(
             input_ports_by_component=found.input_ports_by_component,
         ),
         missing=tuple("\n".join([entry, *lines]) for entry, lines in found.missing.items()),
+        facts=tuple(facts),
     )
 
 
@@ -192,28 +250,33 @@ def _node_type(
     cells: Mapping[str, CellOfFile],
     declarations: Declarations,
     found: _Found,
-) -> None:
+) -> Source | None:
+    """Enter the node type of `name` when something says it; returns what says it."""
     declared = declarations.instances.get(name)
     if declared is not None and declared.node_type is not None:
         found.node_types[name] = declared.node_type
-        return
+        return Source.TOML_INSTANCE
     if ports != ():
-        return  # no end of the circuit: a gate, as the analysis takes an instance without a type
+        return (
+            None  # no end of the circuit: a gate, as the analysis takes an instance without a type
+        )
     is_source = {_end_is_source(other, port, cells, declarations) for other, port in others}
     if is_source == {True}:
         found.node_types[name] = NodeType.INPUT.value
-    elif is_source == {False}:
+        return Source.OTHER_END
+    if is_source == {False}:
         found.node_types[name] = NodeType.OUTPUT.value
-    elif any(input_ports_of(cells[other], declarations) is None for other, _port in others):
-        return  # the kind at the other end is missing; with it this end is derived
-    else:
-        found.miss(
-            INSTANCES,
-            name,
-            'node_type = ?  # "input" or "output": its net meets '
-            f"{' and '.join(f'{other},{port}' for other, port in others)}, "
-            "which does not say",
-        )
+        return Source.OTHER_END
+    if any(input_ports_of(cells[other], declarations) is None for other, _port in others):
+        return None  # the kind at the other end is missing; with it this end is derived
+    found.miss(
+        INSTANCES,
+        name,
+        'node_type = ?  # "input" or "output": its net meets '
+        f"{' and '.join(f'{other},{port}' for other, port in others)}, "
+        "which does not say",
+    )
+    return None
 
 
 def _end_is_source(
@@ -240,25 +303,30 @@ def _internal_delay(
     ports: tuple[str, ...] | None,
     declarations: Declarations,
     found: _Found,
-) -> None:
+) -> Source | None:
+    """Enter the internal delay of `name` when something says it; returns what says it."""
     of_instance = declarations.instances.get(name)
     of_kind = declarations.kinds.get(cell.kind)
     if of_instance is not None and of_instance.internal_delay_um is not None:
         found.internal_delays_um[name] = of_instance.internal_delay_um
-    elif of_kind is not None and of_kind.internal_delay_um is not None:
+        return Source.TOML_INSTANCE
+    if of_kind is not None and of_kind.internal_delay_um is not None:
         found.internal_delays_um[name] = of_kind.internal_delay_um
-    elif ports == ():
+        return Source.TOML_KIND
+    if ports == ():
         found.internal_delays_um[name] = 0.0
-    elif cell.length_by_rule_um is not None:
+        return Source.END
+    if cell.length_by_rule_um is not None:
         found.internal_delays_um[name] = cell.length_by_rule_um
-    else:
-        found.miss(
-            KINDS,
-            cell.kind,
-            "internal_delay_um = ?  # the length the light travels inside one, in um"
-            + (
-                ""
-                if cell.own_length_um is None
-                else f"; its cell says {cell.own_length_um:g} of itself"
-            ),
-        )
+        return Source.SETTINGS
+    found.miss(
+        KINDS,
+        cell.kind,
+        "internal_delay_um = ?  # the length the light travels inside one, in um"
+        + (
+            ""
+            if cell.own_length_um is None
+            else f"; its cell says {cell.own_length_um:g} of itself"
+        ),
+    )
+    return None
