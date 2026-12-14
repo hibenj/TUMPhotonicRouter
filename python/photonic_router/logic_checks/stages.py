@@ -106,7 +106,11 @@ def stage_findings(stage: str, settings: Any, product: Any) -> list[Finding]:
     if stage == "routed":
         return check_routing(product)
     if stage == "records":
-        return check_records(settings.schematic, product.routed_net_records)
+        return check_records(
+            settings.schematic,
+            product.routed_net_records,
+            float(settings.unrouted_layout.kcl.dbu),
+        )
     if stage == "verified":
         return check_verified(product)
     return []

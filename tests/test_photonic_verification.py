@@ -1017,7 +1017,7 @@ def test_photonic_verifier_sees_a_meander_that_leaves_the_routable_die():
         total_length_um=90.0,
     )
     comb = [(5.0, 10.0), (40.0, 10.0), (40.0, 30.0), (60.0, 30.0), (60.0, 10.0), (95.0, 10.0)]
-    matched = with_meander(routed, (0, 1), comb)
+    matched = with_meander(routed, (0, 1), comb, 0.001)
     assert matched.corrected_centerline_um == tuple(comb)
     assert matched.total_length_um == pytest.approx(90.0 + 40.0, abs=1e-12)
 
@@ -1031,7 +1031,7 @@ def test_photonic_verifier_sees_a_meander_that_leaves_the_routable_die():
 
     # a meander that comes back over its own net is a self-intersection
     loop = [(5.0, 10.0), (60.0, 10.0), (60.0, 15.0), (40.0, 15.0), (40.0, 5.0), (95.0, 5.0)]
-    crossed = with_meander(routed, (0, 1), [*loop, (95.0, 10.0)])
+    crossed = with_meander(routed, (0, 1), [*loop, (95.0, 10.0)], 0.001)
     issues = []
     assert _verify_self_intersecting_routes(issues, [routed, matched]) == 0
     assert _verify_self_intersecting_routes(issues, [crossed]) == 1

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol, cast
 
+from photonic_router.records.file_grid import grid_length_um, grid_points
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_types import (
     RouteAttemptRecord,
@@ -247,22 +248,6 @@ def centerline_tuple(points: object) -> tuple[tuple[float, float], ...]:
 REPEATED_POINT_UM = 1.0e-9
 
 
-def polyline_length_um(points: Iterable[tuple[float, float]]) -> float:
-    """Return the summed length of the straight pieces between consecutive ``points``.
-
-    A piece is ``sqrt(dx * dx + dy * dy)``, the arithmetic of the kernel's
-    `centerline_length_um` (`crates/router-core/src/geometry_realization.rs`),
-    so the sum is the kernel's to the last bit; `math.hypot` is not (one unit
-    in the last place on some centerlines).
-    """
-    total = 0.0
-    for start, end in itertools.pairwise(points):
-        dx = float(end[0]) - float(start[0])
-        dy = float(end[1]) - float(start[1])
-        total += math.sqrt(dx * dx + dy * dy)
-    return total
-
-
 def append_centerline_points(
     out: list[tuple[float, float]],
     points: Iterable[tuple[float, float]],
@@ -278,12 +263,16 @@ def append_centerline_points(
 
 
 def with_centerline(
-    record: RoutedNetRecord, points: Iterable[tuple[float, float]]
+    record: RoutedNetRecord, points: Iterable[tuple[float, float]], dbu_um: float
 ) -> RoutedNetRecord:
     """Return ``record`` with ``points`` as its centerline and their length as its length.
 
-    ``total_length_um`` is `polyline_length_um` of the points stored. Every
-    place that gives a record a line calls this, except
+    ``total_length_um`` is `grid_length_um` of the points: the length of
+    the line on the grid of the file, whose database unit is ``dbu_um``,
+    which is the length a reader computes from the file (decision 0018).
+    The points are stored as given; the grid line is derived from them
+    (`grid_points`) wherever it is needed. Every place
+    that gives a record a line calls this, except
     `RouteBookkeeping.record_route`, which stores the line a route is first
     recorded with beside the length its caller names. A record that had no
     centerline keeps the length it had as ``base_total_length_um``.
@@ -291,8 +280,16 @@ def with_centerline(
     Raises:
         ValueError: fewer than two points, a point that is not finite or
             two consecutive points within 1e-9 um of each other (what the
-            kernel's `centerline_length_um` refuses).
+            kernel's `centerline_length_um` refuses), or a line that is
+            one point on the grid.
     """
+    # The one statement that decides what a record stores. Storing the
+    # grid points instead (``grid_points`` back in um) makes the polygon
+    # the widened grid line, and is refused by the kernel where a net
+    # leaves a port straight into an arc: its tangent check at a port
+    # allows 1e-6 and the rounding turns the first chord by 1e-3 rad
+    # (20 of the 111 nets of `multiportmmi_8x8`, 2 of the 79 of
+    # `clements_8x8`, measured 2026-12-14).
     centerline = tuple((float(x_um), float(y_um)) for x_um, y_um in points)
     if len(centerline) < 2:
         raise ValueError(
@@ -305,12 +302,16 @@ def with_centerline(
                 f"centerline of net {record.net_name!r} has a piece of length {piece_um} um "
                 f"from {start} to {end}"
             )
+    if len(grid_points(centerline, dbu_um)) < 2:
+        raise ValueError(
+            f"centerline of net {record.net_name!r} is one point on the grid of {dbu_um} um"
+        )
     base_total_length_um = record.base_total_length_um
     if base_total_length_um is None and not record.corrected_centerline_um:
         base_total_length_um = float(record.total_length_um)
     return replace(
         record,
-        total_length_um=polyline_length_um(centerline),
+        total_length_um=grid_length_um(centerline, dbu_um),
         base_total_length_um=base_total_length_um,
         corrected_centerline_um=centerline,
     )
@@ -352,6 +353,7 @@ def with_meander(
     record: RoutedNetRecord,
     run: tuple[int, int],
     meander: Iterable[tuple[float, float]],
+    dbu_um: float,
 ) -> RoutedNetRecord:
     """Return ``record`` with a meander in its centerline.
 
@@ -359,9 +361,10 @@ def with_meander(
     ``meander``, and a point within 1e-9 um of the one before it is
     dropped: the kernel's `splice_meander_into_centerline_range`
     (`crates/router-core/src/geometry_realization.rs`). The record's length
-    becomes the length of that line (`with_centerline`), the meander
-    included. The caller puts the plan the meander came from beside it
-    (``meander_auto_plan``), which marks the record as carrying one.
+    becomes the length of that line on the grid of the file
+    (`with_centerline`), the meander included. The caller puts
+    the plan the meander came from beside it (``meander_auto_plan``),
+    which marks the record as carrying one.
 
     Raises:
         ValueError: the record carries a meander already (a record has
@@ -373,7 +376,7 @@ def with_meander(
     if record.meander_auto_plan is not None:
         raise ValueError(f"net {record.net_name!r} carries a meander already; a record takes one")
     spliced, _ = _line_with_meander(record, run, meander)
-    return with_centerline(record, spliced)
+    return with_centerline(record, spliced, dbu_um)
 
 
 def meander_point_indices(
@@ -384,11 +387,11 @@ def meander_point_indices(
     """Where the points of ``meander`` are in the line `with_meander` gives ``record``.
 
     For each point of ``meander`` in order, the index into the centerline
-    of ``with_meander(record, run, meander)`` of the point it became; a
-    point that `with_meander` drops has the index of the point before it,
-    which lies within 1e-9 um of it. ``record`` is the record before the
-    meander. An index a plan gives into its meander points (the legs of
-    its comb) is moved to the record's line through this.
+    of ``with_meander(record, run, meander, dbu_um)`` of the point it
+    became; a point that `with_meander` drops has the index of the point
+    before it, which lies within 1e-9 um of it. ``record`` is the record
+    before the meander. An index a plan gives into its meander points (the
+    legs of its comb) is moved to the record's line through this.
 
     Raises:
         ValueError: the run is not two indices of the centerline in rising
@@ -450,11 +453,12 @@ def apply_port_endpoint_corrections(
     records: list[RoutedNetRecord],
     *,
     router: EndpointCorrectionRouter,
+    dbu_um: float,
     realization_grid_spec: tuple[int, int, float, float, float] | None = None,
     allow_unchecked_bumps: bool = True,
     log_failures: bool = True,
 ) -> list[RoutedNetRecord]:
-    """Attach corrected physical centerlines and lengths to routed records."""
+    """Attach corrected physical centerlines and their lengths on the grid of ``dbu_um``."""
     updated: list[RoutedNetRecord] = []
     for record in records:
         if record.corrected_centerline_um:
@@ -496,7 +500,9 @@ def apply_port_endpoint_corrections(
                 _LOGGER.info("ERROR: " + message)
             updated.append(replace(record, endpoint_correction_error=message))
             continue
-        updated.append(replace(with_centerline(record, centerline), endpoint_correction_error=None))
+        updated.append(
+            replace(with_centerline(record, centerline, dbu_um), endpoint_correction_error=None)
+        )
     return updated
 
 

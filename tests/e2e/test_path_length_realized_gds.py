@@ -14,12 +14,11 @@ from __future__ import annotations
 
 import contextlib
 import io
-import itertools
-import math
 
 import pytest
 from photonic_router import flow as routing_flow
 from photonic_router.cli import main
+from photonic_router.records.file_grid import grid_length_um
 
 WAVEGUIDE_WIDTH_UM = 0.5
 PER_NET_TOLERANCE_UM = 1.0  # polygonized arcs against the area measure
@@ -99,10 +98,9 @@ def test_realized_bookkeeping_matches_the_routed_gds(benchmark_name, monkeypatch
     }
     worst = 0.0
     for record in records:
-        line_um = sum(
-            math.dist(a, b) for a, b in itertools.pairwise(record.corrected_centerline_um)
-        )
-        assert record.total_length_um == pytest.approx(line_um, abs=1e-9)
+        # the length of the line on the grid of the file (decision 0018)
+        line_um = grid_length_um(record.corrected_centerline_um, float(layout.kcl.dbu))
+        assert record.total_length_um == line_um
         assert record.total_length_um == pytest.approx(
             routed_by_net[record.net_name] + realized_by_net.get(record.net_name, 0.0), abs=1e-6
         )

@@ -1,21 +1,23 @@
 from __future__ import annotations
 
+import itertools
 import math
-import random
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 from gdsfactory.typings import Port
+from photonic_router.records.file_grid import grid_length_um
 from photonic_router.records.route_keys import PortRef
 from photonic_router.records.route_records import (
     RouteBookkeeping,
     append_centerline_points,
-    polyline_length_um,
     with_centerline,
 )
 from photonic_router.records.route_types import RoutedNetRecord, RouteJob
-from photonic_router.static_obstacle_builder import load_rust_backend
+
+#: the database unit of the layouts the router writes, in um
+DBU_UM = 0.001
 
 
 def _job(net_id: int, net_name: str) -> RouteJob:
@@ -80,25 +82,27 @@ def _record(**fields: object) -> RoutedNetRecord:
 def test_with_centerline_sets_the_line_and_its_length_together():
     line = [(0.0, 0.0), (3.0, 4.0), (3.0, 10.0)]
 
-    record = with_centerline(_record(), line)
+    record = with_centerline(_record(), line, DBU_UM)
 
     assert record.corrected_centerline_um == tuple(line)
     assert record.total_length_um == 11.0
-    assert record.total_length_um == polyline_length_um(record.corrected_centerline_um)
+    assert record.total_length_um == grid_length_um(record.corrected_centerline_um, DBU_UM)
     # the length from before the first line
     assert record.base_total_length_um == 42.0
 
 
 def test_with_centerline_keeps_the_base_length_of_a_record_that_has_a_line():
-    first = with_centerline(_record(), [(0.0, 0.0), (10.0, 0.0)])
+    first = with_centerline(_record(), [(0.0, 0.0), (10.0, 0.0)], DBU_UM)
 
-    second = with_centerline(first, [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)])
+    second = with_centerline(first, [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)], DBU_UM)
 
     assert second.total_length_um == 15.0
     assert second.base_total_length_um == 42.0
     assert (
         with_centerline(
-            _record(corrected_centerline_um=((0.0, 0.0), (1.0, 0.0))), [(0.0, 0.0), (2.0, 0.0)]
+            _record(corrected_centerline_um=((0.0, 0.0), (1.0, 0.0))),
+            [(0.0, 0.0), (2.0, 0.0)],
+            DBU_UM,
         ).base_total_length_um
         is None
     )
@@ -107,7 +111,7 @@ def test_with_centerline_keeps_the_base_length_of_a_record_that_has_a_line():
 def test_with_centerline_leaves_the_other_fields():
     record = _record(endpoint_correction_error="kept", net_id=7)
 
-    updated = with_centerline(record, [(0.0, 0.0), (1.0, 0.0)])
+    updated = with_centerline(record, [(0.0, 0.0), (1.0, 0.0)], DBU_UM)
 
     assert updated.endpoint_correction_error == "kept"
     assert updated.net_id == 7
@@ -123,26 +127,29 @@ def test_with_centerline_leaves_the_other_fields():
         [(0.0, 0.0), (5.0e-10, 0.0)],
         [(0.0, 0.0), (math.nan, 0.0)],
         [(0.0, 0.0), (math.inf, 0.0)],
+        # two points, and one point on the grid
+        [(0.0, 0.0), (0.0004, 0.0)],
     ],
 )
-def test_with_centerline_refuses_what_the_kernel_refuses(line):
+def test_with_centerline_refuses_what_the_kernel_refuses_and_a_line_of_one_grid_point(line):
     with pytest.raises(ValueError, match="'n0'"):
-        with_centerline(_record(), line)
+        with_centerline(_record(), line, DBU_UM)
 
 
-def test_polyline_length_is_the_kernels_sum_to_the_last_bit():
-    """`math.hypot` differs from the kernel's sqrt(dx*dx + dy*dy) in the last bit on such lines."""
-    backend = load_rust_backend()
-    assert backend is not None
-    router = backend.PyPhotonicRouter(
-        backend.GridSpec(40, 40, 1.0, 0.0, 0.0),
-        backend.PrimitiveLibraryConfig(),
-        backend.AStarConfig(max_iterations=10),
-    )
-    rng = random.Random(20261214)
-    for _ in range(50):
-        line = [(rng.uniform(0.0, 9000.0), rng.uniform(-900.0, 900.0)) for _ in range(200)]
-        assert polyline_length_um(line) == router.centerline_length_um(line)
+def test_with_centerline_books_the_length_on_the_grid_of_the_file():
+    """Decision 0018: the booked length is the length of the line on the
+    grid, which a reader computes from the file; the points stay as given."""
+    line = [(0.0, 0.0), (10.0004, 0.0), (10.0006, 5.0005), (3.0, 9.0)]
+
+    record = with_centerline(_record(), line, DBU_UM)
+
+    assert record.corrected_centerline_um == tuple(line)
+    expected_nm = 10000 + math.hypot(1, 5001) + math.hypot(7001, 3999)
+    assert record.total_length_um == pytest.approx(expected_nm * DBU_UM, abs=1e-12)
+    as_computed = sum(math.dist(a, b) for a, b in itertools.pairwise(line))
+    assert abs(record.total_length_um - as_computed) > 1e-4
+    # another database unit, another length
+    assert with_centerline(_record(), line, 0.005).total_length_um != record.total_length_um
 
 
 def test_append_centerline_points_drops_a_repeated_point():
