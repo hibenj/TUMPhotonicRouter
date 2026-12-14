@@ -38,6 +38,10 @@ FALLBACKS: dict[str, str] = {
     "plm.meander_split": (
         "no single meander fitted and the extra length was split over several runs of the same edge"
     ),
+    "output.flat_copies": (
+        "the GDS of a GDS circuit could not be written as the file with the routes added, "
+        "and the routed layout with its flat copies of the cells is written"
+    ),
     "electrical.pad_wire_full_grid": (
         "the channel router could not place a pad wire and the full-grid search "
         "routed it (per wire)"

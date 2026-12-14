@@ -194,6 +194,11 @@ def _own_shapes(file_key: str, top: kf.DKCell) -> str | None:
     return _register(f"top_cell_shapes_gds_{file_key}", top, whole=False)
 
 
+def is_copy_of_a_cell_of_a_file(cell_name: str) -> bool:
+    """Whether a cell of the active layout is a copy this module made of a cell of a GDS."""
+    return cell_name in _COPIES
+
+
 def _register(name: str, cell: kf.DKCell, *, whole: bool) -> str:
     """Register a copy of `cell` with the active PDK under `name`, and return `name`.
 
