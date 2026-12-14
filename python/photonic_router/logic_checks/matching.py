@@ -105,14 +105,14 @@ LAYOUT_TOLERANCE_UM = TOLERANCE_UM
 #: between the extra length of a record and the extra length the meander
 #: report booked on its net, which is read from the record
 EXTRA_TOLERANCE_UM = 1e-6
-#: How far the tip of a U-turn can be moved away from the run: the room
-#: the kernel leaves in the box it checks free (`GRID_CLOSING_ROOM_UM`).
-CLOSING_ROOM_UM = 0.032
 #: Between the extra length of a record and the extra length its plan was
 #: asked for: the rounding of the comb to the grid and the tip moves that
 #: close its group on the grid, each of which changes the length by twice
-#: the move.
-REQUEST_TOLERANCE_UM = 2 * CLOSING_ROOM_UM
+#: the move. The harness states this bound itself, as it does
+#: `TOLERANCE_UM`: twice the 0.032 um by which a tip can leave its comb
+#: inside the box the kernel checked free. A kernel that leaves more room
+#: and uses it shows up here as a finding.
+REQUEST_TOLERANCE_UM = 0.064
 
 
 def final_lengths_um(records: list[Any]) -> dict[str, float]:
