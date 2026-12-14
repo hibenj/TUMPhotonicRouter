@@ -22,7 +22,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -32,7 +32,14 @@ from gdsfactory.schematic import Schematic
 
 from photonic_router.benchmark_metadata import DeclaredTables, declared_tables
 from photonic_router.circuit_error import CircuitError
-from photonic_router.circuits.gds_source import schematic_of_gds
+from photonic_router.circuits.declarations import (
+    INSTANCES,
+    KINDS,
+    RUN_TABLES,
+    Declarations,
+    declarations_of_toml,
+)
+from photonic_router.circuits.gds_source import circuit_of_gds
 
 #: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
 _GDS = ".gds"
@@ -69,6 +76,9 @@ class CircuitSource:
     #: the `[config]` table of the `.toml`: path of a setting
     #: (`<group>.<field>`) to its value as text. Empty without a file.
     settings: Mapping[str, str] = field(default_factory=dict)
+    #: the tables `[kinds]` and `[instances]` of the `.toml` of a GDS: what
+    #: the file does not say about its components (`declarations.py`)
+    declarations: Declarations = field(default_factory=Declarations)
 
     def read(self) -> Circuit:
         """Build the circuit: its schematic and its tables.
@@ -80,7 +90,8 @@ class CircuitSource:
                 `Schematic`; the module defines a name that is almost the
                 name of a table (`benchmark_metadata.misspelt_table_names`); a
                 GDS has no netlist beside it, or the two cannot be read as a
-                circuit (`gds_source.schematic_of_gds`).
+                circuit, or its `.toml` names something the GDS does not
+                have (`gds_source.circuit_of_gds`).
         """
         if self.file is not None and self.file.suffix == _GDS:
             if not self.file.is_file():
@@ -91,7 +102,8 @@ class CircuitSource:
                     f"the nets of '{self.file}' are read from a SPICE netlist beside it, "
                     f"'{netlist.name}', which is not there"
                 )
-            return Circuit(name=self.name, schematic=schematic_of_gds(self.file, netlist))
+            schematic, tables = circuit_of_gds(self.file, netlist, self.declarations)
+            return Circuit(name=self.name, schematic=schematic, tables=tables)
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
         return Circuit(name=self.name, schematic=_build_schematic(self.name, module), tables=tables)
@@ -109,8 +121,10 @@ def find_circuit(source: str) -> CircuitSource:
     checked by `CircuitSource.read`.
 
     Raises:
-        CircuitError: `source` is a path and there is no such file, or the
-            `.toml` of the circuit is not valid TOML.
+        CircuitError: `source` is a path and there is no such file; the
+            `.toml` of the circuit is not valid TOML, holds a table that
+            is not known, or an entry of `[kinds]` or `[instances]` that
+            is not of the shape `declarations.py` describes.
     """
     file: Path | None = None
     if source.endswith((".py", _GDS)):
@@ -125,6 +139,7 @@ def find_circuit(source: str) -> CircuitSource:
         path = _defaults_path(name)
     if path is None:
         return CircuitSource(name=name, file=file)
+    of_a_gds = file is not None and file.suffix == _GDS
     try:
         with path.open("rb") as handle:
             data = tomllib.load(handle)
@@ -132,17 +147,41 @@ def find_circuit(source: str) -> CircuitSource:
         raise CircuitError(f"{path}: not valid TOML: {error}") from error
     except OSError as error:
         raise CircuitError(f"{path}: cannot be read: {error.strerror}") from error
-    for table in ("flags", "config"):
+    for table in RUN_TABLES:
         if not isinstance(data.get(table, {}), dict):
             raise CircuitError(
                 f"{path}: '{table}' must be a table ([{table}]), it is {type(data[table]).__name__}"
             )
+    _check_the_table_names(path, data, of_a_gds=of_a_gds)
     return CircuitSource(
         name=name,
         file=file,
         flags={key: _as_text(value) for key, value in data.get("flags", {}).items()},
         settings=_settings_by_path(data.get("config", {})),
+        declarations=(
+            declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}))
+            if of_a_gds
+            else Declarations()
+        ),
     )
+
+
+def _check_the_table_names(path: Path, tables: Iterable[str], *, of_a_gds: bool) -> None:
+    """Every table of a circuit's `.toml` is one that is read for this circuit."""
+    known = (*RUN_TABLES, KINDS, INSTANCES) if of_a_gds else RUN_TABLES
+    for table in tables:
+        if table in known:
+            continue
+        if table in (KINDS, INSTANCES):
+            raise CircuitError(
+                f"{path}: [{table}] is read for a circuit given as a GDS; a Python circuit "
+                "declares its tables in its module (NODE_TYPES, INTERNAL_DELAYS_UM, "
+                "INPUT_PORTS_BY_COMPONENT)"
+            )
+        raise CircuitError(
+            f"{path}: '{table}' is not known; the tables of this file are "
+            f"{', '.join(f'[{name}]' for name in known)}"
+        )
 
 
 def read_circuit(source: str) -> Circuit:

@@ -102,9 +102,16 @@ stands for `benchmarks/<name>.py`, by the path of a Python file
 anywhere, or by the path of a GDS that gdsfactory wrote
 (`circuits/gds_source.py`, design note 0009). A GDS gives the components
 with the shapes and ports the file holds; its nets are read from a SPICE
-netlist of the same name ending in `.cir` beside it (decision 0010), and
-it declares no tables for the path-length analysis yet. The defaults of
-a file are in the `.toml` of the same name beside it.
+netlist of the same name ending in `.cir` beside it (decision 0010). The
+defaults of a file are in the `.toml` of the same name beside it. For a
+GDS that file also holds what the GDS does not say, in `[kinds.<kind>]`
+(the input ports and the internal delay of every component of a kind)
+and `[instances.<name>]` (the node type and the internal delay of one
+instance); `circuits/declarations.py` reads them, the reader checks them
+against the file and hands them on as the circuit's tables for the
+path-length analysis. Nothing is derived for these tables yet: they hold
+what the `.toml` says. A `.toml` with a table that is not read for its
+circuit is an error.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
@@ -902,8 +909,9 @@ Top-level modules (25 files, 7,550 lines):
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
 | `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
-| `circuits/gds_source.py` | 400 | `schematic_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light |
-| `circuits/reader.py` | 250 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
+| `circuits/declarations.py` | 170 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
+| `circuits/gds_source.py` | 520 | `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file and returned as the circuit's tables |
+| `circuits/reader.py` | 280 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |

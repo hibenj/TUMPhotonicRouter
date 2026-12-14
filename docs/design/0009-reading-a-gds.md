@@ -193,6 +193,25 @@ three tables note 0008, section 9, proposed for the `.toml`: two of them
 are keyed by instance, and `cascade_8_compact` would need 63 lines where
 this needs none.
 
+Built with slice 4 (2026-12-14): the two tables are read
+(`circuits/declarations.py`) and checked against the file, and what they
+say is the circuit's tables: `input_ports` of a kind under the name the
+schematic gives the component, `internal_delay_um` of a kind for each of
+its instances, and the entries of an instance over those of its kind.
+Nothing is derived yet, so a circuit whose `.toml` does not say
+everything still ends in the path-length matching as before; the
+derivation and the stop with the lines to paste are slice 5. Three
+things are narrower than the text above:
+
+- `input_ports` names optical ports of the cell; an electrical port is
+  refused.
+- `[kinds]` and `[instances]` are read for a GDS only. In the `.toml` of
+  a Python circuit they are an error that points to the tables of the
+  module, so one circuit has one place for them.
+- An entry of a kind that the file has no component of is an error and
+  names the kinds of the file. A `.toml` cannot be shared by several
+  GDS files with different kinds; none was asked for.
+
 ## 6. Direction and order of the nets
 
 - **Direction.** A net points from an output port to an input port, by
@@ -205,10 +224,13 @@ this needs none.
   building function, and `mzi` is the 1x1 of the table and the 2x2
   whose `o2` is an input. A kind the table does not hold (the switch of
   `benes_4x4`: 4 of its 16 nets come back against the Python module)
-  gives no role until slice 4 reads its input ports from the `.toml`,
-  and the count in the report comes with slice 7. Nothing later in the
-  flow corrects the direction: the path-length graph finds no sides for
-  the cells of a GDS circuit and keeps the reader's.
+  gives no role without an entry `[kinds.<kind>]` with `input_ports` in
+  the `.toml`; with `input_ports = ["o1", "o2"]` for that switch all 16
+  nets are those of the Python module (slice 4). An entry in the
+  `.toml` wins over the table. The count in the report comes with slice
+  7. Nothing later in the flow corrects the direction: the path-length
+  graph finds sides only for the kinds the `.toml` declares, by the
+  same input ports, and keeps the reader's direction for the rest.
 - **Order.** The order in which the nets first appear on the instance
   lines of the netlist, top to bottom and left to right. KLayout's own
   order puts the pins of the top circuit first; its reader numbers the

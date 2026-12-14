@@ -1,0 +1,4 @@
+- A circuit's `.toml` with a table other than `[flags]` and `[config]`
+  (for a GDS also `[kinds]` and `[instances]`) ends the run with a
+  message that names the tables the file may hold. Such a table was
+  passed over without a word, so a misspelt `[flag]` had no effect.
