@@ -127,7 +127,6 @@ def test_failed_attempts_print_a_dash_without_per_route_collection():
         artifacts = RustRouteDebugArtifacts(
             obstacle_svg=None,
             route_svgs=[],
-            routed_edge_lengths_um={},
             route_search_summary=RouteSearchSummary(
                 route_attempts=attempts, failed_attempts=failures
             ),
@@ -177,7 +176,7 @@ def test_every_search_counter_and_time_reaches_the_stats():
     values.update({f"{name}_us": 1_000_000 * (index + 1) for index, name in enumerate(times)})
     summary = RouteSearchSummary(**values)
     artifacts = RustRouteDebugArtifacts(
-        obstacle_svg=None, route_svgs=[], routed_edge_lengths_um={}, route_search_summary=summary
+        obstacle_svg=None, route_svgs=[], route_search_summary=summary
     )
     stats = RoutingFlowStats()
     flow_stats.populate_route_stats(

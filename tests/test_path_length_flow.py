@@ -90,7 +90,6 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
             RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 routed_net_records=records,
                 realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
                 realization_bend_radius_cells=4,
@@ -285,7 +284,6 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
             RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 routed_net_records=records,
                 realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
                 realization_bend_radius_cells=4,
@@ -364,18 +362,6 @@ def test_main_flow_flag_enables_path_length_matching(monkeypatch):
         ["src0", "src1", "gate0"],
         {"n0": {"src0,o1": "gate0,i0"}, "n1": {"src1,o1": "gate0,i1"}},
     )
-    lengths = {
-        RoutedEdgeKey(
-            net_name="n0",
-            source=PortRef(instance="src0", port="o1"),
-            target=PortRef(instance="gate0", port="i0"),
-        ): 80.0,
-        RoutedEdgeKey(
-            net_name="n1",
-            source=PortRef(instance="src1", port="o1"),
-            target=PortRef(instance="gate0", port="i1"),
-        ): 100.0,
-    }
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(
@@ -397,7 +383,6 @@ def test_main_flow_flag_enables_path_length_matching(monkeypatch):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um=lengths,
                 routed_net_records=[
                     RoutedNetRecord(
                         net_name="n0",
@@ -472,7 +457,6 @@ def test_main_flow_matching_uses_record_lengths(monkeypatch):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 routed_net_records=[],
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
             ),

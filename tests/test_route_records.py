@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import math
+import random
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
 from gdsfactory.typings import Port
-from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
+from photonic_router.records.route_keys import PortRef
 from photonic_router.records.route_records import (
     RouteBookkeeping,
-    routed_edge_lengths_from_records,
+    append_centerline_points,
+    polyline_length_um,
+    with_centerline,
 )
 from photonic_router.records.route_types import RoutedNetRecord, RouteJob
+from photonic_router.static_obstacle_builder import load_rust_backend
 
 
 def _job(net_id: int, net_name: str) -> RouteJob:
@@ -61,19 +67,87 @@ def test_route_bookkeeping_clears_a_route():
     assert bookkeeping.committed_dynamic_cells() == set()
 
 
-def test_routed_edge_lengths_from_records_uses_record_identity_fields():
-    record = RoutedNetRecord(
+def _record(**fields: object) -> RoutedNetRecord:
+    return RoutedNetRecord(
         net_name="n0",
         source=PortRef(instance="src", port="o1"),
         target=PortRef(instance="dst", port="o2"),
         route_obj=object(),
-        total_length_um=42,
+        **{"total_length_um": 42.0, **fields},
     )
 
-    assert routed_edge_lengths_from_records([record]) == {
-        RoutedEdgeKey(
-            net_name="n0",
-            source=PortRef(instance="src", port="o1"),
-            target=PortRef(instance="dst", port="o2"),
-        ): 42.0
-    }
+
+def test_with_centerline_sets_the_line_and_its_length_together():
+    line = [(0.0, 0.0), (3.0, 4.0), (3.0, 10.0)]
+
+    record = with_centerline(_record(), line)
+
+    assert record.corrected_centerline_um == tuple(line)
+    assert record.total_length_um == 11.0
+    assert record.total_length_um == polyline_length_um(record.corrected_centerline_um)
+    # the length from before the first line
+    assert record.base_total_length_um == 42.0
+
+
+def test_with_centerline_keeps_the_base_length_of_a_record_that_has_a_line():
+    first = with_centerline(_record(), [(0.0, 0.0), (10.0, 0.0)])
+
+    second = with_centerline(first, [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)])
+
+    assert second.total_length_um == 15.0
+    assert second.base_total_length_um == 42.0
+    assert (
+        with_centerline(
+            _record(corrected_centerline_um=((0.0, 0.0), (1.0, 0.0))), [(0.0, 0.0), (2.0, 0.0)]
+        ).base_total_length_um
+        is None
+    )
+
+
+def test_with_centerline_leaves_the_other_fields():
+    record = _record(endpoint_correction_error="kept", net_id=7)
+
+    updated = with_centerline(record, [(0.0, 0.0), (1.0, 0.0)])
+
+    assert updated.endpoint_correction_error == "kept"
+    assert updated.net_id == 7
+    assert updated.route_obj is record.route_obj
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        [],
+        [(0.0, 0.0)],
+        [(0.0, 0.0), (0.0, 0.0), (1.0, 0.0)],
+        [(0.0, 0.0), (5.0e-10, 0.0)],
+        [(0.0, 0.0), (math.nan, 0.0)],
+        [(0.0, 0.0), (math.inf, 0.0)],
+    ],
+)
+def test_with_centerline_refuses_what_the_kernel_refuses(line):
+    with pytest.raises(ValueError, match="'n0'"):
+        with_centerline(_record(), line)
+
+
+def test_polyline_length_is_the_kernels_sum_to_the_last_bit():
+    """`math.hypot` differs from the kernel's sqrt(dx*dx + dy*dy) in the last bit on such lines."""
+    backend = load_rust_backend()
+    assert backend is not None
+    router = backend.PyPhotonicRouter(
+        backend.GridSpec(40, 40, 1.0, 0.0, 0.0),
+        backend.PrimitiveLibraryConfig(),
+        backend.AStarConfig(max_iterations=10),
+    )
+    rng = random.Random(20261214)
+    for _ in range(50):
+        line = [(rng.uniform(0.0, 9000.0), rng.uniform(-900.0, 900.0)) for _ in range(200)]
+        assert polyline_length_um(line) == router.centerline_length_um(line)
+
+
+def test_append_centerline_points_drops_a_repeated_point():
+    out = [(0.0, 0.0)]
+
+    append_centerline_points(out, [(0.0, 5.0e-10), (1.0, 0.0), (1.0, 0.0), (2.0, 0.0)])
+
+    assert out == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]

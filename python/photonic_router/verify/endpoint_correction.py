@@ -5,10 +5,9 @@ from __future__ import annotations
 import itertools
 import logging
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, replace
-from typing import Any
 
 from photonic_router.config import FlowDiagnostics
 from photonic_router.crossings.crossing_components import (
@@ -27,6 +26,7 @@ from photonic_router.records.route_records import (
     apply_port_endpoint_corrections,
     centerline_tuple,
     format_port_endpoint_correction_error,
+    with_centerline,
 )
 from photonic_router.records.route_types import (
     RoutedNetRecord,
@@ -34,25 +34,6 @@ from photonic_router.records.route_types import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def polyline_length_um(points: tuple[tuple[float, float], ...]) -> float:
-    """Return the summed length of the straight pieces between consecutive ``points``."""
-    total = 0.0
-    for start, end in itertools.pairwise(points):
-        total += math.hypot(float(end[0]) - float(start[0]), float(end[1]) - float(start[1]))
-    return total
-
-
-def kernel_centerline_length_um(router: Any, centerline: Sequence[tuple[float, float]]) -> float:
-    """The length of a centerline as the kernel measures it (um).
-
-    The kernel sums the straight pieces like `polyline_length_um` and
-    refuses a centerline with fewer than two points, a point that is not
-    finite or a piece of length zero. That refusal is not caught: until
-    2026-11-24 it was, and such a centerline got the plain sum instead.
-    """
-    return float(router.centerline_length_um(list(centerline)))
 
 
 def dedupe_centerline(
@@ -528,7 +509,7 @@ def apply_crossing_aware_endpoint_correction_to_record(
         scope,
     )
     if candidate is not None:
-        return _with_corrected_centerline(record, router, candidate)
+        return _with_corrected_centerline(record, candidate)
     # No unchecked fallback strategy: a crossing net's two terminal
     # segments are corrected the same way a crossing-free net's is, and
     # nothing else. If that did not produce an accepted result, this net
@@ -540,21 +521,9 @@ def apply_crossing_aware_endpoint_correction_to_record(
     )
 
 
-def _with_corrected_centerline(
-    record: RoutedNetRecord, router: EndpointCorrectionRouter, centerline: _Centerline
-) -> RoutedNetRecord:
-    """The record with `centerline` as its corrected centerline and that centerline's length."""
-    return replace(
-        record,
-        total_length_um=kernel_centerline_length_um(router, centerline),
-        base_total_length_um=(
-            record.base_total_length_um
-            if record.base_total_length_um is not None
-            else float(record.total_length_um)
-        ),
-        corrected_centerline_um=centerline,
-        endpoint_correction_error=None,
-    )
+def _with_corrected_centerline(record: RoutedNetRecord, centerline: _Centerline) -> RoutedNetRecord:
+    """The record with `centerline` as its corrected centerline and no correction error."""
+    return replace(with_centerline(record, centerline), endpoint_correction_error=None)
 
 
 def _with_correction_error(
@@ -664,7 +633,7 @@ def _correct_one_end_again(
     )
     if len(centerline) < 2:
         return record
-    return _with_corrected_centerline(record, router, centerline)
+    return _with_corrected_centerline(record, centerline)
 
 
 def _merge_splice_segments(

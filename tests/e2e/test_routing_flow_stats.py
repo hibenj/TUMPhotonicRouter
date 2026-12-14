@@ -857,7 +857,6 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(
@@ -948,7 +947,6 @@ def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(route_count=1),
@@ -1068,7 +1066,6 @@ def test_the_flow_rejects_crossing_report_before_gds(monkeypatch, tmp_path):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_search_summary=RouteSearchSummary(route_count=1),
@@ -1186,7 +1183,6 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 realization_allow_45_degree_turns=True,
                 realization_bend_radius_cells=4,
@@ -1292,7 +1288,6 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 20, 0.5, 0.0, 0.0),
                 static_blocked_cells={(1, 1), (2, 2)},
                 route_search_summary=RouteSearchSummary(
@@ -1545,7 +1540,6 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
             debug_artifacts=RustRouteDebugArtifacts(
                 obstacle_svg=None,
                 route_svgs=[],
-                routed_edge_lengths_um={},
                 realization_grid_spec=(10, 10, 0.5, 0.0, 0.0),
                 static_blocked_cells=set(),
                 route_attempt_records=[],
