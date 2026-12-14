@@ -130,7 +130,10 @@ router's own layout.
 
 A shape the top cell of the file draws itself (a frame, a marker) is no
 component: the reader hands it on as one more cell without ports, so
-that the router keeps clear of it and the result holds it.
+that the result holds it and the router keeps clear of it where it is on
+a layer the router takes obstacles from (the waveguide layer today). The
+placement analysis passes over an instance without ports, so a frame
+around the chip does not count as a component of a column.
 
 Alternative not taken: always rebuild from the PDK (the first reader).
 It needs the PDK installed in the same version for every circuit, routes
