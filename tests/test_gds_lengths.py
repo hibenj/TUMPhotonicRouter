@@ -200,8 +200,9 @@ def test_the_file_of_a_matched_run_holds_the_booked_lengths(
 ) -> None:
     """Every net of `cascade_8_compact`, measured in its written file, is the booked length.
 
-    Booked is the record's length plus the meander drawn on the net. The
-    polygon of a net is found by its ports in the file, not by the record.
+    Booked is the record's length, which is the length of the line as it is
+    drawn, a meander included. The polygon of a net is found by its ports
+    in the file, not by the record.
     """
     from photonic_router import flow as routing_flow
     from photonic_router.circuits import read_circuit
@@ -217,12 +218,10 @@ def test_the_file_of_a_matched_run_holds_the_booked_lengths(
     monkeypatch.setattr(routing_flow, "run_photonic_routing_stage", capture)
     with contextlib.redirect_stdout(io.StringIO()):
         layout = main(["cascade_8_compact"])
-    drawn_extra = {
-        entry["edge"]["net_name"]: float(entry["extra_length_um"])
-        for entry in layout.info["meander_insertion_report"]["realized_extra_length_um_by_edge"]
-    }
+    # the run has nets with a meander, so the comparison covers them
+    assert layout.info["meander_insertion_report"]["realized_extra_length_um_by_edge"]
     booked = {
-        str(record.net_name): float(record.total_length_um) + drawn_extra.get(record.net_name, 0.0)
+        str(record.net_name): float(record.total_length_um)
         for record in captured["optical"].debug_artifacts.routed_net_records
     }
 
