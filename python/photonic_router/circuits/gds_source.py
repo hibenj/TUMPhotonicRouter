@@ -10,7 +10,8 @@ The shapes and the ports of a component are those of the file (note
 0009, section 4): each cell an instance of the top cell uses is copied,
 flat and with the shapes of every layer, into a cell of the active
 layout, and that cell is registered with the active PDK under a name of
-its own that begins with the kind. The circuit is a schematic of these
+its own that begins with the kind. What the top cell draws itself is one
+more such cell without ports. The circuit is a schematic of these
 cells, so the flow builds from it the layout the file holds. No function
 of a PDK is called, and a cell of the user's own script is read like
 any other.
@@ -52,6 +53,12 @@ from photonic_router.circuit_error import CircuitError
 #: how far the scale of an instance may be from 1 and still be no scale
 _SCALE_TOLERANCE = 1e-9
 
+#: the copies made so far, by the name they are registered under (`_registered_cell`)
+_COPIES: dict[str, gf.Component] = {}
+
+#: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
+OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
+
 
 def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
     """The circuit of `gds_file` with the nets of `netlist_file`.
@@ -62,7 +69,7 @@ def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
 
     Raises:
         CircuitError: the GDS cannot be read or has not one top cell; an
-            instance is an array or is scaled; a cell does
+            instance is an array or is scaled, or two have one name; a cell does
             not say which gdsfactory function built it; the netlist
             cannot be read, names an instance or a port the GDS does not
             have, or holds a net that is not two ports (and no pin of the
@@ -76,7 +83,7 @@ def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
         try:
             layout.read(gds_file)
         except RuntimeError as error:
-            raise CircuitError(f"{gds_file}: cannot be read as a GDS: {error}") from error
+            raise CircuitError(f"{gds_file}: cannot be read as a layout: {error}") from error
         return _schematic(gds_file, netlist_file, layout)
     finally:
         layout.delete()
@@ -95,6 +102,11 @@ def _schematic(gds_file: Path, netlist_file: Path, layout: kf.KCLayout) -> Schem
         cell = layout.dkcells[instance.cell.cell_index()]
         # an instance the file gives no name has the name kfactory makes of its cell and place
         name = str(instance.name)
+        if name in ports_by_instance or name == OWN_SHAPES_INSTANCE:
+            raise CircuitError(
+                f"{gds_file}: two instances are named '{name}'; the netlist names the "
+                "instances, so each needs a name of its own"
+            )
         if instance.na > 1 or instance.nb > 1:
             raise CircuitError(
                 f"{gds_file}: instance '{name}' is an array of "
@@ -112,7 +124,12 @@ def _schematic(gds_file: Path, netlist_file: Path, layout: kf.KCLayout) -> Schem
             _placement(trans, cell.dbbox().left),
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
-    for net_name, (first, second) in _nets_of_netlist(netlist_file, ports_by_instance):
+    own_shapes = _own_shapes(file_key, layout.dkcells[tops[0].cell_index()])
+    if own_shapes is not None:
+        schematic.add_instance(
+            OWN_SHAPES_INSTANCE, Instance(component=own_shapes), Placement(x=0, y=0)
+        )
+    for net_name, (first, second) in _nets_of_netlist(gds_file, netlist_file, ports_by_instance):
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
     return schematic
 
@@ -133,35 +150,63 @@ def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:
             "built it; only a GDS written by gdsfactory is read"
         )
     cell_key = hashlib.sha1(str(cell.name).encode(), usedforsecurity=False).hexdigest()[:8]
-    name = f"{kind}_gds_{file_key}_{cell_key}"
-    pdk = gf.get_active_pdk()
-    if name not in pdk.cells:
-        copy = _flat_copy(name, cell)
-        pdk.cells[name] = lambda: copy
+    return _register(f"{kind}_gds_{file_key}_{cell_key}", cell, whole=True)
+
+
+def _own_shapes(file_key: str, top: kf.DKCell) -> str | None:
+    """The registered name of a cell with what the top cell draws itself; None when nothing.
+
+    A frame, a marker or a waveguide drawn in the top cell is no component
+    and no net, and it is part of the layout: the router has to keep clear
+    of it and the result has to hold it. It becomes one more instance,
+    without ports, at the origin.
+    """
+    layout = top.kcl.layout
+    if all(top.kdb_cell.shapes(index).is_empty() for index in layout.layer_indexes()):
+        return None
+    return _register(f"top_cell_shapes_gds_{file_key}", top, whole=False)
+
+
+def _register(name: str, cell: kf.DKCell, *, whole: bool) -> str:
+    """Register a copy of `cell` with the active PDK under `name`, and return `name`.
+
+    The copy is made once for a name and used again as long as it lives
+    (gdsfactory's `clear_cache` destroys it); the entry of the PDK is
+    written at every read, since another PDK may be active by then.
+    """
+    copy = _COPIES.get(name)
+    if copy is None or copy.kdb_cell._destroyed():
+        copy = _COPIES[name] = _flat_copy(name, cell, whole=whole)
+    gf.get_active_pdk().cells[name] = lambda: copy
     return name
 
 
-def _flat_copy(name: str, cell: kf.DKCell) -> gf.Component:
+def _flat_copy(name: str, cell: kf.DKCell, *, whole: bool) -> gf.Component:
     """A cell of the active layout with the shapes of `cell` on every layer, and its ports.
 
-    Flat, without the cells inside `cell`: copied with them, a cell of the
-    file and the cell a PDK builds later under the same name are one cell,
-    and that build fails (measured on 2026-12-10 with `mzi`). Texts are
-    not copied.
+    `whole` takes the shapes of the cells inside `cell` too, flat: copied
+    as cells, a cell of the file and the cell a PDK builds later under the
+    same name are one cell, and that build fails (measured on 2026-12-10
+    with `mzi`). Without `whole` only what `cell` draws itself is taken,
+    and no port. Texts are not copied.
     """
     source = cell.kcl
     copy = gf.Component(name)
     to_target = kdb.ICplxTrans(source.dbu / copy.kcl.dbu)
     for layer_index in source.layout.layer_indexes():
         info = source.layout.get_info(layer_index)
-        shapes = kdb.Region(source.layout.begin_shapes(cell.cell_index(), layer_index))
+        shapes = kdb.Region(
+            source.layout.begin_shapes(cell.cell_index(), layer_index)
+            if whole
+            else cell.kdb_cell.shapes(layer_index)
+        )
         if shapes.is_empty():
             continue
         target_index = copy.kcl.layout.layer(info.layer, info.datatype)
         copy.shapes(target_index).insert(shapes.transformed(to_target))
-    for port in cell.ports:
+    for port in cell.ports if whole else ():
         info = source.layout.get_info(port.layer)
-        copy.add_port(
+        copied = copy.add_port(
             name=str(port.name),
             center=(port.center[0], port.center[1]),
             width=port.width,
@@ -169,7 +214,9 @@ def _flat_copy(name: str, cell: kf.DKCell) -> gf.Component:
             layer=(info.layer, info.datatype),
             port_type=port.port_type,
         )
+        copied.info.update(port.info.model_dump())
     copy.info.update(cell.info.model_dump())
+    copy.lock()
     return copy
 
 
@@ -205,7 +252,7 @@ def _activate_a_pdk() -> None:
 
 
 def _nets_of_netlist(
-    netlist_file: Path, ports_by_instance: dict[str, tuple[str, ...]]
+    gds_file: Path, netlist_file: Path, ports_by_instance: dict[str, tuple[str, ...]]
 ) -> list[tuple[str, tuple[str, str]]]:
     """The nets of the netlist's top circuit in file order: name, and its two `instance,port`."""
     netlist = kdb.Netlist()
@@ -214,7 +261,7 @@ def _nets_of_netlist(
     except RuntimeError as error:
         raise CircuitError(f"{netlist_file}: cannot be read as a SPICE netlist: {error}") from error
     top = _top_circuit(netlist_file, netlist)
-    instance_of = _by_capitals(netlist_file, "instance", ports_by_instance)
+    instance_of = _by_capitals(gds_file, "instance", ports_by_instance)
     pins = {pin.name() for pin in top.each_pin()}
     nets: list[tuple[str, tuple[str, str]]] = []
     for net in top.each_net():
@@ -226,9 +273,7 @@ def _nets_of_netlist(
                 raise CircuitError(
                     f"{netlist_file}: instance '{written}' is not an instance of the GDS"
                 )
-            port_of = _by_capitals(
-                netlist_file, f"port of '{instance}'", ports_by_instance[instance]
-            )
+            port_of = _by_capitals(gds_file, f"port of '{instance}'", ports_by_instance[instance])
             port = port_of.get(end.pin().name())
             if port is None and _is_undeclared(end.subcircuit().circuit_ref()):
                 raise CircuitError(
@@ -274,14 +319,14 @@ def _top_circuit(netlist_file: Path, netlist: kdb.Netlist) -> kdb.Circuit:
     return tops[0]
 
 
-def _by_capitals(netlist_file: Path, what: str, names: Iterable[str]) -> dict[str, str]:
+def _by_capitals(gds_file: Path, what: str, names: Iterable[str]) -> dict[str, str]:
     """`names` by their spelling in capitals, as the netlist reader hands names out."""
     by_capitals: dict[str, str] = {}
     for name in names:
         other = by_capitals.setdefault(name.upper(), name)
         if other != name:
             raise CircuitError(
-                f"{netlist_file}: the GDS has '{other}' and '{name}' ({what}), which a SPICE "
+                f"{gds_file}: it has '{other}' and '{name}' ({what}), which a SPICE "
                 "netlist cannot tell apart"
             )
     return by_capitals

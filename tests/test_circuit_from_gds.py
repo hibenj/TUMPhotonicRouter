@@ -117,7 +117,7 @@ def test_a_component_is_named_by_its_kind_and_is_one_cell_however_often_it_is_re
     assert names["a"].startswith("mmi2x2_gds_")
     assert names["h"].startswith("straight_heater_metal_undercut_gds_")
     assert names == {name: str(instance.component) for name, instance in again.items()}
-    assert gf.get_component(names["a"]) is gf.get_component(names["a"])
+    assert gf.get_component(names["h"]).info["length"] == 320
 
 
 def test_a_cell_with_cells_inside_is_read_whole_and_hides_no_cell_of_the_pdk(
@@ -218,7 +218,7 @@ def test_two_instances_that_differ_in_case_only_are_refused(tmp_path: Path) -> N
     gds_file = _two_mmis(tmp_path, second="A")
     _netlist(gds_file, "Xa n1 n2 n3 n4 mmi")
 
-    with pytest.raises(CircuitError, match=r"the GDS has 'a' and 'A' \(instance\)"):
+    with pytest.raises(CircuitError, match=r"two\.gds: it has 'a' and 'A' \(instance\)"):
         read_circuit(str(gds_file))
 
 
@@ -257,6 +257,55 @@ def test_an_array_is_refused(tmp_path: Path) -> None:
         read_circuit(str(gds_file))
 
 
+def test_two_instances_of_one_name_are_refused(tmp_path: Path) -> None:
+    def twice(top: gf.Component, mmi: gf.Component) -> None:
+        top.add_ref(mmi, name="a")
+        top.add_ref(mmi, name="a").movex(200)
+
+    gds_file = _layout_of_one_mmi(tmp_path, twice)
+
+    with pytest.raises(CircuitError, match=r"odd\.gds: two instances are named 'a'"):
+        read_circuit(str(gds_file))
+
+
+def test_what_the_top_cell_draws_itself_stays_in_the_layout(tmp_path: Path) -> None:
+    """A frame on a layer of its own and a strip on the waveguide layer, beside two MMIs:
+    they come back as one instance without ports, and the layout is the file's."""
+    from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
+
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_ref(gf.get_component("mmi2x2"), name="b").movex(200)
+    top.add_polygon([(-50, 40), (250, 40), (250, 50), (-50, 50)], layer=(1, 0))
+    top.add_polygon([(-60, -60), (260, -60), (260, 60), (-60, 60)], layer=(99, 0))
+    gds_file = tmp_path / "frame.gds"
+    top.write_gds(gds_file)
+    _netlist(gds_file, "Xa i1 i2 n3 n4 mmi\nXb n3 n4 o1 o2 mmi", "i1 i2 o1 o2")
+
+    read = read_circuit(str(gds_file)).schematic
+
+    assert sorted(read.netlist.instances) == ["a", "b", OWN_SHAPES_INSTANCE]
+    shapes, in_file = _shapes(layout_from_schematic(read)), _shapes(top)
+    assert shapes.keys() == in_file.keys()
+    assert all((shapes[layer] ^ in_file[layer]).area() == 0 for layer in shapes)
+    assert not list(gf.get_component(read.netlist.instances[OWN_SHAPES_INSTANCE].component).ports)
+
+
+def test_a_file_is_read_again_after_the_cells_of_gdsfactory_were_cleared(tmp_path: Path) -> None:
+    """`gf.clear_cache()` destroys the copies; the entry of the PDK is still there."""
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
+    gds_file = tmp_path / "again.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    name = read_circuit(str(gds_file)).schematic.netlist.instances["a"].component
+    gf.clear_cache()
+
+    read = read_circuit(str(gds_file)).schematic
+
+    assert read.netlist.instances["a"].component == name
+    assert len(_ports(layout_from_schematic(read))) == 4
+
+
 def test_a_scaled_instance_is_refused(tmp_path: Path) -> None:
     gds_file = _layout_of_one_mmi(
         tmp_path,
@@ -273,7 +322,7 @@ def test_a_file_that_is_no_gds_and_a_netlist_that_is_no_spice_are_refused(tmp_pa
     no_gds = tmp_path / "text.gds"
     no_gds.write_text("not a layout\n", encoding="utf-8")
     _netlist(no_gds, "Xa n1 n2 n3 n4 mmi")
-    with pytest.raises(CircuitError, match=r"text\.gds: cannot be read as a GDS"):
+    with pytest.raises(CircuitError, match=r"text\.gds: cannot be read as a layout"):
         read_circuit(str(no_gds))
 
     gds_file = _two_mmis(tmp_path)
