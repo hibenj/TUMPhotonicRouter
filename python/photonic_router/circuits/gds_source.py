@@ -66,8 +66,8 @@ OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
 def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
     """The circuit of `gds_file` with the nets of `netlist_file`.
 
-    The generic PDK of gdsfactory is activated when no PDK is active, and
-    the cells of the file are registered with the active PDK
+    The generic PDK of gdsfactory is activated, in place of a PDK the
+    caller had active, and the cells of the file are registered with it
     (`_registered_cell`).
 
     Raises:
