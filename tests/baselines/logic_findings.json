@@ -480,21 +480,18 @@
     "discover": {
       "crossing_plan.net_outside_band_model": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 2,
-      "routing.net_not_routed": 1
+      "reading.port_recessed": 2
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 2,
-      "routing.net_not_routed": 1
+      "reading.port_recessed": 2
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 1,
       "fallback.flow.standard_router": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 2,
-      "routing.net_not_routed": 1
+      "reading.port_recessed": 2
     }
   },
   "multiportmmi_128x128": {

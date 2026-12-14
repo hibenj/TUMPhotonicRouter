@@ -15,7 +15,13 @@ from photonic_router.config import ALL_NETS
 from photonic_router.records.route_order import depth_by_node_from_jobs, order_route_jobs
 from photonic_router.records.route_types import RipupRerouteConfig, RouteJob
 from photonic_router.routing import timing
-from photonic_router.routing.products import FinalJobs, RunPlan, StateOpenings, StaticHandoffCells
+from photonic_router.routing.products import (
+    FinalJobs,
+    RunPlan,
+    StateOpenings,
+    StaticHandoffCells,
+    owner_of_lateral_position,
+)
 from photonic_router.routing.route_jobs import angle_to_step, cell_in_grid, port_to_grid_state
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SearchLog, SessionState
@@ -156,11 +162,7 @@ def _filter_dense_port_opening(
         for cell_x, cell_y in cells:
             center_x, center_y = grid_cell_center(cell_x, cell_y, state.obstacles.grid)
             lateral_position = center_x * lateral_x + center_y * lateral_y
-            nearest_spec = min(
-                owners,
-                key=lambda item: (abs(lateral_position - item[1]), item[0]),
-            )[0]
-            if nearest_spec == port_spec:
+            if owner_of_lateral_position(owners, lateral_position) == port_spec:
                 filtered.add((cell_x, cell_y))
         return filtered
 

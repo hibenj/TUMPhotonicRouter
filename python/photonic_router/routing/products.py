@@ -287,6 +287,17 @@ class PortFootprints:
         return cls({}, {}, {}, {}, set(), {}, {})
 
 
+def owner_of_lateral_position(owners: Iterable[tuple[str, float]], lateral_position: float) -> str:
+    """The port of a dense group that a lateral position in front of the group belongs to.
+
+    `owners` are the ports of one face with their positions across the
+    heading (`PortFootprints.dense_lateral_owner_groups`). The position
+    belongs to the nearest port, and to the smaller name when two are
+    equally near.
+    """
+    return min(owners, key=lambda owner: (abs(lateral_position - owner[1]), owner[0]))[0]
+
+
 class StateOpenings(NamedTuple):
     """Per net, as `handoff.states_and_openings` returns it."""
 

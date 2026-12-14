@@ -26,16 +26,6 @@ PIN = json.loads(
 
 #: errors the harness found that are still there, per (benchmark, configuration, check)
 KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
-    ("heater_single", "discover", "routing.net_not_routed"): (
-        "the optical router finds no path for gc_1,o1 -> mmi_0,o1; a known limit of "
-        "this placement, written down in benchmarks/heater_single.py"
-    ),
-    ("heater_single", "guided", "routing.net_not_routed"): (
-        "as in discover: no path for gc_1,o1 -> mmi_0,o1"
-    ),
-    ("heater_single", "tiles", "routing.net_not_routed"): (
-        "the design is not band-layered, so the standard router routes it: as in discover"
-    ),
     ("permutation_synthetic", "discover", "routing.net_not_routed"): (
         "the standard router does not converge on the random permutation within 10 "
         "rounds; the design is made for guided and tiles, which route it"
