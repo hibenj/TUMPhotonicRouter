@@ -9,6 +9,9 @@ and the internal delay of a component
 ([0012](../adr/0012-the-internal-delay-is-the-physical-length.md)).
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
+Built: slice 1 (pull request 152) and the reader of slice 2
+(`python/photonic_router/circuits/gds_source.py`), which takes the nets as KLayout's reader
+hands them out until slice 3.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41). It
 takes over slice 4 of note
