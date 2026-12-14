@@ -76,6 +76,7 @@ def test_a_run_that_ends_by_another_error_keeps_that_error(monkeypatch, capsys):
     assert " ok=no " in _summary(output)
 
 
+@pytest.mark.e2e  # each case starts the program in a process of its own, 2.5 s
 @pytest.mark.parametrize(
     ("run_entry", "arguments"),
     [
