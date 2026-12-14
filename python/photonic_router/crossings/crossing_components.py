@@ -111,25 +111,52 @@ def _ports_optical_center_um(obj: Any) -> tuple[float, float] | None:
     )
 
 
+def _active_pdk_name() -> str | None:
+    """The name of the active PDK; None when none is active.
+
+    gdsfactory raises `ValueError` from `gf.get_active_pdk` when no PDK was
+    activated and its configuration names none.
+    """
+    try:
+        return str(gf.get_active_pdk().name)
+    except ValueError:
+        return None
+
+
 def _active_crossing_component() -> Component:
     """The crossing component of the active PDK; of the generic PDK when none is active.
 
-    Raises `RuntimeError` when neither builds one: a run with crossings
-    cannot place them then, and it does not go on without them.
+    The active PDK is never replaced: the generic PDK is activated only when
+    no PDK is active at all.
+
+    Raises `RuntimeError` when the component cannot be built; with a PDK
+    active the message names it. A run with crossings cannot place them
+    then, and it does not go on without them.
     """
     try:
         return gf.components.crossing()
-    except ValueError:
-        # gdsfactory raises ValueError without an active PDK
-        from gdsfactory.gpdk import get_generic_pdk
-
-        get_generic_pdk().activate()
-        try:
-            return gf.components.crossing()
-        except ValueError as exc:
+    except ValueError as exc:
+        # gdsfactory raises ValueError without an active PDK, and also when the
+        # active PDK lacks something the crossing is built from (a layer, a
+        # cross section).
+        active = _active_pdk_name()
+        if active is not None:
             raise RuntimeError(
-                f"the crossing component cannot be built, with the generic PDK active: {exc}"
+                f"the crossing component cannot be built with the active PDK {active!r}: {exc}. "
+                "Run with `--crossings false`, or use a PDK that has the layers and "
+                "cross sections `gf.components.crossing()` is built from."
             ) from exc
+
+    from gdsfactory.gpdk import get_generic_pdk
+
+    generic = get_generic_pdk()
+    generic.activate()
+    try:
+        return gf.components.crossing()
+    except ValueError as exc:
+        raise RuntimeError(
+            f"the crossing component cannot be built with the active PDK {generic.name!r}: {exc}"
+        ) from exc
 
 
 def _crossing_component_with_size_um() -> tuple[Component, float, float]:
