@@ -41,6 +41,9 @@ SPICE does not tell upper case from lower case, and the reader used
 (KLayout's) hands out every name in capitals. Names of the netlist are
 therefore matched to the instances and ports of the GDS without regard
 to case.
+
+For a GDS that has no netlist yet, `netlist_to_fill_in` writes one in
+which every port is an open end.
 """
 
 from __future__ import annotations
@@ -49,7 +52,10 @@ import difflib
 import functools
 import hashlib
 import math
-from collections.abc import Iterable, Mapping
+import tempfile
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,6 +69,7 @@ from photonic_router.circuits.declarations import INSTANCES, KINDS, Declarations
 from photonic_router.circuits.derived_tables import (
     CellOfFile,
     DerivedTables,
+    InstanceFacts,
     derive_tables,
     port_side,
 )
@@ -93,11 +100,30 @@ OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
 
 
 @dataclass(frozen=True)
+class GdsDescription:
+    """What the reader saw of a file, kept for the reports of the circuit (`description.py`)."""
+
+    gds_file: Path
+    netlist_file: Path
+    #: kind -> how many instances of the top cell are of it
+    instances_by_kind: Mapping[str, int]
+    #: the top cell draws shapes of its own, which the circuit carries as one more instance
+    own_shapes: bool
+    nets: int
+    #: nets of which nothing says the direction, or the same of both ends; they start at
+    #: the end the netlist names first
+    nets_without_a_direction: int
+    #: one per instance a net touches (`DerivedTables.facts`)
+    facts: tuple[InstanceFacts, ...]
+
+
+@dataclass(frozen=True)
 class GdsCircuit:
     """A circuit read from a GDS: its schematic and its tables for the path-length analysis."""
 
     schematic: Schematic
     derived: DerivedTables
+    description: GdsDescription
     #: what the user should know and the run does not end for
     warnings: tuple[str, ...] = ()
 
@@ -127,15 +153,24 @@ def circuit_of_gds(gds_file: Path, netlist_file: Path, declarations: Declaration
             (`_check_the_technology`).
     """
     _activate_the_pdk()
-    # A layout of its own: read into gdsfactory's layout, a cell of the file
-    # and the cell a PDK builds under the same name would be one cell.
+    with _layout_of(gds_file) as layout:
+        return _circuit(gds_file, netlist_file, layout, declarations)
+
+
+@contextmanager
+def _layout_of(gds_file: Path) -> Iterator[kf.KCLayout]:
+    """The file read into a layout of its own, which is deleted afterwards.
+
+    Read into gdsfactory's layout, a cell of the file and the cell a PDK
+    builds under the same name would be one cell.
+    """
     layout = kf.KCLayout(f"photonic_router_gds_source_{id(object())}")
     try:
         try:
             layout.read(gds_file)
         except RuntimeError as error:
             raise CircuitError(f"{gds_file}: cannot be read as a layout: {error}") from error
-        return _circuit(gds_file, netlist_file, layout, declarations)
+        yield layout
     finally:
         layout.delete()
 
@@ -211,9 +246,20 @@ def _circuit(
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
     nets = [(str(net.p1), str(net.p2)) for net in schematic.nets]
     _check_the_technology(gds_file, nets, waveguides)
+    derived = derive_tables(cells, declarations, nets)
+    light = _Light(cells, declarations)
     return GdsCircuit(
         schematic,
-        derive_tables(cells, declarations, nets),
+        derived,
+        GdsDescription(
+            gds_file=gds_file,
+            netlist_file=netlist_file,
+            instances_by_kind=dict(Counter(cell.kind for cell in cells.values())),
+            own_shapes=own_shapes is not None,
+            nets=len(nets),
+            nets_without_a_direction=sum(light.says(list(net)) is None for net in nets),
+            facts=derived.facts,
+        ),
         warnings=_cells_without_a_waveguide(nets, cells, waveguides),
     )
 
@@ -289,6 +335,87 @@ def _cells_without_a_waveguide(
         "layer and on the heater and metal layers, check that it sees this component"
         for kind in kinds
     )
+
+
+def netlist_to_fill_in(gds_file: Path) -> str:
+    """A netlist for `gds_file` in which every port is an open end, for the user to join.
+
+    The netlist is read back with the file before it is returned
+    (`circuit_of_gds`, so the generic PDK is activated and the cells of
+    the file are registered): a file the reader refuses gets no netlist.
+
+    Raises:
+        CircuitError: what `circuit_of_gds` raises for the file; the top
+            cell places no instance; a name of an instance or of a port
+            is one a SPICE netlist does not hold.
+    """
+    text = _netlist_of_open_ends(gds_file)
+    with tempfile.TemporaryDirectory() as folder:
+        trial = Path(folder) / gds_file.with_suffix(".cir").name
+        trial.write_text(text, encoding="utf-8")
+        try:
+            nets = circuit_of_gds(gds_file, trial, Declarations()).schematic.nets
+        except CircuitError as error:
+            if str(trial) not in str(error):
+                raise
+            said = str(error).replace(f"{trial}: ", "").replace(str(trial), "the netlist")
+            raise _no_netlist_for(gds_file, f"read back, the netlist is refused: {said}") from error
+    if nets:
+        raise _no_netlist_for(gds_file, f"read back, {len(nets)} of its open ends are joined")
+    return text
+
+
+def _no_netlist_for(gds_file: Path, why: str) -> CircuitError:
+    return CircuitError(
+        f"{gds_file}: no netlist can be printed for it. A name of an instance or of a port "
+        f"is one a SPICE netlist does not hold ({why})"
+    )
+
+
+def _netlist_of_open_ends(gds_file: Path) -> str:
+    """The text of `netlist_to_fill_in`, of a file that is not checked."""
+    subcircuits: dict[int, tuple[str, tuple[str, ...]]] = {}  # cell -> its name here, its ports
+    taken = {"TOP"}  # SPICE does not tell upper case from lower case
+    lines: list[str] = []
+    open_ends: list[str] = []
+    with _layout_of(gds_file) as layout:
+        for instance in (instance for top in layout.top_kcells() for instance in top.insts):
+            index = instance.cell.cell_index()
+            if index not in subcircuits:
+                cell = layout.dkcells[index]
+                name = _not_taken(str(cell.function_name or cell.name), taken)
+                subcircuits[index] = (name, tuple(str(port.name) for port in cell.ports))
+            name, ports = subcircuits[index]
+            nets = [_not_taken(f"{instance.name}_{port}", taken) for port in ports]
+            open_ends += nets
+            lines.append(" ".join([f"X{instance.name}", *nets, name]))
+    if not lines:
+        raise CircuitError(f"{gds_file}: its top cell places no instance, so no port can be joined")
+    text = [
+        f"* The nets of {gds_file.name}, to fill in. Every port has a net of its own here,",
+        "* which makes it an open end. To join two ports, give both the same net name.",
+        (
+            f"* The router joins optical ports {_WIDTH_UM:g} um wide on layer "
+            f"{_LAYER[0]}/{_LAYER[1]}; leave the other"
+        ),
+        "* ports (electrical, vertical) as they are. The names under `.subckt top` are the",
+        "* open ends; the name of a joined net may stay there or be taken out.",
+    ]
+    for name, ports in subcircuits.values():
+        text += [" ".join([".subckt", name, *ports]), ".ends"]
+    text.append(".subckt top")
+    text += ["+ " + " ".join(open_ends[at : at + 6]) for at in range(0, len(open_ends), 6)]
+    return "\n".join([*text, *lines, ".ends", ""])
+
+
+def _not_taken(name: str, taken: set[str]) -> str:
+    """`name`, or `name_<n>` when a name of the netlist already reads the same; enters it."""
+    free, number = name, 1
+    while free.upper() in taken:
+        number += 1
+        free = f"{name}_{number}"
+    taken.add(free.upper())
+    return free
 
 
 def _own_length_um(cell: kf.DKCell) -> float | None:
@@ -390,6 +517,12 @@ class _Light:
     def along(self, ends: list[str]) -> tuple[str, str]:
         """The two ends of a net, the one the light leaves by first."""
         first, second = ends
+        # undecided, the netlist's order stands
+        return (second, first) if self.says(ends) is False else (first, second)
+
+    def says(self, ends: list[str]) -> bool | None:
+        """Whether the light leaves the net by its first end; None when nothing decides it."""
+        first, second = ends
         (first_instance, first_port), (second_instance, second_port) = (
             first.split(","),
             second.split(","),
@@ -401,8 +534,7 @@ class _Light:
             as_written = source_is_first(
                 self._role(first_instance, first_port), self._role(second_instance, second_port)
             )
-        # undecided, the netlist's order stands
-        return (second, first) if as_written is False else (first, second)
+        return as_written
 
     def _node_type(self, instance: str) -> NodeType:
         declared = self.declarations.instances.get(instance)

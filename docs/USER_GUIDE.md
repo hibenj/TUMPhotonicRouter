@@ -143,10 +143,182 @@ the pitches and the widths (`CONFIGURATION.md`).
 
 ## 7. Route a circuit of your own
 
+The router does not place. The positions of the components are taken as
+they are, and a placement that leaves no room between two components
+cannot be routed.
+
+### 7.1 From a GDS
+
+For a layout written by gdsfactory: the components are placed and no
+waveguide is drawn between them yet. The router needs three things, and
+the file gives the first:
+
+| What | Where it comes from |
+| --- | --- |
+| the components, their shapes, ports and places | the GDS |
+| the nets: which port is joined to which | a SPICE netlist `<name>.cir` beside the GDS, which you write |
+| what the file does not say about a component | a file `<name>.toml` beside the GDS, needed only for path-length matching and only for kinds the router does not know |
+
+The steps below use the example in
+[`examples/own_gds/`](examples/own_gds/): a small interferometer of four
+grating couplers, two `mmi2x2` and a phase section that is a cell of the
+user's own script. They are run in a folder of their own inside the
+repository, so the commands begin with `../../`; the three files of the
+circuit and the `build/` folder of the run land there:
+
+```bash
+mkdir -p build/own_gds && cd build/own_gds
+```
+
+**1. Write the GDS.** `make_chip.py` places the seven instances with
+gdsfactory, gives each a name and writes `chip.gds`:
+
+```bash
+../../.venv/bin/python ../../docs/examples/own_gds/make_chip.py
+```
+
+The names of the instances are the names the netlist uses, so give each
+instance a name (`add_ref(..., name="split")`). Instances that are an
+array or are scaled are not read.
+
+**2. Get a netlist to fill in.** Without a netlist the run ends with a
+line that says so. `--describe-circuit true` prints one, and routes
+nothing:
+
+```bash
+../../.venv/bin/python -m photonic_router route chip.gds --describe-circuit true > chip.cir
+```
+
+`chip.cir` then holds one line per instance, with a net of its own for
+every port:
+
+```
+Xin_1 in_1_o1 in_1_o2 grating_coupler_elliptical_trenches
+Xin_2 in_2_o1 in_2_o2 grating_coupler_elliptical_trenches
+Xout_1 out_1_o1 out_1_o2 grating_coupler_elliptical_trenches
+Xout_2 out_2_o1 out_2_o2 grating_coupler_elliptical_trenches
+Xsplit split_o1 split_o2 split_o3 split_o4 mmi2x2
+Xphase phase_o1 phase_o2 phase_section
+Xjoin join_o1 join_o2 join_o3 join_o4 mmi2x2
+```
+
+A line is `X<instance> <net of each port> <cell>`; the `.subckt` line of
+the cell above gives the order of its ports.
+
+**3. Join the ports.** Two ports are joined by giving both the same net
+name. Here: the two inputs to the first coupler, its upper output
+through the phase section to the second coupler, its lower output
+straight there, and the second coupler to the two outputs:
+
+```
+Xin_1 a in_1_o2 grating_coupler_elliptical_trenches
+Xin_2 b in_2_o2 grating_coupler_elliptical_trenches
+Xout_1 c out_1_o2 grating_coupler_elliptical_trenches
+Xout_2 d out_2_o2 grating_coupler_elliptical_trenches
+Xsplit b a upper_1 lower mmi2x2
+Xphase upper_1 upper_2 phase_section
+Xjoin lower upper_2 c d mmi2x2
+```
+
+The finished file is `docs/examples/own_gds/chip.cir`, which can be
+copied over the one just written. The router joins
+optical ports that are 0.5 um wide on layer 1/0; a port that stays open
+keeps its own net (the second net of each grating coupler, at its
+vertical port).
+A net is two ports.
+
+**4. Read what the router made of it.** The same switch now prints the
+report of the circuit:
+
+```bash
+../../.venv/bin/python -m photonic_router route chip.gds --describe-circuit true
+```
+
+```
+  instances: 7 of 3 kinds
+  nets:      7
+
+Kinds on a net (in brackets what says each value):
+  grating_coupler_elliptical_trenches, 4 of 4 instances
+    input ports:         none, an end of the circuit [the built-in table]
+    internal delay (um): 0 [an end of the circuit]
+  mmi2x2, 2 of 2 instances
+    input ports:         o1, o2 [the built-in table]
+    internal delay (um): 25.5 [the settings of its cell]
+  phase_section, 1 of 1 instance
+    input ports:         not known
+    internal delay (um): not known
+
+Ends of the circuit (components the light enters by no port):
+  inputs (2): in_1, in_2 [the component at the other end of its net]
+  outputs (2): out_1, out_2 [the component at the other end of its net]
+```
+
+Check the inputs and outputs: the router takes the side of a coupler
+from the port its net meets, so a splitter that is used backwards as a
+combiner puts its coupler on the wrong side. `node_type = "output"`
+under `[instances.<name>]` in the `.toml` says it for one instance.
+
+**5. Route.**
+
+```bash
+../../.venv/bin/python -m photonic_router route chip.gds
+```
+
+The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
+(section 3) and writes `build/routed_chip.gds`: your file with the
+waveguides added in its top cell, your cells untouched.
+
+**6. Path-length matching.** The report of step 4 ends with what
+matching would lack:
+
+```
+Missing for path-length matching: 1 entry. Add what follows to the .toml with a value for each `?`:
+
+  [kinds.phase_section]
+  input_ports = ?  # a list of the ports the light enters by, of o1, o2; [] for an end of the circuit
+  internal_delay_um = ?  # the length the light travels inside one, in um
+```
+
+`phase_section` is a cell of the example's own script, so no table
+holds it. Write the entry into `chip.toml` with the two values
+(`docs/examples/own_gds/chip.toml`):
+
+```toml
+[kinds.phase_section]
+input_ports = ["o1"]
+internal_delay_um = 60.0
+```
+
+and route with matching:
+
+```bash
+../../.venv/bin/python -m photonic_router route chip.gds --path-length-matching true
+```
+
+The SUMMARY line then reads `plm_groups=2 plm_over_tolerance=0
+meander_inserted_um=64.7`: the router lengthened routes by meanders
+until the paths of each group are equally long (section 5). Flags you
+always want
+for the circuit go into a table `[flags]` of the same `chip.toml`
+(`path-length-matching = true`).
+
+A run with matching on and an entry missing ends before it routes and
+prints the entries.
+
+What is not read: a GDS of another tool (its cells do not say which
+gdsfactory function built them), a GDS that already holds routed
+waveguides as nets, and a technology other than the generic PDK's
+(0.5 um wide waveguides on layer 1/0); a net at a port of another width
+or layer is refused.
+
+### 7.2 From a Python module
+
 1. Write `benchmarks/<name>.py` with a function `build_schematic()` that
    returns a gdsfactory `Schematic`: the instances, where each is placed,
    and the nets between their ports. `benchmarks/heater_single.py` is a
-   small example of the form.
+   small example of the form. A Python file anywhere is named by its
+   path.
 2. If the circuit needs other flags than the defaults, write them into
    `benchmarks/<name>.toml`.
 3. Run `.venv/bin/python -m photonic_router route <name>` and read the
@@ -154,10 +326,6 @@ the pitches and the widths (`CONFIGURATION.md`).
 
 The details, and the optional attributes path-length matching reads, are
 in `ARCHITECTURE.md` section 8.2.
-
-The router does not place. The positions in the schematic are taken as
-they are, and a placement that leaves no room between two components
-cannot be routed.
 
 ## 8. When a net does not route
 
@@ -192,6 +360,13 @@ What can be changed, each a flag of `CONFIGURATION.md`:
 A setting of the router that has no flag of its own is set by its path in
 `CONFIGURATION.md`: `--set router.negotiation.budget_first=500000`. The
 run prints every setting that differs from its default.
+
+Two ports of one component that are closer than a grid cell (the two
+inputs of `mmi2x2` are 1.25 um apart, the grid is 2 um) may leave one of
+them without a way in, depending on where the component sits on the
+grid: moving the component by a quarter or half a micron in y can make
+the net route
+([issue 172](https://github.com/hibenj/TUMPhotonicRouter/issues/172)).
 
 A port that is closed in by its neighbours at the given clearance stays
 unroutable whatever the search does. The file of the failed net lists how

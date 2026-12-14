@@ -123,7 +123,10 @@ router's layer is an error of the reader (the router joins no other
 port), and a cell on a net without a shape on that layer is a warning
 of the run. A
 `.toml` with a name at its top that is no table read for its circuit is
-an error.
+an error. What was read of a GDS and derived for it is said in a few
+lines of the load step, and in full by `--describe-circuit true`, which
+routes nothing (`circuits/description.py`); for a GDS without a netlist
+that switch prints one to fill in, after it was read back with the file.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
 The routed GDS of a GDS circuit is the file with the routes added
@@ -1026,19 +1029,20 @@ holds a router's path-length-matching state and syncs on the router's
 occupancy prefix and a static reset drops the registration.
 `python/photonic_router/_rust.pyi` (760 lines) is the generated type stub.
 
-### 7.4 The Python package `python/photonic_router/` (about 49,800 lines)
+### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (25 files, 6,960 lines) and `circuits/`:
+Top-level modules (25 files, 6,990 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 90, 940 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
-| `flow.py` | 820 | `route_benchmark`, `route_circuit` (the stage outline) |
+| `__main__.py`, `cli.py` | 90, 1,020 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
+| `flow.py` | 830 | `route_benchmark`, `route_circuit` (the stage outline) |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 130 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
-| `circuits/derived_tables.py` | 260 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, and the entries nothing says |
-| `circuits/gds_source.py` | 640 | `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
-| `circuits/reader.py` | 310 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
+| `circuits/derived_tables.py` | 330 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, the entries nothing says, and for each instance on a net what says each of its values |
+| `circuits/description.py` | 290 | `short_report` (the lines of the load step of a GDS), `describe` and `full_report` (what `--describe-circuit true` prints): what was read, what was derived and from what, what is missing; for a GDS without a netlist the one to fill in |
+| `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
+| `circuits/reader.py` | 320 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 580, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |

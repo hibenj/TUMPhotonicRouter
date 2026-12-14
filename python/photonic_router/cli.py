@@ -28,7 +28,7 @@ from dataclasses import replace
 
 from gdsfactory.component import Component
 
-from photonic_router.circuits import CircuitError, find_circuit
+from photonic_router.circuits import CircuitError, describe, find_circuit
 from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
@@ -194,6 +194,19 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
             "The circuit: a module name from benchmarks/, the path of a Python "
             "file with build_schematic(), or the path of a GDS written by gdsfactory "
             f"with its nets in a SPICE netlist <name>.cir beside it (default: {SCRIPT_BENCHMARK})."
+        ),
+    )
+    parser.add_argument(
+        "--describe-circuit",
+        type=_parse_bool_flag,
+        default=False,
+        metavar="BOOL",
+        help=(
+            "Print what was read of a GDS circuit and derived for it - the kinds with "
+            "their input ports and internal delays and what says each, the inputs and "
+            "outputs, the technology, what is missing for path-length matching - and "
+            "route nothing. A GDS without a netlist beside it gets one printed to fill "
+            "in (default: false)."
         ),
     )
     parser.add_argument(
@@ -831,6 +844,11 @@ def main(argv: list[str] | None = None) -> Component:
     benchmark's `[config]` table is turned into the `RoutingConfig` by
     `build_config`. Prints one line per group that was applied.
 
+    With `--describe-circuit true` nothing is routed: the command line and
+    the configuration are checked as for a run, the report of the circuit is
+    printed alone (`circuits.describe`) and the program ends with
+    `SystemExit(0)`. The switch is refused in the `[flags]` of a `.toml`.
+
     Raises `SystemExit` (argparse) on an invalid command line, `CircuitError`
     for a circuit that cannot be read as it was given, and whatever
     `route_benchmark` raises.
@@ -851,6 +869,14 @@ def main(argv: list[str] | None = None) -> Component:
         config = build_config(benchmark_settings, assignments=args.set)
     except ValueError as error:
         raise SystemExit(f"error: {error}") from error
+    if args.describe_circuit:
+        if not _build_arg_parser().parse_args(user_argv).describe_circuit:
+            raise CircuitError(
+                "describe-circuit is a switch of the command line: with it in the `[flags]` "
+                f"of the `.toml`, '{args.benchmark}' would never be routed"
+            )
+        print(describe(find_circuit(args.benchmark)))
+        raise SystemExit(0)
     if stable_flags:
         print(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
     if benchmark_settings:
