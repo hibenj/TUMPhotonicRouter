@@ -39,9 +39,11 @@ licence. The choice was made by selecting the option.
 ## Consequences
 
 - `benchmarks/data/elite/` holds the seven `path.yml`, ELITE's
-  `LICENSE` and a line naming the commit. Whether the committed
-  `final_paths.txt` are vendored beside them for the reference line of
-  the note was not part of the question and is settled in the slice.
+  `LICENSE` and a line naming the commit. The seven committed
+  `final_paths.txt` lie beside them, for the reference line of note
+  0010 (section 4.1): that was not part of the question; it is the
+  note's design and follows the same rule, unchanged files under
+  ELITE's licence.
 - Decision [0009](0009-a-circuit-is-read-from-python-or-a-gds.md) is not
   touched: a case is a Python module with `build_schematic()`;
   `path.yml` is not an input format of the router.
