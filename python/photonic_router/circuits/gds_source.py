@@ -69,7 +69,8 @@ def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
 
     Raises:
         CircuitError: the GDS cannot be read or has not one top cell; an
-            instance is an array or is scaled, or two have one name; a cell does
+            instance is an array or is scaled, two have one name, or one
+            has the name of `OWN_SHAPES_INSTANCE`; a cell does
             not say which gdsfactory function built it; the netlist
             cannot be read, names an instance or a port the GDS does not
             have, or holds a net that is not two ports (and no pin of the

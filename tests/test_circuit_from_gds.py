@@ -292,7 +292,9 @@ def test_what_the_top_cell_draws_itself_stays_in_the_layout(tmp_path: Path) -> N
 
 
 def test_a_frame_around_the_chip_does_not_change_the_placement_analysis(tmp_path: Path) -> None:
-    """Counted as a component, the frame would be one column over the whole chip."""
+    """Counted as a component, the frame would be one column over the whole chip,
+    and an instance that overlaps every other."""
+    from photonic_router.logic_checks.reading import check_layout
     from photonic_router.placement_analysis import analyze_placement
 
     from benchmarks import benes_4x4
@@ -309,12 +311,15 @@ def test_a_frame_around_the_chip_does_not_change_the_placement_analysis(tmp_path
         plain.with_suffix(".cir").read_text(encoding="utf-8"), encoding="utf-8"
     )
 
-    summaries = []
+    summaries, findings = [], []
     for gds_file in (plain, framed):
         schematic = read_circuit(str(gds_file)).schematic
-        summaries.append(analyze_placement(schematic, layout_from_schematic(schematic)).summary())
+        layout = layout_from_schematic(schematic)
+        summaries.append(analyze_placement(schematic, layout).summary())
+        findings.append([finding.check for finding in check_layout(schematic, layout)])
 
     assert summaries[0] == summaries[1]
+    assert findings == [[], []]
     assert "5 column(s)" in summaries[0]
 
 

@@ -126,9 +126,13 @@ routing only. It is a slice of its own after slice 3.
 A shape the top cell of the file draws itself (a frame, a marker) is no
 component: the reader hands it on as one more cell without ports, so
 that the result holds it and the router keeps clear of it where it is on
-a layer the router takes obstacles from (the waveguide layer today). The
-placement analysis passes over an instance without ports, so a frame
-around the chip does not count as a component of a column.
+a layer the router takes obstacles from (the waveguide layer and, with
+the default settings, the heater and metal layers). The placement
+analysis and the check of overlapping instances pass over an instance
+without ports, so a frame around the chip does not count as a component.
+Open ([issue 154](https://github.com/hibenj/TUMPhotonicRouter/issues/154)):
+the preplaced crossing tiles take their grid origin from the bounding
+box of the whole layout, so a frame moves them off the routing grid.
 
 Alternative not taken: always rebuild from the PDK (the first reader).
 It needs the PDK installed in the same version for every circuit, routes

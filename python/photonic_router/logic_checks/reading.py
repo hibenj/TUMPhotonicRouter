@@ -112,7 +112,8 @@ def check_layout(schematic: Any, layout: Any) -> list[Finding]:
         difference = ", ".join(sorted(set(placed) ^ declared))
         findings.append(Finding("reading.layout_instances_differ", ERROR, "layout", difference))
 
-    boxes = {name: _box(instance) for name, instance in placed.items()}
+    # an instance without ports (the frame of a GDS circuit) is no component: it may lie over others
+    boxes = {name: _box(instance) for name, instance in placed.items() if list(instance.ports)}
     findings.extend(_overlaps(boxes))
 
     ports = {

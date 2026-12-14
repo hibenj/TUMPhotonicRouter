@@ -137,11 +137,18 @@ def test_the_two_ports_of_a_link_match() -> None:
 
 def test_a_link_inside_one_instance_and_overlapping_boxes_are_noted() -> None:
     schematic, layout = _design(
-        [_port("o", 10.0, 5.0, 0.0), _port("p", 10.0, 8.0, 0.0)], [], {"a,o": "a,p"}
+        [_port("o", 10.0, 5.0, 0.0), _port("p", 10.0, 8.0, 0.0)],
+        [_port("r", 20.0, 5.5, 0.0)],
+        {"a,o": "a,p"},
     )
     box = SimpleNamespace(left=5.0, bottom=5.0, right=25.0, top=6.0)
-    layout.insts.append(SimpleNamespace(name="c", ports=[], dbbox=lambda: box))
+    layout.insts.append(
+        SimpleNamespace(name="c", ports=[_port("q", 6.0, 5.5, 0.0)], dbbox=lambda: box)
+    )
     schematic.netlist.instances["c"] = object()
+    # an instance without ports is no component and may lie over the others: a frame
+    layout.insts.append(SimpleNamespace(name="frame", ports=[], dbbox=lambda: box))
+    schematic.netlist.instances["frame"] = object()
     findings = check_layout(schematic, layout)
     assert {finding.severity for finding in findings} == {NOTE}
     assert count_by_check(findings) == {
