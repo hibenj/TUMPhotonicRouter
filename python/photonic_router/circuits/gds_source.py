@@ -394,9 +394,12 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
     text = [
         f"* The nets of {gds_file.name}, to fill in. Every port has a net of its own here,",
         "* which makes it an open end. To join two ports, give both the same net name.",
-        "* The router joins optical ports 0.5 um wide on layer 1/0; leave the other ports",
-        "* (electrical, vertical) as they are. The names under `.subckt top` are the open",
-        "* ends; the name of a joined net may stay there or be taken out.",
+        (
+            f"* The router joins optical ports {_WIDTH_UM:g} um wide on layer "
+            f"{_LAYER[0]}/{_LAYER[1]}; leave the other"
+        ),
+        "* ports (electrical, vertical) as they are. The names under `.subckt top` are the",
+        "* open ends; the name of a joined net may stay there or be taken out.",
     ]
     for name, ports in subcircuits.values():
         text += [" ".join([".subckt", name, *ports]), ".ends"]
