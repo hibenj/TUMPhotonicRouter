@@ -128,7 +128,12 @@ class VerificationChecks:
     port_contact_radius_um: float | None = None
     port_obstacle_exemption_radius_um: float = 25.0
     min_route_overlap_area_um2: float = 0.05
-    min_obstacle_overlap_area_um2: float = 2.0
+    #: Measured 2026-12-14 (issue 179) on 21 public benchmarks, 2,761 nets:
+    #: no route needs any overlap outside the shapes of its own two
+    #: instances, so the need is 0. The smallest wrong clip found by hand is
+    #: 0.125 um2. The margin is for slivers of polygon rounding; the largest
+    #: seen is 0.0015 um2, and those lie on the route's own instance.
+    min_obstacle_overlap_area_um2: float = 0.01
     min_crossing_component_route_overlap_area_um2: float = 0.25
     min_crossing_component_overlap_area_um2: float = 0.25
 
@@ -181,6 +186,17 @@ def verify_photonic_routing(
     ``schematic.netlist.routes``. Geometry checks are performed on the realized
     polygons for each route, so post-processing such as endpoint correction and
     path-length meanders is covered.
+
+    A route may lie on a shape of an obstacle layer in two places only: in a
+    legal crossing region, and inside the window around one of its two ports
+    on a shape of the instance that port belongs to. The instances are the
+    top-level instances of ``unrouted_layout``, compared by name with
+    ``record.source.instance`` and ``record.target.instance``; without
+    ``unrouted_layout`` they are those of ``routed_layout``, whose route
+    layer is not checked. A shape drawn in the top cell belongs to no
+    instance, and a record whose instance name no instance of the layout
+    carries has no shape of its own: nothing is legal inside that port's
+    window.
     """
     crossings = crossings if crossings is not None else LegalCrossings()
     checks = checks if checks is not None else VerificationChecks()
@@ -201,8 +217,8 @@ def verify_photonic_routing(
 
     dbu = _component_dbu(routed_layout)
     all_port_contact_windows = kdb.Region()
-    route_obstacle_windows_by_key: dict[RouteKey, kdb.Region] = {}
-    non_route_obstacle_windows_by_key: dict[RouteKey, kdb.Region] = {}
+    route_obstacle_windows_by_key: dict[RouteKey, tuple[_PortWindow, ...]] = {}
+    non_route_obstacle_windows_by_key: dict[RouteKey, tuple[_PortWindow, ...]] = {}
     legal_route_overlap_region = _polygons_region_um(crossings.overlap_polygons_um, dbu)
     legal_route_overlap_regions_by_pair = _polygon_regions_by_pair_um(
         crossings.overlap_polygons_by_net_id_pair_um or {},
@@ -254,12 +270,12 @@ def verify_photonic_routing(
             float(port_contact_radius_um),
             float(checks.port_obstacle_exemption_radius_um),
         )
-        route_obstacle_windows_by_key[key] = _record_port_windows_region(
+        route_obstacle_windows_by_key[key] = _record_port_windows(
             record,
             dbu=dbu,
             radius_um=max(0.0, obstacle_port_contact_radius_um),
         )
-        non_route_obstacle_windows_by_key[key] = _record_port_windows_region(
+        non_route_obstacle_windows_by_key[key] = _record_port_windows(
             record,
             dbu=dbu,
             radius_um=max(
@@ -714,7 +730,11 @@ class _BoxBucketIndex:
 
 
 class _ObstacleSources(NamedTuple):
-    """The layers a route must not overlap, and the layout each is read from."""
+    """The layers a route must not overlap, and the layout each is read from.
+
+    The layout that gives the shapes also gives their owners: its top-level
+    instances, by name.
+    """
 
     #: the layout without the routes; None reads `routed_layout`, where the
     #: route layer holds the routes themselves and is left out
@@ -723,40 +743,61 @@ class _ObstacleSources(NamedTuple):
     route_layer: Layer
     obstacle_layers: tuple[Layer, ...]
 
+    def component_of_layer(self, layer: Layer) -> Component | None:
+        """The layout `layer` is read from; None when the layer is not checked."""
+        if self.obstacle_component is not None:
+            return self.obstacle_component
+        return None if layer == self.route_layer else self.routed_layout
+
+
+class _PortWindow(NamedTuple):
+    """The box around one port of a route, and the name of the instance the port belongs to."""
+
+    instance: str
+    region: kdb.Region
+
 
 class _LegalOverlaps(NamedTuple):
     """Where a route may lie on an obstacle layer."""
 
-    #: for every route on every layer
+    #: for every route on every layer, whatever the shape belongs to
     everywhere: kdb.Region
-    #: per route, on every layer `by_layer` does not name
-    by_key: Mapping[RouteKey, kdb.Region] | None = None
+    #: per route its port windows, on every layer `by_layer` does not name;
+    #: inside a window only a shape of the window's instance is legal
+    by_key: Mapping[RouteKey, tuple[_PortWindow, ...]] | None = None
     #: per layer and route, in place of `by_key`
-    by_layer: Mapping[Layer, Mapping[RouteKey, kdb.Region]] | None = None
+    by_layer: Mapping[Layer, Mapping[RouteKey, tuple[_PortWindow, ...]]] | None = None
 
-    def of_layer(self, layer: Layer) -> Mapping[RouteKey, kdb.Region] | None:
-        """The per-route regions that hold on `layer`."""
-        if self.by_layer is None:
-            return self.by_key
-        return self.by_layer.get(layer, self.by_key)
+    def of_layer(self, layer: Layer) -> Mapping[RouteKey, tuple[_PortWindow, ...]]:
+        """The port windows per route that hold on `layer`."""
+        by_key = self.by_key
+        if self.by_layer is not None:
+            by_key = self.by_layer.get(layer, by_key)
+        return by_key if by_key is not None else {}
+
+
+class _OwnedPiece(NamedTuple):
+    """A piece of a layer's residue and the instance whose shape lies there.
+
+    `owner` is None where no top-level instance has a shape: on a shape
+    drawn in the top cell.
+    """
+
+    owner: str | None
+    polygon: kdb.Polygon
 
 
 def _illegal_layer_residue(
     route_regions_by_key: dict[RouteKey, kdb.Region],
+    source_component: Component,
     layer: Layer,
-    obstacles: _ObstacleSources,
     legal: _LegalOverlaps,
 ) -> kdb.Region | None:
-    """What all routes together cover of an obstacle layer outside the legal overlaps.
+    """What all routes together cover of an obstacle layer outside the legal crossings.
 
-    None when the layer is the route layer of the routed layout itself, has
-    no obstacle or leaves no such area.
+    The port windows are not taken off here. None when the layer has no
+    obstacle or leaves no such area.
     """
-    source_component = obstacles.obstacle_component
-    if source_component is None:
-        if layer == obstacles.route_layer:
-            return None
-        source_component = obstacles.routed_layout
     obstacle_region = _component_layer_region(source_component, layer)
     if obstacle_region.is_empty():
         return None
@@ -773,12 +814,65 @@ def _illegal_layer_residue(
     return None if residue.is_empty() else residue
 
 
+def _residue_pieces_by_owner(
+    residue: kdb.Region, source_component: Component, layer: Layer
+) -> list[_OwnedPiece]:
+    """The residue of a layer cut by the top-level instance whose shape lies there.
+
+    Where the shapes of two instances lie on each other the area is in a
+    piece of each. What no instance covers is a piece without an owner.
+    """
+    # Once per layer, so that a route is never intersected with the shapes
+    # of an instance: every instance whose box on the layer meets a residue
+    # polygon is intersected with those polygons alone. The residue is
+    # small (see `_route_overlaps_with_residue`), and all instances
+    # together are the obstacle layer once more, which
+    # `_illegal_layer_residue` has paid already.
+    residue_polygons = list(residue.each())
+    residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
+    pieces: list[_OwnedPiece] = []
+    owned = kdb.Region()
+    for name, instance_region in _instance_layer_regions(source_component, layer).items():
+        near = kdb.Region()
+        for candidate_index in residue_index.candidates(instance_region.bbox()):
+            near.insert(residue_polygons[candidate_index])
+        on_instance = near & instance_region
+        pieces.extend(_OwnedPiece(name, polygon) for polygon in on_instance.each())
+        owned += on_instance
+    pieces.extend(_OwnedPiece(None, polygon) for polygon in (residue - owned).each())
+    return pieces
+
+
+def _illegal_part_on_owner(
+    route_region: kdb.Region,
+    owner: str | None,
+    owner_pieces: kdb.Region,
+    windows: Sequence[_PortWindow],
+) -> kdb.Region:
+    """What a route covers of one owner's pieces outside the windows of that owner's ports."""
+    illegal = route_region & owner_pieces
+    for window in windows:
+        if illegal.is_empty():
+            break
+        if window.instance == owner:
+            illegal -= window.region
+    return illegal
+
+
 def _route_overlaps_with_residue(
-    residue: kdb.Region,
+    pieces: Sequence[_OwnedPiece],
     route_regions_by_key: dict[RouteKey, kdb.Region],
-    per_key_regions: Mapping[RouteKey, kdb.Region] | None,
-) -> Iterator[tuple[RouteKey, kdb.Region]]:
-    """Per route, what it covers of `residue` outside its own legal regions, when not empty."""
+    windows_by_key: Mapping[RouteKey, tuple[_PortWindow, ...]],
+) -> Iterator[tuple[RouteKey, kdb.Region, list[str]]]:
+    """Per route, the illegal part of what it covers of the residue, when not empty.
+
+    A piece is legal for a route inside the window of a port of the route
+    whose instance owns the piece, and nowhere else: not on the shape of
+    another instance, not on a shape without an owner, and not inside the
+    window of a port whose instance name owns no piece. With the region
+    come the names of the instances whose shapes the route lies on
+    illegally, sorted.
+    """
     # Performance pass 2026-09-25: route & residue equals
     # route & candidates when candidates holds every residue polygon
     # whose bounding box overlaps or touches the route's bounding box,
@@ -790,29 +884,34 @@ def _route_overlaps_with_residue(
     # covers, and a query returns every cell the route's bounding box
     # covers -- so a polygon whose bounding box meets the query box is
     # always among the candidates.
-    residue_polygons = list(residue.each())
-    residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
+    #
+    # (route & obstacle) - (legal crossings | windows) is computed on the
+    # residue, which already excludes the legal crossings and holds the
+    # route as part of all routes; the residue is tiny while the obstacle
+    # layer is the whole chip (2026-09-07: 916 grid-mode routes on
+    # multiportmmi_32x32 spent 16 s here). Since 2026-12-14 the candidates
+    # are grouped by owner, one boolean per owner near the route: two on
+    # the public benchmarks, where a route meets its own two instances.
+    piece_index = _BoxBucketIndex([piece.polygon.bbox() for piece in pieces])
     for key, route_region in route_regions_by_key.items():
-        candidate_indices = residue_index.candidates(route_region.bbox())
-        if not candidate_indices:
-            continue
-        candidates_region = kdb.Region()
-        for candidate_index in candidate_indices:
-            candidates_region.insert(residue_polygons[candidate_index])
-        touching = route_region & candidates_region
-        if touching.is_empty():
-            continue
-        # (route & obstacle) - (legal_global | per_key) equals
-        # (route & residue) - per_key, because residue already excludes
-        # legal_global and the route is part of all_routes_region; the
-        # residue is tiny while the obstacle layer is the whole chip
-        # (2026-09-07: 916 grid-mode routes on multiportmmi_32x32 spent
-        # 16 s here).
-        overlap = touching
-        if per_key_regions is not None:
-            overlap = touching - per_key_regions.get(key, kdb.Region())
+        pieces_by_owner: dict[str | None, kdb.Region] = {}
+        for candidate_index in piece_index.candidates(route_region.bbox()):
+            piece = pieces[candidate_index]
+            pieces_by_owner.setdefault(piece.owner, kdb.Region()).insert(piece.polygon)
+        overlap = kdb.Region()
+        touched: list[str] = []
+        for owner, owner_pieces in pieces_by_owner.items():
+            illegal = _illegal_part_on_owner(
+                route_region, owner, owner_pieces, windows_by_key.get(key, ())
+            )
+            if illegal.is_empty():
+                continue
+            overlap += illegal
+            if owner is not None:
+                touched.append(owner)
         if not overlap.is_empty():
-            yield key, overlap
+            # two owners' pieces can hold the same area: counted once
+            yield key, overlap.merged(), sorted(touched)
 
 
 def _verify_route_obstacle_overlaps(
@@ -827,27 +926,35 @@ def _verify_route_obstacle_overlaps(
     """Append a `waveguide_obstacle_overlap` issue per route and obstacle layer it lies on.
 
     An overlap inside `legal` or of at most `min_overlap_area_um2` is not
-    an issue. Returns the number of issues appended.
+    an issue. The details name the instances whose shapes the route lies
+    on (`obstacle_instances`; empty where the shape belongs to none).
+    Returns the number of issues appended.
     """
     overlap_count = 0
     for layer in obstacles.obstacle_layers:
-        residue = _illegal_layer_residue(route_regions_by_key, layer, obstacles, legal)
+        source_component = obstacles.component_of_layer(layer)
+        if source_component is None:
+            continue
+        residue = _illegal_layer_residue(route_regions_by_key, source_component, layer, legal)
         if residue is None:
             continue
-        for key, overlap in _route_overlaps_with_residue(
-            residue, route_regions_by_key, legal.of_layer(layer)
+        pieces = _residue_pieces_by_owner(residue, source_component, layer)
+        for key, overlap, instance_names in _route_overlaps_with_residue(
+            pieces, route_regions_by_key, legal.of_layer(layer)
         ):
             overlap_area_um2 = _region_area_um2(overlap, dbu)
             if overlap_area_um2 <= float(min_overlap_area_um2):
                 continue
             overlap_count += 1
+            whose = f" on instance {', '.join(instance_names)}" if instance_names else ""
             issues.append(
                 PhotonicVerificationIssue(
                     code="waveguide_obstacle_overlap",
-                    message=f"Waveguide for {key[0]} overlaps obstacle layer {layer}.",
+                    message=f"Waveguide for {key[0]} overlaps obstacle layer {layer}{whose}.",
                     net_name=key[0],
                     details={
                         "obstacle_layer": layer,
+                        "obstacle_instances": instance_names,
                         "overlap_area_um2": overlap_area_um2,
                         "overlap_bbox_um": _region_bbox_um(overlap, dbu),
                     },
@@ -1239,6 +1346,58 @@ def _record_port_windows_region(
             continue
         region += _box_region_around(center, radius_um, dbu)
     return region
+
+
+def _record_port_windows(
+    record: RoutedNetRecord,
+    *,
+    dbu: float,
+    radius_um: float,
+) -> tuple[_PortWindow, ...]:
+    """The window around each port of `record` that has a centre, with the port's instance."""
+    return tuple(
+        _PortWindow(endpoint.instance, _box_region_around(center, radius_um, dbu))
+        for endpoint, center in (
+            (record.source, record.source_port_center_um),
+            (record.target, record.target_port_center_um),
+        )
+        if center is not None
+    )
+
+
+def _instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.Region]:
+    """Per name of a top-level instance, its shapes on `layer` in the top cell's coordinates.
+
+    The shapes of the whole hierarchy below the instance, every element of
+    an array included. Instances that share a name share one region. An
+    instance without a shape on the layer is left out, and so are the
+    shapes drawn in the top cell itself.
+    """
+    layout = component.kcl.layout
+    layer_index = layout.find_layer(layer[0], layer[1])
+    regions: dict[str, kdb.Region] = {}
+    if layer_index is None:
+        return regions
+    for placed in component.insts:
+        instance = placed.instance
+        if instance.bbox(layer_index).empty():
+            continue
+        in_cell = kdb.Region(layout.cell(instance.cell_index).begin_shapes_rec(layer_index))
+        region = regions.setdefault(str(placed.name), kdb.Region())
+        for trans in _instance_transformations(instance):
+            region += in_cell.transformed(trans)
+    return regions
+
+
+def _instance_transformations(instance: kdb.Instance) -> list[kdb.ICplxTrans]:
+    """Where an instance places its cell: once, or once per element of a regular array."""
+    if not instance.is_regular_array():
+        return [instance.cplx_trans]
+    return [
+        kdb.ICplxTrans(kdb.Trans(instance.a * column + instance.b * row)) * instance.cplx_trans
+        for column in range(instance.na)
+        for row in range(instance.nb)
+    ]
 
 
 def _component_layer_region(component: Component, layer: Layer) -> kdb.Region:
