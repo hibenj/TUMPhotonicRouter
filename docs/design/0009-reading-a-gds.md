@@ -12,8 +12,9 @@ The rest is not agreed.
 Built: slice 1 (pull request 152), the reader of slice 2
 (`python/photonic_router/circuits/gds_source.py`), slice 3 in it, and
 slice 4 (`python/photonic_router/circuits/declarations.py`).
-The trial of slice 2 (the result as the file with the routes added) was
-made by hand on 2026-12-14 and is not built: see section 4.
+The result as the file with the routes added, tried by hand with slice
+2, is built (`python/photonic_router/circuits/gds_result.py`): see
+section 4.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41). It
 takes over slice 4 of note
@@ -113,15 +114,24 @@ without it): the flag is the answer, and no question is asked.
   does not have, or other ports, ends the run with a message that names
   the cell. The whole circuit is read one way, never mixed.
 
-Tried on 2026-12-14 with `benes_4x4`, routed with crossings, and not
-built yet: the routed GDS can be the user's file with the routes added.
-The shapes of the routed top cell and its instances that are no cell of
-the file (the crossings) were put into the top cell of the file; the
-result equals the router's own on all eight layers, and holds the cells
-of the file unchanged, with their names and their inner structure (the
-switch with its bends, straights, MMIs and heaters), where the router's
-own holds the flat copies. The flat copy is then a stand-in during
-routing only. It is a slice of its own after slice 3.
+Built (`circuits/gds_result.py`), after a trial by hand on 2026-12-14:
+the routed GDS of a GDS circuit is the user's file with the routes
+added. The shapes of the routed top cell (waveguides, wires and pads)
+and its instances that are no copy of a cell of the file (the
+crossings) are put into the top cell of the file. The result draws what the router's own layout draws, on
+every layer (held by tests for `benes_4x4` with crossings and
+`heater_s_mod` with the electrical routing), and holds the cells of the
+file unchanged, with their names, their inner structure and their
+texts, under the top cell's own name. The flat copy is a stand-in
+during routing only. A cell the router adds under a name the file uses
+gets a suffix. When the routed layout does not hold one copy for each
+instance of the file at its place, when the database unit of the file
+is no whole fraction of the routed layout's (the routes would be moved
+onto the coarser grid), or when the router added an array, the router's
+own layout is written and a warning says so; no stage does the first or
+the last today. The tile router was tried on `benes_4x4` from its GDS
+in a review (file with the routes written, same shapes). `--show-klayout` still shows the
+router's own layout.
 
 A shape the top cell of the file draws itself (a frame, a marker) is no
 component: the reader hands it on as one more cell without ports, so
@@ -334,8 +344,7 @@ declares none.
 - Tried by hand for `heater_s_mod`: the electrical router on cells the
   reader registers (21 heaters, 22 pads, 0 failed wires, as from
   Python).
-- Not tried: the tile router on cells the reader registers; a GDS
-  written with a PDK other than the generic one;
+- Not tried: a GDS written with a PDK other than the generic one;
   whether any tool a user of gdsfactory has writes the SPICE netlist of
   an unrouted layout.
 - KLayout's SPICE reader misread an instance line with a quoted
