@@ -9,6 +9,11 @@ and the internal delay of a component
 ([0012](../adr/0012-the-internal-delay-is-the-physical-length.md)).
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
+Built: slice 1 (pull request 152) and the reader of slice 2
+(`python/photonic_router/circuits/gds_source.py`), which takes the nets as KLayout's reader
+hands them out until slice 3. The trial of slice 2 (the result as the
+file with the routes added) was made by hand on 2026-12-14 and is not
+built: see section 4.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41). It
 takes over slice 4 of note
@@ -108,11 +113,26 @@ without it): the flag is the answer, and no question is asked.
   does not have, or other ports, ends the run with a message that names
   the cell. The whole circuit is read one way, never mixed.
 
-Open, to be tried in the slice that builds the first way: whether the
-routed GDS can be the user's file with the routes added, so that the
-cells of the file stand in the result unchanged, with their names and
-their inner structure, also without a PDK. If that works, the flat copy
-is a stand-in during routing only.
+Tried on 2026-12-14 with `benes_4x4`, routed with crossings, and not
+built yet: the routed GDS can be the user's file with the routes added.
+The shapes of the routed top cell and its instances that are no cell of
+the file (the crossings) were put into the top cell of the file; the
+result equals the router's own on all eight layers, and holds the cells
+of the file unchanged, with their names and their inner structure (the
+switch with its bends, straights, MMIs and heaters), where the router's
+own holds the flat copies. The flat copy is then a stand-in during
+routing only. It is a slice of its own after slice 3.
+
+A shape the top cell of the file draws itself (a frame, a marker) is no
+component: the reader hands it on as one more cell without ports, so
+that the result holds it and the router keeps clear of it where it is on
+a layer the router takes obstacles from (the waveguide layer and, with
+the default settings, the heater and metal layers). The placement
+analysis and the check of overlapping instances pass over an instance
+without ports, so a frame around the chip does not count as a component.
+Open ([issue 154](https://github.com/hibenj/TUMPhotonicRouter/issues/154)):
+the preplaced crossing tiles take their grid origin from the bounding
+box of the whole layout, so a frame moves them off the routing grid.
 
 Alternative not taken: always rebuild from the PDK (the first reader).
 It needs the PDK installed in the same version for every circuit, routes

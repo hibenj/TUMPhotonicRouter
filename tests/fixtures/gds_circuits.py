@@ -1,0 +1,50 @@
+"""A circuit written as a GDS and a SPICE netlist beside it, as a user of gdsfactory has it."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from gdsfactory.schematic import Schematic
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+
+
+def write_gds_and_netlist(schematic: Schematic, gds_file: Path, top: str = "top") -> Path:
+    """Write the placed, unrouted layout of `schematic` to `gds_file` and its nets to the
+    `.cir` beside it; returns the netlist's path.
+
+    A net keeps its name when it has one and is `net_<n>` otherwise. A
+    port that no net connects gets a net of its own, which is a pin of
+    the top circuit.
+    """
+    layout = layout_from_schematic(schematic)
+    layout.write_gds(gds_file)
+    net_of_port: dict[str, str] = {}
+    for index, net in enumerate(schematic.nets):
+        name = net.name or f"net_{index}"
+        net_of_port[net.p1] = name
+        net_of_port[net.p2] = name
+    cells: dict[str, tuple[str, ...]] = {}
+    lines: list[str] = []
+    open_ends: list[str] = []
+    for instance in layout.insts:
+        ports = tuple(str(port.name) for port in instance.cell.ports)
+        cell = f"cell_{len(cells)}" if instance.cell.name not in cells else ""
+        cells.setdefault(instance.cell.name, (cell, *ports))
+        nets = []
+        for port in ports:
+            key = f"{instance.name},{port}"
+            if key not in net_of_port:
+                net_of_port[key] = f"open_{instance.name}_{port}"
+                open_ends.append(net_of_port[key])
+            nets.append(net_of_port[key])
+        lines.append(f"X{instance.name} {' '.join(nets)} {cells[instance.cell.name][0]}")
+    text = [f"* nets of {gds_file.name}"]
+    for cell, *ports in cells.values():
+        text += [f".subckt {cell} {' '.join(ports)}", ".ends"]
+    text.append(f".subckt {top}")
+    for index in range(0, len(open_ends), 8):
+        text.append("+ " + " ".join(open_ends[index : index + 8]))
+    text += [*lines, ".ends", ""]
+    netlist_file = gds_file.with_suffix(".cir")
+    netlist_file.write_text("\n".join(text), encoding="utf-8")
+    return netlist_file
