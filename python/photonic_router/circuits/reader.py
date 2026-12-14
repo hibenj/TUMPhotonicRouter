@@ -8,8 +8,9 @@ Python file anywhere. A GDS is given by its path, and its nets are in a
 SPICE netlist of the same name ending in `.cir` beside it (decision
 0010, `gds_source`). Either has a file of the same name ending in
 `.toml` beside it with the flags and settings it routes with. For a GDS
-that file also holds its tables, as `[kinds]` and `[instances]`
-(`declarations`).
+that file also holds what the user says of its tables, as `[kinds]` and
+`[instances]` (`declarations`); the rest of them is derived from the
+file (`derived_tables`).
 
 The run needs the two halves at different times. The flags and settings
 are the defaults of the command line, so they are read before it is
@@ -44,6 +45,8 @@ from photonic_router.circuits.gds_source import circuit_of_gds
 #: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
 _GDS = ".gds"
 _NETLIST = ".cir"
+#: the ending of the file beside a circuit with what it routes with
+_DEFAULTS = ".toml"
 
 #: the tables of a circuit's `.toml` that hold the defaults of its run
 _FLAGS = "flags"
@@ -59,8 +62,10 @@ class Circuit:
 
     name: str
     schematic: Schematic
-    #: what the circuit declares beyond its netlist, for the path-length
-    #: analysis, as it is written. The stage that routes resolves the
+    #: the tables of the path-length analysis: what a Python circuit
+    #: declares, as it is written; for a GDS what its `.toml` declares and,
+    #: where that says nothing, what the file gives (`derived_tables`).
+    #: The stage that routes resolves the
     #: internal delays against the schematic it routes, which may hold
     #: more instances than this one (the crossing tiles).
     tables: DeclaredTables = field(default_factory=DeclaredTables)
@@ -68,8 +73,6 @@ class Circuit:
     #: nor the file says it: per thing, the lines of the `.toml` that would
     #: (`derived_tables`). Empty for a Python circuit.
     missing_for_matching: tuple[str, ...] = ()
-    #: what the reader took from a weaker source, for the user to read
-    notes: tuple[str, ...] = ()
     #: the `.toml` of the circuit, where what is missing is written
     toml_file: Path | None = None
 
@@ -121,8 +124,7 @@ class CircuitSource:
                 schematic=read.schematic,
                 tables=read.derived.tables,
                 missing_for_matching=read.derived.missing,
-                notes=read.derived.notes,
-                toml_file=self.file.with_suffix(".toml"),
+                toml_file=self.file.with_suffix(_DEFAULTS),
             )
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
@@ -152,7 +154,7 @@ def find_circuit(source: str) -> CircuitSource:
         if not file.is_file():
             raise CircuitError(f"circuit file '{source}' not found")
         name = file.stem
-        defaults = file.with_suffix(".toml")
+        defaults = file.with_suffix(_DEFAULTS)
         path = defaults if defaults.is_file() else None
     else:
         name = source

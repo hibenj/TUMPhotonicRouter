@@ -120,10 +120,11 @@ def _component_bbox_um(component: Component) -> tuple[float, float, float, float
 def _what_matching_lacks(circuit: Circuit) -> str:
     """The message that ends a run with matching on for a circuit whose tables have gaps."""
     lines = "\n\n".join(circuit.missing_for_matching)
+    count = len(circuit.missing_for_matching)
     return (
         f"the path-length matching of '{circuit.name}' needs "
-        f"{len(circuit.missing_for_matching)} entries that neither the GDS nor its `.toml` "
-        f"holds. Add them to '{circuit.toml_file}' (the values are for you to fill in), or "
+        f"{count} {'entry' if count == 1 else 'entries'} that neither the GDS nor its `.toml` "
+        f"holds. Add what follows to '{circuit.toml_file}' with a value for each `?`, or "
         f"route without matching (--path-length-matching false):\n\n{lines}"
     )
 
@@ -135,23 +136,12 @@ def _load_benchmark_stage(
     total_steps: int,
     stats: RoutingFlowStats | None,
     debug_meanders: bool,
-    matching: bool,
 ) -> Circuit:
-    """Read the circuit and record the load-stage stats/output.
-
-    Raises:
-        CircuitError: the circuit cannot be read (`read_circuit`), or
-            `matching` is asked for and the tables of a GDS circuit have
-            gaps (`Circuit.missing_for_matching`).
-    """
+    """Read the circuit and record the load-stage stats/output."""
     step_load_start = time.perf_counter()
     _LOGGER.info(f"\n[1/{total_steps}] Loading benchmark: {benchmark_name}...")
     circuit = read_circuit(source)
     schematic = circuit.schematic
-    for note in circuit.notes:
-        _LOGGER.warning(f"      - {note}")
-    if matching and circuit.missing_for_matching:
-        raise CircuitError(_what_matching_lacks(circuit))
     step_load_end = time.perf_counter()
     if stats is not None:
         stats.instance_count = len(schematic.netlist.instances)
@@ -406,7 +396,6 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
         total_steps=total_steps,
         stats=stats,
         debug_meanders=options.debug.debug_meanders,
-        matching=options.path_length.enable_path_length_matching,
     )
     try:
         routed_layout = route_circuit(circuit, config, options)
@@ -654,7 +643,14 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
     With `options.debug.verify_stages` every stage's product is checked by
     the logic harness as it is handed on, and an error ends the run
     (`logic_checks.stages.StageVerificationError`).
+
+    Raises:
+        CircuitError: path-length matching is on and the tables of a GDS
+            circuit have gaps (`Circuit.missing_for_matching`); nothing
+            is routed.
     """
+    if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
+        raise CircuitError(_what_matching_lacks(circuit))
     if not options.debug.verify_stages:
         return _route_circuit(circuit, config, options)
     with verify_stages():

@@ -9,12 +9,17 @@ circular 90-degree bends, the router's own primitives;
 ``register_generic_components`` makes it
 available under that name in the generic PDK so that schematics and the
 generated benchmark modules can name it like any other cell.
+
+The module also holds the rules that give the internal delay of a kind
+from its settings (`internal_delay_um_by_rule`), for these components
+and for the few of the generic PDK that have one. The reader of a GDS
+(`circuits/gds_source.py`) asks them as the rebuild does.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import gdsfactory as gf
 
@@ -134,32 +139,61 @@ Setting = float | str | bool | None
 def internal_delay_um_by_rule(kind: str, settings: Mapping[str, Setting]) -> float | None:
     """The length the light travels inside a component of `kind`, in um, from its settings.
 
-    Decision 0012: the internal delay is the physical length. An MMI is
-    its body and its two tapers; the arm pair and the directional
-    coupler of the extraction have their own formulas; any other kind
-    with a setting `length` (a straight, a heater) is that long. None
-    when no rule fits or a setting is missing or no number. The
-    extraction of the private layouts and the reader of a GDS both ask
-    this.
+    Decision 0012: the internal delay is the physical length. Only the
+    kinds of `KINDS_WITH_A_DELAY_RULE` have a rule: an MMI is its body
+    and its two tapers, the arm pair and the directional coupler of the
+    extraction have their own formulas, a straight and a straight heater
+    are as long as their setting `length`. A setting `length` of another
+    kind is not taken: of a spiral, a coupler or a meandered heater it
+    is not the way of the light. None for a kind without a rule and for
+    settings its rule cannot read. The extraction of the private layouts
+    and the reader of a GDS both ask this.
     """
-    try:
-        if "length_mmi" in settings and "length_taper" in settings:
-            return _um(settings["length_mmi"]) + 2 * _um(settings["length_taper"])
-        if kind == "arm_pair":
-            return float(arm_pair_path_length_um(**settings))  # type: ignore[arg-type]
-        if kind == "directional_coupler":
-            return float(directional_coupler_path_length_um(**settings))  # type: ignore[arg-type]
-        if "length" in settings:
-            return _um(settings["length"])
-    except (TypeError, ValueError):
+    rule = _DELAY_RULES.get(kind)
+    if rule is None:
         return None
-    return None
+    try:
+        return rule(settings)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _um(value: Setting) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"no length: {value!r}")
     return float(value)
+
+
+def _mmi_length_um(settings: Mapping[str, Setting]) -> float:
+    return _um(settings["length_mmi"]) + 2 * _um(settings["length_taper"])
+
+
+def _own_length_um(settings: Mapping[str, Setting]) -> float:
+    return _um(settings["length"])
+
+
+def _arm_pair_length_um(settings: Mapping[str, Setting]) -> float:
+    # the settings are those of the cell; a wrong one is a TypeError the caller reads
+    return float(arm_pair_path_length_um(**settings))  # type: ignore[arg-type]
+
+
+def _directional_coupler_length_um(settings: Mapping[str, Setting]) -> float:
+    # as for the arm pair
+    return float(directional_coupler_path_length_um(**settings))  # type: ignore[arg-type]
+
+
+_DELAY_RULES: dict[str, Callable[[Mapping[str, Setting]], float]] = {
+    "mmi1x2": _mmi_length_um,
+    "mmi2x2": _mmi_length_um,
+    "straight": _own_length_um,
+    "straight_heater_metal": _own_length_um,
+    "straight_heater_metal_undercut": _own_length_um,
+    "arm_pair": _arm_pair_length_um,
+    "directional_coupler": _directional_coupler_length_um,
+}
+
+#: the kinds whose internal delay `internal_delay_um_by_rule` works out
+KINDS_WITH_A_DELAY_RULE = frozenset(_DELAY_RULES)
 
 
 def directional_coupler_path_length_um(

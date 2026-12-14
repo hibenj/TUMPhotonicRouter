@@ -9,17 +9,22 @@ order and taking the first that says something:
   (`port_roles`);
 - whether it is an **input or an output of the circuit**: the `.toml`,
   else, for an end of the circuit (a kind without input ports, a
-  coupler), the port its net meets at the other end: the net arrives at
-  an input port, so the end is an input, or leaves an output port, so
-  it is an output;
+  coupler), what its net meets at the other end: an instance the
+  `.toml` calls an input, so the end is an output, or an output or a
+  sink, so it is an input; else the side of the port there: the net
+  arrives at an input port, so the end is an input, or leaves an output
+  port, so it is an output;
 - its **internal delay**: the `.toml` (an instance over its kind), else
   0 for an end of the circuit, else the rule of its kind applied to the
-  settings the file holds (`CellOfFile.length_by_rule_um`),
-  else the length the cell says of itself in its `info`, with a note.
+  settings the file holds (`CellOfFile.length_by_rule_um`; few kinds
+  have one). The length a cell says of itself in its `info` is not
+  taken, it is shown with the line that asks for the delay.
 
 What none of these says is not guessed (direction of the owner,
 2026-12-10): it is listed as missing, with the lines of the `.toml`
-that would say it. The flow reads that list and ends a run that asks
+that would say it. Each line has a `?` where its value belongs, so
+lines pasted and not filled in are refused as no TOML and are never
+taken for an answer. The flow reads the list and ends a run that asks
 for path-length matching before anything is routed.
 """
 
@@ -30,12 +35,11 @@ from dataclasses import dataclass, field
 
 from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuits.declarations import INSTANCES, KINDS, Declarations, header
-from photonic_router.plm.path_length_graph import NodeType
+from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
 from photonic_router.port_roles import (
     INPUT,
     INPUT_PORTS_BY_COMPONENT,
     OPTICAL_PORTS_BY_COMPONENT,
-    OUTPUT,
     component_port_role,
 )
 
@@ -52,7 +56,8 @@ class CellOfFile:
     #: from the arguments the file says the cell was built with
     #: (`gds_circuit_components.internal_delay_um_by_rule`); None: no rule
     length_by_rule_um: float | None = None
-    #: `length` of the cell's `info`, when it is a number
+    #: `length` of the cell's `info`, when it is a number: shown to the
+    #: user who is asked for the delay, never taken for it
     own_length_um: float | None = None
 
 
@@ -61,12 +66,11 @@ class DerivedTables:
     """The tables of a GDS circuit, and what could not be derived for them."""
 
     tables: DeclaredTables
-    #: one text per entry of the `.toml` that is needed: its opening line
-    #: and under it the keys nothing says, each with a comment on what is
-    #: asked. Pasted into the `.toml` they are valid and wait for values.
+    #: one text per entry of the `.toml` that is needed: the line that
+    #: opens it (a comment that names it when the `.toml` has the entry)
+    #: and under it the keys nothing says, each with `?` for its value
+    #: and a comment on what is asked
     missing: tuple[str, ...] = ()
-    #: what was taken from a weaker source, for the user to read
-    notes: tuple[str, ...] = ()
 
 
 def input_ports_of(cell: CellOfFile, declarations: Declarations) -> tuple[str, ...] | None:
@@ -115,18 +119,30 @@ def derive_tables(
         ends_of.setdefault(first_instance, []).append((second_instance, second_port))
         ends_of.setdefault(second_instance, []).append((first_instance, first_port))
 
-    found = _Found()
+    found = _Found(declarations)
+    shapes_of: dict[str, set[frozenset[str]]] = {}
+    for name in ends_of:
+        shapes_of.setdefault(cells[name].kind, set()).add(cells[name].optical_ports)
     for name in ends_of:
         cell = cells[name]
         ports = input_ports_of(cell, declarations)
-        if ports is None:
+        if ports is not None:
+            found.input_ports_by_component[cell.component] = ports
+        elif len(shapes_of[cell.kind]) > 1:
             found.miss(
-                header(KINDS, cell.kind),
-                f"input_ports = []  # the ports the light enters by, of "
-                f"{', '.join(sorted(cell.optical_ports))}; [] for an end of the circuit",
+                KINDS,
+                cell.kind,
+                f"# the kind '{cell.kind}' stands for cells with different optical ports "
+                f"({_port_sets(shapes_of[cell.kind])}), and one entry cannot name the input "
+                "ports of all of them: this circuit cannot be matched from its GDS yet",
             )
         else:
-            found.input_ports_by_component[cell.component] = ports
+            found.miss(
+                KINDS,
+                cell.kind,
+                "input_ports = ?  # a list of the ports the light enters by, of "
+                f"{', '.join(sorted(cell.optical_ports))}; [] for an end of the circuit",
+            )
         _node_type(name, ports, ends_of[name], cells, declarations, found)
         _internal_delay(name, cell, ports, declarations, found)
     return DerivedTables(
@@ -136,28 +152,37 @@ def derive_tables(
             input_ports_by_component=found.input_ports_by_component,
         ),
         missing=tuple("\n".join([entry, *lines]) for entry, lines in found.missing.items()),
-        notes=tuple(found.notes.values()),
     )
+
+
+def _port_sets(shapes: set[frozenset[str]]) -> str:
+    return "; ".join(sorted(", ".join(sorted(shape)) for shape in shapes))
 
 
 @dataclass
 class _Found:
-    """The tables while they are derived; a thing is missed and noted once."""
+    """The tables while they are derived; a line that is missing is listed once."""
 
+    declarations: Declarations
     node_types: dict[str, str] = field(default_factory=dict)
     internal_delays_um: dict[str, float | str] = field(default_factory=dict)
     input_ports_by_component: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: the line that opens an entry of the `.toml` -> the lines missing under it
     missing: dict[str, list[str]] = field(default_factory=dict)
-    notes: dict[str, str] = field(default_factory=dict)
 
-    def miss(self, entry: str, line: str) -> None:
-        lines = self.missing.setdefault(entry, [])
+    def miss(self, table: str, name: str, line: str) -> None:
+        """A line that is missing in the entry `name` of `table`.
+
+        An entry the `.toml` has is not opened again, which TOML refuses:
+        a comment says under which entry the line goes.
+        """
+        entries = self.declarations.kinds if table == KINDS else self.declarations.instances
+        opening = header(table, name)
+        if name in entries:
+            opening = f"# under the {opening} that the file has:"
+        lines = self.missing.setdefault(opening, [])
         if line not in lines:
             lines.append(line)
-
-    def note(self, what: str, text: str) -> None:
-        self.notes.setdefault(what, text)
 
 
 def _node_type(
@@ -174,20 +199,39 @@ def _node_type(
         return
     if ports != ():
         return  # no end of the circuit: a gate, as the analysis takes an instance without a type
-    sides = {port_side(cells[other], port, declarations) for other, port in others}
-    if sides == {INPUT}:
+    is_source = {_end_is_source(other, port, cells, declarations) for other, port in others}
+    if is_source == {True}:
         found.node_types[name] = NodeType.INPUT.value
-    elif sides == {OUTPUT}:
+    elif is_source == {False}:
         found.node_types[name] = NodeType.OUTPUT.value
     elif any(input_ports_of(cells[other], declarations) is None for other, _port in others):
         return  # the kind at the other end is missing; with it this end is derived
     else:
         found.miss(
-            header(INSTANCES, name),
-            f'node_type = "input"  # or "output": its net meets '
+            INSTANCES,
+            name,
+            'node_type = ?  # "input" or "output": its net meets '
             f"{' and '.join(f'{other},{port}' for other, port in others)}, "
             "which does not say",
         )
+
+
+def _end_is_source(
+    other: str, port: str, cells: Mapping[str, CellOfFile], declarations: Declarations
+) -> bool | None:
+    """Whether the light leaves an end of the circuit towards `other,port`; None: nothing says.
+
+    The node type the `.toml` gives `other` is asked first and the side
+    of its port second, in the order the reader points a net
+    (`gds_source`) and the path-length graph reads it.
+    """
+    declared = declarations.instances.get(other)
+    if declared is not None and declared.node_type is not None:
+        by_type = source_is_first_by_node_type(NodeType.GATE, NodeType(declared.node_type))
+        if by_type is not None:
+            return by_type
+    side = port_side(cells[other], port, declarations)
+    return None if side is None else side == INPUT
 
 
 def _internal_delay(
@@ -207,16 +251,14 @@ def _internal_delay(
         found.internal_delays_um[name] = 0.0
     elif cell.length_by_rule_um is not None:
         found.internal_delays_um[name] = cell.length_by_rule_um
-    elif cell.own_length_um is not None:
-        found.internal_delays_um[name] = cell.own_length_um
-        found.note(
-            f"kind {cell.kind}",
-            f"the internal delay of the kind '{cell.kind}' is the length its cell says of "
-            f"itself ({cell.own_length_um:g} um); write {header(KINDS, cell.kind)} "
-            "internal_delay_um when the light travels another length inside it",
-        )
     else:
         found.miss(
-            header(KINDS, cell.kind),
-            "internal_delay_um = 0.0  # the length the light travels inside one, in um",
+            KINDS,
+            cell.kind,
+            "internal_delay_um = ?  # the length the light travels inside one, in um"
+            + (
+                ""
+                if cell.own_length_um is None
+                else f"; its cell says {cell.own_length_um:g} of itself"
+            ),
         )

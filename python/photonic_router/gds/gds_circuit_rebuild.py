@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from photonic_router.gds.gds_circuit_components import (
+    KINDS_WITH_A_DELAY_RULE,
     internal_delay_um_by_rule,
     register_generic_components,
 )
@@ -303,8 +304,18 @@ def _coupler_node_types(
 
 
 def _internal_delay_um(instance: Any) -> float:
-    """The optical length through one instance, in um; 0 for a component without one."""
-    by_rule = internal_delay_um_by_rule(str(instance.component), dict(instance.settings))
+    """The optical length through one instance, in um; 0 for a kind without a rule.
+
+    Raises:
+        ValueError: the kind has a rule and the settings of the instance
+            do not give it a length.
+    """
+    kind = str(instance.component)
+    by_rule = internal_delay_um_by_rule(kind, dict(instance.settings))
+    if by_rule is None and kind in KINDS_WITH_A_DELAY_RULE:
+        raise ValueError(
+            f"the settings of a '{kind}' do not give its length: {dict(instance.settings)}"
+        )
     return 0.0 if by_rule is None else by_rule
 
 

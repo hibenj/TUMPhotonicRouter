@@ -169,8 +169,9 @@ to paste. With matching off a gap is no error.
 - **Inputs and outputs of the circuit**: an instance whose kind is an end
   of the circuit (a coupler: no input ports) is an input when its net
   arrives at an input port and an output when it leaves an output port.
-  This is the rule the extraction of the private layouts uses
-  (`python/photonic_router/gds/gds_circuit_rebuild.py`). Measured: it gives the 16 declared
+  The extraction of the private layouts has a rule of the same idea
+  for its own kinds (`python/photonic_router/gds/gds_circuit_rebuild.py`); the two are
+  not one function (see the list of slice 5 below). Measured: it gives the 16 declared
   inputs and outputs of `cascade_8_compact` and of `heater_s_mod`.
 - **Internal delay**: the `.toml`, else 0 for an end of the circuit, else
   a rule per kind from the settings in the file (an MMI: body and two
@@ -215,34 +216,61 @@ A name at the top of a `.toml` that is no table read for its circuit
 ends the run, for a Python circuit too. A `node_type` of `input`,
 `output` or `sink` points the nets of its instance (section 6).
 
-Built with slice 5 (2026-12-14): the three tables are derived as this
-section says, for every instance a net touches
-(`circuits/derived_tables.py`), and the flow ends a run with matching
-on, before it routes, with the entries of the `.toml` that are missing,
-ready to paste. Measured: for `heater_s_mod` and `cascade_8_compact`
-read from their GDS without a `.toml` of tables, the 16 inputs and
-outputs and the delay of every instance on a net are those of the
-Python module, and `cascade_8_compact` routes with its 26 groups
-matched. `heater_s_mod` does not: its matching fails in the reader's
-order of nets, with the tables of the module, and the Python module
-fails the same way in that order
+Built with slice 5 (2026-12-14): the three tables are derived for every
+instance a net touches (`circuits/derived_tables.py`), and the flow ends
+a run with matching on, before it routes, with the entries of the
+`.toml` that are missing. Each line to paste has a `?` where its value
+belongs. Held by tests: for `heater_s_mod` and `cascade_8_compact` read
+from their GDS without a table written, the 16 inputs and outputs and
+the delay of every instance on a net are those of the Python module;
+`cascade_8_compact` routes with its 26 groups matched; for `benes_4x4`
+one entry is missing (`input_ports` and `internal_delay_um` of its
+switch). Tried by hand: `heater_s_mod` is not matched; its matching
+fails in the reader's order of nets, and the Python module fails the
+same way in that order
 ([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40)).
-For `benes_4x4` one entry is missing (`input_ports` and
-`internal_delay_um` of its switch). The rules of the delay are in one
-place, `gds/gds_circuit_components.internal_delay_um_by_rule`, which
-the extraction of the private layouts calls too.
+The rules of the delay are in one place,
+`gds/gds_circuit_components.internal_delay_um_by_rule`, which the
+extraction of the private layouts calls; what the extraction gives its
+own kinds is as before.
 
 Chosen while building slice 5 and not agreed with the owner:
 
-- The rule of an MMI is asked of every kind whose settings hold
-  `length_mmi` and `length_taper`, so of `mmi1x2` too. The extraction
-  asked it of `mmi2x2` only and gave an `mmi1x2` 0; a module that is
-  extracted again gets the real length for it.
+- A rule of the delay is tied to a kind by name: `mmi1x2`, `mmi2x2`,
+  `straight`, the two straight heaters, and the arm pair and the
+  directional coupler of the extraction. A setting `length` of another
+  kind is not taken. Measured on the generic cells: of a `spiral` it
+  is 100 where the light travels 2635.8, of a `coupler` 20 where it
+  travels 40.4.
+- The step "else the cell's own `info` with a warning" of the list
+  above is not built. A length taken from a weaker source while the run
+  goes on is a second way, which has to be a named and counted fallback
+  (`docs/ARCHITECTURE.md`, 2.17), and a wrong length that nobody wrote
+  is the worst outcome of this reader. The length a cell says of itself
+  is shown in the line that asks for the delay, for the user to take.
+- A line to paste has `?` for its value and is no TOML until it is
+  filled in, so a pasted line is never taken for an answer.
+- A kind that stands for cells with different optical ports and is not
+  in the built-in table cannot be declared (`[kinds]` has one entry per
+  kind): the message says so. `multiportmmi_8x8` is such a circuit, by
+  its kind `mmi`.
 - An end of the circuit whose net meets a port without a side (another
-  end) is listed as missing; nothing is assumed for it.
+  end) is listed as missing; nothing is assumed for it. An instance the
+  `.toml` calls an input, an output or a sink decides for the end at
+  the other side of its net before the port does.
 - An instance that no net touches gets no entry and is not asked for.
+- The rule for the inputs and outputs is not the function of the
+  extraction (`_coupler_node_types`): that one knows its couplers by
+  the kinds of the extraction and lets the last net decide, this one
+  takes every kind without input ports and asks all nets to agree. One
+  function for both is open.
 - The guard of section 7 is not in this slice; it is a change of its
   own.
+
+Seen while measuring and left as it is: the modules `benes_4x4_flat`
+and `multiportmmi_8x8` declare a delay of 0 for components whose
+physical length the file gives (25.5 for an `mmi2x2`, 200 for a
+heater). Their pins rest on the declared values.
 
 Chosen while building and not agreed with the owner; each is narrower
 than the text above:
@@ -343,8 +371,8 @@ private circuits are checked before the merge).
 Held by tests: the layout of a GDS circuit equals that of its Python
 twin (ports, and the shapes of every layer); `benes_4x4` is read from
 its GDS in a fresh process; the derived tables equal the declared ones
-for `cascade_8_compact` and `heater_s_mod` apart from the MMI delay; one
-test per message.
+for `cascade_8_compact` and `heater_s_mod`, for the inputs and outputs
+and for every instance on a net; one test per message.
 
 ## 10. Slices
 
@@ -354,8 +382,9 @@ test per message.
    file with the routes added".
 3. Direction and order of the nets.
 4. `[kinds]` and `[instances]` in the `.toml`, read and checked.
-5. The tables derived, the delay rules in one place, the guard of
-   section 7, the stop when something is missing.
+5. The tables derived, the delay rules in one place, the stop when
+   something is missing. The guard of section 7 is a change of its own
+   after it.
 6. `--pdk`.
 7. The report and `--describe-circuit`.
 8. Documents: a guide "route your own GDS" with a worked example.
@@ -366,9 +395,11 @@ declares none.
 
 ## 11. Open
 
-- Not measured: that a GDS circuit and its Python twin with the same
-  order and names route to the same result with path-length matching on
-  (the layout was compared, and `benes_4x4` without matching).
+- Tried by hand (slice 5), in no test: `heater_s_mod` from its GDS and
+  its Python module with the nets in the reader's order end the
+  path-length matching with the same error. Not measured for a circuit
+  that is matched: that the two route to the same result (the layout
+  was compared, and `benes_4x4` without matching).
 - Tried by hand for `heater_s_mod`: the electrical router on cells the
   reader registers (21 heaters, 22 pads, 0 failed wires, as from
   Python).
