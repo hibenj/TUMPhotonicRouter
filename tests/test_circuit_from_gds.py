@@ -246,7 +246,7 @@ def test_every_net_of_a_benchmark_points_the_way_its_python_module_writes_it(
     assert {(net.p1, net.p2) for net in read.nets} == {(net.p1, net.p2) for net in schematic.nets}
 
 
-def test_a_gds_has_its_defaults_in_the_toml_beside_it_and_declares_no_tables_there(
+def test_a_gds_has_its_defaults_in_the_toml_beside_it(
     tmp_path: Path,
 ) -> None:
     gds_file = tmp_path / "c.gds"
@@ -257,7 +257,6 @@ def test_a_gds_has_its_defaults_in_the_toml_beside_it_and_declares_no_tables_the
 
     assert (source.name, source.file) == ("c", gds_file.resolve())
     assert dict(source.flags) == {"crossings": "true"}
-    assert source.read().tables.node_types == {}
 
 
 def test_a_gds_without_its_netlist_is_refused_with_the_file_expected(tmp_path: Path) -> None:

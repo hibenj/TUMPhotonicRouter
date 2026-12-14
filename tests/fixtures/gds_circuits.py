@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import kfactory as kf
 from gdsfactory.schematic import Instance, Placement, Schematic
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
@@ -58,3 +59,14 @@ def components_in_a_row(components: dict[str, str], pitch_um: float = 300.0) -> 
             name, Instance(component=component), Placement(x=index * pitch_um, y=0)
         )
     return schematic
+
+
+def remove_shapes(gds_file: Path, layer: tuple[int, int]) -> None:
+    """Rewrite `gds_file` without any shape on `layer`; cells, ports and settings stay."""
+    layout = kf.KCLayout(f"without_{layer[0]}_{layer[1]}_{abs(hash(str(gds_file)))}")
+    layout.read(gds_file)
+    index = layout.layout.find_layer(*layer)
+    if index is not None:
+        for cell in layout.layout.each_cell():
+            cell.shapes(index).clear()
+    layout.write(gds_file)

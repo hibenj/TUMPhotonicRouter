@@ -58,15 +58,18 @@ import kfactory as kf
 import klayout.db as kdb
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
-from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.declarations import INSTANCES, KINDS, Declarations, header
-from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
-from photonic_router.port_roles import (
-    OPTICAL_PORTS_BY_COMPONENT,
-    component_port_role,
-    source_is_first,
+from photonic_router.circuits.derived_tables import (
+    CellOfFile,
+    DerivedTables,
+    derive_tables,
+    port_side,
 )
+from photonic_router.gds.gds_circuit_components import internal_delay_um_by_rule
+from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
+from photonic_router.port_roles import source_is_first
+from photonic_router.routing.options import RealizationOptions
 
 #: how far the scale of an instance may be from 1 and still be no scale
 _SCALE_TOLERANCE = 1e-9
@@ -76,21 +79,39 @@ _SCALE_TOLERANCE = 1e-9
 #: that looks the copy up here.
 _COPIES: dict[str, gf.Component] = {}
 
+#: the waveguide the router draws, which is not settable for a run
+#: (design note 0009, section 7)
+_WIDTH_UM = RealizationOptions().route_width_um
+_LAYER = RealizationOptions().route_layer
+#: how far the width of a port may be from `_WIDTH_UM` and still be it
+_WIDTH_TOLERANCE_UM = 1e-6
+#: how many ports the refusal of `_check_the_technology` names before it counts
+_PORTS_NAMED = 8
+
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
 
 
-def circuit_of_gds(
-    gds_file: Path, netlist_file: Path, declarations: Declarations
-) -> tuple[Schematic, DeclaredTables]:
-    """The circuit of `gds_file` with the nets of `netlist_file`, and what its `.toml` declares.
+@dataclass(frozen=True)
+class GdsCircuit:
+    """A circuit read from a GDS: its schematic and its tables for the path-length analysis."""
+
+    schematic: Schematic
+    derived: DerivedTables
+    #: what the user should know and the run does not end for
+    warnings: tuple[str, ...] = ()
+
+
+def circuit_of_gds(gds_file: Path, netlist_file: Path, declarations: Declarations) -> GdsCircuit:
+    """The circuit of `gds_file` with the nets of `netlist_file`, and its tables.
 
     The generic PDK of gdsfactory is activated, in place of a PDK the
     caller had active, and the cells of the file are registered with it
     (`_registered_cell`). `declarations` are the tables `[kinds]` and
     `[instances]` of the `.toml` beside the file; they are checked
-    against the file and come back as the tables the path-length
-    analysis reads.
+    against the file. The tables the path-length analysis reads are
+    what they say and, where they say nothing, what the file gives
+    (`derived_tables.derive_tables`).
 
     Raises:
         CircuitError: the GDS cannot be read or has not one top cell; an
@@ -101,7 +122,9 @@ def circuit_of_gds(
             have, or holds a net that is not two ports (and no pin of the
             top circuit); the `.toml` names a kind, an instance or a port
             the GDS does not have, or input ports that cannot be meant
-            (`_check_the_input_ports`).
+            (`_check_the_input_ports`); a net ends at a port that is not
+            optical or not of the router's width and layer
+            (`_check_the_technology`).
     """
     _activate_the_pdk()
     # A layout of its own: read into gdsfactory's layout, a cell of the file
@@ -119,7 +142,7 @@ def circuit_of_gds(
 
 def _circuit(
     gds_file: Path, netlist_file: Path, layout: kf.KCLayout, declarations: Declarations
-) -> tuple[Schematic, DeclaredTables]:
+) -> GdsCircuit:
     tops = layout.top_kcells()
     if len(tops) != 1:
         names = ", ".join(sorted(str(cell.name) for cell in tops)) or "none"
@@ -127,7 +150,9 @@ def _circuit(
     file_key = hashlib.sha1(gds_file.read_bytes(), usedforsecurity=False).hexdigest()[:8]
     schematic = Schematic()
     ports_by_instance: dict[str, tuple[str, ...]] = {}
-    cells: dict[str, _Cell] = {}
+    cells: dict[str, CellOfFile] = {}
+    waveguides: dict[str, _Waveguides] = {}
+    waveguides_of_cell: dict[int, _Waveguides] = {}
     for instance in tops[0].insts:
         trans = instance.dcplx_trans
         cell = layout.dkcells[instance.cell.cell_index()]
@@ -159,13 +184,21 @@ def _circuit(
             name, Instance(component=component), _placement(trans, cell.dbbox().left)
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
-        cells[name] = _Cell(
+        cells[name] = CellOfFile(
             kind=str(cell.function_name),
             component=component,
             optical_ports=frozenset(
                 str(port.name) for port in cell.ports if port.port_type == "optical"
             ),
+            length_by_rule_um=internal_delay_um_by_rule(
+                str(cell.function_name), cell.settings.model_dump()
+            ),
+            own_length_um=_own_length_um(cell),
         )
+        index = instance.cell.cell_index()
+        if index not in waveguides_of_cell:
+            waveguides_of_cell[index] = _waveguides_of(layout, cell)
+        waveguides[name] = waveguides_of_cell[index]
     own_shapes = _own_shapes(file_key, layout.dkcells[tops[0].cell_index()])
     if own_shapes is not None:
         schematic.add_instance(
@@ -176,21 +209,98 @@ def _circuit(
         gds_file, netlist_file, ports_by_instance, _Light(cells, declarations)
     ):
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
-    return schematic, _declared_tables(declarations, cells)
+    nets = [(str(net.p1), str(net.p2)) for net in schematic.nets]
+    _check_the_technology(gds_file, nets, waveguides)
+    return GdsCircuit(
+        schematic,
+        derive_tables(cells, declarations, nets),
+        warnings=_cells_without_a_waveguide(nets, cells, waveguides),
+    )
 
 
 @dataclass(frozen=True)
-class _Cell:
-    """What the reader keeps of the cell of one instance."""
+class _Waveguides:
+    """What a cell says of its ports and whether it draws on the router's layer."""
 
-    kind: str
-    #: the name the copy is registered under, which the schematic's instance carries
-    component: str
-    optical_ports: frozenset[str]
+    #: port -> (port type, width in um, (layer, datatype))
+    ports: Mapping[str, tuple[str, float, tuple[int, int]]]
+    draws_on_the_layer: bool
+
+
+def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
+    ports = {}
+    for port in cell.ports:
+        info = layout.get_info(port.layer)
+        ports[str(port.name)] = (
+            str(port.port_type),
+            float(port.width),
+            (info.layer, info.datatype),
+        )
+    layer = layout.layout.find_layer(*_LAYER)
+    return _Waveguides(
+        ports=ports,
+        draws_on_the_layer=layer is not None and not cell.kdb_cell.begin_shapes_rec(layer).at_end(),
+    )
+
+
+def _check_the_technology(
+    gds_file: Path, nets: Iterable[tuple[str, str]], waveguides: Mapping[str, _Waveguides]
+) -> None:
+    """Refuse a net that ends at a port the router's waveguide does not fit.
+
+    The router joins optical ports with a waveguide `_WIDTH_UM` wide on
+    `_LAYER`. A net at a port of another type, width or layer would be
+    drawn all the same and reported as fine, so it is refused here,
+    where it is first seen. Only the port is asked: a cell whose port
+    fits and that draws on further layers the router does not take as
+    obstacles (`routing_layers.py`) passes.
+    """
+    other = []
+    for end in dict.fromkeys(end for net in nets for end in net):
+        instance, port = end.split(",")
+        port_type, width, layer = waveguides[instance].ports[port]
+        if port_type != "optical":
+            other.append(f"{end} (a port of the type '{port_type}')")
+        elif layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
+            other.append(f"{end} ({width:g} um on layer {layer[0]}/{layer[1]})")
+    if other:
+        more = f", and {len(other) - _PORTS_NAMED} more" if len(other) > _PORTS_NAMED else ""
+        raise CircuitError(
+            f"{gds_file}: the router joins optical ports {_WIDTH_UM:g} um wide on layer "
+            f"{_LAYER[0]}/{_LAYER[1]} and no others, and {len(other)} port(s) of the nets "
+            f"are not such a port: {', '.join(other[:_PORTS_NAMED])}{more}"
+        )
+
+
+def _cells_without_a_waveguide(
+    nets: Iterable[tuple[str, str]],
+    cells: Mapping[str, CellOfFile],
+    waveguides: Mapping[str, _Waveguides],
+) -> tuple[str, ...]:
+    """A warning per kind on a net whose cell draws nothing on the router's layer."""
+    kinds = dict.fromkeys(
+        cells[instance].kind
+        for instance in dict.fromkeys(end.split(",")[0] for net in nets for end in net)
+        if not waveguides[instance].draws_on_the_layer
+    )
+    return tuple(
+        f"the cell of the kind '{kind}' has no shape on layer {_LAYER[0]}/{_LAYER[1]}, the "
+        "layer of the router's waveguides: the router takes as obstacles only shapes on that "
+        "layer and on the heater and metal layers, check that it sees this component"
+        for kind in kinds
+    )
+
+
+def _own_length_um(cell: kf.DKCell) -> float | None:
+    """`length` of the cell's `info`, when it is a number of 0 or more."""
+    length = cell.info.model_dump().get("length")
+    if isinstance(length, bool) or not isinstance(length, (int, float)):
+        return None
+    return float(length) if math.isfinite(length) and length >= 0 else None
 
 
 def _check_against_the_file(
-    gds_file: Path, declarations: Declarations, cells: Mapping[str, _Cell], own_shapes: bool
+    gds_file: Path, declarations: Declarations, cells: Mapping[str, CellOfFile], own_shapes: bool
 ) -> None:
     """Every kind, instance and port the `.toml` names is one of the GDS, and can be meant."""
     kinds = sorted({cell.kind for cell in cells.values()})
@@ -225,7 +335,7 @@ def _check_the_input_ports(
     toml_file: Path | None,
     kind: str,
     input_ports: tuple[str, ...],
-    of_kind: Mapping[str, _Cell],
+    of_kind: Mapping[str, CellOfFile],
 ) -> None:
     """The input ports declared for a kind fit every component of that kind in the file."""
     where = f"{toml_file}: {header(KINDS, kind)} input_ports"
@@ -252,7 +362,7 @@ def _check_the_input_ports(
         )
 
 
-def _ports(cell: _Cell) -> str:
+def _ports(cell: CellOfFile) -> str:
     return ", ".join(sorted(cell.optical_ports)) or "none"
 
 
@@ -274,7 +384,7 @@ class _Light:
     the tables this reader returns, so it finds the same direction.
     """
 
-    cells: Mapping[str, _Cell]
+    cells: Mapping[str, CellOfFile]
     declarations: Declarations
 
     def along(self, ends: list[str]) -> tuple[str, str]:
@@ -301,49 +411,8 @@ class _Light:
         return NodeType(declared.node_type)
 
     def _role(self, instance: str, port: str) -> str | None:
-        """The side of a port: the `.toml` over the built-in table (`port_roles`).
-
-        The table counts only for a cell with exactly the optical ports it
-        lists for the kind: the kind is the bare name of the function that
-        built the cell, and one name stands for cells of several shapes.
-        `mzi` is the 1x1 the table describes and the 2x2 whose `o2` is an
-        input, and a cell of the user's own may be called `straight`.
-        """
-        cell = self.cells[instance]
-        declared = self.declarations.kinds.get(cell.kind)
-        if declared is not None and declared.input_ports is not None:
-            return component_port_role(cell.kind, port, {cell.kind: declared.input_ports})
-        if OPTICAL_PORTS_BY_COMPONENT.get(cell.kind) == cell.optical_ports:
-            return component_port_role(cell.kind, port)
-        return None
-
-
-def _declared_tables(declarations: Declarations, cells: Mapping[str, _Cell]) -> DeclaredTables:
-    """What the `.toml` declares, as the tables the path-length analysis reads.
-
-    The entry of an instance wins over the entry of its kind. The
-    components are named as the schematic names them, so the analysis
-    finds the input ports of a kind under the name of its copy.
-    """
-    node_types: dict[str, str] = {}
-    internal_delays_um: dict[str, float | str] = {}
-    input_ports_by_component: dict[str, tuple[str, ...]] = {}
-    for name, cell in cells.items():
-        of_kind = declarations.kinds.get(cell.kind)
-        of_instance = declarations.instances.get(name)
-        if of_kind is not None and of_kind.input_ports is not None:
-            input_ports_by_component[cell.component] = of_kind.input_ports
-        if of_kind is not None and of_kind.internal_delay_um is not None:
-            internal_delays_um[name] = of_kind.internal_delay_um
-        if of_instance is not None and of_instance.internal_delay_um is not None:
-            internal_delays_um[name] = of_instance.internal_delay_um
-        if of_instance is not None and of_instance.node_type is not None:
-            node_types[name] = of_instance.node_type
-    return DeclaredTables(
-        node_types=node_types,
-        internal_delays_um=internal_delays_um,
-        input_ports_by_component=input_ports_by_component,
-    )
+        """The side of a port, as the tables of the circuit say it (`derived_tables.port_side`)."""
+        return port_side(self.cells[instance], port, self.declarations)
 
 
 def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:

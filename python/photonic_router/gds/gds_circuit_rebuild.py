@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from photonic_router.gds.gds_circuit_components import (
-    arm_pair_path_length_um,
-    directional_coupler_path_length_um,
+    KINDS_WITH_A_DELAY_RULE,
+    internal_delay_um_by_rule,
     register_generic_components,
 )
 from photonic_router.gds.gds_circuit_extraction import (
@@ -304,17 +304,19 @@ def _coupler_node_types(
 
 
 def _internal_delay_um(instance: Any) -> float:
-    """The optical length through one instance, in um; 0 for a component without one."""
-    settings = dict(instance.settings)
-    if instance.component == "mmi2x2":
-        return float(settings["length_mmi"]) + 2 * float(settings["length_taper"])
-    if instance.component == "arm_pair":
-        return float(arm_pair_path_length_um(**settings))
-    if instance.component == "directional_coupler":
-        return float(directional_coupler_path_length_um(**settings))
-    if "length" in settings:
-        return float(settings["length"])
-    return 0.0
+    """The optical length through one instance, in um; 0 for a kind without a rule.
+
+    Raises:
+        ValueError: the kind has a rule and the settings of the instance
+            do not give it a length.
+    """
+    kind = str(instance.component)
+    by_rule = internal_delay_um_by_rule(kind, dict(instance.settings))
+    if by_rule is None and kind in KINDS_WITH_A_DELAY_RULE:
+        raise ValueError(
+            f"the settings of a '{kind}' do not give its length: {dict(instance.settings)}"
+        )
+    return 0.0 if by_rule is None else by_rule
 
 
 def benchmark_metadata(
