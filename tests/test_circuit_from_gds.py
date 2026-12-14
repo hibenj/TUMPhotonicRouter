@@ -165,7 +165,7 @@ def test_the_nets_are_in_the_order_of_their_first_appearance_on_the_instance_lin
     _netlist(
         gds_file,
         "Xlast  n9 n8 zz n1 mmi\nXfirst aa n5\n+ n8 n9 mmi\nXmid n5 n1 bb cc mmi",
-        "zz aa bb cc",
+        "n1 zz aa bb cc",  # `n1` is a net of two ports that KLayout puts first as a pin
     )
 
     nets = read_circuit(str(gds_file)).schematic.nets
@@ -206,6 +206,27 @@ def test_a_net_points_from_the_port_the_light_leaves_by_to_the_port_it_enters_by
         "IN": ("gin,o1", "a,o1"),  # turned: the coupler takes the direction of the other end
         "PAIR": ("g2,o1", "g1,o1"),  # no role at either end: the end the netlist names first
     }
+
+
+def test_a_cell_with_other_ports_than_its_kind_has_in_the_table_gives_no_direction(
+    tmp_path: Path,
+) -> None:
+    """`mzi2x2_2x2` is built by the function `mzi`, which the table knows as the 1x1 with
+    `o2` as its output; on the 2x2 `o2` is an input. Its nets keep the netlist's order."""
+    schematic = Schematic()
+    schematic.add_instance("m", Instance(component="mzi2x2_2x2"), Placement(x=0, y=0))
+    schematic.add_instance("g", Instance(component="grating_coupler_te"), Placement(x=-300, y=0))
+    gds_file = tmp_path / "mzi.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mzi o1 o2 o3 o4\n.ends\n.subckt gc o1\n.ends\n"
+        ".subckt top a b c\nXg into gc\nXm a into b c mzi\n.ends\n",
+        encoding="utf-8",
+    )
+
+    (net,) = read_circuit(str(gds_file)).schematic.nets
+
+    assert (net.p1, net.p2) == ("g,o1", "m,o2")
 
 
 @pytest.mark.parametrize("benchmark", ["heater_s_mod", "cascade_8_compact"])

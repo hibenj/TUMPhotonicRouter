@@ -552,7 +552,9 @@ def write_or_show_routed_layout(
         if write_file_with_routes(circuit_file, routed_layout, out_file):
             return
         _LOGGER.warning(
-            f"{circuit_file}: the routed layout does not hold each cell of the file once, "
+            f"{circuit_file}: the file could not be written with the routes added (the "
+            "routed layout does not hold one copy for each instance of the file at its "
+            "place, the file changed, or its database unit is coarser than the routes), "
             f"so {out_file} holds flat copies of the cells in place of the cells of the file"
         )
     routed_layout.write_gds(out_file, save_options=gds_save_options())

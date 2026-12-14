@@ -35,6 +35,7 @@ def _flat(layout: kdb.Layout, top: kdb.Cell) -> dict[tuple[int, int], kdb.Region
 def _same_shapes(routed: gf.Component, result: kdb.Layout) -> None:
     of_router = _flat(routed.kcl.layout, routed.kdb_cell)
     of_file = _flat(result, result.top_cell())
+    assert of_router
     assert of_router.keys() == of_file.keys()
     assert {
         layer: (of_router[layer] ^ of_file[layer]).area() for layer in of_router
@@ -117,6 +118,67 @@ def test_a_cell_the_router_adds_under_a_name_of_the_file_stands_beside_that_cell
     _same_shapes(layout, result)
     assert sum(1 for _ in result.top_cell().each_inst()) == 3
     assert result.cells() == _read(gds_file).cells() + 1
+
+
+def test_each_shape_of_the_routed_top_cell_is_in_the_result_once(tmp_path: Path) -> None:
+    gds_file = _two_mmis(tmp_path)
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    layout.add_polygon([(100, 0), (200, 0), (200, 1), (100, 1)], layer=(1, 0))
+    layout.add_polygon([(100, 5), (200, 5), (200, 6), (100, 6)], layer=(1, 0))
+    out_file = tmp_path / "build" / "out.gds"  # a directory that is not there yet
+
+    assert write_file_with_routes(gds_file, layout, out_file)
+
+    result = _read(out_file)
+    assert result.top_cell().shapes(result.layer(1, 0)).size() == 2
+
+
+def test_nothing_is_written_when_a_copy_stands_at_another_place_than_in_the_file(
+    tmp_path: Path,
+) -> None:
+    gds_file = _two_mmis(tmp_path)
+    schematic = read_circuit(str(gds_file)).schematic
+    moved = Schematic()
+    moved.add_instance("a", schematic.netlist.instances["a"], schematic.placements["a"])
+    moved.add_instance("b", schematic.netlist.instances["b"], Placement(x=411, y=50))
+    out_file = tmp_path / "out.gds"
+
+    assert not write_file_with_routes(gds_file, layout_from_schematic(moved), out_file)
+    assert not out_file.exists()
+
+
+@pytest.mark.parametrize(("dbu", "written"), [(0.0005, True), (0.002, False)])
+def test_a_file_with_another_database_unit_gets_the_routes_only_when_they_fit_on_its_grid(
+    dbu: float, written: bool, tmp_path: Path
+) -> None:
+    """A polygon and an added cell at odd nanometres: on a grid of 2 nm they would be moved."""
+    gds_file = _two_mmis(tmp_path)
+    scaled = _read(gds_file)
+    scaled.transform(kdb.ICplxTrans(scaled.dbu / dbu))
+    scaled.dbu = dbu
+    scaled.write(str(gds_file))
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    layout.add_polygon([(100.001, 0), (200, 0), (200, 1.003), (100.001, 1.003)], layer=(1, 0))
+    layout.add_ref(gf.get_component("straight", length=7), name="added").move((500.003, 0.001))
+    out_file = tmp_path / "out.gds"
+
+    assert write_file_with_routes(gds_file, layout, out_file) == written
+
+    assert out_file.exists() == written
+    if written:
+        _same_shapes(layout, _read(out_file))
+
+
+def test_nothing_is_written_when_the_router_added_an_array(tmp_path: Path) -> None:
+    gds_file = _two_mmis(tmp_path)
+    layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)
+    layout.add_ref(
+        gf.get_component("straight", length=5), columns=3, rows=2, column_pitch=20, row_pitch=20
+    ).move((0, 700))
+    out_file = tmp_path / "out.gds"
+
+    assert not write_file_with_routes(gds_file, layout, out_file)
+    assert not out_file.exists()
 
 
 def test_nothing_is_written_when_the_routed_layout_lacks_a_cell_of_the_file(

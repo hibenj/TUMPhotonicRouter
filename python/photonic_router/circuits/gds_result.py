@@ -10,9 +10,12 @@ and the instances of it that are no copy of a cell of the file.
 
 The copies are told apart by the names `gds_source` registered them
 under. Each instance of the file has to stand in the routed layout as
-one such copy; when the count does not agree, a stage has replaced or
-flattened a component, the file with the routes added would not be the
-routed layout, and the caller writes the routed layout itself.
+one such copy at its place; when the places do not agree, a stage has
+moved, replaced or flattened a component, or the file is not the one
+that was read. The file with the routes added would then not be the
+routed layout, and the caller writes the routed layout itself. The same
+holds for a file whose database unit the routes do not fit on, and for
+an added instance that is an array (no stage makes one today).
 """
 
 from __future__ import annotations
@@ -25,13 +28,18 @@ from gdsfactory.component import Component
 from photonic_router.circuits.gds_source import is_copy_of_a_cell_of_a_file
 from photonic_router.gds.gds_write_options import gds_save_options
 
+#: how far the ratio of the two database units may be from a whole number
+_SCALE_TOLERANCE = 1e-9
+
 
 def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: Path) -> bool:
     """Write `gds_file` with what the router added to `out_file`; False when it cannot be.
 
     False means nothing was written: the routed layout does not hold one
-    copy for each instance of the file, or the file is not the one that
-    was read (it has no single top cell any more).
+    copy for each instance of the file at its place, the file is not the
+    one that was read (it cannot be read or has no single top cell any
+    more), its database unit is no whole fraction of the routed
+    layout's, or the router added an array.
     """
     result = kdb.Layout()
     try:
@@ -49,15 +57,25 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
         for instance in routed_top.each_inst()
         if not is_copy_of_a_cell_of_a_file(routed.cell(instance.cell_index).name)
     ]
-    copies = sum(1 for _ in routed_top.each_inst()) - len(added)
+    copies = [
+        _place(instance)
+        for instance in routed_top.each_inst()
+        if is_copy_of_a_cell_of_a_file(routed.cell(instance.cell_index).name)
+    ]
+    in_file = [_place(instance) for instance in top.each_inst()]
     # as the reader decides it: texts are no shape it copies
-    own_shapes = any(
-        not kdb.Region(top.shapes(index)).is_empty() for index in result.layer_indexes()
-    )
-    if copies != sum(1 for _ in top.each_inst()) + (1 if own_shapes else 0):
+    if any(not kdb.Region(top.shapes(index)).is_empty() for index in result.layer_indexes()):
+        in_file.append(_place_of(kdb.DCplxTrans()))
+    if sorted(copies) != sorted(in_file):
+        return False
+    scale = routed.dbu / result.dbu
+    if abs(scale - round(scale)) > _SCALE_TOLERANCE or round(scale) < 1:
+        # the grid of the file is coarser than the routes: they would be moved onto it
+        return False
+    if any(instance.is_regular_array() for instance in added):
         return False
 
-    to_file = kdb.ICplxTrans(routed.dbu / result.dbu)
+    to_file = kdb.ICplxTrans(scale)
     for layer_index in routed.layer_indexes():
         shapes = routed_top.shapes(layer_index)
         if shapes.is_empty():
@@ -74,5 +92,20 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
             cell.copy_tree(source)
             cell_of[instance.cell_index] = cell.cell_index()
         top.insert(kdb.DCellInstArray(cell_of[instance.cell_index], instance.dcplx_trans))
+    out_file.parent.mkdir(parents=True, exist_ok=True)
     result.write(str(out_file), gds_save_options())
     return True
+
+
+def _place(instance: kdb.Instance) -> tuple[float, float, float, bool]:
+    return _place_of(instance.dcplx_trans)
+
+
+def _place_of(trans: kdb.DCplxTrans) -> tuple[float, float, float, bool]:
+    """Where an instance stands, to the nanometre and the thousandth of a degree."""
+    return (
+        round(trans.disp.x, 3),
+        round(trans.disp.y, 3),
+        round(trans.angle % 360.0, 3) % 360.0,
+        bool(trans.is_mirror()),
+    )
