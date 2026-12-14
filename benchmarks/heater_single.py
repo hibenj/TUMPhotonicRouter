@@ -12,12 +12,11 @@ everything else from the built layout's metal geometry). The placement is
 deliberately generous in x so the electrical router has a free channel above
 and below the optical row.
 
-Known limit (2026-09-28): `python -m photonic_router route heater_single`
-does not complete, because the optical router finds no path for the second
-net (`gc_1,o1 -> mmi_0,o1`: static blockers surround the MMI's input port at
-this spacing) and never has since the file was written. The electrical suite
-does not need the optical routes; the three larger heater benchmarks route
-both ways.
+Until 2026-12-14 `python -m photonic_router route heater_single` did not
+complete: the optical router found no path for the second net
+(`gc_1,o1 -> mmi_0,o1`). The two inputs of the MMI share a grid cell, and
+the lower one was given a lane that belongs to the upper one (issue 172).
+It routes now. The electrical suite does not need the optical routes.
 """
 
 from __future__ import annotations

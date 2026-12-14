@@ -8,10 +8,14 @@
 #              of the kernel's documentation) and the
 #              tests of the harness itself. The commit hook
 #              (scripts/hooks/pre-commit) runs this stage.
-#   --full     The fast stage, then the kernel is rebuilt and the behaviour
-#              is checked: scripts/test_baseline.sh, the two gates, the
-#              electrical suite and, where benchmarks/private/ exists, the
-#              private circuits.
+#   --full     The kernel is rebuilt, then the fast stage runs and the
+#              behaviour is checked: scripts/test_baseline.sh, the two
+#              gates, the electrical suite and, where benchmarks/private/
+#              exists, the private circuits. The build comes first because
+#              the fast stage compares python/photonic_router/_rust.pyi
+#              with the built kernel: on a commit that changes the kernel's
+#              interface it would compare with the kernel of the commit
+#              checked before.
 #              About fifteen minutes; run it before a slice is committed.
 #
 # The script stops at the first stage that fails and exits with its code.
@@ -26,14 +30,17 @@ case "${1:-}" in
     *) echo "usage: scripts/check.sh [--full]" >&2; exit 2 ;;
 esac
 
+if [[ "$FULL" == 1 ]]; then
+    echo "== build the kernel =="
+    .venv/bin/maturin develop --release
+fi
+
 scripts/lint.sh
 
 echo "== harness tests =="
 .venv/bin/python -m pytest -q tests/test_coding_standards.py tests/test_quality_ratchet.py
 
 if [[ "$FULL" == 1 ]]; then
-    echo "== build the kernel =="
-    .venv/bin/maturin develop --release
     echo "== test baseline =="
     scripts/test_baseline.sh
     echo "== gate: paper cells =="
