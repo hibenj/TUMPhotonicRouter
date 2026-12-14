@@ -22,3 +22,7 @@
   public circuits measured for this in their default configuration
   (2,761 nets, `main` at b4511b92, 2026-12-14) need no such overlap and
   verify as before.
+  One public circuit shows it: `permutation_synthetic` with guided
+  crossings and with tiles ended `ok=yes` and ends `ok=no` now, because
+  its routes cut 1.2 um2 off back corners of the target bars (under the
+  old threshold). The routes are the same; issue 187 holds the cause.
