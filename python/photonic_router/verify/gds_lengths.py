@@ -69,11 +69,8 @@ NetEnds = tuple[tuple[str, str], tuple[str, str]]
 class FilePort:
     """A port of an instance of the top cell, at its place in the top cell."""
 
-    instance: str
-    name: str
     x_dbu: int
     y_dbu: int
-    port_type: str
 
 
 @dataclass(frozen=True)
@@ -248,13 +245,7 @@ def _instance_ports(top: kdb.Cell) -> tuple[dict[tuple[str, str], FilePort], fro
             else:
                 continue
             at = (placed * in_cell).disp
-            ports[(name, str(value["name"]))] = FilePort(
-                instance=name,
-                name=str(value["name"]),
-                x_dbu=int(at.x),
-                y_dbu=int(at.y),
-                port_type=str(value.get("port_type", "")),
-            )
+            ports[(name, str(value["name"]))] = FilePort(x_dbu=int(at.x), y_dbu=int(at.y))
     return ports, named_twice
 
 
