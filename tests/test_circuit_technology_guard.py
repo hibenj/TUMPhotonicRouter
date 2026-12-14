@@ -6,9 +6,14 @@ import logging
 from pathlib import Path
 
 import pytest
+from gdsfactory.schematic import Net
 from photonic_router.circuits import CircuitError, read_circuit
 
-from tests.fixtures.gds_circuits import components_in_a_row, remove_shapes, write_gds_and_netlist
+from tests.fixtures.gds_circuits import (
+    components_in_a_row,
+    remove_shapes,
+    write_gds_and_netlist,
+)
 
 _NETLIST = (
     ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt wg o1 o2\n.ends\n"
@@ -39,9 +44,8 @@ def test_a_port_of_another_width_on_a_net_ends_the_run(tmp_path: Path) -> None:
         read_circuit(str(gds_file))
 
     assert str(refused.value) == (
-        f"{gds_file}: the router draws waveguides 0.5 um wide on layer 1/0 and nothing else, "
-        "and 1 port(s) of the nets are not such a waveguide: b,o1 (1 um on layer 1/0). "
-        "A circuit of another technology is not routed yet"
+        f"{gds_file}: the router joins optical ports 0.5 um wide on layer 1/0 and no others, "
+        "and 1 port(s) of the nets are not such a port: b,o1 (1 um on layer 1/0)"
     )
 
 
@@ -83,32 +87,76 @@ def test_many_ports_are_counted_and_the_first_are_named(tmp_path: Path) -> None:
         read_circuit(str(gds_file))
 
     message = str(refused.value)
-    assert "and 22 port(s) of the nets are not such a waveguide: " in message
+    assert "and 22 port(s) of the nets are not such a port: " in message
     assert message.count("(0.8 um on layer 1/0)") == 8
-    assert ", and 14 more. " in message
+    assert message.endswith(", and 14 more")
 
 
-def test_a_cell_that_draws_nothing_on_the_routers_layer_is_a_warning_of_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The ports say 0.5 um on 1/0 and no shape is there: read, and said once per kind.
+def test_a_net_at_a_port_that_is_not_optical_ends_the_run(tmp_path: Path) -> None:
+    """The netlist may join any two ports; the router joins optical ones."""
+    gds_file = tmp_path / "heaters.gds"
+    schematic = components_in_a_row({"a": "straight_heater_metal", "b": "straight_heater_metal"})
+    schematic.add_net(Net(p1="a,l_e1", p2="b,l_e1"))
+    write_gds_and_netlist(schematic, gds_file)
 
-    The run goes on after the warning. Here nothing of the two cells is left to see, so it
-    ends in the verifier, which is no part of what this test holds."""
-    from photonic_router import cli
+    with pytest.raises(CircuitError) as refused:
+        read_circuit(str(gds_file))
 
-    monkeypatch.chdir(tmp_path)
-    gds_file = _an_mmi_and_a_straight(tmp_path)
+    assert (
+        "2 port(s) of the nets are not such a port: a,l_e1 (a port of the type 'electrical'), "
+        "b,l_e1 (a port of the type 'electrical')"
+    ) in str(refused.value)
+
+
+def _emptied(tmp_path: Path) -> Path:
+    """An `mmi2x2` `a` joined to two `straight`s `b` and `c` in a row, a `bend_euler` `d` on
+    no net, and nothing left on layer 1/0 in any cell; the ports stay as they were."""
+    gds_file = tmp_path / "bare.gds"
+    write_gds_and_netlist(
+        components_in_a_row({"a": "mmi2x2", "b": "straight", "c": "straight", "d": "bend_euler"}),
+        gds_file,
+    )
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt wg o1 o2\n.ends\n"
+        ".subckt top p1 p2 p3 p4 p5 p6\n"
+        "Xa p1 p2 n p3 mmi\nXb n m wg\nXc m p4 wg\nXd p5 p6 wg\n.ends\n",
+        encoding="utf-8",
+    )
     remove_shapes(gds_file, (1, 0))
+    return gds_file
 
-    warnings = read_circuit(str(gds_file)).warnings
+
+def test_a_cell_on_a_net_that_draws_nothing_on_the_routers_layer_is_warned_of_once_per_kind(
+    tmp_path: Path,
+) -> None:
+    """Two instances of `straight` are one warning; `bend_euler` is on no net and is none."""
+    warnings = read_circuit(str(_emptied(tmp_path))).warnings
 
     assert [warning.split(" has no shape on layer 1/0")[0] for warning in warnings] == [
         "the cell of the kind 'mmi2x2'",
         "the cell of the kind 'straight'",
     ]
-    with caplog.at_level(logging.WARNING), pytest.raises(RuntimeError, match="verification"):
+
+
+def test_the_warnings_of_the_reader_are_said_in_the_load_step_of_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from photonic_router import cli, flow
+
+    class _Loaded(Exception):
+        """Ends the run after the load step: what is routed is no part of this test."""
+
+    def _stop(*_arguments: object) -> None:
+        raise _Loaded
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(flow, "route_circuit", _stop)
+    gds_file = _emptied(tmp_path)
+    warnings = read_circuit(str(gds_file)).warnings
+
+    with caplog.at_level(logging.WARNING), pytest.raises(_Loaded):
         cli.main([str(gds_file)])
+
     logged = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
-    assert f"      - {warnings[0]}" in logged
-    assert f"      - {warnings[1]}" in logged
+    assert logged == [f"      - {warning}" for warning in warnings]
+    assert len(logged) == 2

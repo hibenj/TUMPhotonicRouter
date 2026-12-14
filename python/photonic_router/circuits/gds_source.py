@@ -79,6 +79,15 @@ _SCALE_TOLERANCE = 1e-9
 #: that looks the copy up here.
 _COPIES: dict[str, gf.Component] = {}
 
+#: the waveguide the router draws, which is not settable for a run
+#: (design note 0009, section 7)
+_WIDTH_UM = RealizationOptions().route_width_um
+_LAYER = RealizationOptions().route_layer
+#: how far the width of a port may be from `_WIDTH_UM` and still be it
+_WIDTH_TOLERANCE_UM = 1e-6
+#: how many ports the refusal of `_check_the_technology` names before it counts
+_PORTS_NAMED = 8
+
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
 
@@ -113,7 +122,9 @@ def circuit_of_gds(gds_file: Path, netlist_file: Path, declarations: Declaration
             have, or holds a net that is not two ports (and no pin of the
             top circuit); the `.toml` names a kind, an instance or a port
             the GDS does not have, or input ports that cannot be meant
-            (`_check_the_input_ports`).
+            (`_check_the_input_ports`); a net ends at a port that is not
+            optical or not of the router's width and layer
+            (`_check_the_technology`).
     """
     _activate_the_pdk()
     # A layout of its own: read into gdsfactory's layout, a cell of the file
@@ -207,29 +218,24 @@ def _circuit(
     )
 
 
-#: the waveguide the router draws and sees, which is not settable for a
-#: run (design note 0009, section 7)
-_WIDTH_UM = RealizationOptions.route_width_um
-_LAYER = RealizationOptions.route_layer
-_WIDTH_TOLERANCE_UM = 1e-6
-_SHOWN = 8
-
-
 @dataclass(frozen=True)
 class _Waveguides:
-    """What a cell says of its waveguides: its optical ports and whether it draws on the layer."""
+    """What a cell says of its ports and whether it draws on the router's layer."""
 
-    #: optical port -> (width in um, (layer, datatype))
-    ports: Mapping[str, tuple[float, tuple[int, int]]]
+    #: port -> (port type, width in um, (layer, datatype))
+    ports: Mapping[str, tuple[str, float, tuple[int, int]]]
     draws_on_the_layer: bool
 
 
 def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
     ports = {}
     for port in cell.ports:
-        if port.port_type == "optical":
-            info = layout.get_info(port.layer)
-            ports[str(port.name)] = (float(port.width), (info.layer, info.datatype))
+        info = layout.get_info(port.layer)
+        ports[str(port.name)] = (
+            str(port.port_type),
+            float(port.width),
+            (info.layer, info.datatype),
+        )
     layer = layout.layout.find_layer(*_LAYER)
     return _Waveguides(
         ports=ports,
@@ -242,25 +248,27 @@ def _check_the_technology(
 ) -> None:
     """Refuse a net that ends at a port the router's waveguide does not fit.
 
-    The router draws every waveguide `_WIDTH_UM` wide on `_LAYER` and
-    takes as obstacles only what is on the layers it knows; the
-    verifier reads the same. A circuit of another technology would be
-    routed through and reported as fine, so it is refused here, where
-    it is first seen.
+    The router joins optical ports with a waveguide `_WIDTH_UM` wide on
+    `_LAYER`. A net at a port of another type, width or layer would be
+    drawn all the same and reported as fine, so it is refused here,
+    where it is first seen. Only the port is asked: a cell whose port
+    fits and that draws on further layers the router does not take as
+    obstacles (`routing_layers.py`) passes.
     """
     other = []
     for end in dict.fromkeys(end for net in nets for end in net):
         instance, port = end.split(",")
-        width, layer = waveguides[instance].ports[port]
-        if layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
+        port_type, width, layer = waveguides[instance].ports[port]
+        if port_type != "optical":
+            other.append(f"{end} (a port of the type '{port_type}')")
+        elif layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
             other.append(f"{end} ({width:g} um on layer {layer[0]}/{layer[1]})")
     if other:
-        more = f", and {len(other) - _SHOWN} more" if len(other) > _SHOWN else ""
+        more = f", and {len(other) - _PORTS_NAMED} more" if len(other) > _PORTS_NAMED else ""
         raise CircuitError(
-            f"{gds_file}: the router draws waveguides {_WIDTH_UM:g} um wide on layer "
-            f"{_LAYER[0]}/{_LAYER[1]} and nothing else, and {len(other)} port(s) of the nets "
-            f"are not such a waveguide: {', '.join(other[:_SHOWN])}{more}. A circuit of "
-            "another technology is not routed yet"
+            f"{gds_file}: the router joins optical ports {_WIDTH_UM:g} um wide on layer "
+            f"{_LAYER[0]}/{_LAYER[1]} and no others, and {len(other)} port(s) of the nets "
+            f"are not such a port: {', '.join(other[:_PORTS_NAMED])}{more}"
         )
 
 
@@ -277,8 +285,8 @@ def _cells_without_a_waveguide(
     )
     return tuple(
         f"the cell of the kind '{kind}' has no shape on layer {_LAYER[0]}/{_LAYER[1]}, the "
-        "layer of the router's waveguides: the router sees as obstacles only shapes on the "
-        "layers it knows, check that it sees this component"
+        "layer of the router's waveguides: the router takes as obstacles only shapes on that "
+        "layer and on the heater and metal layers, check that it sees this component"
         for kind in kinds
     )
 

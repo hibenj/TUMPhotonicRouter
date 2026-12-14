@@ -338,9 +338,10 @@ the reader would be a second way for one thing.
 ## 7. The guard for another technology
 
 The router draws every waveguide 0.5 um wide on layer (1, 0), and only
-shapes on the layers of the generic PDK are obstacles
-(`routing/options.py`, `routing_layers.py`); the verifier reads the same
-list. A component on another layer would be seen by neither, and the run
+shapes on that layer and on six heater and metal layers are obstacles
+(`routing/options.py`, `routing_layers.py`; corrected 2026-12-14, the
+sentence said "the layers of the generic PDK"); the verifier reads the
+same list. A component on another layer would be seen by neither, and the run
 would say `ok=yes` with a waveguide through it. The reader is the first
 place that can see this: an optical port of a net that is not 0.5 um
 wide on layer (1, 0) ends the run, and a cell without a shape on that
@@ -354,9 +355,17 @@ is 0.5 um wide on layer (1, 0), and every cell has a shape there. The
 width and the layer are those of `routing/options.RealizationOptions`.
 Chosen while building and not agreed with the owner: only the ports
 that a net uses are asked, a port the router does not have to join may
-be any waveguide; the warning is for the kinds on a net and is said
-once per kind in the load step of the run; the message names the first
-eight ports and counts the rest.
+be any waveguide; a net at a port that is not optical (an electrical
+port, the vertical port of a grating coupler) is refused the same way;
+the warning is for the kinds on a net and is said once per kind in the
+load step of the run; the message names the first eight ports and
+counts the rest.
+
+What the guard does not see: a cell whose port is 0.5 um on (1, 0) and
+that draws on a layer which is no obstacle. A `straight` of the cross
+section `rib` is read without a word, and its slab on (3, 0) is no
+obstacle. The refusal is also met inside the generic PDK: the wide end
+of a `taper` is no port the router joins.
 
 ## 8. What the user sees
 
