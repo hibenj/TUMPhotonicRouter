@@ -1,0 +1,584 @@
+# 0010: A yardstick for path-length matching
+
+Status: **proposal of 2026-12-14.** Four of its questions were decided
+by the owner on that day (records
+[0015](../adr/0015-the-written-gds-is-checked-in-every-matching-run.md),
+[0016](../adr/0016-the-elite-cases-are-vendored-as-they-are.md),
+[0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md),
+[0018](../adr/0018-the-booked-length-is-the-length-of-the-written-centre-line.md)).
+Built: slice 1 (pull request 162), the measure from polygon sides.
+Written from
+[issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40) (the
+rework of the matching, which is not part of this note) and
+[issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55) (a
+verifier that reads the written GDS; this note takes its length part).
+
+An unmarked statement was read in the code or a file, or measured for
+this note on 2026-12-14 (read-only probes; the scripts are not in the
+repository, and each slice turns the ones it rests on into tests).
+*(inventory)* is taken from the inventories of the same day without
+reading it again; *(not verified)* is from memory or from a web search
+whose papers were not read.
+
+## 1. Context
+
+- The acceptance of a matched group compares lengths booked per route
+  with booked lengths; the drawn polygon is measured by the logic harness
+  and one end-to-end test, not by a normal run (`PURPOSE.md` section 2,
+  finding `B5-04`).
+- Every measure of a drawn length today is polygon area by route width:
+  `tests/e2e/test_path_length_realized_gds.py` (1 um, two circuits),
+  `logic_checks/realized.py` (0.5 %, in memory), `summarize_run.py`
+  (the total only). Decision 0013 records that this measure was off by
+  up to 1.07 um; the harness has compared on the router's centre lines
+  since, which is the router's own data.
+- The thirteen pinned matching circuits are one family (`heater_s_mod`
+  and twelve cascades). The owner, on how to know that matching works:
+  "nach public Problemen in Papern suchen und Benchmarks erstellen"
+  (search published problems and make benchmarks), starting with the
+  seven cases of ELITE (commit `85183b6`, BSD-3).
+- The owner, on a length that looked 1 um off: "die inserted meanders
+  werden ja von uns selbst in geometrie umgesetzt. das heißt wir müssen
+  eigentlich ja genau wissen wie lang sie sind" (this code draws the
+  meanders, so their length is known exactly). And, 2026-12-14: routed
+  results may move "wenn unsere verifikation gut ist" (when the
+  verification is good).
+
+## 2. Goals and non-goals
+
+- The verdict on matching rests on lengths measured in the written file,
+  by code that takes nothing from the router's records (goal 1 of
+  `PURPOSE.md` section 4).
+- Seven circuits after ELITE's cases are benchmarks with a table of their
+  own, the yardstick the rework of issue 40 is measured against (goal 3).
+- No pinned number of the 27 paper cells and the 13 matching circuits
+  moves (goal 2), but for slice 1a (record 0018): it moves booked
+  lengths by nanometres and re-pins what follows from them (section 6).
+- The user writes nothing new: the check needs the circuit and the file
+  (the owner's "möglichst nutzerfreundliche Eingabe" of 2026-12-10,
+  which note 0009 ties to goal 5).
+
+Not part of this note: the rework of the matching; how groups and targets
+are derived (non-goal of issue 40); the other clauses of issue 55
+(clearance, crossings, connectivity); running ELITE, or giving this
+repository's circuits to it; a new input format; `gds_length_um` of the
+two gates, which stays area by width (it is pinned to 0.01 um on 40
+cells and is compared with itself only).
+
+## 3. Design, part 1: lengths measured in the written GDS
+
+### 3.1 The measure
+
+Per net, the length of the centre line of its waveguide, from the file
+alone:
+
+1. Read the file with KLayout; merge the shapes of the top cell on the
+   route layer (1, 0). The merge undoes the split at 4000 vertices:
+   `cascade_16_folded` holds 380 shapes there and 177 polygons after the
+   merge, for 177 nets.
+2. The position of a port is the instance's transformation applied to
+   the port in the cell's `kfactory:ports:N` meta information; the name
+   of an instance is its property 0.
+3. The polygon of a net is the merged polygon that has an end edge (a
+   "cap": as long as the port is wide to 2 nm, its mid-point within 1 nm
+   of the port) at each of the net's two ports. On twelve routed cascade
+   files (1,548 nets) this rule found every net, and each polygon once.
+4. The length is the mean of the two side lengths:
+   `(perimeter - cap_1 - cap_2) / 2`.
+
+Step 4 is an identity for what the realization draws
+(`generate_waveguide_polygon`: mitred joins, square ends): at a vertex
+that turns by an angle t the outer side gains `w tan(t/2)` and the inner
+side loses the same, so the two sides sum to twice the centre line.
+Area by width is an identity too. Both hold for the sampled polyline,
+which is what the router books (`sampled_quarter_arc_length_um`; it is
+0.51 nm shorter per quarter arc of 10 um than the ideal arc). They
+differ in what the rounding of the vertices to the 1 nm grid does:
+
+| error term | area / width | mean side length |
+|---|---|---|
+| unrounded strip (synthetic, 12.3 mm) | 1e-9 um | 3e-9 um |
+| rounding, per vertex, first order | displacement x edge / w: 0.57 of the displacement on a 10 um arc | displacement x turn / 2: 0.014 of it |
+| the same, added up over a serpentine of equal arcs (synthetic, 12 offsets) | rms 0.26 um, worst 0.55 um | rms 0.0095 um, worst 0.018 um |
+| a 45 degree straight of 1 mm (half width 0.1768 um is drawn as 0.177) | up to +1.26 um | 0.0000 um |
+| twelve routed cascade files, per net against the booked length | up to 0.93 um (56 ppm) | up to 0.043 um (3.0 ppm) |
+| the same, as spread of a group | up to 1.07 um (the number of decision 0013) | up to 0.026 um; outputs 0.027 um |
+
+A centre line rebuilt from paired side vertices is no better (rms
+0.0087 um on the synthetic case) and needs a pairing that KLayout's
+removal of collinear points and the split break. A `PATH` written on a
+documentation layer is no better either (rms 0.011 um): its points are
+on the same grid. The grid of the file is the floor, about 3 ppm of a
+meander; no measure of the geometry gets under it.
+
+### 3.1a Where the 0.03 um comes from, and how it goes away
+
+The owner, 2026-12-14, on the tolerance: "die toleranz sollte eignetlich
+extrem niedrig sein. wie gesagt wir berechnen doch unsere eigene
+geometrie die wir einsetzen" (it should be extremely low; this code
+computes the geometry it puts in). So the tolerance of the matching is
+not raised. Two things have to be kept apart: the tolerance of the
+matching, and the uncertainty of a measure taken in the file.
+
+Measured on 2026-12-14 (`rounding_probe.py`, one routing run each,
+stopped at stage `realized`; A is the centre line the polygon is drawn
+from, as floats, which is what is booked; B the same points rounded to
+the 1 nm grid; C the mean side length of the drawn polygon):
+
+| | `cascade_8_compact` (81 nets, longest 6.2 mm, 2,269 points) | `cascade_16_folded` (177 nets, longest 18.6 mm, 36,619 points) |
+|---|---|---|
+| B - A per net, largest / rms | 1.03 / 0.15 nm | 7.98 / 1.27 nm |
+| C - A per net | 2.89 / 0.65 nm | 42.85 / 5.08 nm |
+| C - B per net | 1.87 / 0.53 nm | 37.58 / 4.95 nm |
+| largest group spread on A | 0.000 nm (26 groups) | 0.000 nm (58 groups) |
+| largest group spread on B | 0.793 nm | 11.724 nm |
+| largest group spread on C | 2.045 nm | 25.691 nm |
+| drawn polygons XOR the points of B widened as a GDS path of 0.5 um | 13,257 slivers, 3.68 um2; none left after shrinking by 1 nm | 146,006 slivers, 41.69 um2; none left after shrinking by 1 nm |
+| length of that path from its integer points, against B | equal to 1e-6 pm | equal to 4e-6 pm |
+
+What this says:
+
+- The matching is exact on what it books (spread 0.000 nm on A). The
+  booked line has points that are not on the grid of the file.
+- The file cannot hold that line. Rounding the centre line alone costs up
+  to 8 nm per net and 12 nm in a group; the two sides of the polygon,
+  each vertex rounded on its own, cost up to 43 nm and 26 nm. The
+  0.03 um is the second number: an uncertainty of reading a centre line
+  back from rounded sides, growing with the number of arc points, and no
+  error of the matching.
+- The drawn polygon is the grid centre line widened, everywhere to less
+  than 2 nm. So the grid centre line is a true description of what is
+  drawn, and its length is a sum over integers that every reader
+  computes alike.
+
+The cause is removed in two steps, instead of a tolerance of 0.1 um:
+
+1. **Book what is written.** The centre line is rounded to the grid of
+   the file before its length is booked and before the meander is
+   tuned, so that the matching closes on B and not on A. The spread of
+   a group on the grid line then is what the tuning of a meander can
+   reach in steps of the grid: the tip of a U-turn moved by 1 nm changes
+   the length by 2 nm. A probe without a change of the kernel
+   (`grid_close_probe.py`, 2026-12-14) rounds every centre line of a
+   routed run to the grid and closes the groups again by moving the tip
+   of one U-turn per meander by whole nanometres:
+   `cascade_16_folded`, 58 groups, 57 meanders: 11.724 nm before,
+   0.978 nm after, three sweeps, the largest move 6 nm;
+   `cascade_8_compact`: 0.793 nm, no move needed. So under 1 nm is
+   reachable on the grid line. The probe does not check the clearance
+   of the moved tip (6 nm against a clearance of 3 um) and leaves out
+   the outputs group; where the step is built, in the kernel's tuning or
+   as a closing pass on the planned centre line before it is drawn, is
+   for the slice to settle, and the probe is the second way. This moves
+   routed lengths by nanometres: at most 8 nm per net from the rounding
+   and 12 nm from the closing here, against the 0.01 um to which
+   `plm_baseline.json` compares; whether a pinned number moves is
+   measured in the slice.
+2. **Write that line into the file** as a `PATH` per net on a layer of
+   its own, and check two things in the file: the group spread on the
+   lengths of the paths, to the tolerance of the matching itself (the
+   measure has no uncertainty, the points are integers); and that the
+   polygon of each net is its path widened to the route width, to 2 nm
+   (the XOR above). The second check is what makes the path more than
+   the router's word: a path that does not describe the polygon fails.
+
+With both steps the tolerance on the file is the tolerance of the
+matching, a few nanometres at most and set by the grid, with no
+allowance for the measure. Without the layer (step 1 only) the polygon
+sides stay the only reading of the file, and their uncertainty (38 nm
+against the grid line on the longest net here) stays; the mean side
+length of 3.1 then remains the measure, for a file that has no paths
+(one not written by this router, or the reference of 4.3).
+
+Reported as "not measured" instead of a number: a polygon without
+exactly two caps, and a join cut by the mitre limit (a turn above 151
+degrees at one vertex; a sampled arc turns 1.6). A net cut at crossing
+components is the sum over its pieces plus the port-to-port length of
+each crossing; not tried, since matching with crossings is not a
+supported combination (`ARCHITECTURE.md` 2.13).
+
+Run time of the probe (read, merge, assign, measure, recompute the
+arrivals; Python with KLayout): 0.11 s for `cascade_8_compact`, 1.0 s
+for `cascade_16_folded` (5.7 MB, 623,000 polygon points), of which 0.45 s
+is read and merge. The runs took 5 and 14 s in the capture of
+`reproduction/PLM.md`. Not measured: `heater_s_mod` (the file at hand
+was written without matching) and the paper cells.
+
+### 3.2 What is shared with the router, and what is not
+
+Shared, because it states the task and not the result: KLayout as
+reader; the circuit as it was read (instances, ports, nets, node types,
+input ports, internal delays); the graph of the circuit along the light
+(`plm/path_length_graph.py`: its nodes and edges, not its arrivals).
+
+Not shared: the records, their centre lines and lengths, the meander
+plans and reports, the realization, the kernel, the top cell's
+`kfactory:info`. The checker recomputes the arrivals itself (latest
+incoming arrival plus internal delay, in topological order). Today's
+end-to-end test finds a net's polygon by the record's centre line;
+rule 3 replaces that with the ports of the file.
+
+### 3.3 What is checked
+
+1. **Every net is measured**: one polygon with two caps, or pieces and
+   crossings. Otherwise an error that names the net.
+2. **The group property**: the arrivals over the nets into a node with
+   two or more inputs, and at the outputs when they are matched,
+   recomputed from the measured lengths and the internal delays, have a
+   spread within a tolerance. A group the circuit declares unmatched is
+   counted and shown and does not fail (decision 0006).
+3. **The drawing is the booking**: where records exist (in the flow), a
+   net's measured length equals its recorded length plus the meander
+   drawn on it. On the paths of the file (3.1a) the two are equal: the
+   same integers, compared to 1e-6 um. On polygon sides, for a file
+   without paths, to 5 nm + 5 ppm (the largest seen is 3.0 ppm). This is
+   the statement that tells a wrong drawing from a wrong booking when 2
+   fails.
+
+The tolerance of statement 2 follows 3.1a (record 0018): on
+the paths of the file it is the tolerance of the matching; on polygon
+sides alone it cannot be under the uncertainty measured there. For
+scale, with an effective index of 2.4 and a
+group index of 4.2 *(not verified; usual values for a 500 x 220 nm
+silicon strip at 1550 nm)*: 1 nm is 0.56 degrees of phase, the floor of
+0.027 um is 15 degrees, 0.1 um is 56 degrees or 1.4 fs. That is why the
+uncertainty of the polygon sides is not taken as the tolerance.
+
+The internal delays are the declared ones (decision 0012). The file
+gives a second reading: the distance between the input and the output
+port of the cell is 25.5 um for `mmi2x2` and 320 um for the heater, the
+declared values. A delay that differs from this distance is a note, not
+an error (a spiral differs by design).
+
+### 3.4 Where it runs and how it enters the verdict
+
+Decided (record 0015): in every run that has matching on and writes a
+GDS, after the file is written. The file is read back, the report goes
+to `build/verification/<benchmark>_gds_verification.json` under a key
+`lengths`, and the SUMMARY line gets `gds_length_errors` (statements 1
+and 3) and `plm_measured_spread_um` (the largest spread of statement 2);
+both print `-` when no file was written (`--show-klayout`, a failed
+photonic verification). Decision 0006 stays as it is: a run has one
+verdict, the field `ok`, good only when the photonic verification, the
+crossing report, the path-length matching and the electrical routing are
+in order. No fifth part is added. What changes is what "the matching is
+in order" rests on: the booked acceptance passed, as today, and the
+measured one did. A group declared unmatched is counted and shown in the
+measured check too and does not make the run bad (second paragraph of
+0006). `PURPOSE.md` section 2 lists "what that verdict rests on, and
+what it does not"; its sentence that the lengths of a matched group are
+booked and not measured in a normal run (`B5-04`) is replaced in slice 2
+by what is measured, in which file, to which tolerance.
+
+`realized.length_not_the_record` of the logic harness (polygon area by
+width against the record, 0.5 %, in memory) stays. At 0.5 % it never was
+a length check that could see a matching error (0.5 % of a 10 mm net is
+50 um); what it catches is a wrong width or a missing or doubled piece
+(`tests/logic/test_realized_checks.py`: a doubled width gives 48
+findings), on every benchmark, also those without matching and without
+a written file. Its docstring and `ARCHITECTURE.md` line 1072 say after
+slice 2 that the length to the nanometre scale is held by the check of
+this note. A run that fails here ends as every `ok=no` run does, after the
+SUMMARY line and with the GDS written.
+
+A subcommand checks a written file against a circuit without routing,
+for the reference of section 4.3 and for a file routed earlier.
+
+### 3.5 Room for the rest
+
+- The file with the routes added (`circuits/gds_result.py::_add` on
+  `origin/feat/gds-result-is-the-file-with-routes`) copies shapes and
+  added instances and not the top cell's meta information. The checker
+  reads none of it, so it works on that file; `plm_table.py`, which
+  reads the spreads from `kfactory:info`, can take them from the report.
+- A polygon of the top cell on the route layer that is no net's (a
+  user's own shape) is counted and listed; the connectivity check
+  judges it later.
+- Steps 1 to 3 of 3.1 are a view of the file in a module of its own
+  under `verify/`, which clearance, crossings and connectivity can read
+  too. Whether those use KLayout's own checks (open in issue 55) is not
+  decided here.
+
+## 4. Design, part 2: seven circuits after ELITE's cases
+
+### 4.1 How a case becomes a circuit
+
+Vendored verbatim under `benchmarks/data/elite/`: the seven `path.yml`
+and the seven `final_paths.txt` (21 kB together), ELITE's `LICENSE`
+(BSD-3, "Copyright (c) 2024, Xiaofei Yu") and a line naming the commit.
+One builder `benchmarks/elite.py` reads a `path.yml` when the module is
+imported, as `multiportmmi_yaml.py` reads `benchmarks/data/*.yml`; seven
+modules `elite_opa4.py` ... `elite_bba14.py` call it, each with a
+`.toml`. Nothing generated is checked in (record 0016).
+
+This departs from note 0008, section 3 and slice 5, which name a
+converter `scripts/convert_elite_case.py` that writes a module once per
+case. What stays of 0008 and of decision 0009: a case is a Python module
+with `build_schematic()` that the one reader reads; `path.yml` does not
+become an input format of the router, and no flag takes it. What
+differs is where the pins are written down: in the vendored YAML, read
+by the builder, instead of in seven generated modules. Reasons: 0008's
+own goal 5 asks for "no generated source code"; a generated module is a
+second copy of the pins that nothing compares with ELITE's file; the
+committed `final_paths.txt` are vendored in either case, for the
+reference line and as test input; `multiportmmi_yaml.py` already reads
+`benchmarks/data/*.yml` this way. For the converter speaks: the modules
+are readable without the YAML, the import parses nothing, and
+`benchmarks/data/` gets no BSD-3 file besides the licence note in each
+module. The owner chose the vendored files (record 0016).
+
+| ELITE | here |
+|---|---|
+| pin: a grid point, 10 um pitch | an instance of one cell `elite_pin`: a stub 0.5 um wide with one optical port on its face, at the point times 10 um |
+| `source_direction`, `target_direction` 0..3 | the port's orientation 90, 0, 270, 180 degrees: the way the wire leaves the pin, at both ends (holds for all 65 committed paths) |
+| `source`, `target` | node types `input`, `output` |
+| `bbox` | the routable box: the bbox times 10 um, grown by half a pitch, because the committed paths run on the bbox lines in six cases. Today the box is that of the components plus `--chip-add-*`; the builder places two corner markers (`die_bbox` exists in the config and has no flag) |
+| obstacle: an inclusive set of grid points | an instance of a rectangle on an obstacle layer, the points grown by `pitch/2 - clearance - w/2`, so that a centre line is refused exactly within half a pitch of a blocked point; in OPA9, where the obstacle holds a pin, it begins at the pin's face |
+| radius 10 um, width 0.5 um, no diagonals in the matched stage | `bend-radius-um = 10`, the fixed width, `allow-45-degree-turns = false`, `crossings = false` |
+| one wire per grid point | the clearance of the run (section 9) |
+| one group, all nets | `path-length-matching` and `path-length-match-outputs`: the outputs are one group, no combiner component is needed |
+| `target_length`, absolute, in sharp-corner grid units | not carried: the target is the latest arrival, as for every circuit here |
+| ODL6 `external_length_grid` | internal delays of the source pins: 100, 80, 80, 40, 40, 0 um for the sources at y = 0, 20, ..., 100 um (the order of `metrics.csv`, not of the YAML) |
+| OPA4 `exclude_terminal_access_grid`; `loss`, `lut`, `astar`, `detour`, `general`, `final` | not read |
+
+### 4.2 What the cases may be called
+
+"After ELITE", not "the ELITE cases". Taken over: pins, directions, box,
+obstacles, radius, width, the one group, the delays of ODL6. Not taken
+over: the absolute target, the grid, the sharp-corner length. ELITE's
+notes say pins were adjusted by hand (OPA4, BBA8A) and ends swapped
+(BBA8B); the YAML is taken as it is.
+
+### 4.3 What is compared, and what "works" means
+
+A case works when its run ends `ok=yes` with section 3 in it: every net
+routed, no verifier error, the measured spread of the outputs within the
+tolerance. The table adds, per case, as numbers and not as a verdict:
+the common arrival and the longest net before matching, the meander
+length, the total length measured in the file, the bends per net
+(absolute turning of a side of the polygon by 90 degrees), the times.
+
+ELITE's committed numbers beside them, and what each is worth:
+
+| quantity | comparable? |
+|---|---|
+| matched or not | yes: both say spread zero, each in its own measure |
+| ELITE's lengths and targets in um | no: corners are counted sharp, and the committed paths have 4 to 88 stretches of one grid between two bends per case *(inventory)*, which a radius of 10 um cannot draw |
+| total length | against a reference line: the committed paths drawn with arcs of 5 um, the largest radius every path admits (below). It favours ELITE by the smaller radius |
+| bends per net | yes. ELITE equalises them because its length ignores arcs and its loss model prices a bend like 200 um of waveguide. Here length includes the arcs; what stays is the loss and the phase of a bend against a straight of its length *(size not verified)*, so the bend spread is shown and not gated |
+| loss | only as ELITE's formula applied to both geometries |
+| run time | no: ELITE reports none *(inventory)* and is not run |
+
+The reference line, computed from `final_paths.txt` (each 90 degree
+corner shortens a path by `(2 - pi/2) R`):
+
+| case | nets | target, sharp um | longest pin distance, um | bends per net | sum sharp, um | sum with 5 um arcs, um | spread with arcs, um |
+|---|---|---|---|---|---|---|---|
+| OPA4 | 4 | 360 | 360 | 4 | 1440 | 1405.7 | 0 |
+| OPA9 | 9 | 680 | 620 | 8 | 6120 | 5965.5 | 0 |
+| OPA16 | 16 | 1520 | 1320 | 10 | 24320 | 23976.6 | 0 |
+| ODL6 | 6 | 260 with delays | 100 | 8 to 10 | 1220 | 1095.5 | 4.29 |
+| BBA8A | 8 | 950 | 950 | 5 | 7600 | 7514.2 | 0 |
+| BBA8B | 8 | 2860 | 2840 | 9 | 22880 | 22725.5 | 0 |
+| BBA14 | 14 | 1430 | 1430 | 11 | 20020 | 19689.5 | 0 |
+
+ODL6 is the one case whose match does not survive real arcs: its nets
+differ by two bends. Drawn as strips, these 65 paths are also test
+input for section 3 that the router did not make, with lengths known in
+closed form.
+
+Not measured: whether today's matcher routes and matches any of the
+seven. ODL6 asks for 20 um more on a net, under the smallest meander of
+24.83 um (`minimum_insertable_extra_length_um` of the cascades), in a
+box of 100 x 150 um.
+
+### 4.4 Gates and pins
+
+- A table of their own (`scripts/results/plm_yardstick.sh`,
+  `docs/plm_yardstick.json`, made with `plm_table.py`) with a column for
+  the state of a case: matched, routed and not matched, not routed. The
+  state is pinned as it is: a case that does not work is an open target
+  of issue 40 and no failing gate, and a change of state is a re-pin
+  with its reason, in either direction.
+- The seven do not enter `REQUIRED_CELLS` or `plm_baseline.sh`, which
+  mean "has to route" (record 0017).
+- As public modules they need entries in
+  `tests/baselines/logic_findings.json` (three configurations each); a
+  case that does not route is named in `KNOWN_ERRORS` with issue 40.
+
+### 4.4a An eighth case: the compact fold at 700 um
+
+`cascade_16_folded_compact` at a column pitch of 700 um is a case of the
+yardstick beside the seven. Decision 0013 records it: with the physical
+MMI length the matching finds no meander for two nets that need
+9649.92 um each (`no_candidate`); the circuit fails from 700 to 750 um
+and routes clean from 760 um, and the pinned circuit moved to 800 um.
+The owner's first answer there was to keep 700 um "held as a circuit
+that does not route at present"; the yardstick table is the place for
+exactly that. It is a module `cascade_16_folded_compact_700.py` that
+calls the cascade builder with `column_pitch_um=700` and the `.toml` of
+the pinned circuit; its pinned state today is "routed and not matched"
+*(the state is taken from decision 0013 and issue 40, not run again for
+this note)*. Unlike the seven it is this repository's own circuit with
+components and internal delays, and it is the one case known to fail
+for the reason issue 40 names: no room is made for a meander.
+
+### 4.5 Other published sources, for later
+
+| source | what it would give | state |
+|---|---|---|
+| Wu et al., PIC routing with delay matching, DATE 2025 (the group of ELITE) | the earlier flow: length matching, then bend matching | *(not verified: search result, paper not read)* |
+| a constraint-aware router with hybrid waveguides, ICCAD 2025 (same group) | length matching among nets, fewest bends | *(not verified)* |
+| Wang and Stroobandt, arXiv 2509.23463 | exact-length two-pin paths on a programmable mesh; another problem class | *(not verified)* |
+| Yan and Wong, "BSG-Route", ICCAD 2008, TCAD 2009 | length matching on boards; ELITE's BBA8B note names a "BSG channel" | *(not verified)*; public test data not known |
+| gdsfactory `route_bundle(path_length_matching_config=...)` | the matching a gdsfactory user has today, as a baseline on the same pins | the argument exists in the installed 9.51.0; not tried |
+| arrayed waveguide gratings (Smit and van Dam, 1996) | N arms with a constant length step: designed delays, like ODL6 | *(not verified, from memory)* |
+
+## 5. Alternatives considered
+
+- **Area by width, with a tighter tolerance.** Its error is 56 ppm on
+  the routed files and 0.13 % on a diagonal; a tolerance under 1 um
+  would fail correct layouts.
+- **Polygon sides only, with a tolerance of 0.1 um.** The first form of
+  this note. Not proposed any more: it makes the uncertainty of a
+  measure the tolerance of the matching (3.1a).
+- **The waveguide itself written as a `PATH` element** in place of the
+  polygon. The file would hold the centre line and the width exactly.
+  Not proposed: the output contract says a polygon per net, and how a
+  path with 36,000 points and its joins is turned into a mask differs
+  between tools.
+- **Lengths and groups read from `kfactory:info`.** Not independent,
+  and absent from the file with the routes added.
+- **Nets found by KLayout's netlist extraction.** Needs every cell
+  recognised as a device; the caps at the ports suffice for a length.
+- **A combiner component at the targets**, so that the group is "a node
+  with two inputs". A component spanning pins about 1 mm apart is an
+  obstacle no case has; the outputs group says the same.
+- **A declared group or an absolute target as new input; the router
+  reading `path.yml`.** The first changes how groups and targets are
+  derived (a non-goal of issue 40), and ELITE's target is no physical
+  length; the second is a third input format (decision 0009).
+- **The seven into the thirteen at once.** Would say they have to route
+  before anyone has seen that they do.
+
+## 6. Effect on the pins
+
+- Slices 1, 2 and 3 change no stage of the routing, so no routed
+  number moves by them. Slice 1a does: booked lengths move by
+  nanometres (3.1a: up to 8 nm per net from the rounding, up to 12 nm
+  from the closing, on the two circuits measured), under the 0.01 um of
+  the comparison in `plm_baseline.json` and `gate_short`; every pinned
+  number that moves all the same is shown before and after with its
+  `Pin:` paragraph (decision 0014).
+- The verdict of a pinned run can turn to `no` only if the new check
+  fails. With the paths in the file its tolerance is that of the
+  matching; all thirteen circuits are measured in slice 1a and 2 before
+  anything is merged.
+- Added, with no existing number moved: one compared column in
+  `docs/plm_baseline.json` (slice 3), two fields in the SUMMARY line
+  (slice 2; tests that hold its text change there), 24 entries in
+  `tests/baselines/logic_findings.json` (slice 4). The pinned test
+  count: section 8.
+
+## 7. Checks
+
+- Unit tests of the measure on strips of known length: straight,
+  diagonal, arcs, a serpentine of 10 mm, split at 4000 vertices, cut at
+  a crossing, and the 65 ELITE paths. The side measure is within
+  5 nm + 5 ppm of the known length; the path measure, on the same
+  strips written with their paths, is equal to it to 1e-6 um, and the
+  polygon-against-path check passes at 2 nm and fails for a path moved
+  by 5 nm.
+- A test that forces the failure: a file with one net shortened by 1 um
+  is refused, and the report names the group.
+- `test_path_length_realized_gds.py` keeps its two cases and calls the
+  new check; its 1 um and its unused `GATE_TOLERANCE_UM` go.
+- The matching gate compares the measured spread of its two circuits.
+
+### 4.4b A ninth case: `heater_s_mod` in the order of its netlist
+
+Added on 2026-12-14 (record 0017). `heater_s_mod` is pinned and matches
+when its nets are declared in the order of its Python module. With the
+same 81 nets and the same tables in the order of the netlist, which is
+the order the GDS reader gives, the matching fails: "1 edge(s) in 1
+group(s) retain physical residual", at most 149.92 um; the Python
+module with only its nets reordered fails alike *(found by the session
+that built the GDS reader, comment of 2026-12-14 in issue 40; not run
+again for this note)*. Whether a circuit can be matched depends on the
+order its nets are declared in. The case is a module that builds
+`heater_s_mod` and reorders its nets; its pinned state today is "routed
+and not matched". The twin is built in
+`tests/test_circuit_from_gds.py::test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python`.
+
+## 8. Slices
+
+Slices 1, 2 and 4 add tests; pull request 158 makes the pinned pass
+count a lower bound, after which an added test moves no pin.
+
+| # | slice | checked by | adds tests | pinned number |
+|---|---|---|---|---|
+| 1 | The view of a written file and the length of a net from its polygon sides, as a library and a subcommand; nothing in the flow calls it. Built in pull request 162, without the path measure, which waited for record 0018 | unit tests of section 7; the probe numbers of 3.1 as tests | yes, 23 | none |
+| 1a | The centre line rounded to the grid before it is booked and tuned (kernel and realization); the grid line written as a `PATH` per net on a layer that can be switched off; the length of a net from its path and the polygon-against-path check in the view of slice 1 | the 13 matching circuits and the 27 cells, before and after; the spread on the grid line measured | yes, few | lengths move by nanometres; any pinned number that moves is shown with its `Pin:` paragraph |
+| 2 | The check in the run: report, two SUMMARY fields, the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17 | full check; `heater_s_mod` and the 13 measured first | yes, 2 to 3 (the forced failure); 2 changed | none moves |
+| 3 | The measured spread in `plm_table.py` and in the gate | `plm_baseline.sh`, all 13 | no | `plm_baseline.json` gains a column |
+| 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
+| 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
+
+Later, each its own work: the pieces at crossings; the other sources of
+4.5; the remaining clauses of issue 55 on the view of slice 1.
+
+## 9. Decided, taken as a default, and open
+
+Decided by the owner on 2026-12-14, each from alternatives put as a
+decision:
+
+- **Where the check runs** (record 0015): in every run with matching
+  that writes a GDS, and its result counts for `ok`. Not chosen: the
+  gates and the harness only; behind a flag that is off by default.
+- **How the cases come in** (record 0016): ELITE's YAML files vendored
+  as they are, with the licence text; one Python builder reads them, one
+  small module per case. Not chosen: converted once into generated
+  modules; pins retyped by hand.
+- **Standing of the cases** (record 0017): a yardstick table of their
+  own with a pinned state per case and no failing gate, for the seven
+  cases and for `cascade_16_folded_compact` at 700 um. Not chosen: into
+  the required cells at once; routed on request with nothing pinned.
+  Added on the same day: `heater_s_mod` in netlist order as a ninth
+  case (4.4b).
+- **How the file is made to show the match** (record 0018, question 1;
+  3.1a): the centre line is rounded before it is booked and tuned, and
+  written as a `PATH` per net on a layer of its own that can be
+  switched off. Not chosen: the rounding before booking only, no layer,
+  the file read from the polygon sides (38 nm on the longest net
+  measured stay in the tolerance); nothing changed in the router and a
+  tolerance of 0.1 um. The owner's sentences are in the record. Which
+  layer, the name of the switch and where the group is closed on the
+  grid are design of slice 1a.
+
+Taken as a default of this note, not put to the owner: the clearance in
+the cases is 3.0 um, as on every matching circuit here, so that the
+seven measure the router the thirteen are routed with (ELITE's pitch of
+10 um is its grid and not a rule it states; its `spacing_um` is 0.5).
+
+## 10. Open, not measured
+
+- What step 1 of 3.1a moves in the pinned lengths, and whether the
+  closing on the grid is built in the kernel's tuning or as a pass on
+  the planned centre line.
+
+- Whether each of the seven routes and matches today, and how long a
+  run takes that does not.
+- The check on a net with crossing components; its run time on the
+  paper cells. With slice 1, by hand: `heater_s_mod` (a file written
+  without matching) has all 81 nets measured; a net through crossing
+  components is reported as not measured (`benes_4x4_flat` 4 of 40,
+  `benes_8x8_flat` 20 of 128).
+- Whether a marker on a layer that is no obstacle counts for the
+  routable box; how the outputs group is declared unmatched.
+- The twelve probe files come from a branch commit (`eff1087`), routed
+  with `--configuration tiles`, which falls back to the standard router
+  on a cascade; the meander total of `cascade_8_compact` in its file
+  equals the pin (7834.830 um).
+- 3.1a and its two probes ran on two cascades. Not measured:
+  `heater_s_mod`, the other eleven matching circuits, a net with
+  crossing components, the outputs group in the closing probe.
