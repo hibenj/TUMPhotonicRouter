@@ -11,9 +11,9 @@ Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
 Built: slice 1 (pull request 152), the reader of slice 2
 (`python/photonic_router/circuits/gds_source.py`), slice 3 in it,
-slice 4 (`python/photonic_router/circuits/declarations.py`) and slice 5
-without the guard of section 7
-(`python/photonic_router/circuits/derived_tables.py`).
+slice 4 (`python/photonic_router/circuits/declarations.py`), slice 5
+(`python/photonic_router/circuits/derived_tables.py`) and the guard of
+section 7.
 The result as the file with the routes added, tried by hand with slice
 2, is built (`python/photonic_router/circuits/gds_result.py`): see
 section 4.
@@ -347,6 +347,17 @@ wide on layer (1, 0) ends the run, and a cell without a shape on that
 layer is a warning. Making the values settable is a piece of work of its
 own, with its own note.
 
+Built (2026-12-14) in the reader (`circuits/gds_source.py`,
+`_check_the_technology`). Measured before: every optical port of
+`heater_s_mod`, `cascade_8_compact` and `benes_4x4` read from their GDS
+is 0.5 um wide on layer (1, 0), and every cell has a shape there. The
+width and the layer are those of `routing/options.RealizationOptions`.
+Chosen while building and not agreed with the owner: only the ports
+that a net uses are asked, a port the router does not have to join may
+be any waveguide; the warning is for the kinds on a net and is said
+once per kind in the load step of the run; the message names the first
+eight ports and counts the rest.
+
 ## 8. What the user sees
 
 - `python routing_flow.py chip.gds`, with `chip.cir` and, when needed,
@@ -384,7 +395,7 @@ and for every instance on a net; one test per message.
 4. `[kinds]` and `[instances]` in the `.toml`, read and checked.
 5. The tables derived, the delay rules in one place, the stop when
    something is missing. The guard of section 7 is a change of its own
-   after it.
+   after it, and is built.
 6. `--pdk`.
 7. The report and `--describe-circuit`.
 8. Documents: a guide "route your own GDS" with a worked example.

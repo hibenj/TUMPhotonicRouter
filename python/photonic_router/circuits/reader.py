@@ -73,6 +73,8 @@ class Circuit:
     #: nor the file says it: per thing, the lines of the `.toml` that would
     #: (`derived_tables`). Empty for a Python circuit.
     missing_for_matching: tuple[str, ...] = ()
+    #: what the reader saw that the user should know and that ends no run
+    warnings: tuple[str, ...] = ()
     #: the `.toml` of the circuit, where what is missing is written
     toml_file: Path | None = None
 
@@ -124,6 +126,7 @@ class CircuitSource:
                 schematic=read.schematic,
                 tables=read.derived.tables,
                 missing_for_matching=read.derived.missing,
+                warnings=read.warnings,
                 toml_file=self.file.with_suffix(_DEFAULTS),
             )
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
