@@ -329,3 +329,48 @@ def test_the_column_grid_is_placed_the_same_under_every_hash_seed() -> None:
         ).stdout
         placed.append(next(line for line in output.splitlines() if line.startswith("PLACED ")))
     assert placed[0] == placed[1]
+
+
+def test_the_tile_grid_origin_is_the_origin_of_the_obstacle_map() -> None:
+    """The tiles are snapped to the grid the routing session builds (issue 154).
+
+    A shape on a layer that is no obstacle (a frame around a circuit read
+    from a GDS) widens the box of the layout and not the grid; the chip's
+    added margins move the grid. The origin the tiles take follows the grid
+    in both cases.
+    """
+    from photonic_router.records.obstacle_config import resolve_obstacle_config
+    from photonic_router.static_obstacle_builder import (
+        StaticObstacleMapConfig,
+        build_static_obstacle_map,
+    )
+
+    from tests.fixtures.sessions import session_options
+
+    schematic, _schedule = _benchmark("benes_4x4_flat")
+    layout = layout_from_schematic(schematic)
+    box = layout.dbbox()
+    framed = layout.dup()
+    framed.add_polygon(
+        [
+            (box.left - 10.37, box.bottom - 0.777),
+            (box.right + 10.37, box.bottom - 0.777),
+            (box.right + 10.37, box.top + 0.777),
+            (box.left - 10.37, box.top + 0.777),
+        ],
+        layer=(99, 0),
+    )
+    for chip_add in (0.0, 1.3):
+        config = StaticObstacleMapConfig(
+            grid_size_um=2.0, chip_add_x_um=chip_add, chip_add_y_um=chip_add
+        )
+        options = session_options(obstacle_config=config)
+        plain = pcg._router_grid_origin(layout, options)
+        assert plain is not None
+        assert pcg._router_grid_origin(framed, options) == plain
+        resolved = resolve_obstacle_config(
+            config, route_layer=(1, 0), include_heater_obstacles=False
+        )
+        for component in (layout, framed):
+            grid = build_static_obstacle_map(component, config=resolved).grid
+            assert plain == (grid.origin[0], grid.origin[1], grid.grid_size_um)

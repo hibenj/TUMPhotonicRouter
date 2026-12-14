@@ -61,11 +61,13 @@ from photonic_router.crossings.crossing_demand import StageSchedule
 from photonic_router.crossings.crossing_plan import CrossingStagePlan
 from photonic_router.gds.route_gds import get_port_from_instance
 from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.records.obstacle_config import resolve_obstacle_config
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.routing_layers import (
     ComponentPortAccessRule,
     register_component_port_access_rule,
 )
+from photonic_router.static_obstacle_builder import grid_spec_of_component
 
 if TYPE_CHECKING:
     # the routing package imports this one; only the annotation needs the name
@@ -403,25 +405,26 @@ def _router_grid_origin(
 ) -> tuple[float, float, float] | None:
     """The routing grid's (origin_x, origin_y, cell size) the flow will use.
 
-    Mirrors `photonic_router.static_obstacle_builder.make_grid_spec`: the
-    layout's bounding box expanded by the obstacle config's security margin,
-    unless the config pins a die bbox. None when no probe config is given
-    (unit tests without a router configuration): tiles then stay unsnapped.
+    It is the grid of the routing session's obstacle map
+    (`static_obstacle_builder.grid_spec_of_component` with the session's
+    resolved obstacle configuration): the box of the obstacle layers and the
+    ports, with the security margin and the chip's added margins, or the
+    pinned die box. The box of the whole layout is not it: a shape on
+    another layer widens that one and not the grid (issue 154). None when no
+    probe config is given (unit tests without a router configuration):
+    tiles then stay unsnapped.
     """
-    if router_probe_options is None:
+    if router_probe_options is None or router_probe_options.obstacle_config is None:
         return None
-    config = router_probe_options.obstacle_config
-    if config is None:
+    config = resolve_obstacle_config(
+        router_probe_options.obstacle_config,
+        route_layer=router_probe_options.realization.route_layer,
+        include_heater_obstacles=router_probe_options.include_heater_obstacles,
+    )
+    if config.grid_size_um <= 0.0:
         return None
-    grid = float(getattr(config, "grid_size_um", 0.0) or 0.0)
-    if grid <= 0.0:
-        return None
-    die_bbox = getattr(config, "die_bbox", None)
-    if die_bbox is not None:
-        return float(die_bbox[0]), float(die_bbox[1]), grid
-    margin = float(getattr(config, "security_margin_um", 20.0))
-    bbox = unrouted_layout.dbbox()
-    return float(bbox.left) - margin, float(bbox.bottom) - margin, grid
+    grid = grid_spec_of_component(unrouted_layout, config)
+    return float(grid.origin[0]), float(grid.origin[1]), float(grid.grid_size_um)
 
 
 def _port_cells_stay_inside_footprint(center: float, origin: float, grid: float) -> bool:
@@ -512,6 +515,16 @@ class _TileDerivation:
     split: set[str] = field(default_factory=set)
     expected: int = 0
     placed: int = 0
+    #: the routing grid's origin and cell size, worked out at the first X array
+    _grid_origin_cache: list[tuple[float, float, float] | None] = field(default_factory=list)
+
+    def _grid_origin(self) -> tuple[float, float, float] | None:
+        """`_router_grid_origin` of this layout, computed once for all bands."""
+        if not self._grid_origin_cache:
+            self._grid_origin_cache.append(
+                _router_grid_origin(self.unrouted_layout, self.router_probe_options)
+            )
+        return self._grid_origin_cache[0]
 
     def add_column_grid(
         self,
@@ -573,7 +586,7 @@ class _TileDerivation:
         # with the same `usable` and refuses a pitch under `column_pitch_um`.
         pitch = usable / float(level_count)
         depth = stage_plan.source_depth
-        grid_origin = _router_grid_origin(self.unrouted_layout, self.router_probe_options)
+        grid_origin = self._grid_origin()
         #: (lane, level) -> the tile the lane passes at that level
         tile_of_lane_at_level: dict[tuple[str, int], str] = {}
         for level, upper_slot, upper, lower in crossings:
