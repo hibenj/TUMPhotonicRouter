@@ -103,6 +103,15 @@ pub struct AnalyticMeanderPlan {
     pub quarter_turns: usize,
     /// The side of the segment the comb lies on.
     pub side: MeanderSide,
+    /// The comb's legs in the order they are drawn, `u_turns + 1` of them:
+    /// for each leg the indices into `centerline` of its two end points,
+    /// the end it is entered at first. A leg is the straight piece
+    /// perpendicular to the segment between two arcs: its first point is
+    /// the last point of the arc before it, its second the point at which
+    /// the next arc begins (the point after it is the end of that arc's
+    /// first chord). A leg of length 0 (`min_straight_um` 0 at the least
+    /// amplitude) has the same index twice.
+    pub leg_point_indices: Vec<(usize, usize)>,
 }
 
 /// The size of a meander before it is placed: how much of a segment it
@@ -457,6 +466,16 @@ impl LocalPath {
         self.points.push(p);
     }
 
+    /// A straight from the path's last point to the local point: a leg of
+    /// the comb. Returns the indices of the leg's two end points, equal
+    /// when the path is at the point already. The path has a point: a
+    /// comb begins with its entry connector.
+    fn leg_to(&mut self, u: f64, v: f64) -> (usize, usize) {
+        let first = self.points.len() - 1;
+        self.line_to(u, v);
+        (first, self.points.len() - 1)
+    }
+
     /// A quarter arc around `(cx, cy)` from the angle `a0` to `a1`.
     fn quarter_arc(&mut self, (cx, cy): (f64, f64), r: f64, a0: f64, a1: f64) {
         // Start exactly on the arc, so the segment before it is the straight the
@@ -477,28 +496,33 @@ impl LocalPath {
     /// connectors only at entry and exit, all internal reversals are
     /// U-turns of radius `r` between the baseline and `amplitude`. Ends
     /// at `u = end_u` on the baseline; an even number of U-turns ends
-    /// away from the baseline and does not fit.
+    /// away from the baseline and does not fit. Returns, for each leg in
+    /// drawing order, the indices into `points` of its two end points
+    /// (`AnalyticMeanderPlan::leg_point_indices`).
     fn comb(
         &mut self,
         r: f64,
         amplitude: f64,
         u_turns: usize,
         end_u: f64,
-    ) -> Result<(), MeanderPlanningError> {
+    ) -> Result<Vec<(usize, usize)>, MeanderPlanningError> {
         use std::f64::consts::{FRAC_PI_2, PI};
+        let mut legs = Vec::with_capacity(u_turns + 1);
         self.line_to(0.0, 0.0);
         // Entry connector (90 deg): +x baseline -> +y vertical
         self.quarter_arc((r, r), r, -FRAC_PI_2, 0.0);
         let mut x = 2.0 * r;
         let mut going_up = true;
         for _ in 0..u_turns {
+            // The arc before the leg ends on the leg's first point; the arc
+            // after it begins on the point `leg_to` adds.
             if going_up {
-                self.line_to(x, amplitude - r);
+                legs.push(self.leg_to(x, amplitude - r));
                 // Top U-turn (180 deg): +y -> -y
                 self.quarter_arc((x + r, amplitude - r), r, PI, FRAC_PI_2);
                 self.quarter_arc((x + r, amplitude - r), r, FRAC_PI_2, 0.0);
             } else {
-                self.line_to(x, r);
+                legs.push(self.leg_to(x, r));
                 // Bottom U-turn (180 deg): -y -> +y
                 self.quarter_arc((x + r, r), r, PI, 3.0 * FRAC_PI_2);
                 self.quarter_arc((x + r, r), r, 3.0 * FRAC_PI_2, 2.0 * PI);
@@ -509,11 +533,11 @@ impl LocalPath {
         if going_up {
             return Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit);
         }
-        self.line_to(x, r);
+        legs.push(self.leg_to(x, r));
         // Exit connector (90 deg): -y vertical -> +x baseline
         self.quarter_arc((x + r, r), r, PI, 3.0 * FRAC_PI_2);
         self.line_to(end_u, 0.0);
-        Ok(())
+        Ok(legs)
     }
 }
 
@@ -599,7 +623,7 @@ pub fn plan_fill_box_multi_bump_meander(
         orientation,
         side: config.side,
     };
-    path.comb(
+    let leg_point_indices = path.comb(
         r,
         footprint.amplitude_um,
         footprint.u_turns,
@@ -624,6 +648,7 @@ pub fn plan_fill_box_multi_bump_meander(
         u_turns: footprint.u_turns,
         quarter_turns: footprint.quarter_turns,
         side: config.side,
+        leg_point_indices,
     })
 }
 
@@ -996,6 +1021,138 @@ mod analytic_tests {
         let p1 = plan_analytic_meander(seg, shallow, &cfg).unwrap();
         let p2 = plan_analytic_meander(seg, deep, &cfg).unwrap();
         assert!(p2.bumps >= p1.bumps);
+    }
+
+    /// A comb of `u_turns` U-turns at radius 2 and amplitude 12 on a
+    /// segment of 60 um from (5, 7) in the given direction.
+    fn comb_plan(
+        u_turns: usize,
+        direction: (f64, f64),
+        side: MeanderSide,
+    ) -> (AnalyticMeanderPlan, StraightSegment) {
+        let (r, amplitude) = (2.0, 12.0);
+        let model = MeanderTurnModel::from_u_turns(u_turns).unwrap();
+        let seg = StraightSegment {
+            start: PhysicalPoint {
+                x_um: 5.0,
+                y_um: 7.0,
+            },
+            end: PhysicalPoint {
+                x_um: 5.0 + 60.0 * direction.0,
+                y_um: 7.0 + 60.0 * direction.1,
+            },
+        };
+        let b = MeanderBox {
+            min_x_um: -100.0,
+            max_x_um: 100.0,
+            min_y_um: -100.0,
+            max_y_um: 100.0,
+        };
+        let cfg = AnalyticMeanderConfig {
+            requested_extra_length_um: model.inserted_extra_length_um(r, amplitude),
+            min_bend_radius_um: r,
+            min_straight_um: 1.0,
+            max_bumps: 9,
+            // a comb of fewer U-turns would need more than this
+            max_meander_height_um: amplitude + 0.5,
+            side,
+            mode: MeanderPlanningMode::FillBoxMultiBump,
+        };
+        let plan = plan_analytic_meander(seg, b, &cfg).expect("the comb plans");
+        assert_eq!(plan.u_turns, u_turns);
+        (plan, seg)
+    }
+
+    #[test]
+    fn leg_point_indices_name_the_two_ends_of_every_leg() {
+        let (r, amplitude) = (2.0, 12.0);
+        let directions = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)];
+        for u_turns in [1usize, 3, 9] {
+            for direction in directions {
+                for side in [MeanderSide::Left, MeanderSide::Right] {
+                    let (plan, seg) = comb_plan(u_turns, direction, side);
+                    let pts = &plan.centerline;
+                    // towards the comb's side: the direction turned left or right
+                    let away = match side {
+                        MeanderSide::Left => (-direction.1, direction.0),
+                        MeanderSide::Right => (direction.1, -direction.0),
+                    };
+                    let along = |p: PhysicalPoint| {
+                        (p.x_um - seg.start.x_um) * direction.0
+                            + (p.y_um - seg.start.y_um) * direction.1
+                    };
+                    let off = |p: PhysicalPoint| {
+                        (p.x_um - seg.start.x_um) * away.0 + (p.y_um - seg.start.y_um) * away.1
+                    };
+                    assert_eq!(plan.leg_point_indices.len(), u_turns + 1);
+                    let mut previous_second = 0usize;
+                    for (number, &(first, second)) in plan.leg_point_indices.iter().enumerate() {
+                        let case =
+                            format!("{u_turns} U-turns, {direction:?}, {side:?}, leg {number}");
+                        assert_eq!(second, first + 1, "{case}: a leg is one piece");
+                        assert!(first > previous_second, "{case}: legs follow each other");
+                        previous_second = second;
+                        let (a, b) = (pts[first], pts[second]);
+                        // on the line at 2r, 4r, ... along the segment
+                        let station = 2.0 * r * (number as f64 + 1.0);
+                        assert!((along(a) - station).abs() < 1.0e-9, "{case}");
+                        assert!((along(b) - station).abs() < 1.0e-9, "{case}");
+                        // from r above the segment to r below the far side, or back
+                        let (near, far) = (r, amplitude - r);
+                        let (from, to) = if number % 2 == 0 {
+                            (near, far)
+                        } else {
+                            (far, near)
+                        };
+                        assert!((off(a) - from).abs() < 1.0e-9, "{case}: {}", off(a));
+                        assert!((off(b) - to).abs() < 1.0e-9, "{case}: {}", off(b));
+                        // the pieces before and after are chords of arcs: they
+                        // leave the leg's line
+                        assert!((along(pts[first - 1]) - station).abs() > 1.0e-6, "{case}");
+                        assert!((along(pts[second + 1]) - station).abs() > 1.0e-6, "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_leg_of_no_length_names_one_point_twice() {
+        let (r, u_turns) = (2.0, 3usize);
+        let model = MeanderTurnModel::from_u_turns(u_turns).unwrap();
+        let seg = StraightSegment {
+            start: PhysicalPoint {
+                x_um: 0.0,
+                y_um: 0.0,
+            },
+            end: PhysicalPoint {
+                x_um: 60.0,
+                y_um: 0.0,
+            },
+        };
+        let b = MeanderBox {
+            min_x_um: 0.0,
+            max_x_um: 60.0,
+            min_y_um: 0.0,
+            max_y_um: 10.0,
+        };
+        let cfg = AnalyticMeanderConfig {
+            requested_extra_length_um: model.inserted_extra_length_um(r, 2.0 * r),
+            min_bend_radius_um: r,
+            min_straight_um: 0.0,
+            max_bumps: 3,
+            max_meander_height_um: 2.0 * r,
+            side: MeanderSide::Left,
+            mode: MeanderPlanningMode::FillBoxMultiBump,
+        };
+        let plan = plan_analytic_meander(seg, b, &cfg).expect("the comb plans");
+        assert_eq!(plan.u_turns, u_turns);
+        assert_eq!(plan.leg_point_indices.len(), u_turns + 1);
+        for &(first, second) in &plan.leg_point_indices {
+            assert_eq!(first, second);
+            let p = plan.centerline[first];
+            assert!((p.y_um - r).abs() < 1.0e-9);
+        }
     }
 
     #[test]

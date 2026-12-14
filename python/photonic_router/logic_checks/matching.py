@@ -23,6 +23,14 @@ The *extra length* of a net is what the matching added to it: the length
 of its record after the matching less the routed length the analysis read
 from the record before it.
 
+A record with a meander says where the comb is in its centre line
+(`meander_auto_plan`): the first and the last point of what replaced the
+straight run (``replaced_run_point_indices``) and the two end points of
+each *leg* (``leg_point_indices``), the straight pieces of the comb that
+stand across the run. A pass that moves the tip of a U-turn lengthens two
+legs; it reads the legs here, and these statements hold them against the
+line.
+
 `check_layout_matching` makes the same statement about the centre lines
 the polygons are drawn from, not about the polygons: the length of a net
 is the sum over the points of its record's centre line
@@ -43,6 +51,15 @@ Errors:
 - `matching.plan_without_extra`: a record carries a meander plan and the
   report booked no meander on its net, or the report booked one and the
   record carries no plan
+- `matching.leg_not_named`: the plan of a record names no replaced run
+  of its centre line, an odd number of legs or none, no least straight,
+  or a leg that is not two points of the line in rising order between
+  the ends of what replaced the run
+- `matching.leg_not_across_the_run`: the points a leg names are not a
+  straight in one direction that is parallel to an axis and perpendicular
+  to the run the comb replaced (to `REPEATED_POINT_UM`)
+- `matching.leg_too_short`: a leg is shorter than the least straight its
+  plan was made with (``min_straight_um``)
 - `matching.group_not_matched`: the arrivals over the nets into one node
   differ by more than `TOLERANCE_UM`, and the benchmark did not declare
   the group as left unmatched
@@ -62,10 +79,12 @@ Notes:
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping
 from typing import Any
 
 from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
+from photonic_router.records.route_records import REPEATED_POINT_UM
 
 #: the matching's own tolerance for realized arrivals (`REALIZED_PATH_LENGTH_TOLERANCE_UM`)
 TOLERANCE_UM = 1e-3
@@ -110,6 +129,9 @@ def check_matched(matched: Any) -> list[Finding]:
             matched.records, routed_lengths_um(matched.analysis), matched.meander_report
         )
     )
+    for record in matched.records:
+        if record.meander_auto_plan is not None:
+            findings.extend(_leg_findings(record))
     if edges != set(records):
         # the arrivals need a length for every net of the graph
         return findings
@@ -200,6 +222,72 @@ def _extra_findings(
                 )
             )
     return findings
+
+
+def _leg_findings(record: Any) -> list[Finding]:
+    """The statements about the legs the plan of a record with a meander names."""
+    name = str(record.net_name)
+    plan = record.meander_auto_plan
+    points = record.corrected_centerline_um
+    run = plan.get("replaced_run_point_indices")
+    legs = plan.get("leg_point_indices")
+    if not _is_index_pair(run) or not 0 <= run[0] < run[1] < len(points):
+        return [Finding("matching.leg_not_named", ERROR, name, f"replaced run {run!r}")]
+    if not isinstance(legs, (list, tuple)) or not legs or len(legs) % 2:
+        return [Finding("matching.leg_not_named", ERROR, name, f"legs {legs!r}")]
+    least_um = plan.get("min_straight_um")
+    if not isinstance(least_um, (int, float)):
+        return [Finding("matching.leg_not_named", ERROR, name, f"least straight {least_um!r}")]
+    run_start, run_end = points[run[0]], points[run[1]]
+    # the axis the run lies along: 0 for x, 1 for y
+    along = 0 if abs(run_end[0] - run_start[0]) >= abs(run_end[1] - run_start[1]) else 1
+    findings: list[Finding] = []
+    for number, leg in enumerate(legs):
+        if not _is_index_pair(leg) or not run[0] <= leg[0] <= leg[1] <= run[1]:
+            findings.append(
+                Finding("matching.leg_not_named", ERROR, name, f"leg {number}: {leg!r} in {run!r}")
+            )
+            continue
+        pieces = [
+            (end[along] - start[along], end[1 - along] - start[1 - along])
+            for start, end in itertools.pairwise(points[leg[0] : leg[1] + 1])
+        ]
+        # A leg of no length (one point named twice) has no piece.
+        leaves_its_line = any(abs(step) > REPEATED_POINT_UM for step, _ in pieces)
+        turns_back = len({across > 0.0 for _, across in pieces}) > 1
+        if abs(run_end[1 - along] - run_start[1 - along]) > REPEATED_POINT_UM or (
+            leaves_its_line or turns_back
+        ):
+            findings.append(
+                Finding(
+                    "matching.leg_not_across_the_run",
+                    ERROR,
+                    name,
+                    f"leg {number}: {points[leg[0]]} to {points[leg[1]]}, "
+                    f"run {run_start} to {run_end}",
+                )
+            )
+            continue
+        length_um = sum(abs(across) for _, across in pieces)
+        if length_um < least_um - REPEATED_POINT_UM:
+            findings.append(
+                Finding(
+                    "matching.leg_too_short",
+                    ERROR,
+                    name,
+                    f"leg {number}: {length_um:.6f} um, least straight {least_um:.6f} um",
+                )
+            )
+    return findings
+
+
+def _is_index_pair(value: object) -> bool:
+    """Whether `value` is two whole numbers, as a list or a tuple."""
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) == 2
+        and all(isinstance(index, int) for index in value)
+    )
 
 
 def arrival_findings(

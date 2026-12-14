@@ -190,8 +190,111 @@ def test_a_plan_and_a_booked_meander_go_together(cascade) -> None:
     records = list(matched.records)
     records[index] = replace(records[index], meander_auto_plan={})
     assert count_by_check(check_matched(matched._replace(records=records))) == {
-        "matching.plan_without_extra": 1
+        "matching.plan_without_extra": 1,
+        "matching.leg_not_named": 1,
     }
+
+
+def _with_plan(matched, **changed):
+    """`matched` with the plan of its first record with a meander changed; and that record."""
+    index = next(i for i, record in enumerate(matched.records) if record.meander_auto_plan)
+    record = matched.records[index]
+    records = list(matched.records)
+    records[index] = replace(record, meander_auto_plan={**record.meander_auto_plan, **changed})
+    return matched._replace(records=records), record
+
+
+@pytest.mark.e2e
+def test_the_plan_of_every_meander_names_its_legs_in_the_line_of_the_record(cascade) -> None:
+    matched = cascade.matched
+    with_plan = [record for record in matched.records if record.meander_auto_plan is not None]
+    assert len(with_plan) == 25
+    leg_count = 0
+    for record in with_plan:
+        plan, line = record.meander_auto_plan, record.corrected_centerline_um
+        first, last = plan["replaced_run_point_indices"]
+        run_is_horizontal = line[first][1] == pytest.approx(line[last][1], abs=1e-9)
+        legs = plan["leg_point_indices"]
+        assert len(legs) >= 2 and len(legs) % 2 == 0
+        # the box the kernel checked holds the comb with room beyond it
+        min_x, max_x, min_y, max_y = plan["selected_box"]
+        for a, b in legs:
+            assert first < a and b == a + 1 and b < last
+            (ax, ay), (bx, by) = line[a], line[b]
+            if run_is_horizontal:
+                assert ax == pytest.approx(bx, abs=1e-9) and abs(by - ay) >= plan["min_straight_um"]
+            else:
+                assert ay == pytest.approx(by, abs=1e-9) and abs(bx - ax) >= plan["min_straight_um"]
+            assert min_x - 1e-9 <= min(ax, bx) and max(ax, bx) <= max_x + 1e-9
+            assert min_y - 1e-9 <= min(ay, by) and max(ay, by) <= max_y + 1e-9
+            # the pieces before and after a leg are chords of arcs
+            for c, d in ((a - 1, a), (b, b + 1)):
+                assert abs(line[d][0] - line[c][0]) > 1e-9 and abs(line[d][1] - line[c][1]) > 1e-9
+            leg_count += 1
+        # beyond the comb's far side the box has the closing room
+        reach = max(
+            abs(point[1] - line[first][1]) if run_is_horizontal else abs(point[0] - line[first][0])
+            for point in line[first : last + 1]
+        )
+        depth = (max_y - min_y) if run_is_horizontal else (max_x - min_x)
+        assert depth == pytest.approx(reach + 0.032, abs=1e-9)
+    assert leg_count >= 50
+
+
+@pytest.mark.e2e
+def test_a_plan_that_does_not_name_its_legs(cascade) -> None:
+    for changed in (
+        {"leg_point_indices": ()},
+        {"leg_point_indices": None},
+        {"replaced_run_point_indices": None},
+        {"replaced_run_point_indices": (5, 5)},
+        {"min_straight_um": None},
+    ):
+        broken, record = _with_plan(cascade.matched, **changed)
+        findings = check_matched(broken)
+        assert count_by_check(findings) == {"matching.leg_not_named": 1}, changed
+        assert findings[0].subject == record.net_name
+    # an odd number of legs, and a leg outside what replaced the run
+    _, record = _with_plan(cascade.matched)
+    legs = record.meander_auto_plan["leg_point_indices"]
+    last = record.meander_auto_plan["replaced_run_point_indices"][1]
+    for changed in (
+        legs[:-1],
+        ((last, last + 1), *legs[1:]),
+        ((legs[0][1], legs[0][0]), *legs[1:]),
+    ):
+        broken, _ = _with_plan(cascade.matched, leg_point_indices=changed)
+        assert count_by_check(check_matched(broken)) == {"matching.leg_not_named": 1}
+
+
+@pytest.mark.e2e
+def test_a_leg_that_is_not_a_straight_across_the_run(cascade) -> None:
+    _, record = _with_plan(cascade.matched)
+    plan = record.meander_auto_plan
+    (first, second), *others = plan["leg_point_indices"]
+    # one point further the line is on the arc after the leg
+    broken, _ = _with_plan(cascade.matched, leg_point_indices=((first, second + 1), *others))
+    findings = check_matched(broken)
+    assert count_by_check(findings) == {"matching.leg_not_across_the_run": 1}
+    assert findings[0].subject == record.net_name
+    # the straight piece of the run before the comb lies along the run, not across it
+    run_first = plan["replaced_run_point_indices"][0]
+    broken, _ = _with_plan(cascade.matched, leg_point_indices=((run_first, run_first + 1), *others))
+    assert count_by_check(check_matched(broken)) == {"matching.leg_not_across_the_run": 1}
+
+
+@pytest.mark.e2e
+def test_a_leg_shorter_than_the_least_straight_of_its_plan(cascade) -> None:
+    _, record = _with_plan(cascade.matched)
+    plan, line = record.meander_auto_plan, record.corrected_centerline_um
+    lengths = [
+        abs(line[b][0] - line[a][0]) + abs(line[b][1] - line[a][1])
+        for a, b in plan["leg_point_indices"]
+    ]
+    broken, _ = _with_plan(cascade.matched, min_straight_um=min(lengths) + 1e-6)
+    assert count_by_check(check_matched(broken)) == {"matching.leg_too_short": len(lengths)}
+    kept, _ = _with_plan(cascade.matched, min_straight_um=min(lengths))
+    assert check_matched(kept) == []
 
 
 @pytest.mark.e2e

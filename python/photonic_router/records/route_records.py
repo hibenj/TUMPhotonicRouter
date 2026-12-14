@@ -316,6 +316,38 @@ def with_centerline(
     )
 
 
+def _line_with_meander(
+    record: RoutedNetRecord,
+    run: tuple[int, int],
+    meander: Iterable[tuple[float, float]],
+) -> tuple[list[tuple[float, float]], list[int]]:
+    """The centerline of ``record`` with ``meander`` in place of its points ``run[0]..=run[1]``.
+
+    Returns the line and, for each point of ``meander`` in order, the index
+    of the point of the line it became; a point that is dropped as within
+    1e-9 um of the one before it has the index of that one.
+
+    Raises:
+        ValueError: the run is not two indices of the centerline in rising
+            order.
+    """
+    points = record.corrected_centerline_um
+    start_index, end_index = run
+    if len(points) < 2 or not 0 <= start_index < end_index < len(points):
+        raise ValueError(
+            f"meander run {start_index}..={end_index} of net {record.net_name!r} is not a "
+            f"run of its centerline of {len(points)} points"
+        )
+    spliced: list[tuple[float, float]] = []
+    append_centerline_points(spliced, points[:start_index])
+    index_in_line: list[int] = []
+    for point in meander:
+        append_centerline_points(spliced, (point,))
+        index_in_line.append(len(spliced) - 1)
+    append_centerline_points(spliced, points[end_index + 1 :])
+    return spliced, index_in_line
+
+
 def with_meander(
     record: RoutedNetRecord,
     run: tuple[int, int],
@@ -340,18 +372,29 @@ def with_meander(
     """
     if record.meander_auto_plan is not None:
         raise ValueError(f"net {record.net_name!r} carries a meander already; a record takes one")
-    points = record.corrected_centerline_um
-    start_index, end_index = run
-    if len(points) < 2 or not 0 <= start_index < end_index < len(points):
-        raise ValueError(
-            f"meander run {start_index}..={end_index} of net {record.net_name!r} is not a "
-            f"run of its centerline of {len(points)} points"
-        )
-    spliced: list[tuple[float, float]] = []
-    append_centerline_points(spliced, points[:start_index])
-    append_centerline_points(spliced, meander)
-    append_centerline_points(spliced, points[end_index + 1 :])
+    spliced, _ = _line_with_meander(record, run, meander)
     return with_centerline(record, spliced)
+
+
+def meander_point_indices(
+    record: RoutedNetRecord,
+    run: tuple[int, int],
+    meander: Iterable[tuple[float, float]],
+) -> tuple[int, ...]:
+    """Where the points of ``meander`` are in the line `with_meander` gives ``record``.
+
+    For each point of ``meander`` in order, the index into the centerline
+    of ``with_meander(record, run, meander)`` of the point it became; a
+    point that `with_meander` drops has the index of the point before it,
+    which lies within 1e-9 um of it. ``record`` is the record before the
+    meander. An index a plan gives into its meander points (the legs of
+    its comb) is moved to the record's line through this.
+
+    Raises:
+        ValueError: the run is not two indices of the centerline in rising
+            order.
+    """
+    return tuple(_line_with_meander(record, run, meander)[1])
 
 
 class RoutedPath(Protocol):

@@ -12,20 +12,17 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use rustc_hash::FxHashSet;
 
-use super::{py_err, to_route_result, PyPhotonicRouter, PyRouteResult, PyStaticCellSet};
+use super::{py_err, PyPhotonicRouter, PyRouteResult, PyStaticCellSet};
 use router_core::engine::{
     build_registered_open_indices, build_registered_open_sets, collect_meander_route_cell_sets,
     pack_cells, MeanderRegistrationProfile,
 };
 use router_core::geometry_realization::{
-    centerline_length_um as centerline_length_um_rs,
-    realize_centerline_polygon_with_terminal_tangents as realize_centerline_polygon_with_terminal_tangents_rs,
-    splice_meander_into_centerline_range as splice_meander_into_centerline_range_rs,
-    GeometryGridSpec,
+    centerline_length_um as centerline_length_um_rs, GeometryGridSpec,
 };
 use router_core::meander::geometry::{
     actual_bend_radius_um_from_cells as actual_bend_radius_um_from_cells_rs, MeanderPlanningMode,
-    MeanderSide, PhysicalPoint,
+    MeanderSide,
 };
 use router_core::meander::plan::{
     plan_registered_geometry_final_requests, plan_registered_geometry_requirement_requests,
@@ -229,6 +226,7 @@ pub(crate) fn auto_meander_plan_to_py_object(
         centerline.append((p.x_um, p.y_um))?;
     }
     d.set_item("centerline", centerline)?;
+    d.set_item("leg_point_indices", &plan.replacement_leg_point_indices)?;
     d.set_item(
         "inserted_extra_length_um",
         plan.plan.inserted_extra_length_um,
@@ -1457,52 +1455,5 @@ impl PyMeanderPlanner {
             primitive_bend_radius_um,
             mode,
         )
-    }
-
-    /// The polygon of a port-corrected centerline with a planned meander
-    /// spliced into its run `selected_run_start_index..=selected_run_end_index`,
-    /// the terminal tangents taken from the grid route. Pure geometry: no
-    /// router state, so a static method.
-    #[staticmethod]
-    #[pyo3(signature=(centerline,width_um,route,selected_run_start_index,selected_run_end_index,meander_centerline,source_enabled=true,target_enabled=true))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
-    fn realize(
-        centerline: Vec<(f64, f64)>,
-        width_um: f64,
-        route: &PyRouteResult,
-        selected_run_start_index: usize,
-        selected_run_end_index: usize,
-        meander_centerline: Vec<(f64, f64)>,
-        source_enabled: bool,
-        target_enabled: bool,
-    ) -> PyResult<Vec<(f64, f64)>> {
-        if width_um <= 0.0 {
-            return Err(PyValueError::new_err("width_um must be > 0"));
-        }
-        let _ = centerline_length_um_rs(&centerline)
-            .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        let meander_points: Vec<PhysicalPoint> = meander_centerline
-            .into_iter()
-            .map(|(x_um, y_um)| PhysicalPoint { x_um, y_um })
-            .collect();
-        let spliced = splice_meander_into_centerline_range_rs(
-            &centerline,
-            selected_run_start_index,
-            selected_run_end_index,
-            &meander_points,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        let r = to_route_result(route);
-        realize_centerline_polygon_with_terminal_tangents_rs(
-            &spliced,
-            &r,
-            width_um,
-            source_enabled,
-            target_enabled,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))
     }
 }

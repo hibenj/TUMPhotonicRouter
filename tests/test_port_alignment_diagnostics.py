@@ -576,7 +576,6 @@ def test_batch_checked_endpoint_correction_returns_per_net_metadata():
     assert result["committed_bump"] is True
     assert result["candidate_index"] == 1
     assert "bottom" in result["candidate_label"]
-    assert result["total_length_um"] > 0.0
     centerline = tuple((float(x), float(y)) for x, y in result["centerline"])
     assert centerline[0] == pytest.approx((1.5, 1.5))
     assert centerline[-1] == pytest.approx((21.5, 2.0))
@@ -648,7 +647,7 @@ def test_batch_checked_endpoint_correction_dry_run_returns_metadata_without_comm
     assert result["committed_bump"] is False
     assert result["candidate_index"] == 1
     assert "bottom" in result["candidate_label"]
-    assert result["total_length_um"] > 0.0
+    assert len(result["centerline"]) >= 2
     assert {tuple(cell) for cell in router.get_net_cells(7)} == before_cells
 
 
