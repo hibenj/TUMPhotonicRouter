@@ -102,7 +102,12 @@ def _schematic(gds_file: Path, netlist_file: Path, layout: kf.KCLayout) -> Schem
         cell = layout.dkcells[instance.cell.cell_index()]
         # an instance the file gives no name has the name kfactory makes of its cell and place
         name = str(instance.name)
-        if name in ports_by_instance or name == OWN_SHAPES_INSTANCE:
+        if name == OWN_SHAPES_INSTANCE:
+            raise CircuitError(
+                f"{gds_file}: an instance is named '{name}', the name the reader gives to "
+                "what the top cell draws itself; give the instance another name"
+            )
+        if name in ports_by_instance:
             raise CircuitError(
                 f"{gds_file}: two instances are named '{name}'; the netlist names the "
                 "instances, so each needs a name of its own"
@@ -157,12 +162,14 @@ def _own_shapes(file_key: str, top: kf.DKCell) -> str | None:
     """The registered name of a cell with what the top cell draws itself; None when nothing.
 
     A frame, a marker or a waveguide drawn in the top cell is no component
-    and no net, and it is part of the layout: the router has to keep clear
-    of it and the result has to hold it. It becomes one more instance,
-    without ports, at the origin.
+    and no net, and it is part of the layout: the result has to hold it,
+    and the router keeps clear of it where it is on a layer the router
+    takes obstacles from (`routing_layers.py`). It becomes one more
+    instance, without ports, at the origin. Texts are not copied, so a
+    top cell that holds texts only draws nothing.
     """
     layout = top.kcl.layout
-    if all(top.kdb_cell.shapes(index).is_empty() for index in layout.layer_indexes()):
+    if all(kdb.Region(top.kdb_cell.shapes(index)).is_empty() for index in layout.layer_indexes()):
         return None
     return _register(f"top_cell_shapes_gds_{file_key}", top, whole=False)
 

@@ -291,6 +291,63 @@ def test_what_the_top_cell_draws_itself_stays_in_the_layout(tmp_path: Path) -> N
     assert not list(gf.get_component(read.netlist.instances[OWN_SHAPES_INSTANCE].component).ports)
 
 
+def test_a_frame_around_the_chip_does_not_change_the_placement_analysis(tmp_path: Path) -> None:
+    """Counted as a component, the frame would be one column over the whole chip."""
+    from photonic_router.placement_analysis import analyze_placement
+
+    from benchmarks import benes_4x4
+
+    plain, framed = tmp_path / "plain.gds", tmp_path / "framed.gds"
+    write_gds_and_netlist(benes_4x4.build_schematic(), plain)
+    layout = kdb.Layout()
+    layout.read(str(plain))
+    top = layout.top_cell()
+    top.shapes(layout.layer(99, 0)).insert(top.dbbox().enlarged(10_000, 10_000))
+    top.shapes(layout.layer(99, 0)).insert(kdb.Text("chip", kdb.Trans()))
+    layout.write(str(framed))
+    framed.with_suffix(".cir").write_text(
+        plain.with_suffix(".cir").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    summaries = []
+    for gds_file in (plain, framed):
+        schematic = read_circuit(str(gds_file)).schematic
+        summaries.append(analyze_placement(schematic, layout_from_schematic(schematic)).summary())
+
+    assert summaries[0] == summaries[1]
+    assert "5 column(s)" in summaries[0]
+
+
+def test_a_top_cell_that_holds_texts_only_draws_nothing(tmp_path: Path) -> None:
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_label("chip 7", position=(0, 30), layer=(66, 0))
+    gds_file = tmp_path / "text.gds"
+    top.write_gds(gds_file)
+    _netlist(gds_file, "Xa n1 n2 n3 n4 mmi", "n1 n2 n3 n4")
+
+    assert list(read_circuit(str(gds_file)).schematic.netlist.instances) == ["a"]
+
+
+def test_an_instance_with_the_name_of_the_top_cells_shapes_is_refused(tmp_path: Path) -> None:
+    from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
+
+    gds_file = _layout_of_one_mmi(
+        tmp_path, lambda top, mmi: top.add_ref(mmi, name=OWN_SHAPES_INSTANCE)
+    )
+
+    with pytest.raises(CircuitError, match=r"odd\.gds: an instance is named 'shapes_of_the_top"):
+        read_circuit(str(gds_file))
+
+
+def test_a_copy_of_a_cell_cannot_be_changed(tmp_path: Path) -> None:
+    """One copy stands for the cell in every circuit read from the file."""
+    gds_file = _layout_of_one_mmi(tmp_path, lambda top, mmi: top.add_ref(mmi, name="a"))
+    copy = gf.get_component(read_circuit(str(gds_file)).schematic.netlist.instances["a"].component)
+
+    assert copy.locked
+
+
 def test_a_file_is_read_again_after_the_cells_of_gdsfactory_were_cleared(tmp_path: Path) -> None:
     """`gf.clear_cache()` destroys the copies; the entry of the PDK is still there."""
     schematic = Schematic()

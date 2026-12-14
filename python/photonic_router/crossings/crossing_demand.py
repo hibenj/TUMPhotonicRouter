@@ -333,6 +333,9 @@ def _placed_geometry(
     ports: dict[PortRef, Terminal] = {}
     for inst in unrouted_layout.insts:
         name = str(inst.name)
+        if not list(inst.ports):
+            # nothing connects to it (the frame of a GDS circuit): no member of a column
+            continue
         box = inst.dbbox()
         boxes[name] = (float(box.left), float(box.bottom), float(box.right), float(box.top))
         for port in inst.ports:
