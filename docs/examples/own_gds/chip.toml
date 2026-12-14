@@ -1,0 +1,3 @@
+[kinds.phase_section]
+input_ports = ["o1"]
+internal_delay_um = 60.0

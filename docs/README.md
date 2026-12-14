@@ -12,7 +12,7 @@ of another; it points to it.
 | What did the owner decide, and why? | [`adr/`](adr/README.md) |
 | Why is a larger change built the way it is? | [`design/`](design/0001-the-verdict-of-a-run.md), one note per change; the form is [`standards/DESIGN_NOTES.md`](standards/DESIGN_NOTES.md) |
 | What did a review of the repository find, and what is open after it? | [`reviews/2026-12-02.md`](reviews/2026-12-02.md), [`reviews/2026-12-02-open-points.md`](reviews/2026-12-02-open-points.md); the method is [`standards/LOGIC_REVIEW.md`](standards/LOGIC_REVIEW.md) |
-| How do I route a circuit and read what the run says? | [`USER_GUIDE.md`](USER_GUIDE.md) |
+| How do I route a circuit and read what the run says? | [`USER_GUIDE.md`](USER_GUIDE.md); the files of its worked example "a GDS of your own" are in [`examples/own_gds/`](examples/own_gds/) |
 | How do I change the router, from the stage to the merged pull request? | [`DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md) |
 | What does a word mean here (band, lane, runway, stub, probe, window)? | [`GLOSSARY.md`](GLOSSARY.md) |
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |

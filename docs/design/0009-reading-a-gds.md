@@ -13,8 +13,9 @@ Built: slice 1 (pull request 152), the reader of slice 2
 (`python/photonic_router/circuits/gds_source.py`), slice 3 in it,
 slice 4 (`python/photonic_router/circuits/declarations.py`), slice 5
 (`python/photonic_router/circuits/derived_tables.py`), the guard of
-section 7 and slice 7
-(`python/photonic_router/circuits/description.py`).
+section 7, slice 7
+(`python/photonic_router/circuits/description.py`) and slice 8 (the user
+guide, section 7.1, with the example `docs/examples/own_gds/`).
 The result as the file with the routes added, tried by hand with slice
 2, is built (`python/photonic_router/circuits/gds_result.py`): see
 section 4.
@@ -478,12 +479,27 @@ and for every instance on a net; one test per message.
 6. `--pdk`.
 7. The report and `--describe-circuit`. Built.
 8. Documents: a guide "route your own GDS" with a worked example.
+   Built: section 7.1 of `docs/USER_GUIDE.md` and
+   `docs/examples/own_gds/`; `tests/e2e/test_user_guide_own_gds.py` runs
+   its commands and compares what the guide quotes.
 
 Later, each its own work: the technology values; a heater of an unknown
 kind; a GDS of another tool; the tables of a Python circuit that
 declares none.
 
 ## 11. Open
+
+- Found with the worked example of slice 8: a splitter used backwards
+  as a combiner (`mmi1x2` with the light entering at `o2` and `o3`)
+  cannot be said. The input ports are a value of the kind, so the
+  coupler behind such a combiner is derived as an input and its nets
+  have no direction; `node_type` of the coupler can be written, the
+  direction of the nets at the combiner cannot.
+- Found with the same example
+  ([issue 172](https://github.com/hibenj/TUMPhotonicRouter/issues/172)):
+  whether a net at the lower input of an `mmi2x2` routes depends on the
+  height of the coupler on the grid. The example places its couplers
+  where it routes.
 
 - Tried by hand (slice 5), in no test: `heater_s_mod` from its GDS and
   its Python module with the nets in the reader's order end the
