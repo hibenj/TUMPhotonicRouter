@@ -9,8 +9,9 @@
   `verify/endpoint_correction.py` to `records/route_records.py` and sums
   in the kernel's arithmetic, so the four places that had the kernel's
   value keep it to the last bit; the target stub's length moves by one
-  unit in the last place on some nets (5.7e-14 um on 2 of 111 nets of
-  `multiportmmi_8x8`). `kernel_centerline_length_um` is gone;
+  unit in the last place on some nets (at most 1.1e-13 um, on 5 of the
+  102 nets with a target stub of `multiportmmi_8x8` and
+  `multiportmmi_16x16`). `kernel_centerline_length_um` is gone;
   `append_centerline_points` moved to `records/route_records.py`.
   `RouteBookkeeping.record_route` still stores a line beside a length
   its caller names.
