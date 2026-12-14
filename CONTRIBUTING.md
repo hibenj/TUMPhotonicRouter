@@ -39,10 +39,13 @@ scripts/test_baseline.sh                             # both suites against tests
 ```
 
 `scripts/test_baseline.sh` passes when the Rust suite has no failure, the
-Python list of failed and errored tests equals the pinned one (empty), both
-pass counts equal the pin and the fast suite stays under 60 s. A change that
-adds or removes tests re-pins it with `TEST_BASELINE_UPDATE=1
-scripts/test_baseline.sh`.
+Python list of failed and errored tests equals the pinned one (empty),
+neither pass count is below the pin and the fast suite stays under 60 s.
+The pinned counts are lower bounds: a change that adds tests leaves the
+pin alone, so two pull requests that add tests do not change the same
+line; a change that removes tests re-pins it with `TEST_BASELINE_UPDATE=1
+scripts/test_baseline.sh`. The pin is raised to the counts of `main` now
+and then, in a commit of its own.
 
 Tests sit next to what they test: Rust tests in their module (fixtures in
 `search/test_support.rs`, `engine/test_support.rs`), Python unit tests in
@@ -162,7 +165,7 @@ when an output differs from a fresh generation.
 | `python/photonic_router/_rust.pyi` | `.venv/bin/python scripts/generate_rust_stubs.py` (after `maturin develop`) | a binding in `crates/router-py/` changes |
 | `docs/paper_crossing_bounds.json` | `.venv/bin/python scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | a paper benchmark's placement changes |
 | `docs/plm_baseline.json` | `.venv/bin/python scripts/results/plm_table.py results_plm --json docs/plm_baseline.json` | a PLM number moves on purpose |
-| `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | tests are added or removed |
+| `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | tests are removed (the counts are lower bounds) |
 | `tests/baselines/quality_ratchet.json` | `.venv/bin/python scripts/quality_ratchet.py --update` | a count of the coding standards falls |
 | `tests/baselines/electrical_suite_metrics.json` | `.venv/bin/python scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | an electrical number moves on purpose |
 | `benchmarks/<slice>.py`, `.toml` | `.venv/bin/python scripts/make_mesh_slice_benchmark.py` | a mesh slice is added |

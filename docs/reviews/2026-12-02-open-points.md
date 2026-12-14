@@ -48,6 +48,11 @@ stage works gets a design note first
       Pull request 22 did the first two. `scripts/pin_reasons.py`, run by
       the CI of a pull request, names a commit that changes a pin file
       without a `Pin:` paragraph in its message.
+      Changed on 2026-12-14 (pull request 158): the counts are compared
+      with "at least". Compared with "equal", every pull request that
+      added a test changed the same line of the pin, and three stacked
+      ones re-pinned it eleven times in one day. A lower count fails as
+      before.
 - [ ] The measures of the ratchet that can be lowered without improving
       the code, first the untyped dictionaries (`C2-02`, `C2-05`).
       Pull request 24 counts `Mapping` annotations too (`C2-02`); pull

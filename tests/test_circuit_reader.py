@@ -274,7 +274,7 @@ def test_build_schematic_that_returns_something_else_is_refused_with_what_it_ret
             (
                 "error: circuit 'no_such_circuit' not found: there is no "
                 "benchmarks/no_such_circuit.py; a circuit is the name of a file under "
-                "benchmarks/ or the path of a file ending in .py\n"
+                "benchmarks/ or the path of a file ending in .py or .gds\n"
             ),
         ),
     ),
@@ -345,5 +345,5 @@ def test_a_toml_that_is_not_text_is_refused_as_not_valid_toml(tmp_path: Path) ->
 
 
 def test_a_name_that_is_no_module_name_is_not_given_a_path_that_cannot_be() -> None:
-    with pytest.raises(CircuitError, match=r"circuit 'chip\.gds' not found: it is no name of"):
-        read_circuit("chip.gds")
+    with pytest.raises(CircuitError, match=r"circuit 'chip-v2' not found: it is no name of"):
+        read_circuit("chip-v2")

@@ -28,8 +28,10 @@ Notes (legal; a later stage has to handle them):
 
 - `reading.rotation_not_right_angle`: an instance placed at another angle
   than a multiple of 90 degrees
-- `reading.instances_overlap`: the bounding boxes of two instances overlap
-  with an area (an outline around the die does this on purpose)
+- `reading.instances_overlap`: the bounding boxes of two instances that
+  have ports overlap with an area (an outline around the die placed as a
+  component does this on purpose); an instance without ports, the frame
+  of a GDS circuit, is no component and is passed over
 - `reading.port_recessed`: a linked port lies inside its instance's
   bounding box, short of the face it points at, so the waveguide's first
   stretch runs over the instance's own box
@@ -112,7 +114,8 @@ def check_layout(schematic: Any, layout: Any) -> list[Finding]:
         difference = ", ".join(sorted(set(placed) ^ declared))
         findings.append(Finding("reading.layout_instances_differ", ERROR, "layout", difference))
 
-    boxes = {name: _box(instance) for name, instance in placed.items()}
+    # an instance without ports (the frame of a GDS circuit) is no component: it may lie over others
+    boxes = {name: _box(instance) for name, instance in placed.items() if list(instance.ports)}
     findings.extend(_overlaps(boxes))
 
     ports = {
