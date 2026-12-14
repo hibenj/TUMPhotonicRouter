@@ -353,19 +353,43 @@ def test_a_copy_of_a_cell_cannot_be_changed(tmp_path: Path) -> None:
     assert copy.locked
 
 
+_READ_CLEAR_READ = """
+import sys
+import gdsfactory as gf
+from photonic_router.circuits import read_circuit
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+
+first = read_circuit(sys.argv[1]).schematic
+name = first.netlist.instances["a"].component
+gf.clear_cache()
+read = read_circuit(sys.argv[1]).schematic
+assert read.netlist.instances["a"].component == name
+# the schematic read before the clearing gets the copy that was made anew
+for schematic in (read, first):
+    layout = layout_from_schematic(schematic)
+    assert sum(len(list(instance.ports)) for instance in layout.insts) == 4
+print("read again")
+"""
+
+
 def test_a_file_is_read_again_after_the_cells_of_gdsfactory_were_cleared(tmp_path: Path) -> None:
-    """`gf.clear_cache()` destroys the copies; the entry of the PDK is still there."""
+    """`gf.clear_cache()` destroys the copies; the entry of the PDK is still there.
+    In a process of its own: the clearing destroys the cells every other test holds."""
     schematic = Schematic()
     schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
     gds_file = tmp_path / "again.gds"
     write_gds_and_netlist(schematic, gds_file)
-    name = read_circuit(str(gds_file)).schematic.netlist.instances["a"].component
-    gf.clear_cache()
 
-    read = read_circuit(str(gds_file)).schematic
+    run = subprocess.run(
+        [sys.executable, "-c", _READ_CLEAR_READ, str(gds_file)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
-    assert read.netlist.instances["a"].component == name
-    assert len(_ports(layout_from_schematic(read))) == 4
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert run.stdout.strip().endswith("read again")
 
 
 def test_a_scaled_instance_is_refused(tmp_path: Path) -> None:
