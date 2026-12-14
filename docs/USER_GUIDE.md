@@ -156,8 +156,8 @@ What can be looked at:
 - `--debug-svgs <selector>` draws the selected routes (`5`, `5-10`,
   `2,5-10`). `--debug-svgs all` draws every route; on a large circuit that
   is hundreds of files of several megabytes each. The files are written
-  under `build/`; `--open-debug-svgs` also opens each of them in a browser
-  tab.
+  under `build/`; `--open-debug-svgs` also opens the obstacle, route and
+  electrical SVGs in a browser tab each (not the routes overview).
 - `--verbose-routes` prints details per net.
 
 Most flags that switch something take a value (`--crossings false`);

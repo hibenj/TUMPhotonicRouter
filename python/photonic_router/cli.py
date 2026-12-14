@@ -230,8 +230,10 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         default=False,
         help=(
-            "Also open every SVG that --debug-svgs wrote in the browser, one "
-            "tab each. Without this flag the SVGs are only written."
+            "Also open the obstacle, route and electrical SVGs that "
+            "--debug-svgs wrote in the browser, one tab each (the routes "
+            "overview is not opened). Without this flag the SVGs are only "
+            "written."
         ),
     )
     parser.add_argument(

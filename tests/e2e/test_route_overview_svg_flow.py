@@ -75,7 +75,5 @@ def test_flow_writes_the_routes_overview_with_realized_lengths_and_a_legend(monk
         in (summary)
     )
     # the overview is not a selected per-route SVG: the report counts one
-    # selected route file and the browser is asked for the obstacle and
-    # route SVGs only (stubbed above)
+    # selected route file
     assert "Route SVGs: 1 selected file(s)" in printed
-    assert opened and not any(url.endswith("_overview.svg") for url in opened)

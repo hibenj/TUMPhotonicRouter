@@ -291,7 +291,7 @@ Debug artifacts and verbosity: SVGs, timings, per-net prints. `show_debug_svgs` 
 | `debug_svgs` | `DebugSvgSelector` | `False` | `--debug-svgs` | -- |
 | `show_debug_svgs` | `DebugSvgSelector \| None` | `None` | -- | -- |
 | `show_static_obstacles_svg` | `bool \| None` | `None` | -- | -- |
-| `open_debug_svgs` | `bool` | `False` | `--open-debug-svgs` | also open every written debug SVG in the browser; without it they are only written |
+| `open_debug_svgs` | `bool` | `False` | `--open-debug-svgs` | also open the written obstacle, route and electrical SVGs in the browser; without it they are only written |
 | `debug_timing` | `bool` | `False` | `--debug-timing` | -- |
 | `debug_stop_after_route_index` | `int \| None` | `None` | `--debug-stop-after-route` | -- |
 | `debug_meanders` | `bool` | `False` | `--debug-meanders` | -- |
