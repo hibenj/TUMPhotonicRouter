@@ -76,7 +76,7 @@ all stages passed (full).` What its parts compare:
 
 | Part | Compares | With |
 | --- | --- | --- |
-| test baseline | the number of passed tests of both suites, the list of failed ones, the time of the fast suite | `tests/baselines/test_baseline.txt` |
+| test baseline | the number of passed tests of both suites (a lower bound), the list of failed ones, the time of the fast suite | `tests/baselines/test_baseline.txt` |
 | paper gate | verdict, crossings, GDS length and verifier errors of the nine smallest paper cells | `docs/routed_results.json` |
 | PLM gate | the path-length quantities of two benchmarks | `docs/plm_baseline.json` |
 | quality ratchet | the counts of what does not meet the coding rules yet | `tests/baselines/quality_ratchet.json` |
