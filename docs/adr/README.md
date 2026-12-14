@@ -35,3 +35,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0015](0015-the-written-gds-is-checked-in-every-matching-run.md) | The written GDS is checked in every run with matching | 2026-12-14 |
 | [0016](0016-the-elite-cases-are-vendored-as-they-are.md) | The cases of ELITE are vendored as they are and read by a builder | 2026-12-14 |
 | [0017](0017-the-yardstick-cases-have-a-table-of-their-own.md) | The yardstick cases have a table of their own, with a pinned state | 2026-12-14 |
+| [0018](0018-the-booked-length-is-the-length-of-the-written-centre-line.md) | The booked length is the length of the centre line as written, and the file carries that line | 2026-12-14 |
