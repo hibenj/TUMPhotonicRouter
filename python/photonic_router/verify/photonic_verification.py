@@ -128,9 +128,10 @@ class VerificationChecks:
     port_contact_radius_um: float | None = None
     port_obstacle_exemption_radius_um: float = 25.0
     min_route_overlap_area_um2: float = 0.05
-    #: Measured 2026-12-14 (issue 179) on 21 public benchmarks, 2,761 nets:
-    #: no route needs any overlap outside the shapes of its own two
-    #: instances, so the need is 0. The smallest wrong clip found by hand is
+    #: Measured on `main` at b4511b92 on 2026-12-14 (issue 179), on 23 public
+    #: circuits in their default configuration, 2,761 nets: no route needs
+    #: any overlap outside the shapes of its own two instances, so the need
+    #: is 0. The smallest wrong clip found by hand is
     #: 0.125 um2. The margin is for slivers of polygon rounding; the largest
     #: seen is 0.0015 um2, and those lie on the route's own instance.
     min_obstacle_overlap_area_um2: float = 0.01
@@ -890,28 +891,70 @@ def _route_overlaps_with_residue(
     # route as part of all routes; the residue is tiny while the obstacle
     # layer is the whole chip (2026-09-07: 916 grid-mode routes on
     # multiportmmi_32x32 spent 16 s here). Since 2026-12-14 the candidates
-    # are grouped by owner, one boolean per owner near the route: two on
-    # the public benchmarks, where a route meets its own two instances.
+    # are grouped by owner, and the route pays at most three booleans
+    # whatever lies in its bounding box: one for the pieces of each
+    # instance that has a window of the route, one for all the rest
+    # together. A chip-spanning or meandered route has the pieces of
+    # hundreds of instances in its box; a boolean of the whole route per
+    # owner would pay for each of them.
     piece_index = _BoxBucketIndex([piece.polygon.bbox() for piece in pieces])
     for key, route_region in route_regions_by_key.items():
-        pieces_by_owner: dict[str | None, kdb.Region] = {}
-        for candidate_index in piece_index.candidates(route_region.bbox()):
-            piece = pieces[candidate_index]
-            pieces_by_owner.setdefault(piece.owner, kdb.Region()).insert(piece.polygon)
-        overlap = kdb.Region()
-        touched: list[str] = []
-        for owner, owner_pieces in pieces_by_owner.items():
-            illegal = _illegal_part_on_owner(
-                route_region, owner, owner_pieces, windows_by_key.get(key, ())
-            )
+        candidate_indices = piece_index.candidates(route_region.bbox())
+        if not candidate_indices:
+            continue
+        windows = windows_by_key.get(key, ())
+        window_owners = {window.instance for window in windows}
+        own_pieces: dict[str, kdb.Region] = {}
+        foreign_pieces: dict[str | None, list[kdb.Polygon]] = {}
+        for candidate_index in candidate_indices:
+            owner, polygon = pieces[candidate_index]
+            if owner in window_owners:
+                own_pieces.setdefault(owner, kdb.Region()).insert(polygon)
+            else:
+                foreign_pieces.setdefault(owner, []).append(polygon)
+        overlap, touched = _illegal_part_on_foreign(route_region, foreign_pieces)
+        for owner, owner_pieces in own_pieces.items():
+            illegal = _illegal_part_on_owner(route_region, owner, owner_pieces, windows)
             if illegal.is_empty():
                 continue
             overlap += illegal
-            if owner is not None:
-                touched.append(owner)
+            touched.append(owner)
         if not overlap.is_empty():
-            # two owners' pieces can hold the same area: counted once
-            yield key, overlap.merged(), sorted(touched)
+            # Two owners' pieces can hold the same area. The region is not
+            # merged for that: its area and its box, all that is read of
+            # it, count such an area once.
+            yield key, overlap, sorted(touched)
+
+
+def _illegal_part_on_foreign(
+    route_region: kdb.Region, foreign_pieces: Mapping[str | None, list[kdb.Polygon]]
+) -> tuple[kdb.Region, list[str]]:
+    """What a route covers of the pieces no window of it makes legal, and whose they are.
+
+    One boolean of the route for all the pieces together. The names of
+    the owners are looked for only when that leaves an area, and then in
+    that area, not in the route.
+    """
+    illegal = route_region & _polygons_region(
+        polygon for polygons in foreign_pieces.values() for polygon in polygons
+    )
+    if illegal.is_empty():
+        return illegal, []
+    names = [owner for owner in foreign_pieces if owner is not None]
+    if len(foreign_pieces) > 1:
+        names = [
+            owner
+            for owner in names
+            if not (illegal & _polygons_region(foreign_pieces[owner])).is_empty()
+        ]
+    return illegal, names
+
+
+def _polygons_region(polygons: Iterable[kdb.Polygon]) -> kdb.Region:
+    region = kdb.Region()
+    for polygon in polygons:
+        region.insert(polygon)
+    return region
 
 
 def _verify_route_obstacle_overlaps(

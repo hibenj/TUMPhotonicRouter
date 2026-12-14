@@ -11,6 +11,7 @@ import photonic_router.verify.photonic_verification as photonic_verification_mod
 import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
+from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realization_router,
@@ -1199,11 +1200,12 @@ def _oracle_verify_route_obstacle_overlaps(
     return overlap_count
 
 
-def test_obstacle_overlap_issues_match_full_residue_oracle():
+def test_obstacle_overlap_issues_match_plain_loop_oracle():
     layer_a = (1, 0)
     layer_b = (2, 0)
     owned_boxes = [
-        # Layer A: two illegal overlaps on shapes of no instance (n1, n2), one
+        # Layer A: two overlaps on shapes of no instance (n1, n2; a legal
+        # crossing region below takes a part of the first and all of the second), one
         # overlap inside a window of the shape's own instance (n5, no issue)
         # and one inside a window of another instance (n8).
         (None, layer_a, (5.0, 0.0, 15.0, 2.0)),
@@ -1240,7 +1242,10 @@ def test_obstacle_overlap_issues_match_full_residue_oracle():
         "route_layer": (99, 0),
         "obstacle_layers": (layer_a, layer_b),
         "dbu": 0.001,
-        "legal_overlap_region": kdb.Region(),
+        # a legal crossing region over 2 of the 5 um that n1 lies on its
+        # obstacle, and over all that n2 lies on on layer A
+        "legal_overlap_region": _box_region(5_000, 0, 7_000, 2_000)
+        + _box_region(24_000, -1_000, 31_000, 3_000),
         "port_windows_by_key": port_windows_by_key,
     }
 
@@ -1251,14 +1256,16 @@ def test_obstacle_overlap_issues_match_full_residue_oracle():
 
     assert shipped_count == oracle_count
     assert shipped_issues == oracle_issues
-    assert [issue.net_name for issue in shipped_issues] == ["n1", "n2", "n8", "n3", "n4"]
+    assert [issue.net_name for issue in shipped_issues] == ["n1", "n8", "n3", "n4"]
     assert [issue.details["obstacle_instances"] for issue in shipped_issues] == [
-        [],
         [],
         ["c"],
         [],
         ["c"],
     ]
+    # 5 um by 2 um on the obstacle, 2 um by 2 um of it legal
+    assert shipped_issues[0].details["overlap_area_um2"] == pytest.approx(6.0)
+    assert shipped_issues[0].details["overlap_bbox_um"] == (7.0, 0.0, 10.0, 2.0)
 
 
 def test_obstacle_overlap_index_is_exact_on_random_rectangles():
@@ -1341,17 +1348,20 @@ def _verify_one_route_on(
     owned_boxes,
     *,
     read_the_routed_layout: bool = False,
+    crossings: LegalCrossings | None = None,
 ):
     """Verify one straight route of net n1 from `src,o1` at (0, 0) to `dst,o2` at (40, 0).
 
     The route is 0.5 um wide on layer (1, 0) and the grid is 2 um, so the
     window around a port has a half side of 2 um on the route layer and of
     25 um on the heater layer (47, 0). `owned_boxes` is the layout without
-    the route, as `_layout_of_owned_boxes` takes it; with
+    the route, as `_layout_of_owned_boxes` takes it or built already; with
     `read_the_routed_layout` the verifier gets it as the routed layout and
     no layout without routes.
     """
-    layout = _layout_of_owned_boxes(owned_boxes)
+    layout = (
+        owned_boxes if isinstance(owned_boxes, Component) else _layout_of_owned_boxes(owned_boxes)
+    )
     monkeypatch.setattr(
         photonic_verification_module,
         "_realized_record_region",
@@ -1374,6 +1384,7 @@ def _verify_one_route_on(
             obstacle_layers=((1, 0), (47, 0)),
             realization_grid_spec=(40, 20, 2.0, -10.0, -10.0),
         ),
+        crossings=crossings,
     )
 
 
@@ -1494,6 +1505,78 @@ def test_a_sliver_is_reported_above_a_hundredth_square_micron(
     assert VerificationChecks().min_obstacle_overlap_area_um2 == 0.01
 
 
+def test_the_threshold_holds_for_all_a_route_covers_of_one_layer(monkeypatch):
+    # three slivers of 0.006 um2 on three instances, each below 0.01 um2
+    result = _verify_one_route_on(
+        monkeypatch,
+        [
+            ("p", (1, 0), (18.0, 0.0, 18.024, 5.0)),
+            ("q", (1, 0), (20.0, 0.0, 20.024, 5.0)),
+            ("r", (1, 0), (22.0, 0.0, 22.024, 5.0)),
+        ],
+    )
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["p", "q", "r"], 0.018)]
+
+
+def test_a_foreign_shape_inside_a_legal_crossing_region_is_legal(monkeypatch):
+    wall = [("wall", (1, 0), (20.0, -5.0, 20.5, 5.0))]
+
+    crossed = _verify_one_route_on(monkeypatch, wall)
+    at_a_crossing = _verify_one_route_on(
+        monkeypatch,
+        wall,
+        crossings=LegalCrossings(overlap_polygons_um=[_box_polygon_um(19.0, -1.0, 21.0, 1.0)]),
+    )
+    half_at_a_crossing = _verify_one_route_on(
+        monkeypatch,
+        wall,
+        crossings=LegalCrossings(overlap_polygons_um=[_box_polygon_um(19.0, -1.0, 20.25, 1.0)]),
+    )
+
+    assert _obstacle_overlaps(crossed) == [((1, 0), ["wall"], 0.25)]
+    assert at_a_crossing.success is True
+    assert _obstacle_overlaps(half_at_a_crossing) == [((1, 0), ["wall"], 0.125)]
+
+
+def test_instances_that_share_a_name_share_what_is_legal(monkeypatch):
+    stub = Component()
+    stub.add_polygon([(0.0, -0.25), (1.5, -0.25), (1.5, 0.25), (0.0, 0.25)], layer=(1, 0))
+    layout = Component()
+    for name, x in (("src", -1.0), ("src", 0.5), ("dst", 38.5)):
+        placed = layout.add_ref(stub)
+        placed.name = name
+        placed.dmove((x, 0.0))
+
+    regions = _instance_layer_regions(layout, (1, 0))
+    result = _verify_one_route_on(monkeypatch, layout)
+
+    assert set(regions) == {"src", "dst"}
+    assert regions["src"].bbox() == kdb.Box(-1_000, -250, 2_000, 250)
+    # the route lies on both stubs named `src`, from 0 to 2 um, inside the window
+    assert result.success is True
+
+
+def test_metal_over_a_port_is_legal_only_as_part_of_the_ports_instance(monkeypatch):
+    # A strip of metal over the component at the source that overhangs its
+    # port by 1 um. Drawn in the cell of the component it is the
+    # component's; drawn in the top cell, or handed on as the instance a
+    # circuit read from a GDS gets for the shapes of its top cell, it is not.
+    strip = (-10.0, -5.0, 1.0, 5.0)
+
+    in_the_component = _verify_one_route_on(monkeypatch, [("src", (47, 0), strip)])
+    in_the_top_cell = _verify_one_route_on(monkeypatch, [(None, (47, 0), strip)])
+    as_the_top_cells_instance = _verify_one_route_on(
+        monkeypatch, [(OWN_SHAPES_INSTANCE, (47, 0), strip)]
+    )
+
+    assert in_the_component.success is True
+    assert _obstacle_overlaps(in_the_top_cell) == [((47, 0), [], 0.5)]
+    assert _obstacle_overlaps(as_the_top_cells_instance) == [
+        ((47, 0), ["shapes_of_the_top_cell"], 0.5)
+    ]
+
+
 def test_without_a_layout_without_routes_the_routed_layout_names_the_owners(monkeypatch):
     own_heater = ("src", (47, 0), (-5.0, -5.0, 20.0, 5.0))
     foreign_metal = ("pad", (47, 0), (10.0, -1.0, 11.0, 1.0))
@@ -1522,15 +1605,23 @@ def test_instance_layer_regions_cover_arrays_and_the_hierarchy():
     single.dmove((100.0, 0.0))
     array = top.add_ref(leaf, columns=3, rows=2, column_pitch=10.0, row_pitch=5.0)
     array.name = "array"
+    # a box of 3 um by 1 um mirrored at the x axis and then turned by 90
+    # degrees stands on its origin; turned alone it would lie left of it
+    turned = Component()
+    turned.add_polygon([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)], layer=(1, 0))
+    mirrored = top.add_ref(turned)
+    mirrored.name = "mirrored"
+    mirrored.dcplx_trans = kdb.DCplxTrans(1.0, 90.0, True, 200.0, 0.0)
     top.add_polygon([(50.0, 50.0), (51.0, 50.0), (51.0, 51.0), (50.0, 51.0)], layer=(1, 0))
 
     regions = _instance_layer_regions(top, (1, 0))
 
-    assert set(regions) == {"single", "array"}
+    assert set(regions) == {"single", "array", "mirrored"}
+    assert regions["mirrored"].bbox() == kdb.Box(200_000, 0, 201_000, 3_000)
     assert regions["single"].bbox() == kdb.Box(100_000, 0, 101_000, 1_000)
     assert regions["array"].area() == 6_000_000
     assert regions["array"].bbox() == kdb.Box(0, 0, 21_000, 6_000)
-    owned = regions["single"] + regions["array"]
+    owned = regions["single"] + regions["array"] + regions["mirrored"]
     in_the_top_cell = _component_layer_region(top, (1, 0)) - owned
     assert in_the_top_cell.bbox() == kdb.Box(50_000, 50_000, 51_000, 51_000)
     assert _instance_layer_regions(top, (2, 0)) == {}

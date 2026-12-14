@@ -267,6 +267,14 @@ The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
 (section 3) and writes `build/routed_chip.gds`: your file with the
 waveguides added in its top cell, your cells untouched.
 
+A waveguide may leave a port over shapes of the component the port
+belongs to, such as the metal of its heater, and over nothing else. Metal
+over a component counts as that component's only when it is drawn in the
+component's cell: a strip drawn in the top cell, or in another instance,
+that reaches past the port ends the run with `ok=no` and a
+`waveguide_obstacle_overlap` that names the instance touched (for a shape
+of the top cell `shapes_of_the_top_cell`).
+
 **6. Path-length matching.** The report of step 4 ends with what
 matching would lack:
 
