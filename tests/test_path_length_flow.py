@@ -6,7 +6,7 @@ matching."""
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from gdsfactory.component import Component
@@ -99,8 +99,9 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
     )
 
     class _ObstacleMap:
-        blocked_cells: tuple[tuple[int, int], ...] = ()
-        chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
+        blocked_cells: tuple[tuple[int, int], ...] = ((5, 5),)
+        # the keep-out outside the routable box: here two cells of the grid's first row
+        chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ((0, 0, 1, 0),)
 
     monkeypatch.setattr(
         routing_api,
@@ -117,6 +118,7 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
         assert required_by_edge[short_edge] == pytest.approx(25.5)
         assert required_by_edge[long_edge] == pytest.approx(25.0)
         captured["planner_requirements"] = requirements
+        captured["planning_space"] = _kwargs["space"]
         updated = [
             replace(
                 record,
@@ -205,6 +207,11 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
         analysis_info["matching_group_diagnostics"],
     )
     acceptance = cast(dict[str, object], analysis_info["path_length_acceptance"])
+    # without a kernel handle the planner's static cells are the map's blocked
+    # cells and the cells of the keep-out outside the routable box
+    planning_space = cast(Any, captured["planning_space"])
+    assert planning_space.static_blocked_cell_handle is None
+    assert planning_space.static_blocked_cells == {(5, 5), (0, 0), (1, 0)}
     realized_records = cast(list[RoutedNetRecord], captured["realized_records"])
     realized_by_edge = {
         RoutedEdgeKey(
