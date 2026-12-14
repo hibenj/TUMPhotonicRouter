@@ -614,6 +614,21 @@ def _propagate_roles(
     return front.roles, front.conflicts
 
 
+def source_is_first_by_node_type(first: NodeType, second: NodeType) -> bool | None:
+    """Whether a net written `first -> second` is along the light, by the node types of its ends.
+
+    The light leaves an input of the circuit and ends in an output or a
+    sink. None when neither end is one of the three: the ports decide
+    then (`port_roles.source_is_first`). The path-length graph and the
+    reader of a GDS (`circuits/gds_source.py`) both ask this.
+    """
+    if first == NodeType.INPUT or second in (NodeType.OUTPUT, NodeType.SINK):
+        return True
+    if second == NodeType.INPUT or first in (NodeType.OUTPUT, NodeType.SINK):
+        return False
+    return None
+
+
 def _oriented_along_the_light(
     src: PortRef,
     dst: PortRef,
@@ -623,10 +638,9 @@ def _oriented_along_the_light(
 ) -> tuple[PortRef, PortRef] | None:
     """``(source, target)`` along the light, or None when nothing decides it."""
 
-    if src_type == NodeType.INPUT or dst_type in (NodeType.OUTPUT, NodeType.SINK):
-        return src, dst
-    if dst_type == NodeType.INPUT or src_type in (NodeType.OUTPUT, NodeType.SINK):
-        return dst, src
+    by_type = source_is_first_by_node_type(src_type, dst_type)
+    if by_type is not None:
+        return (src, dst) if by_type else (dst, src)
     as_written = source_is_first(role(src.instance, src.port), role(dst.instance, dst.port))
     if as_written is None:
         return None  # no role at either end, or two input sides / two output sides

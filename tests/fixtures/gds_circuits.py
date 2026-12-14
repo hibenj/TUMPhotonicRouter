@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from gdsfactory.schematic import Schematic
+from gdsfactory.schematic import Instance, Placement, Schematic
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 
@@ -48,3 +48,13 @@ def write_gds_and_netlist(schematic: Schematic, gds_file: Path, top: str = "top"
     netlist_file = gds_file.with_suffix(".cir")
     netlist_file.write_text("\n".join(text), encoding="utf-8")
     return netlist_file
+
+
+def components_in_a_row(components: dict[str, str], pitch_um: float = 300.0) -> Schematic:
+    """A schematic of `components` (instance name -> gdsfactory component), in a row, no nets."""
+    schematic = Schematic()
+    for index, (name, component) in enumerate(components.items()):
+        schematic.add_instance(
+            name, Instance(component=component), Placement(x=index * pitch_um, y=0)
+        )
+    return schematic

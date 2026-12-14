@@ -246,7 +246,9 @@ def test_every_net_of_a_benchmark_points_the_way_its_python_module_writes_it(
     assert {(net.p1, net.p2) for net in read.nets} == {(net.p1, net.p2) for net in schematic.nets}
 
 
-def test_a_gds_has_its_defaults_in_the_toml_beside_it_and_no_tables(tmp_path: Path) -> None:
+def test_a_gds_has_its_defaults_in_the_toml_beside_it_and_declares_no_tables_there(
+    tmp_path: Path,
+) -> None:
     gds_file = tmp_path / "c.gds"
     write_gds_and_netlist(path_length_schematic(), gds_file)
     gds_file.with_suffix(".toml").write_text("[flags]\ncrossings = true\n", encoding="utf-8")
@@ -532,7 +534,7 @@ def test_a_file_with_two_top_cells_is_refused(tmp_path: Path) -> None:
 def test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`heater_s_mod` without its path-length matching, which a GDS has no tables for yet.
+    """`heater_s_mod` without its path-length matching: this GDS has no `.toml` with tables.
     The twin is the Python circuit with its nets in the order and under the names of the
     netlist (design note 0009, section 6)."""
     from photonic_router import cli
