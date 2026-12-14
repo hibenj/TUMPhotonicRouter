@@ -398,6 +398,21 @@ def test_without_a_netlist_describe_circuit_prints_one_to_fill_in(
         ]
 
 
+def test_the_netlist_can_be_sent_to_its_own_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`... --describe-circuit true > chip.cir`: the shell makes the empty file first."""
+    gds_file = _as_gds("benes_4x4", tmp_path)
+    netlist = gds_file.with_suffix(".cir")
+    netlist.write_text("", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as ended:
+        cli.main([str(gds_file), "--describe-circuit", "true"])
+
+    assert ended.value.code == 0
+    assert capsys.readouterr().out.splitlines()[0].endswith("and join the ports.")
+
+
 def test_two_ports_whose_names_would_read_the_same_get_different_nets(tmp_path: Path) -> None:
     """Port `l_e1` of the heater `h` and port `e1` of the pad `h_l` would both be the net
     `h_l_e1`, and two different cells of one kind the same `.subckt`."""

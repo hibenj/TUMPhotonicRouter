@@ -423,7 +423,10 @@ the file before it is printed, so a file the reader refuses gets the
 reader's error and no netlist, and so does a file with a name a SPICE
 netlist does not hold. Two names that would read the same get a number
 (`h_l_e1` of the heater `h`, `h_l_e1_2` of the pad `h_l`). Saved as it
-is printed, the netlist is read as a circuit without nets.
+is printed, the netlist is read as a circuit without nets. An empty
+netlist counts as none, so the output can be sent to the netlist's own
+path (`... --describe-circuit true > chip.cir`; the shell makes the
+empty file before the program runs).
 
 The switch checks the command line and the configuration as a run
 does, and it is refused in the `[flags]` of a `.toml`, where it would

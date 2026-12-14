@@ -32,6 +32,9 @@ def describe(source: CircuitSource) -> str:
 
     The report of the circuit, or, for a GDS that has no netlist beside
     it, a netlist to fill in with a first line that says where to save it.
+    An empty netlist counts as none: the shell makes one before the
+    program runs when the output is sent to the netlist's own path
+    (`... --describe-circuit true > chip.cir`).
 
     Raises:
         CircuitError: the circuit is not read from a GDS; what reading it
@@ -42,7 +45,7 @@ def describe(source: CircuitSource) -> str:
         source.file is not None
         and netlist is not None
         and source.file.is_file()
-        and not netlist.is_file()
+        and (not netlist.is_file() or netlist.stat().st_size == 0)
     )
     if source.file is not None and has_no_netlist:
         return (
