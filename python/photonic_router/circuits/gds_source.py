@@ -162,7 +162,6 @@ def _circuit(
         cells[name] = _Cell(
             kind=str(cell.function_name),
             component=component,
-            ports=ports_by_instance[name],
             optical_ports=frozenset(
                 str(port.name) for port in cell.ports if port.port_type == "optical"
             ),
@@ -187,7 +186,6 @@ class _Cell:
     kind: str
     #: the name the copy is registered under, which the schematic's instance carries
     component: str
-    ports: tuple[str, ...]
     optical_ports: frozenset[str]
 
 
