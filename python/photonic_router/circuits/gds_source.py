@@ -45,6 +45,7 @@ to case.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import math
 from collections.abc import Iterable
@@ -65,7 +66,9 @@ from photonic_router.port_roles import (
 #: how far the scale of an instance may be from 1 and still be no scale
 _SCALE_TOLERANCE = 1e-9
 
-#: the copies made so far, by the name they are registered under (`_registered_cell`)
+#: the copies made so far, by the name they are registered under (`_register`).
+#: This is the one place that holds them: the entry of a PDK is a function
+#: that looks the copy up here.
 _COPIES: dict[str, gf.Component] = {}
 
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
@@ -88,7 +91,7 @@ def schematic_of_gds(gds_file: Path, netlist_file: Path) -> Schematic:
             have, or holds a net that is not two ports (and no pin of the
             top circuit).
     """
-    _activate_a_pdk()
+    _activate_the_pdk()
     # A layout of its own: read into gdsfactory's layout, a cell of the file
     # and the cell a PDK builds under the same name would be one cell.
     layout = kf.KCLayout(f"photonic_router_gds_source_{id(object())}")
@@ -195,13 +198,14 @@ def _register(name: str, cell: kf.DKCell, *, whole: bool) -> str:
     """Register a copy of `cell` with the active PDK under `name`, and return `name`.
 
     The copy is made once for a name and used again as long as it lives
-    (gdsfactory's `clear_cache` destroys it); the entry of the PDK is
-    written at every read, since another PDK may be active by then.
+    (gdsfactory's `clear_cache` destroys it). The entry of the PDK holds
+    no copy of its own: it looks the copy up in `_COPIES`, so a copy that
+    was made anew is the one every schematic gets.
     """
     copy = _COPIES.get(name)
     if copy is None or copy.kdb_cell._destroyed():
-        copy = _COPIES[name] = _flat_copy(name, cell, whole=whole)
-    gf.get_active_pdk().cells[name] = lambda: copy
+        _COPIES[name] = _flat_copy(name, cell, whole=whole)
+    gf.get_active_pdk().cells[name] = functools.partial(_COPIES.__getitem__, name)
     return name
 
 
@@ -266,13 +270,17 @@ def _placement(trans: kdb.DCplxTrans, cell_left_um: float) -> Placement:
     )
 
 
-def _activate_a_pdk() -> None:
-    try:
-        gf.get_active_pdk()
-    except ValueError:
-        from gdsfactory.gpdk import get_generic_pdk
+def _activate_the_pdk() -> None:
+    """Activate the generic PDK, the one the flow routes with.
 
-        get_generic_pdk().activate()
+    The copies are registered with the active PDK, and a circuit read from
+    a GDS imports no module that would activate one. Which PDK a GDS
+    circuit is routed with becomes a choice with `--pdk` (note 0009,
+    slice 6); until then it is this one, whatever was active before.
+    """
+    from gdsfactory.gpdk import get_generic_pdk
+
+    get_generic_pdk().activate()
 
 
 def _nets_of_netlist(
