@@ -670,11 +670,8 @@ impl PyPhotonicRouter {
                     allow_unchecked_fallback,
                 ) {
                 Ok(correction) => {
-                    let total_length_um = centerline_length_um_rs(&correction.centerline)
-                        .map_err(|err| PyValueError::new_err(err.to_string()))?;
                     entry.set_item("error", py.None())?;
                     entry.set_item("centerline", correction.centerline)?;
-                    entry.set_item("total_length_um", total_length_um)?;
                     entry.set_item("committed_bump", correction.committed_bump)?;
                     entry.set_item("candidate_index", correction.candidate_index)?;
                     entry.set_item("candidate_label", correction.candidate_label)?;
@@ -682,7 +679,6 @@ impl PyPhotonicRouter {
                 Err(error) => {
                     entry.set_item("error", error)?;
                     entry.set_item("centerline", py.None())?;
-                    entry.set_item("total_length_um", py.None())?;
                     entry.set_item("committed_bump", false)?;
                     entry.set_item("candidate_index", py.None())?;
                     entry.set_item("candidate_label", py.None())?;
@@ -751,11 +747,8 @@ impl PyPhotonicRouter {
                     self.inner
                         .remember_corrected_realized_centerline(net_id, &correction.centerline)
                         .map_err(PyValueError::new_err)?;
-                    let total_length_um = centerline_length_um_rs(&correction.centerline)
-                        .map_err(|err| PyValueError::new_err(err.to_string()))?;
                     entry.set_item("error", py.None())?;
                     entry.set_item("centerline", correction.centerline)?;
-                    entry.set_item("total_length_um", total_length_um)?;
                     entry.set_item("committed_bump", correction.committed_bump)?;
                     entry.set_item("candidate_index", correction.candidate_index)?;
                     entry.set_item("candidate_label", correction.candidate_label)?;
@@ -763,7 +756,6 @@ impl PyPhotonicRouter {
                 Err(error) => {
                     entry.set_item("error", error)?;
                     entry.set_item("centerline", py.None())?;
-                    entry.set_item("total_length_um", py.None())?;
                     entry.set_item("committed_bump", false)?;
                     entry.set_item("candidate_index", py.None())?;
                     entry.set_item("candidate_label", py.None())?;

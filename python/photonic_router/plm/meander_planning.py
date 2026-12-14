@@ -30,7 +30,7 @@ from typing import Any, NamedTuple, Protocol, cast
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
-from photonic_router.records.route_records import with_meander
+from photonic_router.records.route_records import meander_point_indices, with_meander
 from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MIN_STRAIGHT_UM,
     MeanderEdgeReport,
@@ -903,12 +903,17 @@ def _planned_record(
     """The record with the planned meander in its centerline and the plan beside it.
 
     The record's line becomes the line that is drawn and its length the
-    length of that line (`with_meander`).
+    length of that line (`with_meander`). The plan kept on the record says
+    where the comb is in that line, as indices into it:
+    ``replaced_run_point_indices`` are the first and the last point of what
+    replaced the run, ``leg_point_indices`` the two end points of each leg
+    of the comb in drawing order (the kernel's ``leg_point_indices``, which
+    index the plan's meander points, moved by `meander_point_indices`).
 
     Raises:
-        RuntimeError: the plan names no run of the centerline or carries no
-            meander points, or the record cannot take the meander
-            (`with_meander`).
+        RuntimeError: the plan names no run of the centerline, carries no
+            meander points or names no legs in them, or the record cannot
+            take the meander (`with_meander`).
     """
     start_index = rr.get("selected_run_start_index")
     end_index = rr.get("selected_run_end_index")
@@ -923,12 +928,16 @@ def _planned_record(
             f"meander plan of net {record.net_name!r} carries no meander centerline "
             f"or no run to replace (run {start_index!r}..={end_index!r})"
         )
-    try:
-        with_line = with_meander(
-            record,
-            (start_index, end_index),
-            [(float(point[0]), float(point[1])) for point in meander],
+    points = [(float(point[0]), float(point[1])) for point in meander]
+    legs = _plan_leg_point_indices(rr.get("leg_point_indices"), len(points))
+    if not legs:
+        raise RuntimeError(
+            f"meander plan of net {record.net_name!r} names no legs in its "
+            f"{len(points)} meander points: {rr.get('leg_point_indices')!r}"
         )
+    try:
+        index_in_line = meander_point_indices(record, (start_index, end_index), points)
+        with_line = with_meander(record, (start_index, end_index), points)
     except ValueError as exc:
         raise RuntimeError(f"meander plan of net {record.net_name!r}: {exc}") from exc
     return replace(
@@ -948,8 +957,33 @@ def _planned_record(
             "selected_box": rr.get("selected_box"),
             "selected_grid_rect": rr.get("selected_grid_rect"),
             "planning_mode": "fill_box_multi_bump",
+            "replaced_run_point_indices": (index_in_line[0], index_in_line[-1]),
+            "leg_point_indices": tuple(
+                (index_in_line[first], index_in_line[second]) for first, second in legs
+            ),
         },
     )
+
+
+def _plan_leg_point_indices(raw: object, point_count: int) -> tuple[tuple[int, int], ...]:
+    """The legs a kernel plan names: pairs of indices into its ``point_count`` meander points.
+
+    Empty when ``raw`` is not a list of pairs of indices in rising order
+    that lie in the points.
+    """
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    legs: list[tuple[int, int]] = []
+    for pair in raw:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            return ()
+        first, second = pair
+        if not isinstance(first, int) or not isinstance(second, int):
+            return ()
+        if not 0 <= first <= second < point_count:
+            return ()
+        legs.append((first, second))
+    return tuple(legs)
 
 
 def _base_static_cells(space: MeanderPlanningSpace) -> tuple[set[GridCell], bool, bool]:

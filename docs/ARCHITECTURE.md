@@ -418,10 +418,24 @@ stage, `flow_optical.py`, calls) continues after the session when
    (`src/meander/plan.rs`) decides every plan: which candidate bundle, the
    per-edge direct plan, or the same-edge split; `src/meander/geometry.rs` is
    the analytic comb, `src/meander/search.rs` the obstacle-aware placement.
+   The box the placement checks free, reports as `selected_box` and
+   reserves (`selected_grid_rect`) is as long as the comb is wide and
+   deeper than the comb by `GRID_CLOSING_ROOM_UM` (0.032 um, defined in
+   `search.rs`): the tip of a U-turn can be moved away from the run by
+   that much and stays inside what was checked. The plan names the comb's
+   legs (`leg_point_indices`: per leg, the indices of its two end points
+   in the plan's points; a leg ends on the point at which the next arc
+   begins).
 4. A planned meander is spliced into the centerline of its record
    (`with_meander` in `records/route_records.py`: the plan's run of points
    is replaced by the comb's, a repeated point dropped, and the line is
-   stored through `with_centerline`). The matched record's
+   stored through `with_centerline`). The plan kept on the record
+   (`meander_auto_plan`) says where the comb is in that line, as indices
+   into it: `replaced_run_point_indices` and `leg_point_indices`, the
+   kernel's indices moved by `meander_point_indices`, which follows the
+   points the splice drops; the harness holds every leg against the line
+   (`matching.leg_not_named`, `matching.leg_not_across_the_run`,
+   `matching.leg_too_short`). The matched record's
    `total_length_um` is the length of the line that is drawn, the meander
    included; the routed length before the meander is the analysis's
    `routed_length_um` of the edge, and the extra the report books
@@ -678,7 +692,7 @@ order, one requested extra length per edge, the requiring edge as the split
 fallback) goes to `MeanderPlanner.plan_requests`; the answer names which
 candidate planned, or the split, or nothing, with the analytic comb
 geometry per edge (`src/meander/geometry.rs`: boxes, U-turn count, exact
-inserted length and footprint). The report side is `MeanderEdgeReport`
+inserted length, footprint and the legs of the comb as point indices). The report side is `MeanderEdgeReport`
 (edge, requested, credited and physical inserted length, planned edges,
 status, reason) inside a `MeanderInsertionReport`.
 
@@ -934,7 +948,7 @@ re-exports the public names; it contains no logic.
 | `engine/endpoint_correction.rs` | 1,060 | the checked grid-to-port correction pass |
 | `engine/diagnostics.rs` | 250 | trace records and batch timers |
 | `engine/negotiation/` | 4,120 | the loop (`loop_.rs`, 1,200 with its tests) and its rules: `budget.rs`, `crossing_free.rs`, `ripup.rs`, `queue.rs`, `attempt.rs`, `probe.rs`, `braid.rs` (930), `trace.rs` |
-| `meander/` | 4,880 | `geometry.rs` (990, analytic comb), `search.rs` (1,640, obstacle-aware placement and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision); `mod.rs` re-exports |
+| `meander/` | 5,240 | `geometry.rs` (1,150, analytic comb and its legs), `search.rs` (1,850, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision); `mod.rs` re-exports |
 
 Test fixtures live in `search/test_support.rs` and `engine/test_support.rs`
 (`#[cfg(test)]`); production code does not use them.
@@ -947,10 +961,10 @@ The PyO3 surface, built by maturin into `photonic_router._rust`
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `lib.rs` | 1,150 | `PyPhotonicRouter { inner: Router }` and its `#[pymethods]` (about forty methods), the `#[pymodule]`, `py_err` (`RouterError` to Python) |
+| `lib.rs` | 1,140 | `PyPhotonicRouter { inner: Router }` and its `#[pymethods]` (about forty methods), the `#[pymodule]`, `py_err` (`RouterError` to Python) |
 | `types.rs` | 940 | the `#[pyclass]` configuration, job and result types (`RouterConfig`, `AStarConfig`, `GridSpec`, `State`, `RouteJob`, `RouteResult`, ...) and their conversion into the core's structs |
 | `convert.rs` | 590 | conversions in both directions (route results, timing dictionaries, `native_jobs_from_py`) |
-| `meander_py.rs` | 1,490 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`, static `realize`, which has no caller in `python/`) and `auto_meander_search_config_rs` |
+| `meander_py.rs` | 1,460 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`) and `auto_meander_search_config_rs` |
 | `static_obstacle.rs` | 200 | `build_static_obstacle_map_rs`, `PyStaticCellSet` |
 | `tests.rs` | 240 | binding tests that read a Python result (need `PYO3_PYTHON`) |
 
@@ -990,7 +1004,7 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,910) |
+| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,940) |
 | `verify/` | 4, 2,520 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (330, the length of every net measured in a written GDS, and the report of the command `lengths`) |
 | `records/` | 11, 3,820 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
@@ -1140,7 +1154,9 @@ docstring:
   shorter than the analysis read it before the meanders, the length a
   record gained is what the meander report booked on its net (to
   1e-6 um), and a record carries a plan exactly when the report booked a
-  meander on it; the arrivals over the nets into one node, recomputed from the
+  meander on it; the legs the plan of a record names are straights of its
+  centre line that stand across the run the comb replaced and are at
+  least the plan's least straight long; the arrivals over the nets into one node, recomputed from the
   records' lengths and the lengths inside the instances, are equal
   to 1 nm unless the benchmark declared the group unmatched, and so are
   the arrivals at the outputs when they are matched. At `realized` the

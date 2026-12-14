@@ -162,16 +162,6 @@ class MeanderPlanner:
         planning_mode: Any = "fill_box_multi_bump",
     ) -> Any: ...
     def profile(self, /) -> Any: ...
-    def realize(
-        centerline: Any,
-        width_um: Any,
-        route: Any,
-        selected_run_start_index: Any,
-        selected_run_end_index: Any,
-        meander_centerline: Any,
-        source_enabled: Any = True,
-        target_enabled: Any = True,
-    ) -> Any: ...
     def register(
         self,
         /,

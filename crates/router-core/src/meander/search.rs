@@ -578,6 +578,12 @@ pub fn cell_count_in_grid_rect(rect: MeanderGridRect) -> usize {
     let height = i64::from(rect.max_y) - i64::from(rect.min_y) + 1;
     usize::try_from(width.saturating_mul(height)).unwrap_or(usize::MAX)
 }
+/// How much deeper than the comb the box is that the search checks free
+/// and reports as `selected_box`, in um. The tip of a U-turn can be moved
+/// away from the run by up to this much and stays inside what was checked
+/// and reserved.
+pub const GRID_CLOSING_ROOM_UM: f64 = 0.032;
+
 /// Which sides of a straight run the search may put a meander on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutoMeanderSidePolicy {
@@ -639,9 +645,15 @@ pub struct AutoRouteAnalyticMeanderPlan {
     /// The points in um that replace the run: the run's start, the
     /// meander's centerline, the run's end.
     pub replacement_centerline: Vec<PhysicalPoint>,
+    /// The comb's legs in drawing order: for each the indices into
+    /// `replacement_centerline` of its two end points
+    /// (`AnalyticMeanderPlan::leg_point_indices`, which indexes
+    /// `plan.centerline`, moved to this list).
+    pub replacement_leg_point_indices: Vec<(usize, usize)>,
     /// Length in um of the selected run.
     pub selected_run_length_um: f64,
-    /// Depth in um of the selected box: the meander's amplitude.
+    /// The meander's amplitude in um: how far the comb reaches from the
+    /// run. `selected_box` is deeper by `GRID_CLOSING_ROOM_UM`.
     pub selected_box_depth_um: f64,
     /// Length in um of `selected_segment`.
     pub selected_interval_length_um: f64,
@@ -662,7 +674,9 @@ pub struct AutoRouteAnalyticMeanderPlan {
     pub rejected_exact_length_mismatch: usize,
     /// Free stretches rejected as shorter than the meander is wide.
     pub rejected_too_short: usize,
-    /// The box in um the meander lies in.
+    /// The box in um that was checked free for the meander: along the run
+    /// as long as the comb is wide, from the run to `GRID_CLOSING_ROOM_UM`
+    /// beyond the comb's far side.
     pub selected_box: MeanderBox,
     /// The grid cells of that box, grown by the clearance.
     pub selected_grid_rect: MeanderGridRect,
@@ -681,7 +695,8 @@ pub struct AutoMeanderRejectionDetail {
     pub reason: &'static str,
     /// The side of the run that was tried.
     pub side: MeanderSide,
-    /// Depth in um of the strip that was tried: the footprint's amplitude.
+    /// Depth in um of the strip that was tried: the footprint's amplitude
+    /// and `GRID_CLOSING_ROOM_UM`.
     pub depth_um: f64,
     /// Index of the centerline point at which the run starts.
     pub run_start_index: usize,
@@ -1151,20 +1166,33 @@ fn projected_free_interval_segments(
     Ok(segments)
 }
 
+/// The points that replace a run (its start, the meander's centerline, its
+/// end; a point on the one before it is left out) and the meander's legs
+/// as indices into them: each index of `leg_point_indices` names a point of
+/// `meander_centerline` and is moved to the replacement point that point
+/// became or was left out for.
 fn build_run_replacement_centerline(
     run: CenterlineStraightRun,
     meander_centerline: &[PhysicalPoint],
-) -> Vec<PhysicalPoint> {
+    leg_point_indices: &[(usize, usize)],
+) -> (Vec<PhysicalPoint>, Vec<(usize, usize)>) {
     let mut replacement = Vec::with_capacity(meander_centerline.len() + 2);
+    let mut replacement_index = Vec::with_capacity(meander_centerline.len());
     push_physical_if_different(&mut replacement, (run.start.0, run.start.1));
     for point in meander_centerline {
         push_physical_if_different(&mut replacement, (point.x_um, point.y_um));
+        replacement_index.push(replacement.len() - 1);
     }
     push_physical_if_different(&mut replacement, (run.end.0, run.end.1));
-    replacement
+    let legs = leg_point_indices
+        .iter()
+        .map(|&(first, second)| (replacement_index[first], replacement_index[second]))
+        .collect();
+    let replacement = replacement
         .into_iter()
         .map(|(x_um, y_um)| PhysicalPoint { x_um, y_um })
-        .collect()
+        .collect();
+    (replacement, legs)
 }
 /// Place one meander on a centerline (points in um). For each box depth in
 /// order, the straight runs are tried longest first on the sides the policy
@@ -1246,7 +1274,7 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
         box_um: selected_box,
         grid_rect: selected_grid_rect,
         plan,
-        depth_um: selected_box_depth_um,
+        amplitude_um: selected_box_depth_um,
     }) = selected
     else {
         return Err(GeometryError::NoAutoMeanderCandidate {
@@ -1259,7 +1287,8 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
             first_rejection: first_rejection.map(Box::new),
         });
     };
-    let replacement_centerline = build_run_replacement_centerline(run, &plan.centerline);
+    let (replacement_centerline, replacement_leg_point_indices) =
+        build_run_replacement_centerline(run, &plan.centerline, &plan.leg_point_indices);
     profile.total_s = total_start.elapsed().as_secs_f64();
     Ok(AutoRouteAnalyticMeanderPlan {
         selected_segment_index: run.start_index,
@@ -1267,6 +1296,7 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
         selected_run_end_index: run.end_index,
         selected_segment: segment,
         replacement_centerline,
+        replacement_leg_point_indices,
         selected_run_length_um: run.length_um,
         selected_box_depth_um,
         selected_interval_length_um: distance(
@@ -1328,11 +1358,12 @@ struct SelectedMeander {
     box_um: MeanderBox,
     grid_rect: MeanderGridRect,
     plan: AnalyticMeanderPlan,
-    depth_um: f64,
+    amplitude_um: f64,
 }
 
 /// Where the sweep tries a meander: beside a run, on one side, at the
-/// depth the footprint needs, over at least the given length of run.
+/// depth the footprint needs and `GRID_CLOSING_ROOM_UM`, over at least the
+/// given length of run.
 #[derive(Clone, Copy)]
 struct MeanderStrip {
     run: CenterlineStraightRun,
@@ -1413,7 +1444,7 @@ impl DepthSweep<'_> {
                 let strip = MeanderStrip {
                     run,
                     side,
-                    depth_um: footprint.amplitude_um,
+                    depth_um: footprint.amplitude_um + GRID_CLOSING_ROOM_UM,
                     required_interval_length_um: footprint
                         .insertion_width_um
                         .max(config.min_segment_length_um),
@@ -1457,8 +1488,9 @@ impl DepthSweep<'_> {
         free_segments
     }
 
-    /// The meander centred in a free stretch, when its box is free, the
-    /// analytic plan has the requested length and the replacement fits.
+    /// The meander centred in a free stretch, when its box (the strip's
+    /// depth: the comb and the closing room) is free, the analytic plan
+    /// has the requested length and the replacement fits.
     fn in_free_segment(
         &mut self,
         strip: MeanderStrip,
@@ -1498,7 +1530,7 @@ impl DepthSweep<'_> {
             min_bend_radius_um: config.min_bend_radius_um,
             min_straight_um: config.min_straight_um,
             max_bumps: config.max_bumps,
-            max_meander_height_um: strip.depth_um,
+            max_meander_height_um: footprint.amplitude_um,
             side: strip.side,
             mode: config.mode,
         };
@@ -1540,7 +1572,7 @@ impl DepthSweep<'_> {
             box_um,
             grid_rect,
             plan,
-            depth_um: strip.depth_um,
+            amplitude_um: footprint.amplitude_um,
         })
     }
 }
@@ -1821,6 +1853,181 @@ mod tests {
         assert_eq!(first.selected_segment, second.selected_segment);
         assert_eq!(first.selected_grid_rect, second.selected_grid_rect);
         assert_eq!(first.plan.side, second.plan.side);
+    }
+
+    /// How far the points reach from the horizontal run at `run_y`.
+    fn reach_um(points: &[PhysicalPoint], run_y: f64) -> f64 {
+        points
+            .iter()
+            .map(|p| (p.y_um - run_y).abs())
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn the_checked_box_is_deeper_than_the_comb_by_the_closing_room() {
+        let map = ObstacleMap::new(20, 20);
+        let cfg = default_config();
+
+        let plan =
+            plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[cfg.box_depth_um])
+                .unwrap();
+
+        let amplitude = reach_um(&plan.replacement_centerline, 2.5);
+        assert!((plan.selected_box_depth_um - amplitude).abs() < 1.0e-9);
+        assert_eq!(plan.plan.side, MeanderSide::Left);
+        assert!((plan.selected_box.min_y_um - 2.5).abs() < 1.0e-9);
+        let box_depth = plan.selected_box.max_y_um - plan.selected_box.min_y_um;
+        assert!(
+            (box_depth - (amplitude + GRID_CLOSING_ROOM_UM)).abs() < 1.0e-9,
+            "box {box_depth}, comb {amplitude}"
+        );
+        // along the run the box is the comb's
+        assert!((plan.selected_box.min_x_um - plan.selected_segment.start.x_um).abs() < 1.0e-9);
+        assert!((plan.selected_box.max_x_um - plan.selected_segment.end.x_um).abs() < 1.0e-9);
+        // the reserved cells are the box's
+        assert_eq!(
+            plan.selected_grid_rect,
+            meander_box_to_grid_rect(plan.selected_box, &grid(), cfg.clearance_radius_cells)
+                .unwrap()
+        );
+    }
+
+    /// A run whose comb on the left ends 0.01 um under the cell row 3: the
+    /// comb lies in rows 1 and 2, its closing room reaches into row 3.
+    fn run_with_its_room_in_the_next_row(cfg: &AutoMeanderConfig) -> (Vec<(f64, f64)>, f64) {
+        let footprint = plan_fill_box_multi_bump_footprint(
+            cfg.requested_extra_length_um,
+            cfg.min_bend_radius_um,
+            cfg.min_straight_um,
+            cfg.max_bumps,
+            cfg.box_depth_um,
+        )
+        .unwrap();
+        let run_y = 3.0 - 0.01 - footprint.amplitude_um;
+        assert!(run_y > 2.0 && 0.01 < GRID_CLOSING_ROOM_UM);
+        (vec![(1.5, run_y), (5.5, run_y)], run_y)
+    }
+
+    #[test]
+    fn a_comb_whose_closing_room_is_blocked_is_placed_on_the_other_side() {
+        let cfg = default_config();
+        let (centerline, run_y) = run_with_its_room_in_the_next_row(&cfg);
+        let empty = ObstacleMap::new(20, 20);
+        let free = plan_centerline_with_map(&centerline, &empty, &cfg, &[cfg.box_depth_um])
+            .expect("an empty map takes the comb");
+        assert_eq!(free.plan.side, MeanderSide::Left);
+        assert_eq!(free.selected_grid_rect.max_y, 3);
+        assert!(reach_um(&free.replacement_centerline, run_y) < 3.0 - run_y);
+
+        // row 3 holds no point of the comb, only its closing room
+        let mut map = ObstacleMap::new(20, 20);
+        for x in 0..20 {
+            assert!(map.add_static_cell(x, 3));
+        }
+        let plan = plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um])
+            .expect("the right side is free");
+        assert_eq!(plan.plan.side, MeanderSide::Right);
+        assert!(plan.rejected_box_blocked >= 1);
+    }
+
+    #[test]
+    fn a_comb_whose_closing_room_is_blocked_is_refused() {
+        let cfg = AutoMeanderConfig {
+            side_policy: AutoMeanderSidePolicy::Left,
+            ..default_config()
+        };
+        let (centerline, _) = run_with_its_room_in_the_next_row(&cfg);
+        let mut map = ObstacleMap::new(20, 20);
+        for x in 0..20 {
+            assert!(map.add_static_cell(x, 3));
+        }
+
+        let err =
+            plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap_err();
+
+        assert!(matches!(
+            err,
+            GeometryError::NoAutoMeanderCandidate {
+                rejected_box_blocked: 1,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn replacement_leg_point_indices_name_the_legs_in_the_replacement() {
+        let map = ObstacleMap::new(40, 40);
+        let cfg = AutoMeanderConfig {
+            max_bumps: 9,
+            requested_extra_length_um: 6.0,
+            box_depth_um: 1.0,
+            ..default_config()
+        };
+        // the comb is centred in the run, so the replacement has the run's
+        // start before the comb's first point
+        let centerline = vec![(1.5, 20.5), (30.5, 20.5)];
+
+        let plan = plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap();
+
+        assert!(plan.plan.u_turns >= 3);
+        assert_eq!(
+            plan.replacement_leg_point_indices.len(),
+            plan.plan.u_turns + 1
+        );
+        let leg_length = plan.selected_box_depth_um - 2.0 * cfg.min_bend_radius_um;
+        for (&(first, second), &(plan_first, plan_second)) in plan
+            .replacement_leg_point_indices
+            .iter()
+            .zip(&plan.plan.leg_point_indices)
+        {
+            assert_eq!((first, second), (plan_first + 1, plan_second + 1));
+            let (a, b) = (
+                plan.replacement_centerline[first],
+                plan.replacement_centerline[second],
+            );
+            assert_eq!(a, plan.plan.centerline[plan_first]);
+            assert_eq!(b, plan.plan.centerline[plan_second]);
+            assert!((a.x_um - b.x_um).abs() < 1.0e-9);
+            assert!(((a.y_um - b.y_um).abs() - leg_length).abs() < 1.0e-9);
+        }
+    }
+
+    #[test]
+    fn replacement_leg_point_indices_follow_a_point_that_is_left_out() {
+        // The comb's first point is the run's start: the replacement has it once.
+        let run = CenterlineStraightRun {
+            start_index: 0,
+            end_index: 1,
+            start: (0.0, 0.0),
+            end: (9.0, 0.0),
+            length_um: 9.0,
+        };
+        let point = |x_um: f64, y_um: f64| PhysicalPoint { x_um, y_um };
+        let meander = [
+            point(0.0, 0.0),
+            point(1.0, 0.0),
+            point(2.0, 1.0),
+            point(2.0, 3.0),
+            point(3.0, 4.0),
+            point(9.0, 0.0),
+        ];
+
+        let (replacement, legs) = build_run_replacement_centerline(run, &meander, &[(2, 3)]);
+
+        assert_eq!(replacement.len(), 6);
+        assert_eq!(legs, vec![(2, 3)]);
+        assert_eq!(replacement[2], meander[2]);
+        assert_eq!(replacement[3], meander[3]);
+
+        let run_before = CenterlineStraightRun {
+            start: (-4.0, 0.0),
+            length_um: 13.0,
+            ..run
+        };
+        let (replacement, legs) = build_run_replacement_centerline(run_before, &meander, &[(2, 3)]);
+        assert_eq!(replacement.len(), 7);
+        assert_eq!(legs, vec![(3, 4)]);
+        assert_eq!(replacement[3], meander[2]);
     }
 
     #[test]

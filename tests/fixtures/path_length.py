@@ -237,7 +237,8 @@ def fake_backend(
 
 def planned_meander(requested: float, grid_rect: tuple[int, int, int, int]) -> dict[str, object]:
     """The plan dict a fake planner answers for one edge: `requested` inserted
-    exactly, one bump on the left in a 10 um box at `grid_rect`."""
+    exactly, one bump on the left in a 10 um box at `grid_rect`. Its line is
+    no comb: the two legs it names have no length."""
     return {
         "inserted_extra_length_um": float(requested),
         "effective_bend_radius_um": 4.0,
@@ -253,6 +254,7 @@ def planned_meander(requested: float, grid_rect: tuple[int, int, int, int]) -> d
         "selected_run_start_index": 0,
         "selected_run_end_index": 1,
         "centerline": [(0.0, 0.0), (1.0, 0.0)],
+        "leg_point_indices": [(0, 0), (1, 1)],
         "planning_mode": "fill_box_multi_bump",
     }
 

@@ -23,7 +23,7 @@ from photonic_router.plm.meander_planning import (
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
-from photonic_router.records.route_records import with_meander
+from photonic_router.records.route_records import meander_point_indices, with_meander
 from photonic_router.records.route_types import MeanderInsertionConfig, RoutedNetRecord
 from photonic_router.routing import api as routing_api
 from photonic_router.routing.api import analyze_meander_insertion_for_requirements
@@ -1294,7 +1294,8 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
 
     planner = FakePlanner(None)
     # the run 1..=2 of the line, (5, 0) to (25, 0), becomes a bump 6 um high:
-    # 12 um longer; its first and last point repeat the run's ends
+    # 12 um longer; its first and last point repeat the run's ends. Its legs
+    # are its points 1 to 2 and 3 to 4.
     plan = {
         "inserted_extra_length_um": 12.0,
         "selected_grid_rect": (3, 4, 5, 6),
@@ -1302,6 +1303,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         "selected_run_start_index": 1,
         "selected_run_end_index": 2,
         "centerline": [(5.0, 0.0), (10.0, 0.0), (10.0, 6.0), (20.0, 6.0), (20.0, 0.0), (25.0, 0.0)],
+        "leg_point_indices": [(1, 2), (3, 4)],
     }
 
     committed_edge = RoutedEdgeKey(
@@ -1369,6 +1371,15 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
     )
     assert planned.total_length_um == pytest.approx(30.0 + 12.0, abs=1e-12)
     assert context.by_edge[committed_edge] is committed_record
+    # the plan names the comb in the record's line: one point of the record
+    # lies before the run
+    assert committed["replaced_run_point_indices"] == (1, 6)
+    assert committed["leg_point_indices"] == ((2, 3), (4, 5))
+    line = planned.corrected_centerline_um
+    assert [(line[a], line[b]) for a, b in cast(Any, committed["leg_point_indices"])] == [
+        ((10.0, 0.0), (10.0, 6.0)),
+        ((20.0, 6.0), (20.0, 0.0)),
+    ]
 
     # A second plan for the edge would index the line without the first
     # meander; neither the context nor a record that carries one takes it.
@@ -1397,6 +1408,55 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
             selected_edge_key=committed_edge,
             **{**again, "rr": {**plan, "selected_run_end_index": 9}},
         )
+    # a plan that does not say where its legs are, or names one outside its points
+    for legs in (None, [], [(1, 2), (3, 6)], [(2, 1), (3, 4)], [(1.0, 2.0)]):
+        with pytest.raises(RuntimeError, match="names no legs"):
+            context.commit_planned_edge(
+                selected_edge_key=committed_edge,
+                **{**again, "rr": {**plan, "leg_point_indices": legs}},
+            )
+    assert context.updated[committed_edge] is committed_record
+
+
+def test_the_indices_of_a_plan_follow_the_points_the_splice_drops():
+    """`meander_point_indices` says where each meander point is in the line of
+    `with_meander`, also when the splice leaves a repeated point out."""
+    record = RoutedNetRecord(
+        net_name="n",
+        source=PortRef(instance="a", port="o1"),
+        target=PortRef(instance="b", port="o1"),
+        route_obj=None,
+        total_length_um=40.0,
+        corrected_centerline_um=((0.0, 0.0), (5.0, 0.0), (9.0, 0.0), (30.0, 0.0), (40.0, 0.0)),
+    )
+    # the run 2..=3; the meander's second point repeats its first to under
+    # 1e-9 um, its fifth its fourth, and it ends on the run's end
+    meander = [
+        (9.0, 0.0),
+        (9.0, 5e-10),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (10.0 + 5e-10, 6.0),
+        (20.0, 6.0),
+        (20.0, 0.0),
+        (30.0, 0.0),
+    ]
+
+    indices = meander_point_indices(record, (2, 3), meander)
+    line = with_meander(record, (2, 3), meander).corrected_centerline_um
+
+    assert indices == (2, 2, 3, 4, 4, 5, 6, 7)
+    assert len(line) == 9 and line[8] == (40.0, 0.0)
+    for point, index in zip(meander, indices, strict=True):
+        assert math.dist(point, line[index]) <= 1e-9
+    # every kept point is the point itself
+    assert [line[index] for index in (2, 3, 4, 5, 6, 7)] == [
+        meander[number] for number in (0, 2, 3, 5, 6, 7)
+    ]
+    # the run at the very start of the line: nothing lies before it
+    assert meander_point_indices(record, (0, 1), [(0.0, 0.0), (2.0, 3.0), (5.0, 0.0)]) == (0, 1, 2)
+    with pytest.raises(ValueError, match="is not a run of its centerline"):
+        meander_point_indices(record, (3, 3), meander)
 
 
 def test_too_short_route_reports_no_meander_candidate():
