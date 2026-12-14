@@ -137,7 +137,7 @@ def test_a_cell_with_cells_inside_is_read_whole_and_hides_no_cell_of_the_pdk(
     assert list(gf.get_component("mzi", delta_length=20).insts)
 
 
-def test_the_nets_are_the_netlists_in_its_order_with_names_in_capitals(tmp_path: Path) -> None:
+def test_the_nets_are_the_netlists_with_names_in_capitals(tmp_path: Path) -> None:
     schematic = path_length_schematic()
     gds_file = tmp_path / "c.gds"
     write_gds_and_netlist(schematic, gds_file)
@@ -150,16 +150,100 @@ def test_the_nets_are_the_netlists_in_its_order_with_names_in_capitals(tmp_path:
     assert sorted(net.name for net in read.nets) == sorted(
         net.name.upper() for net in schematic.nets
     )
-    # the order of the file: the instance lines are in the order of the GDS
-    assert [net.name for net in read.nets] == list(
-        dict.fromkeys(
-            word
-            for line in gds_file.with_suffix(".cir").read_text(encoding="utf-8").splitlines()
-            if line.startswith("X")
-            for word in line.upper().split()[1:-1]
-            if not word.startswith("OPEN_")
-        )
+
+
+def test_the_nets_are_in_the_order_of_their_first_appearance_on_the_instance_lines(
+    tmp_path: Path,
+) -> None:
+    """Top to bottom and left to right; the pins of the top circuit, which KLayout's
+    reader puts first, and a line continued with `+` do not change it."""
+    schematic = Schematic()
+    for index, name in enumerate(("first", "mid", "last")):
+        schematic.add_instance(name, Instance(component="mmi2x2"), Placement(x=300 * index, y=0))
+    gds_file = tmp_path / "order.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    _netlist(
+        gds_file,
+        "Xlast  n9 n8 zz n1 mmi\nXfirst aa n5\n+ n8 n9 mmi\nXmid n5 n1 bb cc mmi",
+        "n1 zz aa bb cc",  # `n1` is a net of two ports that KLayout puts first as a pin
     )
+
+    nets = read_circuit(str(gds_file)).schematic.nets
+
+    assert [net.name for net in nets] == ["N9", "N8", "N1", "N5"]
+
+
+def test_a_net_points_from_the_port_the_light_leaves_by_to_the_port_it_enters_by(
+    tmp_path: Path,
+) -> None:
+    """An `mmi2x2` takes light in by o1 and o2; a grating coupler has no side of its own.
+    Each net below is written against the light, or between two couplers."""
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
+    schematic.add_instance("b", Instance(component="mmi2x2"), Placement(x=300, y=0))
+    for index, name in enumerate(("gin", "gout", "g1", "g2")):
+        schematic.add_instance(
+            name, Instance(component="grating_coupler_te"), Placement(x=-300, y=100 * index)
+        )
+    gds_file = tmp_path / "light.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt gc o1\n.ends\n"
+        ".subckt top open1 open2 open3 loop\n"
+        "Xb between open1 open2 out mmi\n"  # b,o1 is where the light enters b
+        "Xa in open3 between loop mmi\n"
+        "Xgin in gc\nXgout out gc\n"
+        "Xg2 pair gc\nXg1 pair gc\n.ends\n",
+        encoding="utf-8",
+    )
+    del schematic
+
+    nets = {net.name: (net.p1, net.p2) for net in read_circuit(str(gds_file)).schematic.nets}
+
+    assert nets == {
+        "BETWEEN": ("a,o3", "b,o1"),  # turned: written from b's input
+        "OUT": ("b,o4", "gout,o1"),  # as written: from b's output to the coupler
+        "IN": ("gin,o1", "a,o1"),  # turned: the coupler takes the direction of the other end
+        "PAIR": ("g2,o1", "g1,o1"),  # no role at either end: the end the netlist names first
+    }
+
+
+def test_a_cell_with_other_ports_than_its_kind_has_in_the_table_gives_no_direction(
+    tmp_path: Path,
+) -> None:
+    """`mzi2x2_2x2` is built by the function `mzi`, which the table knows as the 1x1 with
+    `o2` as its output; on the 2x2 `o2` is an input. Its nets keep the netlist's order."""
+    schematic = Schematic()
+    schematic.add_instance("m", Instance(component="mzi2x2_2x2"), Placement(x=0, y=0))
+    schematic.add_instance("g", Instance(component="grating_coupler_te"), Placement(x=-300, y=0))
+    gds_file = tmp_path / "mzi.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mzi o1 o2 o3 o4\n.ends\n.subckt gc o1\n.ends\n"
+        ".subckt top a b c\nXg into gc\nXm a into b c mzi\n.ends\n",
+        encoding="utf-8",
+    )
+
+    (net,) = read_circuit(str(gds_file)).schematic.nets
+
+    assert (net.p1, net.p2) == ("g,o1", "m,o2")
+
+
+@pytest.mark.parametrize("benchmark", ["heater_s_mod", "cascade_8_compact"])
+def test_every_net_of_a_benchmark_points_the_way_its_python_module_writes_it(
+    benchmark: str, tmp_path: Path
+) -> None:
+    """The fixture writes a net wherever its ports come up; the reader gives each its way back.
+    Both circuits are made of kinds whose ports `port_roles` knows."""
+    import importlib
+
+    schematic = importlib.import_module(f"benchmarks.{benchmark}").build_schematic()
+    gds_file = tmp_path / f"{benchmark}.gds"
+    write_gds_and_netlist(schematic, gds_file)
+
+    read = read_circuit(str(gds_file)).schematic
+
+    assert {(net.p1, net.p2) for net in read.nets} == {(net.p1, net.p2) for net in schematic.nets}
 
 
 def test_a_gds_has_its_defaults_in_the_toml_beside_it_and_no_tables(tmp_path: Path) -> None:
@@ -442,6 +526,42 @@ def test_a_file_with_two_top_cells_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(CircuitError, match=r"tops\.gds: a circuit is one top cell, the file has"):
         read_circuit(str(gds_file))
+
+
+@pytest.mark.e2e
+def test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`heater_s_mod` without its path-length matching, which a GDS has no tables for yet.
+    The twin is the Python circuit with its nets in the order and under the names of the
+    netlist (design note 0009, section 6)."""
+    from photonic_router import cli
+
+    from benchmarks import heater_s_mod
+
+    flags = ["--path-length-matching", "false", "--electrical-routing", "false"]
+    monkeypatch.chdir(tmp_path)
+    gds_file = tmp_path / "from_gds.gds"
+    write_gds_and_netlist(heater_s_mod.build_schematic(), gds_file)
+    (tmp_path / "from_gds.toml").write_text(
+        (REPO_ROOT / "benchmarks" / "heater_s_mod.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    read = read_circuit(str(gds_file)).schematic
+    written = heater_s_mod.build_schematic()
+    twin = Schematic()
+    for name, instance in written.netlist.instances.items():
+        twin.add_instance(name, instance, written.placements[name])
+    for net in read.nets:
+        twin.add_net(Net(p1=net.p1, p2=net.p2, name=net.name))
+    monkeypatch.setattr(heater_s_mod, "build_schematic", lambda: twin)
+
+    from_gds = cli.main([str(gds_file), *flags])
+    from_python = cli.main(["heater_s_mod", *flags])
+
+    waveguides, twin_waveguides = _shapes(from_gds)[(1, 0)], _shapes(from_python)[(1, 0)]
+    assert waveguides.area() > _shapes(layout_from_schematic(written))[(1, 0)].area()
+    assert (waveguides ^ twin_waveguides).area() == 0
 
 
 @pytest.mark.e2e

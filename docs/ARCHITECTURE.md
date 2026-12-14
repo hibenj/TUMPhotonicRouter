@@ -902,7 +902,7 @@ Top-level modules (25 files, 7,550 lines):
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 50, 940 | `python -m photonic_router route`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
 | `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
-| `circuits/gds_source.py` | 340 | `schematic_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist |
+| `circuits/gds_source.py` | 400 | `schematic_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light |
 | `circuits/reader.py` | 250 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |

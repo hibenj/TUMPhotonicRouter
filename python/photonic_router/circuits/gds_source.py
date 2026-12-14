@@ -30,6 +30,13 @@ the `.subckt` line of the cell gives the order of its ports. A net is
 two ports of two instances. A net with one port is an open end and has
 to be a pin of the top circuit, so that a misspelt net name is found.
 
+A net of a netlist has no direction and a netlist no declared order of
+nets, and the flow reads both from a schematic: the first port of a net
+is where the search starts, and nets of one depth are routed in the
+order they are declared. The reader gives both (`_nets_of_netlist`): the
+order of first appearance on the instance lines, and the direction of
+the light by the kinds of the two components.
+
 SPICE does not tell upper case from lower case, and the reader used
 (KLayout's) hands out every name in capitals. Names of the netlist are
 therefore matched to the instances and ports of the GDS without regard
@@ -50,6 +57,11 @@ import klayout.db as kdb
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
 from photonic_router.circuit_error import CircuitError
+from photonic_router.port_roles import (
+    OPTICAL_PORTS_BY_COMPONENT,
+    component_port_role,
+    source_is_first,
+)
 
 #: how far the scale of an instance may be from 1 and still be no scale
 _SCALE_TOLERANCE = 1e-9
@@ -101,6 +113,7 @@ def _schematic(gds_file: Path, netlist_file: Path, layout: kf.KCLayout) -> Schem
     file_key = hashlib.sha1(gds_file.read_bytes(), usedforsecurity=False).hexdigest()[:8]
     schematic = Schematic()
     ports_by_instance: dict[str, tuple[str, ...]] = {}
+    kind_by_instance: dict[str, str | None] = {}
     for instance in tops[0].insts:
         trans = instance.dcplx_trans
         cell = layout.dkcells[instance.cell.cell_index()]
@@ -133,12 +146,15 @@ def _schematic(gds_file: Path, netlist_file: Path, layout: kf.KCLayout) -> Schem
             _placement(trans, cell.dbbox().left),
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
+        kind_by_instance[name] = _kind_with_known_ports(cell)
     own_shapes = _own_shapes(file_key, layout.dkcells[tops[0].cell_index()])
     if own_shapes is not None:
         schematic.add_instance(
             OWN_SHAPES_INSTANCE, Instance(component=own_shapes), Placement(x=0, y=0)
         )
-    for net_name, (first, second) in _nets_of_netlist(gds_file, netlist_file, ports_by_instance):
+    for net_name, (first, second) in _nets_of_netlist(
+        gds_file, netlist_file, ports_by_instance, kind_by_instance
+    ):
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
     return schematic
 
@@ -268,9 +284,21 @@ def _activate_the_pdk() -> None:
 
 
 def _nets_of_netlist(
-    gds_file: Path, netlist_file: Path, ports_by_instance: dict[str, tuple[str, ...]]
+    gds_file: Path,
+    netlist_file: Path,
+    ports_by_instance: dict[str, tuple[str, ...]],
+    kind_by_instance: dict[str, str | None],
 ) -> list[tuple[str, tuple[str, str]]]:
-    """The nets of the netlist's top circuit in file order: name, and its two `instance,port`."""
+    """The nets of the netlist's top circuit: name, and its two `instance,port`.
+
+    Order and direction are what the flow reads from a schematic (note
+    0009, section 6). The nets are in the order in which they first
+    appear on the instance lines, top to bottom and left to right. A net
+    points from the port the light leaves by to the port it enters by,
+    by the ports of its two kinds (`port_roles`); where the kinds say
+    nothing, or the same of both ends, it starts at the end the netlist
+    names first.
+    """
     netlist = kdb.Netlist()
     try:
         netlist.read(str(netlist_file), kdb.NetlistSpiceReader())
@@ -279,10 +307,14 @@ def _nets_of_netlist(
     top = _top_circuit(netlist_file, netlist)
     instance_of = _by_capitals(gds_file, "instance", ports_by_instance)
     pins = {pin.name() for pin in top.each_pin()}
-    nets: list[tuple[str, tuple[str, str]]] = []
+    found: list[tuple[tuple[int, int], str, tuple[str, str]]] = []
     for net in top.each_net():
         ends: list[str] = []
-        for end in net.each_subcircuit_pin():
+        # the instance lines are numbered in file order, the ports of a line from the left
+        in_file_order = sorted(
+            net.each_subcircuit_pin(), key=lambda end: (end.subcircuit().id(), end.pin().id())
+        )
+        for end in in_file_order:
             written = end.subcircuit().name
             instance = instance_of.get(written)
             if instance is None:
@@ -304,14 +336,41 @@ def _nets_of_netlist(
                 )
             ends.append(f"{instance},{port}")
         if len(ends) == 2:
-            nets.append((str(net.name), (ends[0], ends[1])))
+            first_seen = (in_file_order[0].subcircuit().id(), in_file_order[0].pin().id())
+            found.append((first_seen, str(net.name), _along_the_light(ends, kind_by_instance)))
         elif not (len(ends) <= 1 and net.name in pins):
             raise CircuitError(
                 f"{netlist_file}: net '{net.name}' connects {len(ends)} ports "
                 f"({', '.join(ends) or 'none'}); a net is two ports, and an open end is a "
                 f"pin of the circuit '{top.name}'"
             )
-    return nets
+    return [(name, ends) for _first_seen, name, ends in sorted(found)]
+
+
+def _kind_with_known_ports(cell: kf.DKCell) -> str | None:
+    """The kind of a cell when its optical ports are those `port_roles` lists for the kind.
+
+    The kind is the bare name of the function that built the cell, and one
+    name stands for cells of several shapes: `mzi` is the 1x1 the table
+    describes and the 2x2 whose `o2` is an input, and a cell of the user's
+    own may be called `straight`. Only a cell with exactly the optical
+    ports of the table's entry takes its roles from it.
+    """
+    kind = str(cell.function_name)
+    optical = frozenset(str(port.name) for port in cell.ports if port.port_type == "optical")
+    return kind if OPTICAL_PORTS_BY_COMPONENT.get(kind) == optical else None
+
+
+def _along_the_light(ends: list[str], kind_by_instance: dict[str, str | None]) -> tuple[str, str]:
+    """The two ends of a net, the one the light leaves by first."""
+    first, second = ends
+    roles = []
+    for end in (first, second):
+        instance, port = end.split(",")
+        kind = kind_by_instance[instance]
+        roles.append(None if kind is None else component_port_role(kind, port))
+    # the rule is the one of the path-length graph; undecided, the netlist's order stands
+    return (second, first) if source_is_first(roles[0], roles[1]) is False else (first, second)
 
 
 def _is_undeclared(circuit: kdb.Circuit) -> bool:

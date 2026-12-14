@@ -9,11 +9,10 @@ and the internal delay of a component
 ([0012](../adr/0012-the-internal-delay-is-the-physical-length.md)).
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
-Built: slice 1 (pull request 152) and the reader of slice 2
-(`python/photonic_router/circuits/gds_source.py`), which takes the nets as KLayout's reader
-hands them out until slice 3. The trial of slice 2 (the result as the
-file with the routes added) was made by hand on 2026-12-14 and is not
-built: see section 4.
+Built: slice 1 (pull request 152), the reader of slice 2
+(`python/photonic_router/circuits/gds_source.py`) and slice 3 in it.
+The trial of slice 2 (the result as the file with the routes added) was
+made by hand on 2026-12-14 and is not built: see section 4.
 Written from
 [issue 41](https://github.com/hibenj/TUMPhotonicRouter/issues/41). It
 takes over slice 4 of note
@@ -200,11 +199,21 @@ this needs none.
   the input ports of section 5. A net without a role at either end
   starts at the end the netlist names first; the report counts them. In
   the 29 benchmark modules tried, no written net would be turned by this
-  rule.
+  rule. Built with slice 3 for the kinds in the table of
+  `port_roles.py`, and only for a cell that has exactly the optical
+  ports the table lists for its kind: the kind is the bare name of the
+  building function, and `mzi` is the 1x1 of the table and the 2x2
+  whose `o2` is an input. A kind the table does not hold (the switch of
+  `benes_4x4`: 4 of its 16 nets come back against the Python module)
+  gives no role until slice 4 reads its input ports from the `.toml`,
+  and the count in the report comes with slice 7. Nothing later in the
+  flow corrects the direction: the path-length graph finds no sides for
+  the cells of a GDS circuit and keeps the reader's.
 - **Order.** The order in which the nets first appear on the instance
   lines of the netlist, top to bottom and left to right. KLayout's own
-  order puts the pins of the top circuit first, so the reader walks the
-  lines itself.
+  order puts the pins of the top circuit first; its reader numbers the
+  instance lines in file order and the ports of a line from the left,
+  and the reader sorts by these two numbers.
 
 A circuit from a GDS is therefore the same circuit as its Python twin,
 and not always the same routed result: a Python module declares its
@@ -279,8 +288,11 @@ declares none.
 - Not measured: that a GDS circuit and its Python twin with the same
   order and names route to the same result with path-length matching on
   (the layout was compared, and `benes_4x4` without matching).
-- Not tried: the tile router and the electrical router on cells the
-  reader registers; a GDS written with a PDK other than the generic one;
+- Tried by hand for `heater_s_mod`: the electrical router on cells the
+  reader registers (21 heaters, 22 pads, 0 failed wires, as from
+  Python).
+- Not tried: the tile router on cells the reader registers; a GDS
+  written with a PDK other than the generic one;
   whether any tool a user of gdsfactory has writes the SPICE netlist of
   an unrouted layout.
 - KLayout's SPICE reader misread an instance line with a quoted
