@@ -57,25 +57,46 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
         for instance in routed_top.each_inst()
         if not is_copy_of_a_cell_of_a_file(routed.cell(instance.cell_index).name)
     ]
+    scale = routed.dbu / result.dbu
+    if abs(scale - round(scale)) > _SCALE_TOLERANCE:
+        # the grid of the file is coarser than the routes: they would be moved onto it
+        return False
+    if any(instance.is_regular_array() for instance in added):
+        return False
+    if not _copies_stand_where_the_file_has_its_instances(result, top, routed, routed_top):
+        return False
+
+    _add(result, top, routed, routed_top, added, kdb.ICplxTrans(scale))
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    result.write(str(out_file), gds_save_options())
+    return True
+
+
+def _copies_stand_where_the_file_has_its_instances(
+    result: kdb.Layout, top: kdb.Cell, routed: kdb.Layout, routed_top: kdb.Cell
+) -> bool:
     copies = [
         _place(instance)
         for instance in routed_top.each_inst()
         if is_copy_of_a_cell_of_a_file(routed.cell(instance.cell_index).name)
     ]
     in_file = [_place(instance) for instance in top.each_inst()]
-    # as the reader decides it: texts are no shape it copies
+    # as the reader decides it: texts are no shape it copies, and what the
+    # top cell draws is one more copy at the origin
     if any(not kdb.Region(top.shapes(index)).is_empty() for index in result.layer_indexes()):
         in_file.append(_place_of(kdb.DCplxTrans()))
-    if sorted(copies) != sorted(in_file):
-        return False
-    scale = routed.dbu / result.dbu
-    if abs(scale - round(scale)) > _SCALE_TOLERANCE or round(scale) < 1:
-        # the grid of the file is coarser than the routes: they would be moved onto it
-        return False
-    if any(instance.is_regular_array() for instance in added):
-        return False
+    return sorted(copies) == sorted(in_file)
 
-    to_file = kdb.ICplxTrans(scale)
+
+def _add(
+    result: kdb.Layout,
+    top: kdb.Cell,
+    routed: kdb.Layout,
+    routed_top: kdb.Cell,
+    added: list[kdb.Instance],
+    to_file: kdb.ICplxTrans,
+) -> None:
+    """Put the shapes of the routed top cell and its added instances into the file's top cell."""
     for layer_index in routed.layer_indexes():
         shapes = routed_top.shapes(layer_index)
         if shapes.is_empty():
@@ -92,9 +113,6 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
             cell.copy_tree(source)
             cell_of[instance.cell_index] = cell.cell_index()
         top.insert(kdb.DCellInstArray(cell_of[instance.cell_index], instance.dcplx_trans))
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    result.write(str(out_file), gds_save_options())
-    return True
 
 
 def _place(instance: kdb.Instance) -> tuple[float, float, float, bool]:
