@@ -85,11 +85,12 @@ def circuit_of_gds(
 ) -> tuple[Schematic, DeclaredTables]:
     """The circuit of `gds_file` with the nets of `netlist_file`, and what its `.toml` declares.
 
-    The generic PDK of gdsfactory is activated, and the cells of the file
-    are registered with it (`_registered_cell`). `declarations` are the
-    tables `[kinds]` and `[instances]` of the `.toml` beside the file;
-    they are checked against the file and come back as the tables the
-    path-length analysis reads.
+    The generic PDK of gdsfactory is activated, in place of a PDK the
+    caller had active, and the cells of the file are registered with it
+    (`_registered_cell`). `declarations` are the tables `[kinds]` and
+    `[instances]` of the `.toml` beside the file; they are checked
+    against the file and come back as the tables the path-length
+    analysis reads.
 
     Raises:
         CircuitError: the GDS cannot be read or has not one top cell; an
