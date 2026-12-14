@@ -138,11 +138,29 @@ def _meander_planning_space(
         "rust_blocked_cell_handle",
         None,
     )
-    meander_static_blocked_cells = (
-        None
-        if meander_static_blocked_cell_handle is not None
-        else meander_obstacle_map.blocked_cells
-    )
+    # The grid padding outside the routable box is static for a meander as
+    # it is for a route (`handoff.py` hands the same rects to the router).
+    keep_out_rects = [
+        (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]))
+        for rect in meander_obstacle_map.chip_boundary_rects
+    ]
+    if meander_static_blocked_cell_handle is not None:
+        if keep_out_rects:
+            meander_static_blocked_cell_handle = (
+                meander_static_blocked_cell_handle.merged_with_rects(
+                    keep_out_rects,
+                    int(meander_obstacle_map.grid.width),
+                    int(meander_obstacle_map.grid.height),
+                )
+            )
+        meander_static_blocked_cells = None
+    else:
+        meander_static_blocked_cells = set(meander_obstacle_map.blocked_cells) | {
+            (x, y)
+            for x_lo, y_lo, x_hi, y_hi in keep_out_rects
+            for x in range(x_lo, x_hi + 1)
+            for y in range(y_lo, y_hi + 1)
+        }
     space = MeanderPlanningSpace(
         realization_grid_spec=debug_artifacts.realization_grid_spec,
         allow_45_degree_turns=debug_artifacts.realization_allow_45_degree_turns,
