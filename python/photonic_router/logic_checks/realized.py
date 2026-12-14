@@ -10,10 +10,9 @@ centerline than of any other; lengths and coordinates are in um.
 A net without crossing is one polygon from port to port. At a crossing
 component both nets are cut: the component carries the light across, so a
 net with k crossings is k + 1 polygons and its centerline runs through k
-component footprints. A net with a meander (path-length matching) carries
-the centerline from before the meander and the meander as a plan
-(`meander_auto_plan`); its polygon is longer than its recorded length by
-the extra length the plan asked for.
+component footprints. A net with a meander (path-length matching) has the
+meander in its centerline and carries the plan it came from beside it
+(`meander_auto_plan`); it is checked like every other net.
 
 `check_verified` reads phase 8's product before that: the records after
 the repair loops and the realized crossings that are still illegal.
@@ -30,13 +29,12 @@ Errors:
   than it has crossing components
 - `realized.port_not_in_polygon`: the centre of a net's source or target
   port lies in none of the net's polygons
-- `realized.centerline_uncovered`: a stretch of a centerline (of a net
-  without meander) lies neither in the net's polygons nor in the footprint
-  of one of its crossing components
+- `realized.centerline_uncovered`: a stretch of a centerline lies neither
+  in the net's polygons nor in the footprint of one of its crossing
+  components
 - `realized.length_not_the_record`: the length of a net's polygons, their
   area divided by the route width, is not the length of the centerline
-  inside them or, for a net with a meander, not the recorded length plus
-  the extra length of the plan (to `LENGTH_TOLERANCE`, relative)
+  inside them (to `LENGTH_TOLERANCE`, relative)
 - `realized.nets_overlap`: polygons of two nets overlap
 
 Note:
@@ -118,25 +116,18 @@ def drawn_centerline_lengths_um(records: list[Any]) -> dict[str, float]:
 
     The polygon of a net is its centre line widened to the route width
     (`records.polygon_realization`): the points of the record's
-    `corrected_centerline_um`, and for a net with a meander those points
-    with the plan's run `selected_run_start_index..=selected_run_end_index`
-    replaced by the points of `selected_meander_centerline`. The length of
-    that line of points is the length of what is drawn, to the rounding of
-    the numbers; the area of the polygon by the route width is not (a
-    meander of 10 mm is some 36 000 points, and the measure is off by up
-    to a micrometre, issue 148). A net whose record has no centre line is
-    left out.
+    `corrected_centerline_um`, a meander among them. The length of that
+    line of points is the length of what is drawn, to the rounding of the
+    numbers; the area of the polygon by the route width is not (a meander
+    of 10 mm is some 36 000 points, and the measure is off by up to a
+    micrometre, issue 148). A net whose record has no centre line is left
+    out.
     """
     lengths: dict[str, float] = {}
     for record in records:
         points = [(float(x), float(y)) for x, y in record.corrected_centerline_um or ()]
         if len(points) < 2:
             continue
-        plan = record.meander_auto_plan
-        if plan is not None:
-            meander = [(float(x), float(y)) for x, y in plan["selected_meander_centerline"]]
-            start, end = int(plan["selected_run_start_index"]), int(plan["selected_run_end_index"])
-            points = [*points[:start], *meander, *points[end + 1 :]]
         lengths[str(record.net_name)] = sum(
             math.dist(first, second) for first, second in itertools.pairwise(points)
         )
@@ -268,34 +259,29 @@ def _net_findings(
         if centre is not None and not body.contains(shapely.Point(centre)):
             findings.append(Finding("realized.port_not_in_polygon", ERROR, f"{name} {role}"))
     polygon_um = sum(float(polygon.area) for polygon in own) / route_width_um
-    plan = record.meander_auto_plan
-    if plan is not None:
+    if record.meander_auto_plan is not None:
         findings.append(Finding("realized.net_with_meander", NOTE, name))
-        expected_um = float(record.total_length_um) + float(plan["requested_extra_length_um"])
-        expected = "the recorded length and the meander's extra length"
-    else:
-        covered = shapely.union_all(
-            [body, *(footprint.buffer(EDGE_TOLERANCE_UM) for footprint in footprints)]
-        )
-        uncovered_um = float(line.difference(covered).length)
-        if uncovered_um > UNCOVERED_TOLERANCE_UM:
-            findings.append(
-                Finding(
-                    "realized.centerline_uncovered",
-                    ERROR,
-                    name,
-                    f"{uncovered_um:.3f} um outside its polygons and crossing footprints",
-                )
+    covered = shapely.union_all(
+        [body, *(footprint.buffer(EDGE_TOLERANCE_UM) for footprint in footprints)]
+    )
+    uncovered_um = float(line.difference(covered).length)
+    if uncovered_um > UNCOVERED_TOLERANCE_UM:
+        findings.append(
+            Finding(
+                "realized.centerline_uncovered",
+                ERROR,
+                name,
+                f"{uncovered_um:.3f} um outside its polygons and crossing footprints",
             )
-        expected_um = float(line.intersection(body).length)
-        expected = "the centerline inside them"
+        )
+    expected_um = float(line.intersection(body).length)
     if abs(polygon_um - expected_um) > LENGTH_TOLERANCE * max(expected_um, 1.0):
         findings.append(
             Finding(
                 "realized.length_not_the_record",
                 ERROR,
                 name,
-                f"polygons {polygon_um:.3f} um, {expected} {expected_um:.3f} um",
+                f"polygons {polygon_um:.3f} um, the centerline inside them {expected_um:.3f} um",
             )
         )
     return findings

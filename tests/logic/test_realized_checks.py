@@ -144,14 +144,17 @@ def test_the_ports_of_a_net_lie_in_its_polygons(benes) -> None:
 def test_the_polygons_are_as_long_as_the_records_say(benes, cascade) -> None:
     width = benes.realized.route_width_um
     assert _counts(benes, width=2.0 * width) == {"realized.length_not_the_record": 48}
-    # a meander that asks for no extra length: the polygon is longer than recorded
+    # a net with a meander is checked like every other: with the record from
+    # before the matching, whose line has no meander, the polygon is longer
+    # than the line inside it, and the run the meander replaced is not drawn
     records = list(cascade.realized.records)
     number = next(i for i, r in enumerate(records) if r.meander_auto_plan is not None)
-    plan = {**records[number].meander_auto_plan, "requested_extra_length_um": 0.0}
-    records[number] = replace(records[number], meander_auto_plan=plan)
+    records[number] = cascade.verified.routed_net_records[number]
+    assert records[number].net_name == cascade.realized.records[number].net_name
     assert _counts(cascade, records=records) == {
-        "realized.net_with_meander": 25,
+        "realized.net_with_meander": 24,
         "realized.length_not_the_record": 1,
+        "realized.centerline_uncovered": 1,
     }
 
 

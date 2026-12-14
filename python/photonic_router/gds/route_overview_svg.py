@@ -240,24 +240,26 @@ def write_routes_overview_svg(
 ) -> RoutesOverviewSummary:
     """Write the overview SVG to ``path`` and return the legend's numbers.
 
-    ``realized_extra_um_by_net`` is the meander length actually drawn on
-    each net, so a label is the net's realized length. ``shapes``
+    A record's length is the length of its centerline, a meander
+    included; ``realized_extra_um_by_net`` says how much of it the meander
+    report booked as meander, and the routed length of the legend is the
+    rest. ``shapes``
     (``layout_overview_shapes``) makes the picture the
     layout; without them only the routed centerlines are drawn.
     """
     instances, waveguide_polygons = shapes
 
     drawn = [record for record in records if len(record.corrected_centerline_um) >= 2]
-    routed_length_um = sum(float(record.total_length_um) for record in records)
+    total_length_um = sum(float(record.total_length_um) for record in records)
     meander_length_um = sum(
         float(realized_extra_um_by_net.get(record.net_name, 0.0)) for record in records
     )
     summary = RoutesOverviewSummary(
         route_count=len(records),
         drawn_count=len(drawn),
-        routed_length_um=routed_length_um,
+        routed_length_um=total_length_um - meander_length_um,
         meander_length_um=meander_length_um,
-        total_length_um=routed_length_um + meander_length_um,
+        total_length_um=total_length_um,
         routable_bbox_um=routable_bbox_um,
         layout_bbox_um=layout_bbox_um,
     )
@@ -352,7 +354,7 @@ def write_routes_overview_svg(
 def _route_label(record: RouteLike, realized_extra_um_by_net: dict[str, float]) -> str:
     meander_um = float(realized_extra_um_by_net.get(record.net_name, 0.0))
     if meander_um > 0.0:
-        return f"{float(record.total_length_um) + meander_um:.1f} um (+{meander_um:.1f} meander)"
+        return f"{float(record.total_length_um):.1f} um (+{meander_um:.1f} meander)"
     return f"{float(record.total_length_um):.1f} um"
 
 

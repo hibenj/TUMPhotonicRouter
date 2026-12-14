@@ -316,6 +316,44 @@ def with_centerline(
     )
 
 
+def with_meander(
+    record: RoutedNetRecord,
+    run: tuple[int, int],
+    meander: Iterable[tuple[float, float]],
+) -> RoutedNetRecord:
+    """Return ``record`` with a meander in its centerline.
+
+    The points ``run[0]..=run[1]`` of the centerline are replaced by
+    ``meander``, and a point within 1e-9 um of the one before it is
+    dropped: the kernel's `splice_meander_into_centerline_range`
+    (`crates/router-core/src/geometry_realization.rs`). The record's length
+    becomes the length of that line (`with_centerline`), the meander
+    included. The caller puts the plan the meander came from beside it
+    (``meander_auto_plan``), which marks the record as carrying one.
+
+    Raises:
+        ValueError: the record carries a meander already (a record has
+            one plan, and it describes one meander), the run is not two
+            indices of the centerline in rising order, or
+            the line with the meander is not a centerline
+            (`with_centerline`).
+    """
+    if record.meander_auto_plan is not None:
+        raise ValueError(f"net {record.net_name!r} carries a meander already; a record takes one")
+    points = record.corrected_centerline_um
+    start_index, end_index = run
+    if len(points) < 2 or not 0 <= start_index < end_index < len(points):
+        raise ValueError(
+            f"meander run {start_index}..={end_index} of net {record.net_name!r} is not a "
+            f"run of its centerline of {len(points)} points"
+        )
+    spliced: list[tuple[float, float]] = []
+    append_centerline_points(spliced, points[:start_index])
+    append_centerline_points(spliced, meander)
+    append_centerline_points(spliced, points[end_index + 1 :])
+    return with_centerline(record, spliced)
+
+
 class RoutedPath(Protocol):
     """What the bookkeeping reads of a kernel route object: its length."""
 

@@ -276,8 +276,12 @@ class RoutedNetRecord:
     recorded. Once an endpoint correction has changed it,
     ``base_total_length_um`` keeps the length from before the first
     correction (None otherwise) and ``corrected_centerline_um`` holds the
-    corrected centerline (points in um; empty otherwise). ``net_id`` is the
-    id of the net's ``RouteJob``.
+    corrected centerline (points in um; empty otherwise). A net the
+    path-length matching gave a meander carries the plan as
+    ``meander_auto_plan``; its centerline holds the meander and
+    ``total_length_um`` is the length with it
+    (`route_records.with_meander`). ``net_id`` is the id of the net's
+    ``RouteJob``.
     ``opened_cells`` are the grid cells that were opened for the net's
     endpoints. The port centers are in um, the port orientations in degrees.
     ``endpoint_correction_error`` is the message of a failed endpoint

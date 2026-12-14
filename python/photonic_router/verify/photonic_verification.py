@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple
 
 import klayout.db as kdb
 import numpy as np
+import shapely
 from gdsfactory.component import Component
 from shapely.geometry import LineString, Point
 
@@ -1100,49 +1101,71 @@ def _polyline_self_intersects_um(
     """
     if len(points) < 4:
         return None
-    # Bounding-box prefilter, vectorized: a realized centerline can have a
-    # few thousand vertices (finely sampled bends, long meanders), and the
-    # exact pairwise check below costs a shapely call per pair. Only pairs
-    # of non-adjacent segments whose boxes overlap (within the tolerance)
-    # reach it; for a well-formed route that is a handful of pairs.
+    # A meandered centerline is tens of thousands of points. A simple line
+    # has no pair to look at: GEOS answers that in O(n log n). `is_simple`
+    # is stricter than the rule below (it refuses the permitted
+    # endpoint-to-endpoint touch and a fold of adjacent segments), so a
+    # line it refuses goes to the exact rule.
+    if LineString(points).is_simple:
+        return None
+    for i, j in _segment_pairs_with_overlapping_boxes(points, tolerance_um):
+        offending_point = _segment_pair_intersection_um(
+            (points[i], points[i + 1]), (points[j], points[j + 1]), tolerance_um
+        )
+        if offending_point is not None:
+            return offending_point
+    return None
+
+
+def _segment_pair_intersection_um(
+    first: tuple[tuple[float, float], tuple[float, float]],
+    second: tuple[tuple[float, float], tuple[float, float]],
+    tolerance_um: float,
+) -> tuple[float, float] | None:
+    """Where two non-adjacent segments of one polyline meet against the rule, or `None`.
+
+    Permitted: no common point, a single common point within
+    ``tolerance_um`` of an endpoint of each segment, and any pair with a
+    segment not longer than ``tolerance_um``. Refused: a single common
+    point inside one of the segments (returned), and a common stretch (its
+    centroid is returned).
+    """
+    if any(math.hypot(q[0] - p[0], q[1] - p[1]) <= tolerance_um for p, q in (first, second)):
+        return None
+    intersection = LineString(first).intersection(LineString(second))
+    if intersection.is_empty:
+        return None
+    if isinstance(intersection, Point):
+        point = (intersection.x, intersection.y)
+        if all(
+            any(math.hypot(point[0] - ep[0], point[1] - ep[1]) <= tolerance_um for ep in segment)
+            for segment in (first, second)
+        ):
+            return None
+        return point
+    centroid = intersection.centroid
+    return (centroid.x, centroid.y)
+
+
+def _segment_pairs_with_overlapping_boxes(
+    points: Sequence[tuple[float, float]], tolerance_um: float
+) -> list[tuple[int, int]]:
+    """The pairs of non-adjacent segments of a polyline that can touch, in rising order.
+
+    Segment ``i`` runs from ``points[i]`` to ``points[i + 1]``. A pair
+    ``(i, j)`` has ``j >= i + 2`` and bounding boxes that overlap when each
+    is grown by ``tolerance_um``. The boxes are looked up in an R-tree, so the cost
+    follows the number of such pairs, not the square of the points.
+    """
     coords = np.asarray(points, dtype=float)
     starts, ends = coords[:-1], coords[1:]
-    lengths = np.hypot(*(ends - starts).T)
     lower = np.minimum(starts, ends) - tolerance_um
     upper = np.maximum(starts, ends) + tolerance_um
-    overlap = (
-        (lower[:, None, 0] <= upper[None, :, 0])
-        & (lower[None, :, 0] <= upper[:, None, 0])
-        & (lower[:, None, 1] <= upper[None, :, 1])
-        & (lower[None, :, 1] <= upper[:, None, 1])
-    )
-    segment_count = len(starts)
-    non_adjacent_upper = np.triu(np.ones((segment_count, segment_count), dtype=bool), k=2)
-    long_enough = lengths > tolerance_um
-    candidates = overlap & non_adjacent_upper & long_enough[:, None] & long_enough[None, :]
-    for i, j in zip(*np.nonzero(candidates), strict=True):
-        p1, q1 = points[i], points[i + 1]
-        p2, q2 = points[j], points[j + 1]
-        intersection = LineString([p1, q1]).intersection(LineString([p2, q2]))
-        if intersection.is_empty:
-            continue
-        if isinstance(intersection, Point):
-            point = (intersection.x, intersection.y)
-            touches_a_endpoint = any(
-                math.hypot(point[0] - ep[0], point[1] - ep[1]) <= tolerance_um for ep in (p1, q1)
-            )
-            touches_b_endpoint = any(
-                math.hypot(point[0] - ep[0], point[1] - ep[1]) <= tolerance_um for ep in (p2, q2)
-            )
-            if touches_a_endpoint and touches_b_endpoint:
-                continue
-            return point
-        # Not a single point (a MultiPoint, an overlapping LineString, or a
-        # GeometryCollection): a genuine overlap spanning more than one
-        # shared vertex.
-        centroid = intersection.centroid
-        return (centroid.x, centroid.y)
-    return None
+    boxes = shapely.box(lower[:, 0], lower[:, 1], upper[:, 0], upper[:, 1])
+    # without a predicate the tree answers on the boxes alone, bounds included
+    first, second = shapely.STRtree(boxes).query(boxes)
+    keep = second >= first + 2
+    return sorted(zip(first[keep].tolist(), second[keep].tolist(), strict=True))
 
 
 def _crossing_footprints_from_metadata(

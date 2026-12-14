@@ -5,6 +5,8 @@ per requirement, bundle commits, the reports and the search policy."""
 
 from __future__ import annotations
 
+import itertools
+import math
 from typing import Any, cast
 
 import pytest
@@ -21,6 +23,7 @@ from photonic_router.plm.meander_planning import (
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
+from photonic_router.records.route_records import with_meander
 from photonic_router.records.route_types import MeanderInsertionConfig, RoutedNetRecord
 from photonic_router.routing import api as routing_api
 from photonic_router.routing.api import analyze_meander_insertion_for_requirements
@@ -889,7 +892,15 @@ def test_main_meander_report_uses_auto_multi_bump_path():
         ),
     )
 
-    assert updated[0].total_length_um == 30.0
+    # the matched record holds the line with the meander, and its length is
+    # the length of that line: the routed line (50 um) and the 32 um asked for
+    assert record.total_length_um == 30.0 and record.meander_auto_plan is None
+    line = updated[0].corrected_centerline_um
+    assert len(line) > len(record.corrected_centerline_um)
+    assert updated[0].total_length_um == pytest.approx(
+        sum(math.dist(a, b) for a, b in itertools.pairwise(line)), abs=1e-9
+    )
+    assert updated[0].total_length_um == pytest.approx(50.0 + 32.0, abs=1e-6)
     results = report.results
     assert len(results) == 1
     entry = results[0]
@@ -1282,6 +1293,16 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         compressed_waypoints = [(0, 0), (100, 0)]
 
     planner = FakePlanner(None)
+    # the run 1..=2 of the line, (5, 0) to (25, 0), becomes a bump 6 um high:
+    # 12 um longer; its first and last point repeat the run's ends
+    plan = {
+        "inserted_extra_length_um": 12.0,
+        "selected_grid_rect": (3, 4, 5, 6),
+        "box_depth_um": 10.0,
+        "selected_run_start_index": 1,
+        "selected_run_end_index": 2,
+        "centerline": [(5.0, 0.0), (10.0, 0.0), (10.0, 6.0), (20.0, 6.0), (20.0, 0.0), (25.0, 0.0)],
+    }
 
     committed_edge = RoutedEdgeKey(
         net_name="committed",
@@ -1294,6 +1315,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         target=committed_edge.target,
         route_obj=_RouteObj(),
         total_length_um=30.0,
+        corrected_centerline_um=((0.0, 0.0), (5.0, 0.0), (25.0, 0.0), (30.0, 0.0)),
     )
     context = _MeanderPlannerContext(
         planner=cast(Any, planner),
@@ -1314,11 +1336,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
     context.commit_planned_edge(
         selected_edge_key=committed_edge,
         record=committed_record,
-        rr={
-            "inserted_extra_length_um": 12.0,
-            "selected_grid_rect": (3, 4, 5, 6),
-            "box_depth_um": 10.0,
-        },
+        rr=plan,
         requested=12.0,
         max_bumps=1,
         search_config=search_config(),
@@ -1334,9 +1352,51 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         "rust_reserved_rect_update_s",
         "planned_record_s",
     }
-    committed = cast(dict[str, object], context.updated[committed_edge].meander_auto_plan)
+    planned = context.updated[committed_edge]
+    committed = cast(dict[str, object], planned.meander_auto_plan)
     assert committed["requested_extra_length_um"] == pytest.approx(12.0)
     assert committed["selected_grid_rect"] == (3, 4, 5, 6)
+    # the record holds the line with the meander, each point once, and its length
+    assert planned.corrected_centerline_um == (
+        (0.0, 0.0),
+        (5.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (20.0, 6.0),
+        (20.0, 0.0),
+        (25.0, 0.0),
+        (30.0, 0.0),
+    )
+    assert planned.total_length_um == pytest.approx(30.0 + 12.0, abs=1e-12)
+    assert context.by_edge[committed_edge] is committed_record
+
+    # A second plan for the edge would index the line without the first
+    # meander; neither the context nor a record that carries one takes it.
+    again = {
+        "record": committed_record,
+        "rr": plan,
+        "requested": 12.0,
+        "max_bumps": 1,
+        "search_config": search_config(),
+        "endpoint_inset_um": 0.0,
+    }
+    with pytest.raises(RuntimeError, match="second meander plan"):
+        context.commit_planned_edge(selected_edge_key=committed_edge, **again)
+    with pytest.raises(ValueError, match="carries a meander already"):
+        with_meander(planned, (1, 2), plan["centerline"])
+    assert context.updated[committed_edge] is planned
+    # a plan without a run or without points is refused, not drawn without its meander
+    context.updated[committed_edge] = committed_record
+    with pytest.raises(RuntimeError, match="no meander centerline or no run"):
+        context.commit_planned_edge(
+            selected_edge_key=committed_edge,
+            **{**again, "rr": {"selected_grid_rect": (3, 4, 5, 6), "box_depth_um": 10.0}},
+        )
+    with pytest.raises(RuntimeError, match="is not a run of its centerline"):
+        context.commit_planned_edge(
+            selected_edge_key=committed_edge,
+            **{**again, "rr": {**plan, "selected_run_end_index": 9}},
+        )
 
 
 def test_too_short_route_reports_no_meander_candidate():

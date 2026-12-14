@@ -2,9 +2,10 @@
 
 Until 2026-12-02 the verification was handed the records from before the
 matching: the meanders were drawn into the layout and never checked. The
-first test pins that the records it gets are the ones that are drawn; the
-second that a meander lying on an obstacle is an error, and that the same
-obstacle is none for the net without its meander.
+first test pins that the records it gets are the ones that are drawn, with
+the meander in the centre line; the second that a meander lying on an
+obstacle is an error, and that the same obstacle is none for the net as
+it was before the matching.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ import contextlib
 import io
 import itertools
 import math
-from dataclasses import replace
 
 import pytest
 from photonic_router import flow_verification
@@ -33,6 +33,8 @@ def _route_and_capture(benchmark_name: str, monkeypatch) -> dict[str, object]:
     captured: dict[str, object] = {}
 
     def observer(stage, _settings, product):
+        if stage == "verified":
+            captured["before_matching"] = list(product.routed_net_records)
         if stage == "realized":
             captured["drawn"] = list(product.records)
 
@@ -60,17 +62,18 @@ def _distance_to_polyline(point, polyline) -> float:
     return best
 
 
-def _point_only_the_meander_reaches(record) -> tuple[float, float]:
-    """The point of the record's meander farthest from its centerline without the meander."""
-    centerline = [(float(x), float(y)) for x, y in record.corrected_centerline_um]
-    meander = [
-        (float(p[0]), float(p[1])) for p in record.meander_auto_plan["selected_meander_centerline"]
-    ]
+def _point_only_the_meander_reaches(record, before) -> tuple[float, float]:
+    """The point of the record's centerline farthest from the centerline of `before`.
+
+    `before` is the record of the same net before the matching: its line
+    has no meander.
+    """
+    centerline = [(float(x), float(y)) for x, y in before.corrected_centerline_um]
     ends = (centerline[0], centerline[-1])
     candidates = [
-        point
-        for point in meander
-        if all(math.dist(point, end) > PORT_EXEMPTION_UM + OBSTACLE_HALF_SIDE_UM for end in ends)
+        (float(x), float(y))
+        for x, y in record.corrected_centerline_um
+        if all(math.dist((x, y), end) > PORT_EXEMPTION_UM + OBSTACLE_HALF_SIDE_UM for end in ends)
     ]
     return max(candidates, key=lambda point: _distance_to_polyline(point, centerline))
 
@@ -85,6 +88,19 @@ def test_the_verification_gets_the_records_that_are_drawn(monkeypatch):
     assert [
         record.net_name for record in verified if record.meander_auto_plan is not None
     ] == with_meander
+    # the meander is in the line the verification reads, and in its length
+    before = {record.net_name: record for record in captured["before_matching"]}
+    for record in verified:
+        was = before[record.net_name]
+        if record.meander_auto_plan is None:
+            assert record.corrected_centerline_um == was.corrected_centerline_um
+            continue
+        assert len(record.corrected_centerline_um) > len(was.corrected_centerline_um)
+        assert record.total_length_um > was.total_length_um
+        assert record.total_length_um == pytest.approx(
+            sum(math.dist(a, b) for a, b in itertools.pairwise(record.corrected_centerline_um)),
+            abs=1e-9,
+        )
 
 
 def test_a_meander_on_an_obstacle_is_a_verifier_error(monkeypatch):
@@ -93,15 +109,18 @@ def test_a_meander_on_an_obstacle_is_a_verifier_error(monkeypatch):
     verified = captured["verified"]
     obstacle_layer = tuple(next(iter(kwargs["geometry"].obstacle_layers)))
 
+    before = {record.net_name: record for record in captured["before_matching"]}
+
     def far_enough(record) -> bool:
-        point = _point_only_the_meander_reaches(record)
-        centerline = [(float(x), float(y)) for x, y in record.corrected_centerline_um]
+        was = before[record.net_name]
+        point = _point_only_the_meander_reaches(record, was)
+        centerline = [(float(x), float(y)) for x, y in was.corrected_centerline_um]
         return _distance_to_polyline(point, centerline) > 2.0 * OBSTACLE_HALF_SIDE_UM
 
     record = next(
         record for record in verified if record.meander_auto_plan is not None and far_enough(record)
     )
-    x, y = _point_only_the_meander_reaches(record)
+    x, y = _point_only_the_meander_reaches(record, before[record.net_name])
     h = OBSTACLE_HALF_SIDE_UM
     with_obstacle = kwargs["unrouted_layout"].dup()
     with_obstacle.add_polygon(
@@ -123,6 +142,6 @@ def test_a_meander_on_an_obstacle_is_a_verifier_error(monkeypatch):
 
     assert overlaps_at_the_obstacle(verified) == ["waveguide_obstacle_overlap"]
     without_the_meander = [
-        replace(other, meander_auto_plan=None) if other is record else other for other in verified
+        before[other.net_name] if other is record else other for other in verified
     ]
     assert overlaps_at_the_obstacle(without_the_meander) == []

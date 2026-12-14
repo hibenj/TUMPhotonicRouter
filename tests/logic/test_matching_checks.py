@@ -18,11 +18,13 @@ import pytest
 from photonic_router import cli
 from photonic_router.logic_checks import ERROR, count_by_check
 from photonic_router.logic_checks.matching import (
+    EXTRA_TOLERANCE_UM,
     LAYOUT_TOLERANCE_UM,
     arrival_findings,
     check_layout_matching,
     check_matched,
     final_lengths_um,
+    routed_lengths_um,
 )
 from photonic_router.logic_checks.realized import (
     drawn_centerline_lengths_um,
@@ -63,13 +65,32 @@ def _net_into(matched, *, node_type: str, incoming: int) -> tuple[str, str]:
 
 
 def _with_longer_net(matched, net: str, by_um: float):
+    """The product had `net` been routed longer: in its record and in the analysis's routed length."""
     records = [
         replace(record, total_length_um=record.total_length_um + by_um)
         if record.net_name == net
         else record
         for record in matched.records
     ]
-    return matched._replace(records=records)
+    timings = {
+        name: replace(
+            timing,
+            incoming_edges=[
+                replace(edge, routed_length_um=edge.routed_length_um + by_um)
+                if edge.edge_key.net_name == net
+                else edge
+                for edge in timing.incoming_edges
+            ],
+        )
+        for name, timing in matched.analysis.node_timings.items()
+    }
+    return matched._replace(
+        records=records, analysis=replace(matched.analysis, node_timings=timings)
+    )
+
+
+def _routed_um(matched, net: str) -> float:
+    return routed_lengths_um(matched.analysis)[net]
 
 
 @pytest.mark.e2e
@@ -117,15 +138,60 @@ def test_a_plan_that_is_not_what_the_report_booked(cascade) -> None:
 
 
 @pytest.mark.e2e
-def test_a_plan_that_makes_a_net_shorter(cascade) -> None:
+def test_the_length_of_a_matched_record_is_the_routed_length_and_the_booked_extra(cascade) -> None:
+    matched = cascade.matched
+    booked = {
+        edge.net_name: extra
+        for edge, extra in matched.meander_report.realized_extra_by_edge.items()
+    }
+    with_plan = [record for record in matched.records if record.meander_auto_plan is not None]
+    assert len(with_plan) == 25 and {record.net_name for record in with_plan} == set(booked)
+    for record in matched.records:
+        routed = _routed_um(matched, record.net_name)
+        assert record.total_length_um == pytest.approx(
+            routed + booked.get(record.net_name, 0.0), abs=EXTRA_TOLERANCE_UM
+        )
+
+
+@pytest.mark.e2e
+def test_a_net_that_is_shorter_after_the_matching(cascade) -> None:
     matched = cascade.matched
     index = next(i for i, record in enumerate(matched.records) if record.meander_auto_plan)
     record = matched.records[index]
-    plan = {**record.meander_auto_plan, "requested_extra_length_um": -5.0}
     records = list(matched.records)
-    records[index] = replace(record, meander_auto_plan=plan)
+    records[index] = replace(record, total_length_um=_routed_um(matched, record.net_name) - 5.0)
     counts = count_by_check(check_matched(matched._replace(records=records)))
     assert counts["matching.extra_length_negative"] == 1
+    assert counts["matching.extra_not_the_report"] == 1
+
+
+@pytest.mark.e2e
+def test_a_record_whose_extra_is_off_by_more_than_the_kernel_allows(cascade) -> None:
+    matched = cascade.matched
+    index = next(i for i, record in enumerate(matched.records) if record.meander_auto_plan)
+    record = matched.records[index]
+    records = list(matched.records)
+    records[index] = replace(record, total_length_um=record.total_length_um + 1e-5)
+    assert count_by_check(check_matched(matched._replace(records=records))) == {
+        "matching.extra_not_the_report": 1
+    }
+
+
+@pytest.mark.e2e
+def test_a_plan_and_a_booked_meander_go_together(cascade) -> None:
+    matched = cascade.matched
+    index = next(i for i, record in enumerate(matched.records) if record.meander_auto_plan)
+    records = list(matched.records)
+    records[index] = replace(records[index], meander_auto_plan=None)
+    assert count_by_check(check_matched(matched._replace(records=records))) == {
+        "matching.plan_without_extra": 1
+    }
+    index = next(i for i, record in enumerate(matched.records) if not record.meander_auto_plan)
+    records = list(matched.records)
+    records[index] = replace(records[index], meander_auto_plan={})
+    assert count_by_check(check_matched(matched._replace(records=records))) == {
+        "matching.plan_without_extra": 1
+    }
 
 
 @pytest.mark.e2e
