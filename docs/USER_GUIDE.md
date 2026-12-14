@@ -155,11 +155,14 @@ What can be looked at:
   what blocks the cells in front of them, and the last attempts.
 - `--debug-svgs <selector>` draws the selected routes (`5`, `5-10`,
   `2,5-10`). `--debug-svgs all` draws every route; on a large circuit that
-  is hundreds of files of several megabytes each.
+  is hundreds of files of several megabytes each. The files are written
+  under `build/`; `--open-debug-svgs` also opens the obstacle, route and
+  electrical SVGs in a browser tab each (not the routes overview).
 - `--verbose-routes` prints details per net.
 
 Most flags that switch something take a value (`--crossings false`);
-`--attempt-diagnostics`, `--verbose-routes` and `--show-klayout` take none.
+`--attempt-diagnostics`, `--verbose-routes`, `--open-debug-svgs` and
+`--show-klayout` take none.
 
 What can be changed, each a flag of `CONFIGURATION.md`:
 

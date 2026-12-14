@@ -53,7 +53,7 @@ from photonic_router.flow_options import (
 from photonic_router.flow_plm import attach_and_report_path_length_matching
 from photonic_router.flow_reporting import (
     cleanup_debug_artifacts,
-    report_and_open_debug_svgs,
+    report_debug_svgs,
     write_or_show_routed_layout,
 )
 from photonic_router.flow_stats import (
@@ -783,10 +783,11 @@ def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions
 
     if debug_svgs_enabled:
         _write_routes_overview(benchmark_name, optical_result)
-        report_and_open_debug_svgs(
+        report_debug_svgs(
             debug_artifacts=debug_artifacts,
             electrical_result=electrical_result,
             debug_route_indices=debug_route_indices,
+            open_in_browser=debug.open_debug_svgs,
         )
 
     t_write_start = time.perf_counter()

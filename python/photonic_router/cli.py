@@ -222,7 +222,19 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
             "Generate debug SVGs for the selected routes only: 1-based route "
             "selectors like '5', '5-10', or '2,5-10'. Pass 'all' explicitly for "
             "every route (large benchmarks then write hundreds of multi-MB "
-            "files; a bare --debug-svgs is deliberately not accepted)."
+            "files; a bare --debug-svgs is deliberately not accepted). The "
+            "files are written under build/ and not opened."
+        ),
+    )
+    parser.add_argument(
+        "--open-debug-svgs",
+        action="store_true",
+        default=False,
+        help=(
+            "Also open the obstacle, route and electrical SVGs that "
+            "--debug-svgs wrote in the browser, one tab each (the routes "
+            "overview is not opened). Without this flag the SVGs are only "
+            "written."
         ),
     )
     parser.add_argument(
@@ -947,6 +959,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
         ),
         debug=DebugArtifactOptions(
             debug_svgs=args.debug_svgs,
+            open_debug_svgs=args.open_debug_svgs,
             debug_timing=args.debug_timing,
             debug_stop_after_route_index=args.debug_stop_after_route,
             debug_meanders=args.debug_meanders,

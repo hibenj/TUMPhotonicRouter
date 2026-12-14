@@ -227,8 +227,12 @@ def report_partial_debug_artifacts(
     benchmark_name: str,
     *,
     debug_svgs_enabled: bool,
+    open_in_browser: bool = False,
 ) -> None:
-    """Print and open any debug artifacts that exist after a failed run."""
+    """Print the debug artifacts that exist after a failed run.
+
+    The SVGs are opened in the browser only with `open_in_browser`.
+    """
     if not debug_svgs_enabled:
         return
     prefix = benchmark_name.lower()
@@ -251,15 +255,18 @@ def report_partial_debug_artifacts(
     for failed_log in failed_logs:
         _LOGGER.info(f"        failure log: {failed_log}")
 
+    if open_in_browser:
+        _open_svgs_in_browser([*obstacle_svgs, *route_svgs, *electrical_svgs])
+
+
+def _open_svgs_in_browser(svg_paths: list[Path]) -> None:
+    """Open each existing SVG in a browser tab (`--open-debug-svgs` only)."""
     try:
-        for svg_path in obstacle_svgs:
-            webbrowser.open_new_tab(svg_path.resolve().as_uri())
-        for svg_path in route_svgs:
-            webbrowser.open_new_tab(svg_path.resolve().as_uri())
-        for svg_path in electrical_svgs:
-            webbrowser.open_new_tab(svg_path.resolve().as_uri())
+        for svg_path in svg_paths:
+            if svg_path.exists():
+                webbrowser.open_new_tab(svg_path.resolve().as_uri())
     except (OSError, webbrowser.Error) as e:
-        _LOGGER.info(f"      - Warning: failed to open partial SVGs automatically: {e}")
+        _LOGGER.info(f"      - Warning: failed to open the SVGs in the browser: {e}")
 
 
 def report_optical_timing(
@@ -492,13 +499,19 @@ def _report_slowest_routes(route_attempt_records: list[dict[str, object]]) -> No
             _LOGGER.info(line)
 
 
-def report_and_open_debug_svgs(
+def report_debug_svgs(
     *,
     debug_artifacts: RustRouteDebugArtifacts,
     electrical_result: ElectricalRoutingResult | None,
     debug_route_indices: set[int] | None,
+    open_in_browser: bool = False,
 ) -> None:
-    """Report generated debug SVGs and open them in the default browser."""
+    """Report the written debug SVGs.
+
+    They are opened in the default browser only with `open_in_browser`: a
+    large circuit writes hundreds of files of several megabytes each, and
+    that many tabs exhaust the memory of a workstation.
+    """
     if debug_artifacts.obstacle_svg is not None:
         _LOGGER.info(f"      - Obstacle SVG: {debug_artifacts.obstacle_svg}")
     if debug_route_indices is None:
@@ -517,13 +530,8 @@ def report_and_open_debug_svgs(
     svgs.extend(debug_artifacts.route_svgs or ())
     if electrical_result is not None:
         svgs.extend(electrical_result.debug_artifacts.values())
-    try:
-        for svg in svgs:
-            svg_path = Path(str(svg))
-            if svg_path.exists():
-                webbrowser.open_new_tab(svg_path.resolve().as_uri())
-    except (OSError, webbrowser.Error) as e:
-        _LOGGER.info(f"      - Warning: failed to open SVGs automatically: {e}")
+    if open_in_browser:
+        _open_svgs_in_browser([Path(str(svg)) for svg in svgs])
 
 
 def write_or_show_routed_layout(

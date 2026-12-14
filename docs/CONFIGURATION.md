@@ -38,7 +38,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 71 `RoutingConfig` fields, 51 `FlowOptions` fields (40 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 159 in total.
+Totals: 71 `RoutingConfig` fields, 52 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 160 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -291,6 +291,7 @@ Debug artifacts and verbosity: SVGs, timings, per-net prints. `show_debug_svgs` 
 | `debug_svgs` | `DebugSvgSelector` | `False` | `--debug-svgs` | -- |
 | `show_debug_svgs` | `DebugSvgSelector \| None` | `None` | -- | -- |
 | `show_static_obstacles_svg` | `bool \| None` | `None` | -- | -- |
+| `open_debug_svgs` | `bool` | `False` | `--open-debug-svgs` | also open the written obstacle, route and electrical SVGs in the browser; without it they are only written |
 | `debug_timing` | `bool` | `False` | `--debug-timing` | -- |
 | `debug_stop_after_route_index` | `int \| None` | `None` | `--debug-stop-after-route` | -- |
 | `debug_meanders` | `bool` | `False` | `--debug-meanders` | -- |
