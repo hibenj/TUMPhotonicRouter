@@ -490,7 +490,15 @@ for the reason issue 40 names: no room is made for a meander.
     circuit are the same; routing, crossings and verification are
     identical on the 19 cells run.
   - Storing the grid points in the records (the second reading of
-    decision 0018) was measured and is not in force. The kernel refuses
+    decision 0018) was measured and is not in force. It was the
+    direction of 2026-12-14, given before the measurement, to the
+    question whether the polygons are drawn from the grid line now or
+    later: "ich würde das neue bevorzugen. Das können wir ja erst
+    prüfen." The result below was put to the owner the same day with
+    three ways (book on the grid now and draw from the grid line as a
+    step of its own with a kernel change; the kernel change first; not
+    at all); until an answer, the first is what the tree holds. The
+    kernel refuses
     to draw a net that leaves a port straight into an arc once its
     points are rounded (`multiportmmi_8x8` guided: 20 of 111 nets;
     `clements_8x8`: 2 of 79; every `multiportmmi` cell and
