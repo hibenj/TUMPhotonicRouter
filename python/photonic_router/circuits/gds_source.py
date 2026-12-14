@@ -57,10 +57,9 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
 from photonic_router.circuit_error import CircuitError
 from photonic_router.port_roles import (
-    INPUT,
     OPTICAL_PORTS_BY_COMPONENT,
-    OUTPUT,
     component_port_role,
+    source_is_first,
 )
 
 #: how far the scale of an instance may be from 1 and still be no scale
@@ -362,10 +361,8 @@ def _along_the_light(ends: list[str], kind_by_instance: dict[str, str | None]) -
         instance, port = end.split(",")
         kind = kind_by_instance[instance]
         roles.append(None if kind is None else component_port_role(kind, port))
-    turned = (roles[0] == INPUT and roles[1] != INPUT) or (
-        roles[1] == OUTPUT and roles[0] != OUTPUT
-    )
-    return (second, first) if turned else (first, second)
+    # the rule is the one of the path-length graph; undecided, the netlist's order stands
+    return (second, first) if source_is_first(roles[0], roles[1]) is False else (first, second)
 
 
 def _is_undeclared(circuit: kdb.Circuit) -> bool:
