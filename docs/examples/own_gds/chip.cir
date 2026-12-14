@@ -1,0 +1,21 @@
+* The nets of chip.gds as the user guide fills them in (docs/USER_GUIDE.md, section 7.1).
+* `make_chip.py` beside this file writes chip.gds.
+.subckt grating_coupler_elliptical_trenches o1 o2
+.ends
+.subckt mmi2x2 o1 o2 o3 o4
+.ends
+.subckt phase_section o1 o2
+.ends
+.subckt top
++ in_1_o1 in_1_o2 in_2_o1 in_2_o2 out_1_o1 out_1_o2
++ out_2_o1 out_2_o2 split_o1 split_o2 split_o3 split_o4
++ phase_o1 phase_o2 join_o1 join_o2 join_o3 join_o4
+Xin_1 a in_1_o2 grating_coupler_elliptical_trenches
+Xin_2 b in_2_o2 grating_coupler_elliptical_trenches
+Xout_1 c out_1_o2 grating_coupler_elliptical_trenches
+Xout_2 d out_2_o2 grating_coupler_elliptical_trenches
+Xsplit b a upper_1 lower mmi2x2
+Xphase upper_1 upper_2 phase_section
+Xjoin lower upper_2 c d mmi2x2
+.ends
+
