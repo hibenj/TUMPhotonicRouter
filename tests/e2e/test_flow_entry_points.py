@@ -36,6 +36,7 @@ def test_from_names_puts_each_name_into_the_group_that_declares_it():
     options = FlowOptions.from_names(
         benchmark_name="heater_s_mod", debug_timing=True, max_iterations=7, show_klayout=True
     )
+    assert options.debug.open_debug_svgs is False  # the SVGs are opened only on request
 
     assert options.loading.benchmark_name == "heater_s_mod"
     assert options.debug.debug_timing is True

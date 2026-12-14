@@ -25,6 +25,8 @@ def test_flow_writes_the_routes_overview_with_realized_lengths_and_a_legend(monk
         layout = main(["heater_s_mod", "--debug-svgs", "1"])
     overview = Path("build/routes/heater_s_mod_overview.svg")
     assert overview.is_file()
+    # the SVGs are written, none is opened: the run did not ask for it
+    assert opened == []
     text = overview.read_text(encoding="utf-8")
     assert text.count("<polygon") == 81  # the routed waveguide polygons, meanders included
     assert text.count('<g id="instances"') == 1 and "<title>heater_extra_0</title>" in text
@@ -48,6 +50,20 @@ def test_flow_writes_the_routes_overview_with_realized_lengths_and_a_legend(monk
     route_svgs = sorted(Path("build/routes").glob("heater_s_mod_gc_in_0_to_mmi_a_0_upper_in*.svg"))
     assert route_svgs
     assert 'id="route-length-label"' in route_svgs[0].read_text(encoding="utf-8")
+    # asked for, the same report opens what it names
+    from photonic_router.flow_reporting import report_debug_svgs
+    from photonic_router.records.route_types import RustRouteDebugArtifacts
+
+    artifacts = RustRouteDebugArtifacts(
+        obstacle_svg=None, route_svgs=[route_svgs[0]], routed_edge_lengths_um={}
+    )
+    report_debug_svgs(
+        debug_artifacts=artifacts,
+        electrical_result=None,
+        debug_route_indices={1},
+        open_in_browser=True,
+    )
+    assert opened == [route_svgs[0].resolve().as_uri()]
     printed = out.getvalue()
     assert "Routes overview SVG: build/routes/heater_s_mod_overview.svg" in printed
     # the run's SUMMARY line, with the counters the stages filled in

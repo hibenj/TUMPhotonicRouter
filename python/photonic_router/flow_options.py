@@ -179,6 +179,9 @@ class DebugArtifactOptions:
     debug_svgs: DebugSvgSelector = False
     show_debug_svgs: DebugSvgSelector | None = None
     show_static_obstacles_svg: bool | None = None
+    #: also open every written debug SVG in the browser; without it they are
+    #: only written
+    open_debug_svgs: bool = False
     debug_timing: bool = False
     debug_stop_after_route_index: int | None = None
     debug_meanders: bool = False
