@@ -1,9 +1,10 @@
 """A meander is drawn inside the routable box, like a route (issue 167).
 
 The check of the verification reads the centre line of a record, which
-does not hold the meander, so it cannot see this. The test reads the
-written file: the route layer of the top cell against the box the
-verification is given.
+holds the meander (`tests/test_photonic_verification.py` has a meander
+that leaves the box). The test reads the written file instead of the
+records: the route layer of the top cell against the box the verification
+is given.
 """
 
 from __future__ import annotations

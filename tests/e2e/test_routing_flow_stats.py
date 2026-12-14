@@ -441,9 +441,10 @@ def test_heater_s_mod_sibling_ports_route_side_by_side_inside_the_clearance(cros
 def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
     """The meander a group receives must physically add what the matcher booked.
 
-    Re-runs the path-length analysis on the *realized* edge lengths (routed
-    centerline plus the planned meander centerline's extra) and expects no
-    edge to still be missing length. Guards the fill-box length model: until
+    Re-runs the path-length analysis on the *realized* edge lengths (the
+    length of each matched record, which is the sum over the points of its
+    centerline with the meander in it) and expects no edge to still be
+    missing length. Guards the fill-box length model: until
     2026-08-28 it booked (amplitude - r) too little per meander, so every
     matched group was 58-240 um off in the GDS while the report said 0."""
     from photonic_router.routing import api as routing_api
@@ -471,12 +472,9 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
 
     realized: list[RoutedNetRecord] = []
     for record in records:
-        extra = 0.0
-        plan = record.meander_auto_plan
-        if plan:
-            meander = [(float(p[0]), float(p[1])) for p in plan["selected_meander_centerline"]]
-            extra = polyline_length(meander) - math.dist(meander[0], meander[-1])
-        realized.append(replace(record, total_length_um=record.total_length_um + extra))
+        drawn_um = polyline_length(list(record.corrected_centerline_um))
+        assert record.total_length_um == pytest.approx(drawn_um, abs=1e-9)
+        realized.append(replace(record, total_length_um=drawn_um))
 
     metadata = load_benchmark_metadata("heater_s_mod", schematic=schematic)
     analysis, _edges = analyze_path_length_matching(

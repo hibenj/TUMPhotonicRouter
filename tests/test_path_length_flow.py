@@ -129,9 +129,6 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
                             target=record.target,
                         )
                     ],
-                    "selected_meander_centerline": [(0.0, 0.0), (1.0, 0.0)],
-                    "selected_run_start_index": 0,
-                    "selected_run_end_index": 1,
                 },
             )
             if RoutedEdgeKey(

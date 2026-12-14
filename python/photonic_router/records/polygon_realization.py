@@ -15,8 +15,6 @@ from gdsfactory.component import Component
 from photonic_router.records.route_records import format_port_endpoint_correction_error
 from photonic_router.records.route_types import (
     RoutedNetRecord,
-    as_float,
-    as_int,
     int_or_none,
 )
 
@@ -24,7 +22,6 @@ _LOGGER = logging.getLogger(__name__)
 
 _sob = importlib.import_module("photonic_router.static_obstacle_builder")
 load_rust_backend = _sob.load_rust_backend
-_require_rust_backend = _sob._require_rust_backend
 
 
 class RealizationRouter(Protocol):
@@ -125,7 +122,8 @@ def _record_realized_polygon(
     layout, clipped through a scratch ``Component``) and
     ``realized_record_polygons`` (which converts and clips it directly to
     database-unit ``kdb.Polygon`` objects without a ``Component``), so the
-    polygon computation is written once.
+    polygon computation is written once. The polygon is the record's
+    centerline widened; a meander is part of that line (`with_meander`).
     """
     corrected_centerline = [(float(p[0]), float(p[1])) for p in record.corrected_centerline_um]
     if not corrected_centerline:
@@ -135,48 +133,6 @@ def _record_realized_polygon(
         reason = record.endpoint_correction_error or "no stage gave it one"
         raise RuntimeError(
             f"net {record.net_name!r} reached realization without a corrected centerline: {reason}"
-        )
-    if record.meander_auto_plan is not None:
-        plan = record.meander_auto_plan
-        selected_run_start_index = plan.get("selected_run_start_index")
-        selected_run_end_index = plan.get("selected_run_end_index")
-        selected_meander_centerline = plan.get("selected_meander_centerline")
-        if (
-            isinstance(selected_run_start_index, (int, float))
-            and isinstance(selected_run_end_index, (int, float))
-            and isinstance(selected_meander_centerline, list)
-            and len(selected_meander_centerline) >= 2
-        ):
-            meander_centerline = [
-                (as_float(p[0], 0.0), as_float(p[1], 0.0))
-                for p in selected_meander_centerline
-                if isinstance(p, (tuple, list)) and len(p) == 2
-            ]
-            # pure geometry, a static method of the planner class
-            realize_with_tangents = _require_rust_backend().MeanderPlanner.realize
-            try:
-                return realize_with_tangents(
-                    corrected_centerline,
-                    float(route_width_um),
-                    record.route_obj,
-                    selected_run_start_index=as_int(selected_run_start_index, 0),
-                    selected_run_end_index=as_int(selected_run_end_index, 0),
-                    meander_centerline=meander_centerline,
-                    source_enabled=record.source_port_center_um is not None,
-                    target_enabled=record.target_port_center_um is not None,
-                )
-            except ValueError as exc:
-                raise RuntimeError(
-                    format_port_endpoint_correction_error(
-                        record,
-                        exc,
-                        realization_grid_spec=realization_grid_spec,
-                    )
-                ) from exc
-        raise RuntimeError(
-            f"meander plan of net {record.net_name!r} carries no selected meander "
-            "centerline; the planner always stores one (phase 6 slice A removed the "
-            "box-replanning fallbacks for records without it)"
         )
     try:
         return router.realize_centerline_polygon_with_terminal_tangents(

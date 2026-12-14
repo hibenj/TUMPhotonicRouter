@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
+import math
 
 import pytest
 from photonic_router import flow as routing_flow
@@ -84,10 +86,27 @@ def test_realized_bookkeeping_matches_the_routed_gds(benchmark_name, monkeypatch
 
     gds_lengths = _strip_lengths_by_net(f"build/routed_{benchmark_name}.gds", records)
     assert len(gds_lengths) == len(records)
+    # A record's length is the length of its centre line with the meander
+    # in it: the routed length the analysis read plus the extra the report
+    # booked on that net.
+    routed_by_net = {
+        entry["edge"]["net_name"]: entry["routed_length_um"]
+        for node in analysis_info["node_timings_um"].values()
+        for entry in node["incoming_edges"]
+    }
+    assert set(realized_by_net) == {
+        record.net_name for record in records if record.meander_auto_plan is not None
+    }
     worst = 0.0
     for record in records:
-        bookkept = float(record.total_length_um) + realized_by_net.get(record.net_name, 0.0)
-        worst = max(worst, abs(gds_lengths[record.net_name] - bookkept))
+        line_um = sum(
+            math.dist(a, b) for a, b in itertools.pairwise(record.corrected_centerline_um)
+        )
+        assert record.total_length_um == pytest.approx(line_um, abs=1e-9)
+        assert record.total_length_um == pytest.approx(
+            routed_by_net[record.net_name] + realized_by_net.get(record.net_name, 0.0), abs=1e-6
+        )
+        worst = max(worst, abs(gds_lengths[record.net_name] - float(record.total_length_um)))
     assert worst <= PER_NET_TOLERANCE_UM
 
     groups = analysis_info["matching_group_diagnostics"]

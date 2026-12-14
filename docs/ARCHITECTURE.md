@@ -335,7 +335,8 @@ A record's line and its length are written together by `with_centerline`
 the points stored, the sum of the straight pieces in the kernel's
 arithmetic, and a line the kernel would refuse (fewer than two points, a
 point that is not finite, a repeated point) is refused there. The
-corrections of this phase and the fan-out stub passes call it. One place
+corrections of this phase, the fan-out stub passes and the splice of a
+meander (`with_meander`, 2.13) call it. One place
 does not: `RouteBookkeeping.record_route`, which stores the line a route
 is first recorded with beside the length its caller names; for a route
 joined to its source fan-out stub that is the route's own length, without
@@ -373,7 +374,10 @@ Where it runs depends on the caller. The flow always defers it
 `RustRouteDebugArtifacts` (route SVGs, failure diagnostics, crossing JSON
 and text reports under `build/`), and the records are drawn after the
 path-length matching (2.13) by `api._realize`, so that a matched record is
-drawn once, with its meander. Phase 9 draws the records itself only when
+drawn once, with its meander. Every record is drawn the same way: its
+centerline, widened by the kernel
+(`realize_centerline_polygon_with_terminal_tangents`); a meander is part
+of that line. Phase 9 draws the records itself only when
 the session is called directly without the deferral. `session.run` returns
 the routed layout and the debug artifacts.
 
@@ -399,7 +403,18 @@ stage, `flow_optical.py`, calls) continues after the session when
    (`src/meander/plan.rs`) decides every plan: which candidate bundle, the
    per-edge direct plan, or the same-edge split; `src/meander/geometry.rs` is
    the analytic comb, `src/meander/search.rs` the obstacle-aware placement.
-4. The meanders are spliced into the records and realized; the report is a
+4. A planned meander is spliced into the centerline of its record
+   (`with_meander` in `records/route_records.py`: the plan's run of points
+   is replaced by the comb's, a repeated point dropped, and the line is
+   stored through `with_centerline`). The matched record's
+   `total_length_um` is the length of the line that is drawn, the meander
+   included; the routed length before the meander is the analysis's
+   `routed_length_um` of the edge, and the extra the report books
+   (`realized_extra_by_edge`) is the kernel's formula for the comb, which
+   the line follows to 1e-6 um (the harness holds it,
+   `matching.extra_not_the_report`). A record takes one meander: a second
+   plan for a record that carries one is refused, in `with_meander` and
+   in the planner context's commit. The report is a
    `MeanderInsertionReport` of `MeanderEdgeReport`s, stored in the GDS meta
    info as `meander_insertion_report`. `plm/path_length_diagnostics.py` and
    `flow_plm.py` check acceptance (a 1 nm tolerance on a group's realized
@@ -426,7 +441,13 @@ the crossing report (`crossings/crossing_verification_report.py`). The JSON
 reports go to `build/verification/<benchmark>_{photonic,crossing}_verification.json`;
 their error count is the SUMMARY's `verifier_errors`. A failing verification
 does not write the GDS unless the setting
-`write_gds_on_photonic_verification_failure` is set. What
+`write_gds_on_photonic_verification_failure` is set. The two checks of
+a net's own line (outside the chip, self-intersection) read the record's
+centerline, which holds the meander of a matched net. The
+self-intersection check accepts a line that GEOS finds simple and asks
+its rule (adjacent segments and a touch of two segment ends are
+permitted) only of the pairs of segments whose boxes overlap, found in
+an R-tree: a meandered line is tens of thousands of points. What
 of this is measured on geometry and what is read from the router's own
 data is listed in `PURPOSE.md` section 2.
 
@@ -904,7 +925,7 @@ The PyO3 surface, built by maturin into `photonic_router._rust`
 | `lib.rs` | 1,150 | `PyPhotonicRouter { inner: Router }` and its `#[pymethods]` (about forty methods), the `#[pymodule]`, `py_err` (`RouterError` to Python) |
 | `types.rs` | 940 | the `#[pyclass]` configuration, job and result types (`RouterConfig`, `AStarConfig`, `GridSpec`, `State`, `RouteJob`, `RouteResult`, ...) and their conversion into the core's structs |
 | `convert.rs` | 590 | conversions in both directions (route results, timing dictionaries, `native_jobs_from_py`) |
-| `meander_py.rs` | 1,490 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`, static `realize`) and `auto_meander_search_config_rs` |
+| `meander_py.rs` | 1,490 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`, static `realize`, which has no caller in `python/`) and `auto_meander_search_config_rs` |
 | `static_obstacle.rs` | 200 | `build_static_obstacle_map_rs`, `PyStaticCellSet` |
 | `tests.rs` | 240 | binding tests that read a Python result (need `PYO3_PYTHON`) |
 
@@ -1083,15 +1104,17 @@ docstring:
   is simple and belongs to a net, every net has polygons, one more than it
   has crossing components; a net's port centres lie in its polygons; its
   centerline lies in its polygons and the footprints of its crossing
-  components; the polygons' length (area over width) is the centerline's,
-  or for a net with a meander the recorded length plus the extra length
-  its plan asked for; polygons of two nets do not overlap.
+  components; the polygons' length (area over width) is the centerline's;
+  polygons of two nets do not overlap. A net with a meander has it in its
+  centerline and is checked like every other.
 * `matching.py`, what path-length matching hands on once the meanders are
   planned (only a run that matches lengths reports the stage `matched`):
-  the nets of the graph along the light are the records; no plan makes a
-  net shorter, and a plan's extra length is what the meander report
-  booked; the arrivals over the nets into one node, recomputed from the
-  records' final lengths and the lengths inside the instances, are equal
+  the nets of the graph along the light are the records; no net is
+  shorter than the analysis read it before the meanders, the length a
+  record gained is what the meander report booked on its net (to
+  1e-6 um), and a record carries a plan exactly when the report booked a
+  meander on it; the arrivals over the nets into one node, recomputed from the
+  records' lengths and the lengths inside the instances, are equal
   to 1 nm unless the benchmark declared the group unmatched, and so are
   the arrivals at the outputs when they are matched. At `realized` the
   same two statements are made on the centre lines the polygons are

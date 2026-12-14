@@ -27,7 +27,8 @@ def test_overview_svg_labels_every_route_and_sums_the_legend(tmp_path: Path):
     records = [
         _Record("straight", 100.0, ((0.0, 0.0), (100.0, 0.0))),
         _Record("ell", 150.0, ((0.0, 50.0), (100.0, 50.0), (100.0, 100.0))),
-        _Record("with_meander", 80.0, ((0.0, 200.0), (80.0, 200.0))),
+        # a record's length has its meander in it: 80 um routed, 25.5 um meander
+        _Record("with_meander", 105.5, ((0.0, 200.0), (80.0, 200.0))),
         _Record("not_drawn", 10.0, ()),
     ]
     path = tmp_path / "routes" / "demo_overview.svg"

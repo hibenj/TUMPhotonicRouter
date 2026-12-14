@@ -352,9 +352,11 @@ class MatchedLengths(NamedTuple):
     """What `route_match_and_realize` reports once the meanders are planned (`stage_observer`)."""
 
     analysis: Any
-    """The `PathLengthAnalysisResult`: the graph along the light and the lengths inside the nodes."""
+    """The `PathLengthAnalysisResult`: the graph along the light, the lengths inside the
+    nodes and the routed length of every net before the meanders."""
     records: list[Any]
-    """The routed net records, each with the meander plan the matching gave it."""
+    """The routed net records; one the matching gave a meander has it in its
+    centerline and its length, and carries the plan beside them."""
     meander_report: Any
     """The `MeanderInsertionReport` of the planning."""
     declared_unmatched_groups: tuple[str, ...]

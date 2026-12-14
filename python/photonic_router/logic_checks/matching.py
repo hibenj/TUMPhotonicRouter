@@ -14,14 +14,18 @@ arrivals at the outputs are equal (all of them, or those of one depth).
 meanders are planned (`routing.products.MatchedLengths`). It takes the
 graph (which net enters which node, from which instance, and the length
 inside each instance) from the analysis and recomputes every arrival from
-the final lengths of the records: the routed length plus the extra length
-of the record's meander plan. It does not read the arrivals, requirements
+the lengths of the records, which are the lengths of their centre lines
+with the meanders in them. It does not read the arrivals, requirements
 or verdicts the matching computed. Whether the analysis oriented a net
 along the light is not checked here.
 
+The *extra length* of a net is what the matching added to it: the length
+of its record after the matching less the routed length the analysis read
+from the record before it.
+
 `check_layout_matching` makes the same statement about the centre lines
 the polygons are drawn from, not about the polygons: the length of a net
-is the length of its centre line, the meander's points included
+is the sum over the points of its record's centre line
 (`realized.drawn_centerline_lengths_um`). That a polygon is its centre
 line widened is another check's statement
 (`realized.length_not_the_record`, on the polygon's area, to 0.5 %).
@@ -31,9 +35,14 @@ Errors:
 - `matching.edge_without_record`, `matching.record_without_edge`: the
   nets of the graph are not exactly the records
 - `matching.graph_has_cycle`: the light would come back to a node
-- `matching.extra_length_negative`: a meander plan makes a net shorter
-- `matching.extra_not_the_report`: the extra length of a record's plan is
-  not what the meander report booked as drawn on that net
+- `matching.extra_length_negative`: a net is shorter after the matching
+  than the analysis read it
+- `matching.extra_not_the_report`: the extra length of a net is not what
+  the meander report booked as drawn on that net (to
+  `EXTRA_TOLERANCE_UM`)
+- `matching.plan_without_extra`: a record carries a meander plan and the
+  report booked no meander on its net, or the report booked one and the
+  record carries no plan
 - `matching.group_not_matched`: the arrivals over the nets into one node
   differ by more than `TOLERANCE_UM`, and the benchmark did not declare
   the group as left unmatched
@@ -62,20 +71,23 @@ from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 TOLERANCE_UM = 1e-3
 #: for the lengths of the drawn centre lines, which follow the records to 1e-10 um
 LAYOUT_TOLERANCE_UM = TOLERANCE_UM
+#: between the length a meander adds to a centre line and the extra length
+#: its plan was booked with (the kernel refuses a plan that is off by more)
+EXTRA_TOLERANCE_UM = 1e-6
 
 
 def final_lengths_um(records: list[Any]) -> dict[str, float]:
-    """Per net name, the routed length plus the extra length of its meander plan."""
-    return {str(record.net_name): _routed_um(record) + _extra_um(record) for record in records}
+    """Per net name, the length of the record: its centre line, a meander included."""
+    return {str(record.net_name): float(record.total_length_um) for record in records}
 
 
-def _routed_um(record: Any) -> float:
-    return float(record.total_length_um)
-
-
-def _extra_um(record: Any) -> float:
-    plan = record.meander_auto_plan
-    return float(plan["requested_extra_length_um"]) if plan is not None else 0.0
+def routed_lengths_um(analysis: Any) -> dict[str, float]:
+    """Per net name, the routed length the analysis read before the meanders."""
+    return {
+        str(edge.edge_key.net_name): float(edge.routed_length_um)
+        for timing in analysis.node_timings.values()
+        for edge in timing.incoming_edges
+    }
 
 
 def check_matched(matched: Any) -> list[Finding]:
@@ -93,7 +105,11 @@ def check_matched(matched: Any) -> list[Finding]:
         Finding("matching.record_without_edge", ERROR, name)
         for name in sorted(set(records) - edges)
     )
-    findings.extend(_plan_findings(matched.records, matched.meander_report))
+    findings.extend(
+        _extra_findings(
+            matched.records, routed_lengths_um(matched.analysis), matched.meander_report
+        )
+    )
     if edges != set(records):
         # the arrivals need a length for every net of the graph
         return findings
@@ -145,7 +161,10 @@ def check_layout_matching(matched: Any, drawn_length_by_net: Mapping[str, float]
     )
 
 
-def _plan_findings(records: list[Any], meander_report: Any) -> list[Finding]:
+def _extra_findings(
+    records: list[Any], routed_um_by_net: Mapping[str, float], meander_report: Any
+) -> list[Finding]:
+    """The statements about the extra length of every record that is a net of the graph."""
     findings: list[Finding] = []
     drawn = {
         str(edge.net_name): float(extra_um)
@@ -153,19 +172,31 @@ def _plan_findings(records: list[Any], meander_report: Any) -> list[Finding]:
     }
     for record in records:
         name = str(record.net_name)
-        extra_um = _extra_um(record)
-        if extra_um < -TOLERANCE_UM:
+        booked_um = drawn.get(name, 0.0)
+        if (record.meander_auto_plan is not None) != (name in drawn):
+            findings.append(
+                Finding(
+                    "matching.plan_without_extra",
+                    ERROR,
+                    name,
+                    f"plan: {record.meander_auto_plan is not None}, booked {booked_um:.6f} um",
+                )
+            )
+        if name not in routed_um_by_net:
+            continue
+        extra_um = float(record.total_length_um) - routed_um_by_net[name]
+        if extra_um < -EXTRA_TOLERANCE_UM:
             findings.append(
                 Finding("matching.extra_length_negative", ERROR, name, f"{extra_um:.6f} um")
             )
-        booked_um = drawn.get(name, 0.0)
-        if abs(extra_um - booked_um) > TOLERANCE_UM:
+        if abs(extra_um - booked_um) > EXTRA_TOLERANCE_UM:
             findings.append(
                 Finding(
                     "matching.extra_not_the_report",
                     ERROR,
                     name,
-                    f"the plan adds {extra_um:.6f} um, the report booked {booked_um:.6f} um",
+                    f"the record is {extra_um:.6f} um longer than routed, "
+                    f"the report booked {booked_um:.6f} um",
                 )
             )
     return findings

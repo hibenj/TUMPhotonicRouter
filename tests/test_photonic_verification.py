@@ -18,6 +18,7 @@ from photonic_router.records.polygon_realization import (
     realized_record_polygons,
 )
 from photonic_router.records.route_keys import PortRef
+from photonic_router.records.route_records import with_meander
 from photonic_router.records.route_types import RoutedNetRecord
 from photonic_router.routing.options import CircuitMetadata, MatchingOptions
 from photonic_router.static_obstacle_builder import load_rust_backend
@@ -886,6 +887,70 @@ def test_polyline_self_intersects_um_accepts_a_terminal_heading_overshoot_and_re
     )
 
 
+def _comb(teeth: int) -> list[tuple[float, float]]:
+    """A comb of `teeth` teeth, 100 um high and 2 um apart: four points a tooth."""
+    points: list[tuple[float, float]] = []
+    for tooth in range(teeth):
+        x = 2.0 * tooth
+        points += [(x, 0.0), (x, 100.0), (x + 1.0, 100.0), (x + 1.0, 0.0)]
+    return points
+
+
+def test_polyline_self_intersects_um_reads_a_line_as_long_as_a_meander():
+    # 36 000 points: the pairs of segments are not laid out as a matrix
+    # (1.3 GB a boolean array at this size)
+    comb = _comb(9000)
+    last_x = comb[-1][0]
+    assert len(comb) == 36000
+
+    started = time.perf_counter()
+    assert _polyline_self_intersects_um(tuple(comb)) is None
+    # back under the comb and up through the base of its second gap
+    crossing = [*comb, (last_x, -5.0), (3.5, -5.0), (3.5, 50.0)]
+    assert _polyline_self_intersects_um(tuple(crossing)) == (3.5, 0.0)
+    # out and back on the same stretch: the two segments are adjacent, and
+    # the way back ends on the vertex it left, which is a touch of two ends
+    out_and_back = [*comb, (last_x + 6.0, 0.0), (last_x, 0.0)]
+    assert _polyline_self_intersects_um(tuple(out_and_back)) is None
+    assert time.perf_counter() - started < 10.0
+
+
+def test_polyline_self_intersects_um_is_the_pair_rule_over_every_pair():
+    # the fast accept and the lookup of the pairs leave the answer of the
+    # exact rule, asked of every pair of non-adjacent segments in order
+    pair_rule = photonic_verification_module._segment_pair_intersection_um
+
+    def every_pair(points: tuple[tuple[float, float], ...]) -> tuple[float, float] | None:
+        for i in range(len(points) - 1):
+            for j in range(i + 2, len(points) - 1):
+                found = pair_rule((points[i], points[i + 1]), (points[j], points[j + 1]), 1.0e-6)
+                if found is not None:
+                    return found
+        return None
+
+    rng = random.Random(7)
+    offending = 0
+    for number in range(600):
+        count = rng.randint(4, 12)
+        if number % 3 == 0:
+            points = tuple((rng.uniform(0.0, 10.0), rng.uniform(0.0, 10.0)) for _ in range(count))
+        elif number % 3 == 1:
+            # lattice points: touches at vertices, overlaps, repeated points
+            points = tuple(
+                (float(rng.randint(0, 4)), float(rng.randint(0, 4))) for _ in range(count)
+            )
+        else:
+            # lattice points moved by less and by more than the tolerance
+            points = tuple(
+                (rng.randint(0, 3) + rng.choice([0.0, 5e-7, 2e-6]), float(rng.randint(0, 3)))
+                for _ in range(count)
+            )
+        expected = every_pair(points)
+        offending += expected is not None
+        assert _polyline_self_intersects_um(points) == expected, points
+    assert 100 < offending < 500
+
+
 def test_photonic_verifier_reports_self_intersecting_route():
     issues: list[PhotonicVerificationIssue] = []
 
@@ -941,6 +1006,36 @@ def test_photonic_verifier_reports_route_outside_the_routable_die():
     assert issues[0].net_name == "n_430"
     assert issues[0].severity == "error"
     assert issues[0].details["point_um"] == (11425.25, 3300.0)
+
+
+def test_photonic_verifier_sees_a_meander_that_leaves_the_routable_die():
+    # The record of a matched net holds the line with the meander
+    # (`with_meander`), so the checks of the line read the meander too.
+    bbox = (0.0, 0.0, 100.0, 20.0)
+    routed = replace(
+        _routed_record(net_name="n_meander", centerline=((5.0, 10.0), (95.0, 10.0))),
+        total_length_um=90.0,
+    )
+    comb = [(5.0, 10.0), (40.0, 10.0), (40.0, 30.0), (60.0, 30.0), (60.0, 10.0), (95.0, 10.0)]
+    matched = with_meander(routed, (0, 1), comb)
+    assert matched.corrected_centerline_um == tuple(comb)
+    assert matched.total_length_um == pytest.approx(90.0 + 40.0, abs=1e-12)
+
+    issues: list[PhotonicVerificationIssue] = []
+    check = {"routable_bbox_um": bbox, "tolerance_um": 1.0}
+    assert _verify_routes_inside_routable_bbox(issues, [routed], **check) == 0
+    assert _verify_routes_inside_routable_bbox(issues, [matched], **check) == 1
+    assert [issue.code for issue in issues] == ["route_outside_chip"]
+    assert issues[0].net_name == "n_meander"
+    assert issues[0].details["point_um"] == (40.0, 30.0)
+
+    # a meander that comes back over its own net is a self-intersection
+    loop = [(5.0, 10.0), (60.0, 10.0), (60.0, 15.0), (40.0, 15.0), (40.0, 5.0), (95.0, 5.0)]
+    crossed = with_meander(routed, (0, 1), [*loop, (95.0, 10.0)])
+    issues = []
+    assert _verify_self_intersecting_routes(issues, [routed, matched]) == 0
+    assert _verify_self_intersecting_routes(issues, [crossed]) == 1
+    assert issues[0].details["intersection_point_um"] == (40.0, 10.0)
 
 
 def test_photonic_verifier_allows_centerline_in_the_cell_holding_the_bound():

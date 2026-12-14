@@ -9,9 +9,11 @@ a planned meander) and the same-edge split fallback; Rust returns the first
 bundle that plans as one sequence, or the split, or nothing. The final pass
 sends every physical edge with its total as one vector; Rust tries the whole
 sequence, then each edge direct, then split, and reports the plans that are
-committed to the records. The timers, counters and per-candidate attempts are
-built only under ``--debug-meanders`` (``MeanderPlanningProfile``); the report
-the flow and the acceptance diagnostics read is ``MeanderInsertionReport``.
+committed to the records: a committed record holds the centerline with the
+meander in it and the length of that line (``_planned_record``). The timers,
+counters and per-candidate attempts are built only under ``--debug-meanders``
+(``MeanderPlanningProfile``); the report the flow and the acceptance
+diagnostics read is ``MeanderInsertionReport``.
 """
 
 from __future__ import annotations
@@ -22,12 +24,13 @@ import math
 import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple, Protocol, cast
 
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
+from photonic_router.records.route_records import with_meander
 from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MIN_STRAIGHT_UM,
     MeanderEdgeReport,
@@ -800,6 +803,12 @@ class _MeanderPlannerContext:
                 "rust_reserved_rect_update_s", time.perf_counter() - t_rust_reserved_start
             )
         t_record_start = time.perf_counter()
+        if self.updated.get(selected_edge_key) is not self.by_edge.get(selected_edge_key):
+            # The plan's run indexes the line this context registered, which
+            # is the line of `record`, not of the record already planned.
+            raise RuntimeError(
+                f"net {record.net_name!r} was given a second meander plan in one pass"
+            )
         self.updated[selected_edge_key] = _planned_record(
             record=record,
             requested=requested,
@@ -891,13 +900,39 @@ def _planned_record(
     endpoint_inset_um: float,
     meander_box_clearance_radius_cells: int,
 ) -> RoutedNetRecord:
-    return RoutedNetRecord(
-        net_name=record.net_name,
-        source=record.source,
-        target=record.target,
-        route_obj=record.route_obj,
-        total_length_um=record.total_length_um,
-        net_id=record.net_id,
+    """The record with the planned meander in its centerline and the plan beside it.
+
+    The record's line becomes the line that is drawn and its length the
+    length of that line (`with_meander`).
+
+    Raises:
+        RuntimeError: the plan names no run of the centerline or carries no
+            meander points, or the record cannot take the meander
+            (`with_meander`).
+    """
+    start_index = rr.get("selected_run_start_index")
+    end_index = rr.get("selected_run_end_index")
+    meander = rr.get("centerline")
+    if (
+        not isinstance(start_index, int)
+        or not isinstance(end_index, int)
+        or not isinstance(meander, list)
+        or len(meander) < 2
+    ):
+        raise RuntimeError(
+            f"meander plan of net {record.net_name!r} carries no meander centerline "
+            f"or no run to replace (run {start_index!r}..={end_index!r})"
+        )
+    try:
+        with_line = with_meander(
+            record,
+            (start_index, end_index),
+            [(float(point[0]), float(point[1])) for point in meander],
+        )
+    except ValueError as exc:
+        raise RuntimeError(f"meander plan of net {record.net_name!r}: {exc}") from exc
+    return replace(
+        with_line,
         meander_auto_plan={
             "requested_extra_length_um": requested,
             "min_bend_radius_um": None,
@@ -912,19 +947,8 @@ def _planned_record(
             "selected_side": rr.get("side"),
             "selected_box": rr.get("selected_box"),
             "selected_grid_rect": rr.get("selected_grid_rect"),
-            "selected_run_start_index": rr.get("selected_run_start_index"),
-            "selected_run_end_index": rr.get("selected_run_end_index"),
-            "selected_meander_centerline": rr.get("centerline"),
             "planning_mode": "fill_box_multi_bump",
         },
-        opened_cells=record.opened_cells,
-        source_port_center_um=record.source_port_center_um,
-        target_port_center_um=record.target_port_center_um,
-        source_port_orientation_deg=record.source_port_orientation_deg,
-        target_port_orientation_deg=record.target_port_orientation_deg,
-        base_total_length_um=record.base_total_length_um,
-        corrected_centerline_um=record.corrected_centerline_um,
-        endpoint_correction_error=record.endpoint_correction_error,
     )
 
 
