@@ -996,8 +996,8 @@ result runs them.
   --compare`), ending with `all PLM cells match`. The full thirteen cells are
   `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
 
-Beside them: `scripts/test_baseline.sh` (pass counts and the failure list of
-both suites, and the fast suite under 60 s),
+Beside them: `scripts/test_baseline.sh` (the failure list of both suites,
+their pass counts as lower bounds, and the fast suite under 60 s),
 `scripts/benchmark_electrical.py --suite --check --compare-baseline` (the four
 heater cases against their guardrails and
 `tests/baselines/electrical_suite_metrics.json`; a stage of
