@@ -14,6 +14,7 @@ generated benchmark modules can name it like any other cell.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 import gdsfactory as gf
 
@@ -124,6 +125,41 @@ def directional_coupler(  # noqa: PLR0913
         component.add_port(in_name, port=arm.ports["o1"])
         component.add_port(out_name, port=arm.ports["o2"])
     return component
+
+
+#: an argument a cell was built with, as far as a rule of this module reads it
+Setting = float | str | bool | None
+
+
+def internal_delay_um_by_rule(kind: str, settings: Mapping[str, Setting]) -> float | None:
+    """The length the light travels inside a component of `kind`, in um, from its settings.
+
+    Decision 0012: the internal delay is the physical length. An MMI is
+    its body and its two tapers; the arm pair and the directional
+    coupler of the extraction have their own formulas; any other kind
+    with a setting `length` (a straight, a heater) is that long. None
+    when no rule fits or a setting is missing or no number. The
+    extraction of the private layouts and the reader of a GDS both ask
+    this.
+    """
+    try:
+        if "length_mmi" in settings and "length_taper" in settings:
+            return _um(settings["length_mmi"]) + 2 * _um(settings["length_taper"])
+        if kind == "arm_pair":
+            return float(arm_pair_path_length_um(**settings))  # type: ignore[arg-type]
+        if kind == "directional_coupler":
+            return float(directional_coupler_path_length_um(**settings))  # type: ignore[arg-type]
+        if "length" in settings:
+            return _um(settings["length"])
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def _um(value: Setting) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"no length: {value!r}")
+    return float(value)
 
 
 def directional_coupler_path_length_um(

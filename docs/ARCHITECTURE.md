@@ -109,9 +109,15 @@ GDS that file also holds what the GDS does not say, in `[kinds.<kind>]`
 and `[instances.<name>]` (the node type and the internal delay of one
 instance); `circuits/declarations.py` reads them, the reader checks them
 against the file, points the nets by them and hands them on as the
-circuit's tables for the path-length analysis. Nothing is derived for
-these tables yet: they hold what the `.toml` says. A `.toml` with a name
-at its top that is no table read for its circuit is an error.
+circuit's tables for the path-length analysis. What the `.toml` does
+not say is derived from the file (`circuits/derived_tables.py`): the
+input ports of a kind from the built-in table, the inputs and outputs
+of the circuit from the side of the port a coupler's net meets, the
+internal delay from the settings the file holds by the rule of the
+kind. What neither says is listed, and a run with path-length matching
+on ends before it routes with the entries to add to the `.toml`. A
+`.toml` with a name at its top that is no table read for its circuit is
+an error.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
 The routed GDS of a GDS circuit is the file with the routes added
@@ -494,7 +500,7 @@ way; a case that is in neither column is a defect
 
 | stage | statements (8.1) | second way, by its name | ends the run |
 | --- | --- | --- | --- |
-| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y`; a circuit's `.toml` that is not valid TOML or holds a name at its top that is no table read for the circuit; for a GDS (`circuits/gds_source.py`, `circuits/declarations.py`): a file or a netlist that cannot be read as a circuit, and an entry of `[kinds]` or `[instances]` with an unknown key, a value of the wrong form, or a kind, an instance or a port the GDS does not have |
+| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y`; a circuit's `.toml` that is not valid TOML or holds a name at its top that is no table read for the circuit; for a GDS (`circuits/gds_source.py`, `circuits/declarations.py`): a file or a netlist that cannot be read as a circuit, and an entry of `[kinds]` or `[instances]` with an unknown key, a value of the wrong form, or a kind, an instance or a port the GDS does not have; a GDS circuit with path-length matching on whose tables have gaps (`flow.py`, the message lists the entries to add) |
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`crossing_plan_record.py`) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
@@ -904,7 +910,7 @@ holds a router's path-length-matching state and syncs on the router's
 occupancy prefix and a static reset drops the registration.
 `python/photonic_router/_rust.pyi` (760 lines) is the generated type stub.
 
-### 7.4 The Python package `python/photonic_router/` (about 48,800 lines)
+### 7.4 The Python package `python/photonic_router/` (about 49,200 lines)
 
 Top-level modules (25 files, 7,550 lines):
 
@@ -914,8 +920,9 @@ Top-level modules (25 files, 7,550 lines):
 | `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 130 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
-| `circuits/gds_source.py` | 570 | `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file and returned as the circuit's tables |
-| `circuits/reader.py` | 290 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
+| `circuits/derived_tables.py` | 220 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, and the entries nothing says |
+| `circuits/gds_source.py` | 540 | `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
+| `circuits/reader.py` | 310 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, and what is missing for the matching) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 580, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |

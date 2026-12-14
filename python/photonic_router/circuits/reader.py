@@ -64,6 +64,14 @@ class Circuit:
     #: internal delays against the schematic it routes, which may hold
     #: more instances than this one (the crossing tiles).
     tables: DeclaredTables = field(default_factory=DeclaredTables)
+    #: what the tables of a GDS circuit lack because neither its `.toml`
+    #: nor the file says it: per thing, the lines of the `.toml` that would
+    #: (`derived_tables`). Empty for a Python circuit.
+    missing_for_matching: tuple[str, ...] = ()
+    #: what the reader took from a weaker source, for the user to read
+    notes: tuple[str, ...] = ()
+    #: the `.toml` of the circuit, where what is missing is written
+    toml_file: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -107,8 +115,15 @@ class CircuitSource:
                     f"the nets of '{self.file}' are read from a SPICE netlist beside it, "
                     f"'{netlist.name}', which is not there"
                 )
-            schematic, tables = circuit_of_gds(self.file, netlist, self.declarations)
-            return Circuit(name=self.name, schematic=schematic, tables=tables)
+            read = circuit_of_gds(self.file, netlist, self.declarations)
+            return Circuit(
+                name=self.name,
+                schematic=read.schematic,
+                tables=read.derived.tables,
+                missing_for_matching=read.derived.missing,
+                notes=read.derived.notes,
+                toml_file=self.file.with_suffix(".toml"),
+            )
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
         return Circuit(name=self.name, schematic=_build_schematic(self.name, module), tables=tables)

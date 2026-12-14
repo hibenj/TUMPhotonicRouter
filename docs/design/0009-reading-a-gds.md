@@ -10,8 +10,10 @@ and the internal delay of a component
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
 Built: slice 1 (pull request 152), the reader of slice 2
-(`python/photonic_router/circuits/gds_source.py`), slice 3 in it, and
-slice 4 (`python/photonic_router/circuits/declarations.py`).
+(`python/photonic_router/circuits/gds_source.py`), slice 3 in it,
+slice 4 (`python/photonic_router/circuits/declarations.py`) and slice 5
+without the guard of section 7
+(`python/photonic_router/circuits/derived_tables.py`).
 The result as the file with the routes added, tried by hand with slice
 2, is built (`python/photonic_router/circuits/gds_result.py`): see
 section 4.
@@ -212,9 +214,35 @@ its instances, and the entries of an instance over those of its kind.
 A name at the top of a `.toml` that is no table read for its circuit
 ends the run, for a Python circuit too. A `node_type` of `input`,
 `output` or `sink` points the nets of its instance (section 6).
-Nothing is derived yet, so a circuit whose `.toml` does not say
-everything still ends in the path-length matching as before; the
-derivation and the stop with the lines to paste are slice 5.
+
+Built with slice 5 (2026-12-14): the three tables are derived as this
+section says, for every instance a net touches
+(`circuits/derived_tables.py`), and the flow ends a run with matching
+on, before it routes, with the entries of the `.toml` that are missing,
+ready to paste. Measured: for `heater_s_mod` and `cascade_8_compact`
+read from their GDS without a `.toml` of tables, the 16 inputs and
+outputs and the delay of every instance on a net are those of the
+Python module, and `cascade_8_compact` routes with its 26 groups
+matched. `heater_s_mod` does not: its matching fails in the reader's
+order of nets, with the tables of the module, and the Python module
+fails the same way in that order
+([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40)).
+For `benes_4x4` one entry is missing (`input_ports` and
+`internal_delay_um` of its switch). The rules of the delay are in one
+place, `gds/gds_circuit_components.internal_delay_um_by_rule`, which
+the extraction of the private layouts calls too.
+
+Chosen while building slice 5 and not agreed with the owner:
+
+- The rule of an MMI is asked of every kind whose settings hold
+  `length_mmi` and `length_taper`, so of `mmi1x2` too. The extraction
+  asked it of `mmi2x2` only and gave an `mmi1x2` 0; a module that is
+  extracted again gets the real length for it.
+- An end of the circuit whose net meets a port without a side (another
+  end) is listed as missing; nothing is assumed for it.
+- An instance that no net touches gets no entry and is not asked for.
+- The guard of section 7 is not in this slice; it is a change of its
+  own.
 
 Chosen while building and not agreed with the owner; each is narrower
 than the text above:
