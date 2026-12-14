@@ -283,7 +283,13 @@ only. The phase runs in four steps: the crossing plan, one footprint per
 port and what the port's own net may open of it,
 the owner groups of dense port groups (which port a cell in front of the
 group belongs to), and the lane offsets of endpoints
-that share a grid state. The plan's typed record is `CrossingPlanInfo`
+that share a grid state. The two rules have to agree: the hand-off lets a
+net open only the cells of its own port, so endpoints that share a cell
+get the run of adjacent lanes in which the fewest lanes belong to another
+port by the rule of the owner groups (`owner_of_lateral_position` in
+`routing/products.py`, used by both), and among such runs the one nearest
+to the ports. For two ports there is always a run in which each has its
+own lane; a port between two others closer than a cell may have none. The plan's typed record is `CrossingPlanInfo`
 (`records/crossing_plan_info.py`), which later phases extend with the
 realized crossings; everything about the ports is one frozen
 `PortFootprints` (`routing/products.py`, `state.ports`). `tests/fixtures/topology_analysis.py` (graph depth and port

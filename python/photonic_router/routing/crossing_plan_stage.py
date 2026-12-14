@@ -18,7 +18,11 @@ from photonic_router.records.obstacle_config import port_type_name
 from photonic_router.records.route_records import center_of_port_um
 from photonic_router.records.route_types import RouteJob
 from photonic_router.routing import timing
-from photonic_router.routing.products import PlannedJobs, PortFootprints
+from photonic_router.routing.products import (
+    PlannedJobs,
+    PortFootprints,
+    owner_of_lateral_position,
+)
 from photonic_router.routing.route_jobs import (
     angle_to_step,
     cell_in_grid,
@@ -32,7 +36,7 @@ from photonic_router.routing.route_jobs import (
 )
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
-from photonic_router.static_obstacle_builder import physical_to_grid
+from photonic_router.static_obstacle_builder import grid_cell_center, physical_to_grid
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -550,47 +554,121 @@ def _endpoints_by_grid_state(
     return endpoint_ports_by_key
 
 
+def _cells_of_run(
+    base: tuple[int, int], lateral: tuple[int, int], first_lane: int, count: int
+) -> list[tuple[int, int]]:
+    """The cells of `count` adjacent lanes across a heading, the lane 0 being `base`."""
+    return [
+        (base[0] + lateral[0] * lane, base[1] + lateral[1] * lane)
+        for lane in range(first_lane, first_lane + count)
+    ]
+
+
+def _misfit_of_run(
+    state: SessionState,
+    cells: list[tuple[int, int]],
+    positions: dict[tuple[str, bool], float],
+    lateral: tuple[int, int],
+    owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]],
+) -> tuple[int, float]:
+    """How many ports get a lane of another port; the farthest port from its lane's centre.
+
+    `cells` are the lanes of the endpoints in `positions`, in their order.
+    The distance is measured along `lateral`, like the positions: in um
+    for the four straight headings, and by the same factor too large for
+    every run of a diagonal one.
+    """
+    lanes_of_others = 0
+    farthest = 0.0
+    for (cell_x, cell_y), ((port_spec, _as_target), position) in zip(
+        cells, positions.items(), strict=True
+    ):
+        center_x, center_y = grid_cell_center(cell_x, cell_y, state.obstacles.grid)
+        owner_group = owner_groups.get(port_spec)
+        if owner_group is not None:
+            # a group measures across the way its ports look, which for a
+            # target is the other way round than `lateral`
+            across_x, across_y, owners = owner_group
+            position_in_group = center_x * across_x + center_y * across_y
+            if owner_of_lateral_position(owners, position_in_group) != port_spec:
+                lanes_of_others += 1
+        farthest = max(farthest, abs(center_x * lateral[0] + center_y * lateral[1] - position))
+    return lanes_of_others, farthest
+
+
+def _positions_across(
+    endpoints: list[tuple[str, bool, Port]], lateral: tuple[int, int]
+) -> dict[tuple[str, bool], float]:
+    """One entry per endpoint with its port's position along `lateral`, in that order."""
+
+    def _position(item: tuple[str, bool, Port]) -> float:
+        center = center_of_port_um(item[2])
+        if center is None:
+            return 0.0
+        return center[0] * lateral[0] + center[1] * lateral[1]
+
+    positions: dict[tuple[str, bool], float] = {}
+    for item in sorted(endpoints, key=_position):
+        positions.setdefault((item[0], item[1]), _position(item))
+    return positions
+
+
 def _assign_lane_offsets(
-    state: SessionState, route_jobs: list[RouteJob]
+    state: SessionState,
+    route_jobs: list[RouteJob],
+    owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]],
 ) -> dict[tuple[str, bool], tuple[int, int]]:
-    """Step 4: spread the endpoints that would share one grid cell and heading."""
+    """Step 4: spread the endpoints that would share one grid cell and heading.
+
+    The endpoints get adjacent lanes in the order of their ports across
+    the heading. Which lanes is chosen among the runs that contain the
+    shared cell, stay in the grid and take the cell of no other endpoint
+    with this heading: first the run in which the fewest ports get a lane
+    that belongs to another port of their dense group (`owner_groups`;
+    the hand-off lets a net open only the cells of its own port), then
+    the one that leaves the farthest port nearest to the centre of its
+    lane, then the one that begins in the shared cell.
+
+    The run may therefore begin before the shared cell. Begun in it
+    always, the first port of a pair that lay at the far side of its
+    cell got the lane of its neighbour, and its net could not open the
+    cells in front of it (issue 172).
+    """
     endpoint_ports_by_key = _endpoints_by_grid_state(state, route_jobs)
     lane_offsets: dict[tuple[str, bool], tuple[int, int]] = {}
     for (base_x, base_y, angle), endpoints in endpoint_ports_by_key.items():
-        unique_endpoints = list(
-            dict.fromkeys((spec, is_target) for spec, is_target, _ in endpoints)
-        )
-        if len(unique_endpoints) <= 1:
-            continue
         step_x, step_y = angle_to_step(angle)
-        lateral_x, lateral_y = -step_y, step_x
-        if lateral_x == 0 and lateral_y == 0:
+        lateral = (-step_y, step_x)
+        if lateral == (0, 0):
             continue
-
-        def _lateral_position_for_lane_assignment(
-            item: tuple[str, bool, Port], lateral_x: int = lateral_x, lateral_y: int = lateral_y
-        ) -> float:
-            center = center_of_port_um(item[2])
-            if center is None:
-                return 0.0
-            return center[0] * lateral_x + center[1] * lateral_y
-
-        sorted_endpoints = sorted(endpoints, key=_lateral_position_for_lane_assignment)
-        seen_endpoint_keys: set[tuple[str, bool]] = set()
-        lane_index = 0
-        for port_spec, is_target, _ in sorted_endpoints:
-            endpoint_key = (port_spec, is_target)
-            if endpoint_key in seen_endpoint_keys:
-                continue
-            seen_endpoint_keys.add(endpoint_key)
-            candidate_x = base_x + lateral_x * lane_index
-            candidate_y = base_y + lateral_y * lane_index
-            if cell_in_grid(state, candidate_x, candidate_y):
-                lane_offsets[endpoint_key] = (
-                    lateral_x * lane_index,
-                    lateral_y * lane_index,
-                )
-            lane_index += 1
+        positions = _positions_across(endpoints, lateral)
+        if len(positions) <= 1:
+            continue
+        base = (base_x, base_y)
+        runs = {
+            first_lane: _cells_of_run(base, lateral, first_lane, len(positions))
+            for first_lane in range(0, -len(positions), -1)
+        }
+        # a free run stays in the grid and off the cells of the other endpoints
+        free_runs = [
+            first_lane
+            for first_lane, cells in runs.items()
+            if all(
+                cell_in_grid(state, x, y)
+                and ((x, y) == base or (x, y, angle) not in endpoint_ports_by_key)
+                for x, y in cells
+            )
+        ]
+        # `min` keeps the first of equal runs: the one that begins in the shared cell.
+        # Without a free run the lanes begin there, as they always did.
+        first_lane = min(
+            free_runs,
+            key=lambda run: _misfit_of_run(state, runs[run], positions, lateral, owner_groups),
+            default=0,
+        )
+        for endpoint_key, (cell_x, cell_y) in zip(positions, runs[first_lane], strict=True):
+            if cell_in_grid(state, cell_x, cell_y):
+                lane_offsets[endpoint_key] = (cell_x - base_x, cell_y - base_y)
     return lane_offsets
 
 
@@ -622,6 +700,6 @@ def build_crossing_plan_and_port_footprints(
         runway_cells_by_spec=access.runway_cells_by_spec,
         normal_runway_cells=normal_runway_cells,
         dense_lateral_owner_groups=owner_groups,
-        state_lane_offsets=_assign_lane_offsets(state, route_jobs),
+        state_lane_offsets=_assign_lane_offsets(state, route_jobs, owner_groups),
     )
     return PlannedJobs(route_jobs)
