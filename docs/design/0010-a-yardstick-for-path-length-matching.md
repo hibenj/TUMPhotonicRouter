@@ -488,17 +488,11 @@ for the reason issue 40 names: no room is made for a meander.
   - `docs/routed_results.json`: no number moves. The stored points of a
     record are not rounded (below), so the polygons of an unmatched
     circuit are the same; routing, crossings and verification are
-    identical on the 19 cells run.
+    identical on all 27 cells, routed again on commit 3f110bd.
   - Storing the grid points in the records (the second reading of
-    decision 0018) was measured and is not in force. It was the
-    direction of 2026-12-14, given before the measurement, to the
-    question whether the polygons are drawn from the grid line now or
-    later: "ich würde das neue bevorzugen. Das können wir ja erst
-    prüfen." The result below was put to the owner the same day with
-    three ways (book on the grid now and draw from the grid line as a
-    step of its own with a kernel change; the kernel change first; not
-    at all); until an answer, the first is what the tree holds. The
-    kernel refuses
+    decision 0018) was measured and is put off (record
+    [0020](../adr/0020-the-grid-length-is-booked-now-and-the-polygons-follow-later.md)).
+    The kernel refuses
     to draw a net that leaves a port straight into an arc once its
     points are rounded (`multiportmmi_8x8` guided: 20 of 111 nets;
     `clements_8x8`: 2 of 79; every `multiportmmi` cell and

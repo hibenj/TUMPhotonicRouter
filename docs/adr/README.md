@@ -37,3 +37,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0017](0017-the-yardstick-cases-have-a-table-of-their-own.md) | The yardstick cases have a table of their own, with a pinned state | 2026-12-14 |
 | [0018](0018-the-booked-length-is-the-length-of-the-written-centre-line.md) | The booked length is the length of the centre line as written, and the file carries that line | 2026-12-14 |
 | [0019](0019-a-group-is-closed-on-the-grid-by-moving-tips-and-the-tolerance-is-2-nm.md) | A group is closed on the grid by moving the tips of a comb, and the tolerance there is 2 nm | 2026-12-14 |
+| [0020](0020-the-grid-length-is-booked-now-and-the-polygons-follow-later.md) | The grid length is booked now; drawing the polygons from the grid points is a later step of its own | 2026-12-14 |
