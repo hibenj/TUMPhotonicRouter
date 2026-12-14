@@ -31,3 +31,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0011](0011-a-decision-is-an-explicit-choice.md) | A decision is an explicit choice; the rest is a direction | 2026-12-10 |
 | [0012](0012-the-internal-delay-is-the-physical-length.md) | The internal delay of a component is its physical length | 2026-12-10 |
 | [0013](0013-the-benchmark-tables-take-the-physical-mmi-length.md) | The benchmark tables take the physical MMI length; the compact fold is 800 um | 2026-12-10 |
+| [0014](0014-a-pinned-result-may-move-when-the-verification-holds.md) | A pinned result may move when the verification still holds (supersedes the consequences of 0001) | 2026-12-14 |
