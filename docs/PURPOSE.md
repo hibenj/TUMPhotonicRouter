@@ -121,8 +121,11 @@ and gives the reason.
    structures.
 
 The order is decision [0001](adr/0001-order-of-goals.md). A change that
-would move a pinned number of the routed results for the sake of goal 3 or
-4 is not made alone: the work stops and the owner decides.
+improves the router may move a pinned number of the routed results when
+the verification shows that the result still works (decision
+[0014](adr/0014-a-pinned-result-may-move-when-the-verification-holds.md),
+which replaces the stop of decision 0001); it re-pins the number with
+the reason and shows the numbers before and after.
 
 ## 5. Non-goals
 
