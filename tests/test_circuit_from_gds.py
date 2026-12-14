@@ -458,6 +458,7 @@ print("read again")
 """
 
 
+@pytest.mark.e2e  # reads the file in a process of its own, 2.3 s
 def test_a_file_is_read_again_after_the_cells_of_gdsfactory_were_cleared(tmp_path: Path) -> None:
     """`gf.clear_cache()` destroys the copies; the entry of the PDK is still there.
     In a process of its own: the clearing destroys the cells every other test holds."""
