@@ -1630,7 +1630,7 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
     assert captured["electrical_config"] is electrical_config
     assert captured["debug_dir"] == Path("build")
     assert captured["debug_prefix"] == "fake"
-    assert captured["gds_path"] == "build/routed_FAKE.gds"
+    assert captured["gds_path"] == Path("build/routed_FAKE.gds")
     assert electrical_layout.info["optical_marker"] == "kept"
     summary = electrical_layout.info["electrical_routing"]
     assert summary["terminal_group_count"] == 2
