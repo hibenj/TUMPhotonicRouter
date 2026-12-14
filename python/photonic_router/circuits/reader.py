@@ -40,7 +40,7 @@ from photonic_router.circuits.declarations import (
     Declarations,
     declarations_of_toml,
 )
-from photonic_router.circuits.gds_source import circuit_of_gds
+from photonic_router.circuits.gds_source import GdsDescription, circuit_of_gds
 
 #: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
 _GDS = ".gds"
@@ -77,6 +77,8 @@ class Circuit:
     warnings: tuple[str, ...] = ()
     #: the `.toml` of the circuit, where what is missing is written
     toml_file: Path | None = None
+    #: what the reader of a GDS saw, for the reports (`description.py`); None for a Python circuit
+    description: GdsDescription | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,13 @@ class CircuitSource:
     #: the file does not say about its components (`declarations.py`)
     declarations: Declarations = field(default_factory=Declarations)
 
+    @property
+    def netlist_file(self) -> Path | None:
+        """The netlist a GDS circuit is read with; None for a Python circuit."""
+        if self.file is None or self.file.suffix != _GDS:
+            return None
+        return self.file.with_suffix(_NETLIST)
+
     def read(self) -> Circuit:
         """Build the circuit: its schematic and its tables.
 
@@ -118,7 +127,8 @@ class CircuitSource:
             if not netlist.is_file():
                 raise CircuitError(
                     f"the nets of '{self.file}' are read from a SPICE netlist beside it, "
-                    f"'{netlist.name}', which is not there"
+                    f"'{netlist.name}', which is not there (--describe-circuit true prints "
+                    "one to fill in)"
                 )
             read = circuit_of_gds(self.file, netlist, self.declarations)
             return Circuit(
@@ -128,6 +138,7 @@ class CircuitSource:
                 missing_for_matching=read.derived.missing,
                 warnings=read.warnings,
                 toml_file=self.file.with_suffix(_DEFAULTS),
+                description=read.description,
             )
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
