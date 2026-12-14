@@ -160,13 +160,19 @@ the file gives the first:
 The steps below use the example in
 [`examples/own_gds/`](examples/own_gds/): a small interferometer of four
 grating couplers, two `mmi2x2` and a phase section that is a cell of the
-user's own script. Run them in an empty folder.
+user's own script. They are run in a folder of their own inside the
+repository, so the commands begin with `../../`; the three files of the
+circuit and the `build/` folder of the run land there:
+
+```bash
+mkdir -p build/own_gds && cd build/own_gds
+```
 
 **1. Write the GDS.** `make_chip.py` places the seven instances with
 gdsfactory, gives each a name and writes `chip.gds`:
 
 ```bash
-.venv/bin/python docs/examples/own_gds/make_chip.py
+../../.venv/bin/python ../../docs/examples/own_gds/make_chip.py
 ```
 
 The names of the instances are the names the netlist uses, so give each
@@ -178,7 +184,7 @@ line that says so. `--describe-circuit true` prints one, and routes
 nothing:
 
 ```bash
-.venv/bin/python -m photonic_router route chip.gds --describe-circuit true > chip.cir
+../../.venv/bin/python -m photonic_router route chip.gds --describe-circuit true > chip.cir
 ```
 
 `chip.cir` then holds one line per instance, with a net of its own for
@@ -212,7 +218,8 @@ Xphase upper_1 upper_2 phase_section
 Xjoin lower upper_2 c d mmi2x2
 ```
 
-The finished file is `docs/examples/own_gds/chip.cir`. The router joins
+The finished file is `docs/examples/own_gds/chip.cir`, which can be
+copied over the one just written. The router joins
 optical ports that are 0.5 um wide on layer 1/0; a port that stays open
 keeps its own net (the second net of each grating coupler, at its
 vertical port).
@@ -222,7 +229,7 @@ A net is two ports.
 report of the circuit:
 
 ```bash
-.venv/bin/python -m photonic_router route chip.gds --describe-circuit true
+../../.venv/bin/python -m photonic_router route chip.gds --describe-circuit true
 ```
 
 ```
@@ -253,7 +260,7 @@ under `[instances.<name>]` in the `.toml` says it for one instance.
 **5. Route.**
 
 ```bash
-.venv/bin/python -m photonic_router route chip.gds
+../../.venv/bin/python -m photonic_router route chip.gds
 ```
 
 The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
@@ -284,7 +291,7 @@ internal_delay_um = 60.0
 and route with matching:
 
 ```bash
-.venv/bin/python -m photonic_router route chip.gds --path-length-matching true
+../../.venv/bin/python -m photonic_router route chip.gds --path-length-matching true
 ```
 
 The SUMMARY line then reads `plm_groups=2 plm_over_tolerance=0
