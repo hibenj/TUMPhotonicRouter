@@ -100,6 +100,7 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
 
     class _ObstacleMap:
         blocked_cells: tuple[tuple[int, int], ...] = ()
+        chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
 
     monkeypatch.setattr(
         routing_api,
@@ -295,6 +296,7 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
 
     class _ObstacleMap:
         blocked_cells: tuple[tuple[int, int], ...] = ()
+        chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
 
     monkeypatch.setattr(
         routing_api,
