@@ -440,6 +440,8 @@ class EndpointCorrectionSetup:
     realization_grid_spec: tuple[int, int, float, float, float] | None
     """(width, height, cell size in um, origin x, origin y)."""
     route_width_um: float
+    dbu_um: float
+    """The database unit of the layout the run routes into; a length is booked on its grid."""
     allow_unchecked_bumps: bool
     log_failures: bool
     crossing_plan_info: Mapping[str, object] | None = None
@@ -509,7 +511,7 @@ def apply_crossing_aware_endpoint_correction_to_record(
         scope,
     )
     if candidate is not None:
-        return _with_corrected_centerline(record, candidate)
+        return _with_corrected_centerline(record, candidate, setup.dbu_um)
     # No unchecked fallback strategy: a crossing net's two terminal
     # segments are corrected the same way a crossing-free net's is, and
     # nothing else. If that did not produce an accepted result, this net
@@ -521,9 +523,11 @@ def apply_crossing_aware_endpoint_correction_to_record(
     )
 
 
-def _with_corrected_centerline(record: RoutedNetRecord, centerline: _Centerline) -> RoutedNetRecord:
+def _with_corrected_centerline(
+    record: RoutedNetRecord, centerline: _Centerline, dbu_um: float
+) -> RoutedNetRecord:
     """The record with `centerline` as its corrected centerline and no correction error."""
-    return replace(with_centerline(record, centerline), endpoint_correction_error=None)
+    return replace(with_centerline(record, centerline, dbu_um), endpoint_correction_error=None)
 
 
 def _with_correction_error(
@@ -568,6 +572,7 @@ def _correct_without_crossings(
     normal_record = apply_port_endpoint_corrections(
         [uncorrected_record],
         router=router,
+        dbu_um=setup.dbu_um,
         realization_grid_spec=setup.realization_grid_spec,
         allow_unchecked_bumps=setup.allow_unchecked_bumps,
         log_failures=setup.log_failures,
@@ -633,7 +638,7 @@ def _correct_one_end_again(
     )
     if len(centerline) < 2:
         return record
-    return _with_corrected_centerline(record, centerline)
+    return _with_corrected_centerline(record, centerline, setup.dbu_um)
 
 
 def _merge_splice_segments(

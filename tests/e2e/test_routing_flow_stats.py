@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,6 +40,7 @@ from photonic_router.flow_reporting import _format_debug_route_indices
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.flow_verification import _verification_status_metadata
 from photonic_router.plm.path_length_requirements import analyze_path_length_matching
+from photonic_router.records.file_grid import grid_length_um
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_types import (
     DEFAULT_BEND_RADIUS_UM,
@@ -467,13 +467,11 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
     records = captured["records"]
     assert any(record.meander_auto_plan for record in records)
 
-    def polyline_length(points: list[tuple[float, float]]) -> float:
-        return sum(math.dist(points[i], points[i + 1]) for i in range(len(points) - 1))
-
+    # the lengths are recomputed from the lines, on the 1 nm grid of the file
     realized: list[RoutedNetRecord] = []
     for record in records:
-        drawn_um = polyline_length(list(record.corrected_centerline_um))
-        assert record.total_length_um == pytest.approx(drawn_um, abs=1e-9)
+        drawn_um = grid_length_um(record.corrected_centerline_um, 0.001)
+        assert record.total_length_um == drawn_um
         realized.append(replace(record, total_length_um=drawn_um))
 
     metadata = load_benchmark_metadata("heater_s_mod", schematic=schematic)
@@ -484,8 +482,8 @@ def test_heater_s_mod_realized_meanders_leave_no_residual_mismatch(monkeypatch):
         internal_delays_um=metadata.get("internal_delays_um"),
     )
     worst = max(float(v) for v in analysis.edge_missing_lengths_um.values())
-    # The model books the sampled (chord) arc length, so this is float noise.
-    assert worst < 1.0e-3, f"realized lengths still leave {worst:.6f} um of mismatch"
+    # The groups are closed on the grid in steps of 2 nm, to within 2 nm.
+    assert worst <= 2.0e-3 + 1.0e-6, f"realized lengths still leave {worst:.6f} um of mismatch"
 
 
 def test_heater_s_mod_stable_configuration_routes_matches_and_wires():

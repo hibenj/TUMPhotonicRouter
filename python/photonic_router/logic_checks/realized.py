@@ -44,8 +44,6 @@ Note:
 
 from __future__ import annotations
 
-import itertools
-import math
 from collections import Counter
 from typing import Any
 
@@ -53,6 +51,7 @@ import shapely
 
 from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 from photonic_router.logic_checks.matching import check_layout_matching
+from photonic_router.logic_checks.records import grid_line_length_um
 
 EDGE_TOLERANCE_UM = 2e-3
 """Polygons are on the layout's database grid (1 nm); a centerline is not."""
@@ -102,7 +101,9 @@ def check_realized(realized: Any) -> list[Finding]:
     findings = check_polygons(polygons, realized.records, width_um, components)
     if realized.matched is not None:
         measured = polygon_lengths_um(polygons, realized.records, width_um, components)
-        lengths = drawn_centerline_lengths_um(realized.records)
+        lengths = drawn_centerline_lengths_um(
+            realized.records, float(realized.routed_layout.kcl.dbu)
+        )
         findings.extend(
             check_layout_matching(
                 realized.matched, {name: lengths[name] for name in measured if name in lengths}
@@ -111,14 +112,15 @@ def check_realized(realized: Any) -> list[Finding]:
     return findings
 
 
-def drawn_centerline_lengths_um(records: list[Any]) -> dict[str, float]:
-    """Per net name, the length of the centre line its polygon is drawn from.
+def drawn_centerline_lengths_um(records: list[Any], dbu_um: float) -> dict[str, float]:
+    """Per net name, the length on the grid of the centre line its polygon is drawn from.
 
     The polygon of a net is its centre line widened to the route width
     (`records.polygon_realization`): the points of the record's
     `corrected_centerline_um`, a meander among them. The length of that
-    line of points is the length of what is drawn, to the rounding of the
-    numbers; the area of the polygon by the route width is not (a meander
+    line of points on the grid of the layout (`dbu_um`,
+    `records.grid_line_length_um`) is the length the file holds; the area
+    of the polygon by the route width is not (a meander
     of 10 mm is some 36 000 points, and the measure is off by up to a
     micrometre, issue 148). A net whose record has no centre line is left
     out.
@@ -128,9 +130,7 @@ def drawn_centerline_lengths_um(records: list[Any]) -> dict[str, float]:
         points = [(float(x), float(y)) for x, y in record.corrected_centerline_um or ()]
         if len(points) < 2:
             continue
-        lengths[str(record.net_name)] = sum(
-            math.dist(first, second) for first, second in itertools.pairwise(points)
-        )
+        lengths[str(record.net_name)] = grid_line_length_um(points, dbu_um)
     return lengths
 
 

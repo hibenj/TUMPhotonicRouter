@@ -117,6 +117,14 @@ without it): the flag is the answer, and no question is asked.
   The built cell must have the ports of the file; a function the PDK
   does not have, or other ports, ends the run with a message that names
   the cell. The whole circuit is read one way, never mixed.
+  Not built, and set back on 2026-12-14: the owner took over the
+  recommendation to build it after the fixes of wrong results and the
+  rework of the path-length matching ("übrenimm die empfehlungen", said
+  to three questions with one recommendation each). Set back, not
+  dropped: issue 181 holds the design of the flag, what was measured for
+  it and what has to be true before it is built, and stands in the
+  milestone "First stable release". Until then a GDS is read without a
+  PDK, as the first point says.
 
 Built (`circuits/gds_result.py`), after a trial by hand on 2026-12-14:
 the routed GDS of a GDS circuit is the user's file with the routes
@@ -476,7 +484,7 @@ and for every instance on a net; one test per message.
 5. The tables derived, the delay rules in one place, the stop when
    something is missing. The guard of section 7 is a change of its own
    after it, and is built.
-6. `--pdk`.
+6. `--pdk`. Set back on 2026-12-14 (section 4); issue 181.
 7. The report and `--describe-circuit`. Built.
 8. Documents: a guide "route your own GDS" with a worked example.
    Built: section 7.1 of `docs/USER_GUIDE.md` and

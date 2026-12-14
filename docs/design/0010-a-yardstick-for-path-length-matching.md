@@ -464,12 +464,44 @@ for the reason issue 40 names: no room is made for a meander.
 ## 6. Effect on the pins
 
 - Slices 1, 2 and 3 change no stage of the routing, so no routed
-  number moves by them. Slice 1a does: booked lengths move by
-  nanometres (3.1a: up to 8 nm per net from the rounding, up to 12 nm
-  from the closing, on the two circuits measured), under the 0.01 um of
-  the comparison in `plm_baseline.json` and `gate_short`; every pinned
-  number that moves all the same is shown before and after with its
-  `Pin:` paragraph (decision 0014).
+  number moves by them. Slice 1a does. Measured 2026-12-14 on the
+  thirteen matching circuits and the public cells that route in under
+  two minutes, the tree before against the tree after:
+  - The booked length of a net is its length on the 1 nm grid. Before
+    the closing the extra length of a net with a meander is up to 8.8 nm
+    from its request (`cascade_16_folded`); the closing brings every
+    group and the outputs of every circuit within 2 nm on the grid
+    lengths (largest: 0.994 nm in a group, 1.919 nm over the outputs of
+    `cascade_16_compact`), in one or two walks, with tip moves of at
+    most 6 nm on at most 19 nets, none refused, in at most 0.65 s.
+  - `docs/plm_baseline.json`: `gds_length_um` moves on all thirteen, by
+    -0.203 to +0.237 um (the requests are computed from grid lengths,
+    so the combs differ by nanometres, and the area of a polygon by its
+    width follows a comb to less than that; -0.014 um on
+    `heater_s_mod`, -0.010 um on `cascade_8_compact`);
+    `meander_inserted_um` by +0.002 to +0.012 um; `group_spread_um` and
+    `output_spread_um` from 0.0 to at most 0.000994 and 0.001919. Over
+    the 0.01 um of the comparison: `gds_length_um` on twelve or thirteen
+    (`cascade_8_compact` is on the limit), `meander_inserted_um` on the
+    three largest. The verdicts, counts of nets, groups and groups over
+    tolerance are unchanged.
+  - `docs/routed_results.json`: no number moves. The stored points of a
+    record are not rounded (below), so the polygons of an unmatched
+    circuit are the same; routing, crossings and verification are
+    identical on all 27 cells, routed again on commit 3f110bd.
+  - Storing the grid points in the records (the second reading of
+    decision 0018) was measured and is put off (record
+    [0020](../adr/0020-the-grid-length-is-booked-now-and-the-polygons-follow-later.md)).
+    The kernel refuses
+    to draw a net that leaves a port straight into an arc once its
+    points are rounded (`multiportmmi_8x8` guided: 20 of 111 nets;
+    `clements_8x8`: 2 of 79; every `multiportmmi` cell and
+    `clements_8x8` turn to `ok=no`), because its tangent check at a port
+    allows 1e-6 and the rounding turns a first chord by about 1e-3 rad.
+    Where it routes, `gds_length_um` of every Benes cell moves (from
+    -1.1 um on `benes_4x4_flat` guided to +602 um on `benes_64x64_flat`
+    with tiles): a strip at 45 degrees whose centre line lies on the
+    grid has every vertex rounded outward and is about 1.3 nm wider.
 - The verdict of a pinned run can turn to `no` only if the new check
   fails. With the paths in the file its tolerance is that of the
   matching; all thirteen circuits are measured in slice 1a and 2 before

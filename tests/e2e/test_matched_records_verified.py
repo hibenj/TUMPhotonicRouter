@@ -18,6 +18,7 @@ import math
 import pytest
 from photonic_router import flow_verification
 from photonic_router.cli import main
+from photonic_router.records.file_grid import grid_length_um
 from photonic_router.routing.stage_observer import observe_stages
 
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
@@ -97,9 +98,12 @@ def test_the_verification_gets_the_records_that_are_drawn(monkeypatch):
             continue
         assert len(record.corrected_centerline_um) > len(was.corrected_centerline_um)
         assert record.total_length_um > was.total_length_um
+        # the length on the 1 nm grid of the file, within a nanometre per
+        # point of the length of the points as they were computed
+        assert record.total_length_um == grid_length_um(record.corrected_centerline_um, 0.001)
         assert record.total_length_um == pytest.approx(
             sum(math.dist(a, b) for a, b in itertools.pairwise(record.corrected_centerline_um)),
-            abs=1e-9,
+            abs=1e-3 * len(record.corrected_centerline_um),
         )
 
 

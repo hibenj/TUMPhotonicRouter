@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
 from dataclasses import replace
 
 import pytest
 from photonic_router import cli
 from photonic_router.logic_checks import count_by_check
-from photonic_router.logic_checks.records import check_records
+from photonic_router.logic_checks.records import check_records, grid_line_length_um
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 
 pytestmark = pytest.mark.e2e
+
+
+#: the database unit of the layouts the router writes, in um
+DBU_UM = 0.001
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +47,7 @@ def _counts(schematic, records, **changes: object) -> dict[str, int]:
     """The findings with the first record changed by `changes`."""
     if changes:
         records = [replace(records[0], **changes), *records[1:]]
-    return count_by_check(check_records(schematic, records))
+    return count_by_check(check_records(schematic, records, DBU_UM))
 
 
 def test_the_real_records_are_sound(session) -> None:
@@ -101,9 +106,20 @@ def test_a_centerline_has_no_repeated_point_and_leaves_its_ports_straight(sessio
     }
 
 
+def test_the_length_of_a_line_is_its_length_on_the_grid() -> None:
+    # 0.4 nm falls on the first point, 0.6 nm goes to the next grid point
+    line = [(0.0, 0.0), (0.0004, 0.0), (3.0, 4.0006), (3.0, -1.0006)]
+    assert grid_line_length_um(line, DBU_UM) == pytest.approx(
+        (math.hypot(3000, 4001) + 5002) * DBU_UM, abs=1e-12
+    )
+
+
 def test_the_lengths_are_the_centerlines_and_the_routes(session) -> None:
     schematic, records = session
     record = records[0]
+    assert record.total_length_um == pytest.approx(
+        grid_line_length_um(record.corrected_centerline_um, DBU_UM), abs=1e-9
+    )
     assert _counts(schematic, records, total_length_um=record.total_length_um + 0.001) == {
         "records.length_not_the_centerline": 1
     }

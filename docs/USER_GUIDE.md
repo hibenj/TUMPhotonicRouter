@@ -116,7 +116,9 @@ in its own file;
 for another circuit the flag is `--path-length-matching true`. The router
 measures the routed lengths along the light path and inserts meanders where the paths of a group have to be equally long.
 `--path-length-match-outputs true` also aligns the outputs with each other.
-A group counts as matched when its paths differ by at most 1 nm.
+A group counts as matched when its paths differ by at most 2 nm. The
+lengths are those of the centre lines on the 1 nm grid of the written
+file, and a meander is tuned on that grid in steps of 2 nm.
 
 A group that cannot be matched makes the run `ok=no`, unless the benchmark
 declares the group unmatched on purpose
