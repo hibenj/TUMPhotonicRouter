@@ -112,7 +112,7 @@ scripts/results/plm_baseline.sh cascade_16_folded  # one benchmark
 parallel -j 13 scripts/results/plm_baseline.sh ::: $(scripts/results/plm_baseline.sh --list)
 .venv/bin/python scripts/results/plm_table.py results_plm                 # the table
 .venv/bin/python scripts/results/plm_table.py results_plm --compare docs/plm_baseline.json
-.venv/bin/python scripts/results/plm_table.py results_plm --json docs/plm_baseline.json   # re-pin (owner decision)
+.venv/bin/python scripts/results/plm_table.py results_plm --json docs/plm_baseline.json   # re-pin (decision 0014)
 scripts/results/plm_gate.sh                      # the short gate, about 10 s
 ```
 

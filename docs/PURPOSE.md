@@ -125,7 +125,8 @@ improves the router may move a pinned number of the routed results when
 the verification shows that the result still works (decision
 [0014](adr/0014-a-pinned-result-may-move-when-the-verification-holds.md),
 which replaces the stop of decision 0001); it re-pins the number with
-the reason and shows the numbers before and after.
+the reason and shows the numbers before and after. A change after which
+a required cell is worse or fails is still put to the owner.
 
 ## 5. Non-goals
 
