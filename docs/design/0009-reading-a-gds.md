@@ -10,7 +10,8 @@ and the internal delay of a component
 Directions of the owner are marked as such in the text with their date.
 The rest is not agreed.
 Built: slice 1 (pull request 152), the reader of slice 2
-(`python/photonic_router/circuits/gds_source.py`) and slice 3 in it.
+(`python/photonic_router/circuits/gds_source.py`), slice 3 in it, and
+slice 4 (`python/photonic_router/circuits/declarations.py`).
 The trial of slice 2 (the result as the file with the routes added) was
 made by hand on 2026-12-14 and is not built: see section 4.
 Written from
@@ -187,8 +188,8 @@ node_type = "sink"
 
 An entry of an instance wins over one of its kind, which wins over the
 table and the derivation. An unknown table, key, kind, instance or port
-is an error that names the file and what is known; today any table
-other than `[flags]` and `[config]` is passed over. This replaces the
+is an error that names the file and what is known; until slice 4 any
+table other than `[flags]` and `[config]` was passed over. This replaces the
 three tables note 0008, section 9, proposed for the `.toml`: two of them
 are keyed by instance, and `cascade_8_compact` would need 63 lines where
 this needs none.
@@ -198,19 +199,33 @@ Built with slice 4 (2026-12-14): the two tables are read
 say is the circuit's tables: `input_ports` of a kind under the name the
 schematic gives the component, `internal_delay_um` of a kind for each of
 its instances, and the entries of an instance over those of its kind.
+A name at the top of a `.toml` that is no table read for its circuit
+ends the run, for a Python circuit too. A `node_type` of `input`,
+`output` or `sink` points the nets of its instance (section 6).
 Nothing is derived yet, so a circuit whose `.toml` does not say
 everything still ends in the path-length matching as before; the
-derivation and the stop with the lines to paste are slice 5. Three
-things are narrower than the text above:
+derivation and the stop with the lines to paste are slice 5.
+
+Chosen while building and not agreed with the owner; each is narrower
+than the text above:
 
 - `input_ports` names optical ports of the cell; an electrical port is
-  refused.
+  refused. Naming every optical port is refused too: the light could
+  not leave, and an end of the circuit is written `input_ports = []`.
+- An entry `input_ports` is refused when the components of its kind in
+  the file do not all have the same optical ports (`mzi` is the kind of
+  the 1x1 and of the 2x2). Such a file cannot be given input ports for
+  that kind yet; an entry per instance would be the way.
+- `internal_delay_um` is a finite number, 0 or more.
 - `[kinds]` and `[instances]` are read for a GDS only. In the `.toml` of
   a Python circuit they are an error that points to the tables of the
   module, so one circuit has one place for them.
 - An entry of a kind that the file has no component of is an error and
   names the kinds of the file. A `.toml` cannot be shared by several
   GDS files with different kinds; none was asked for.
+- The name of an instance is matched as written, capitals included,
+  while the netlist is matched without regard to case; the message
+  names the instance that differs only in case.
 
 ## 6. Direction and order of the nets
 
@@ -227,10 +242,16 @@ things are narrower than the text above:
   gives no role without an entry `[kinds.<kind>]` with `input_ports` in
   the `.toml`; with `input_ports = ["o1", "o2"]` for that switch all 16
   nets are those of the Python module (slice 4). An entry in the
-  `.toml` wins over the table. The count in the report comes with slice
-  7. Nothing later in the flow corrects the direction: the path-length
-  graph finds sides only for the kinds the `.toml` declares, by the
-  same input ports, and keeps the reader's direction for the rest.
+  `.toml` wins over the table. Before the ports, an instance that the
+  `.toml` declares an `input`, an `output` or a `sink` decides: the
+  light leaves an input and ends in the other two. The count in the
+  report comes with slice 7. Nothing later in the flow corrects the
+  direction: the path-length graph asks the same two rules in the same
+  order (`path_length_graph.source_is_first_by_node_type`,
+  `port_roles.source_is_first`), of the tables the reader returns, and
+  keeps the reader's direction where they say nothing. Held by a test
+  on `benes_4x4`: the graph of the circuit read from the GDS has the
+  16 edges of the graph of the Python module.
 - **Order.** The order in which the nets first appear on the instance
   lines of the netlist, top to bottom and left to right. KLayout's own
   order puts the pins of the top circuit first; its reader numbers the

@@ -8,5 +8,4 @@
   first appear on the instance lines of the netlist (the order the flow
   routes nets of one depth in), and each points from the port the light
   leaves by to the port it enters by, for the kinds of component the
-  router knows. A GDS declares no tables for
-  the path-length matching yet.
+  router knows.

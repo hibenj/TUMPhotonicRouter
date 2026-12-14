@@ -25,6 +25,9 @@ Every error names the file, the place in it and what may stand there.
 
 from __future__ import annotations
 
+import json
+import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,10 +35,11 @@ from pathlib import Path
 from photonic_router.circuit_error import CircuitError
 from photonic_router.plm.path_length_graph import NodeType
 
-#: the tables of a circuit's `.toml`; `flags` and `config` are the defaults of the run
-RUN_TABLES = ("flags", "config")
 KINDS = "kinds"
 INSTANCES = "instances"
+
+#: a name TOML takes without quotes
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 _INPUT_PORTS = "input_ports"
 _INTERNAL_DELAY_UM = "internal_delay_um"
@@ -72,9 +76,6 @@ class Declarations:
     kinds: Mapping[str, KindDeclaration] = field(default_factory=dict)
     instances: Mapping[str, InstanceDeclaration] = field(default_factory=dict)
 
-    def __bool__(self) -> bool:
-        return bool(self.kinds or self.instances)
-
 
 def declarations_of_toml(file: Path, kinds: object, instances: object) -> Declarations:
     """The two tables of a parsed `.toml` (`kinds` and `instances` as TOML gave them), checked.
@@ -86,14 +87,14 @@ def declarations_of_toml(file: Path, kinds: object, instances: object) -> Declar
     """
     of_kinds = {}
     for kind, (ports, length) in _entries(file, KINDS, kinds, _KIND_KEYS).items():
-        where = f"[{KINDS}.{kind}]"
+        where = header(KINDS, kind)
         of_kinds[kind] = KindDeclaration(
             input_ports=_port_names(file, where, ports),
             internal_delay_um=_length(file, where, length),
         )
     of_instances = {}
     for name, (node_type, length) in _entries(file, INSTANCES, instances, _INSTANCE_KEYS).items():
-        where = f"[{INSTANCES}.{name}]"
+        where = header(INSTANCES, name)
         of_instances[name] = InstanceDeclaration(
             node_type=_node_type(file, where, node_type),
             internal_delay_um=_length(file, where, length),
@@ -119,13 +120,20 @@ def _entries(
         if not isinstance(entry, dict):
             raise CircuitError(
                 f"{file}: [{table}] holds '{name}' as a value; write a table "
-                f"[{table}.{name}] with {_listed(keys)}"
+                f"{header(table, name)} with {_listed(keys)}"
             )
-        for key in entry:
+        for key, value in entry.items():
             if key not in keys:
+                # TOML reads `[instances.a.b]` as the key `b` of the entry `a`
+                dotted = (
+                    f"; a name with a dot in it is written in quotes: "
+                    f"{header(table, f'{name}.{key}')}"
+                    if isinstance(value, dict)
+                    else ""
+                )
                 raise CircuitError(
-                    f"{file}: [{table}.{name}] has the key '{key}', which is not known; "
-                    f"an entry of [{table}] takes {_listed(keys)}"
+                    f"{file}: {header(table, name)} has the key '{key}', which is not known; "
+                    f"an entry of [{table}] takes {_listed(keys)}{dotted}"
                 )
         values[str(name)] = (entry.get(keys[0]), entry.get(keys[1]))
     return values
@@ -147,13 +155,18 @@ def _port_names(file: Path, where: str, ports: object) -> tuple[str, ...] | None
 def _length(file: Path, where: str, length: object) -> float | None:
     if length is None:
         return None
-    # `true` is a number to Python and no length
-    if isinstance(length, bool) or not isinstance(length, (int, float)) or length < 0:
-        raise CircuitError(
-            f"{file}: {where} {_INTERNAL_DELAY_UM} must be a length in micrometres, "
-            f"0 or more, it is {length!r}"
-        )
-    return float(length)
+    # `true` is a number to Python and no length; `nan` and `inf` are numbers to TOML
+    if not isinstance(length, bool) and isinstance(length, (int, float)):
+        try:
+            um = float(length)
+        except OverflowError:
+            um = math.inf
+        if math.isfinite(um) and um >= 0:
+            return um
+    raise CircuitError(
+        f"{file}: {where} {_INTERNAL_DELAY_UM} must be a length in micrometres, "
+        f"0 or more, it is {str(length)[:40]}"
+    )
 
 
 def _node_type(file: Path, where: str, node_type: object) -> str | None:
@@ -165,6 +178,12 @@ def _node_type(file: Path, where: str, node_type: object) -> str | None:
             f"{file}: {where} {_NODE_TYPE} must be one of {_listed(known)}, it is {node_type!r}"
         )
     return str(node_type)
+
+
+def header(table: str, name: str) -> str:
+    """The line that opens the entry `name` of `table`, as it is written in the file."""
+    key = name if _BARE_KEY.fullmatch(name) else json.dumps(name)
+    return f"[{table}.{key}]"
 
 
 def _listed(names: tuple[str, ...] | list[str]) -> str:

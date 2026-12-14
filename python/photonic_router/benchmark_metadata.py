@@ -13,7 +13,10 @@ from photonic_router.schematic_protocols import SchematicLike
 
 @dataclass(frozen=True)
 class DeclaredTables:
-    """The tables a benchmark module declares for the path-length analysis, as written.
+    """The tables a circuit declares for the path-length analysis, as written.
+
+    A Python circuit declares them in its module (`declared_tables`), a
+    GDS in the `.toml` beside it (`circuits/gds_source.py`).
 
     The internal delays are not resolved: an entry may ask for the
     component's own length (`is_auto_internal_delay_value`), and which

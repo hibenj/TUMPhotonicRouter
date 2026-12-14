@@ -6,9 +6,10 @@ path-length analysis as module attributes; the command line gives it as
 a name, which stands for `benchmarks/<name>.py`, or as the path of a
 Python file anywhere. A GDS is given by its path, and its nets are in a
 SPICE netlist of the same name ending in `.cir` beside it (decision
-0010, `gds_source`); it declares no tables. Either has a file of the
-same name ending in `.toml` beside it with the flags and settings it
-routes with.
+0010, `gds_source`). Either has a file of the same name ending in
+`.toml` beside it with the flags and settings it routes with. For a GDS
+that file also holds its tables, as `[kinds]` and `[instances]`
+(`declarations`).
 
 The run needs the two halves at different times. The flags and settings
 are the defaults of the command line, so they are read before it is
@@ -30,12 +31,11 @@ from types import ModuleType
 import tomllib
 from gdsfactory.schematic import Schematic
 
-from photonic_router.benchmark_metadata import DeclaredTables, declared_tables
+from photonic_router.benchmark_metadata import TABLE_NAMES, DeclaredTables, declared_tables
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.declarations import (
     INSTANCES,
     KINDS,
-    RUN_TABLES,
     Declarations,
     declarations_of_toml,
 )
@@ -44,6 +44,11 @@ from photonic_router.circuits.gds_source import circuit_of_gds
 #: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
 _GDS = ".gds"
 _NETLIST = ".cir"
+
+#: the tables of a circuit's `.toml` that hold the defaults of its run
+_FLAGS = "flags"
+_CONFIG = "config"
+_RUN_TABLES = (_FLAGS, _CONFIG)
 
 _NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
@@ -147,7 +152,7 @@ def find_circuit(source: str) -> CircuitSource:
         raise CircuitError(f"{path}: not valid TOML: {error}") from error
     except OSError as error:
         raise CircuitError(f"{path}: cannot be read: {error.strerror}") from error
-    for table in RUN_TABLES:
+    for table in _RUN_TABLES:
         if not isinstance(data.get(table, {}), dict):
             raise CircuitError(
                 f"{path}: '{table}' must be a table ([{table}]), it is {type(data[table]).__name__}"
@@ -156,8 +161,8 @@ def find_circuit(source: str) -> CircuitSource:
     return CircuitSource(
         name=name,
         file=file,
-        flags={key: _as_text(value) for key, value in data.get("flags", {}).items()},
-        settings=_settings_by_path(data.get("config", {})),
+        flags={key: _as_text(value) for key, value in data.get(_FLAGS, {}).items()},
+        settings=_settings_by_path(data.get(_CONFIG, {})),
         declarations=(
             declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}))
             if of_a_gds
@@ -167,20 +172,19 @@ def find_circuit(source: str) -> CircuitSource:
 
 
 def _check_the_table_names(path: Path, tables: Iterable[str], *, of_a_gds: bool) -> None:
-    """Every table of a circuit's `.toml` is one that is read for this circuit."""
-    known = (*RUN_TABLES, KINDS, INSTANCES) if of_a_gds else RUN_TABLES
+    """Every name at the top of a circuit's `.toml` is a table that is read for this circuit."""
+    known = (*_RUN_TABLES, KINDS, INSTANCES) if of_a_gds else _RUN_TABLES
     for table in tables:
         if table in known:
             continue
         if table in (KINDS, INSTANCES):
             raise CircuitError(
                 f"{path}: [{table}] is read for a circuit given as a GDS; a Python circuit "
-                "declares its tables in its module (NODE_TYPES, INTERNAL_DELAYS_UM, "
-                "INPUT_PORTS_BY_COMPONENT)"
+                f"declares its tables in its module ({', '.join(TABLE_NAMES)})"
             )
         raise CircuitError(
-            f"{path}: '{table}' is not known; the tables of this file are "
-            f"{', '.join(f'[{name}]' for name in known)}"
+            f"{path}: '{table}' is not known; the file holds the tables "
+            f"{', '.join(f'[{name}]' for name in known)} and nothing else"
         )
 
 
