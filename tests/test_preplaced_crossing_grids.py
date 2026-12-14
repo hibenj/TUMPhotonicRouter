@@ -24,6 +24,12 @@ from photonic_router.records.layout_from_schematic import layout_from_schematic
 get_generic_pdk().activate()
 
 BENES_EXPECTED_CROSSINGS = {"benes_4x4": 2, "benes_8x8": 16, "benes_16x16": 88, "benes_32x32": 416}
+#: the circuits of the two tests that derive every tile; the largest takes 5 s in each and
+#: runs with the end-to-end tests, which keeps the fast suite under its 60 s
+_BENES = [
+    pytest.param(name, marks=pytest.mark.e2e) if name == "benes_32x32" else name
+    for name in sorted(BENES_EXPECTED_CROSSINGS)
+]
 
 
 def _benchmark(name: str):
@@ -58,7 +64,7 @@ def _internal_overlap_count(component, *, min_area_um2: float = 0.05) -> int:
     return count
 
 
-@pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
+@pytest.mark.parametrize("name", _BENES)
 def test_derived_tiles_cover_every_planned_crossing_without_internal_collisions(name: str) -> None:
     schematic, schedule = _benchmark(name)
     assert schedule.event_count == BENES_EXPECTED_CROSSINGS[name]
@@ -72,7 +78,7 @@ def test_derived_tiles_cover_every_planned_crossing_without_internal_collisions(
         assert _internal_overlap_count(build.component) == 0, instance_name
 
 
-@pytest.mark.parametrize("name", sorted(BENES_EXPECTED_CROSSINGS))
+@pytest.mark.parametrize("name", _BENES)
 def test_derived_schematic_splits_only_crossing_lanes(name: str) -> None:
     schematic, schedule = _benchmark(name)
     derived = pcg.derive_preplaced_crossing_layout(
