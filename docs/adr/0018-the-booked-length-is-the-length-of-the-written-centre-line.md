@@ -26,7 +26,7 @@ erst dsa gds schrieben dann messen und dann plm machen".
 ## Alternatives
 
 Put to the owner on 2026-12-14 as three, with the first as the
-proposal:
+proposal; the first is the decision below, the two not chosen:
 
 - **Round before booking only, no layer.** Not chosen. The matching
   closes on the grid line, but the file can only be read from the
@@ -34,13 +34,13 @@ proposal:
 - **Change nothing in the router.** Not chosen. The file is read from
   the polygon sides with a tolerance of 0.1 um.
 
-Writing the file, measuring it and matching then was never one of them;
-the owner's second sentence above rules it out all the same.
+Writing the file, measuring it and matching then was never one of them
+(reading of the record's author: the owner's second sentence above
+speaks against that order).
 
 ## Decision
 
-The owner, on 2026-12-14, after saying that the rounding is known and
-belongs into the calculation, to the question "Soll die Mittellinie
+The owner, on 2026-12-14, to the question "Soll die Mittellinie
 jedes Netzes als zusätzliche, abschaltbare Lage in die Ausgabedatei
 geschrieben werden?" (asked together with one other question): "ja zu
 beidem, mach weiter".

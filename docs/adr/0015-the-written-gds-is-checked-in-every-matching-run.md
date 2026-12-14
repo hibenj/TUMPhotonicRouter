@@ -42,6 +42,8 @@ sentence of the owner on it.
 - A run that writes no GDS (`--show-klayout`, a failed photonic
   verification) is not checked and says so.
 - The tolerance of the measured check is not part of this record; it
-  follows question 1 of the note, which is open.
+  follows record
+  [0018](0018-the-booked-length-is-the-length-of-the-written-centre-line.md):
+  on the paths of the file it is the tolerance of the matching.
 - `docs/PURPOSE.md` section 2 and `docs/ARCHITECTURE.md` 2.14, 2.16 and
   2.17 are changed with the slice that builds the check, not before.
