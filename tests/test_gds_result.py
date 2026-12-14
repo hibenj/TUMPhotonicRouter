@@ -169,6 +169,29 @@ def test_a_file_with_another_database_unit_gets_the_routes_only_when_they_fit_on
         _same_shapes(layout, _read(out_file))
 
 
+def test_the_flow_writes_its_own_layout_and_names_the_fallback_when_the_file_cannot_take_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from photonic_router.flow_reporting import write_or_show_routed_layout
+    from photonic_router.records import fallbacks
+
+    monkeypatch.chdir(tmp_path)
+    gds_file = _two_mmis(tmp_path)
+    schematic = read_circuit(str(gds_file)).schematic
+    one = Schematic()
+    one.add_instance("a", schematic.netlist.instances["a"], schematic.placements["a"])
+    layout = layout_from_schematic(one)
+    fallbacks.reset()
+
+    write_or_show_routed_layout(
+        benchmark_name="two", routed_layout=layout, show_klayout=False, circuit_file=gds_file
+    )
+
+    assert fallbacks.taken() == {"output.flat_copies": 1}
+    assert "could not be written with the routes added" in caplog.text
+    _same_shapes(layout, _read(tmp_path / "build" / "routed_two.gds"))
+
+
 def test_nothing_is_written_when_the_router_added_an_array(tmp_path: Path) -> None:
     gds_file = _two_mmis(tmp_path)
     layout = layout_from_schematic(read_circuit(str(gds_file)).schematic)

@@ -59,7 +59,7 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
     ]
     scale = routed.dbu / result.dbu
     if abs(scale - round(scale)) > _SCALE_TOLERANCE:
-        # the grid of the file is coarser than the routes: they would be moved onto it
+        # the routes do not fit on the grid of the file: they would be moved onto it
         return False
     if any(instance.is_regular_array() for instance in added):
         return False

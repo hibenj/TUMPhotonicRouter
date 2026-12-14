@@ -500,7 +500,7 @@ way; a case that is in neither column is a defect
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
-| GDS, SUMMARY (2.16) | none | none | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
+| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
 
 The statements of 8.1 are tested by the harness and under
 `--verify-stages`; a normal run does not test them and relies on the

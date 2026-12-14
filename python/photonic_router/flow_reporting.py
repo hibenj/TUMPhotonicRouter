@@ -17,6 +17,7 @@ from gdsfactory.component import Component
 from photonic_router.circuits.gds_result import write_file_with_routes
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.gds.gds_write_options import gds_save_options
+from photonic_router.records import fallbacks
 from photonic_router.records.route_types import (
     RouteRustPipelineResult,
     RouteSearchSummary,
@@ -536,7 +537,8 @@ def write_or_show_routed_layout(
 
     A circuit read from a GDS is written as that file with the routes
     added (`circuits/gds_result.py`), so that the cells of the file stand
-    in the result as they were given.
+    in the result as they were given. When that cannot be, the routed
+    layout itself is written: the fallback `output.flat_copies`.
     """
     if show_klayout:
         try:
@@ -551,11 +553,13 @@ def write_or_show_routed_layout(
     if circuit_file is not None and circuit_file.suffix == ".gds":
         if write_file_with_routes(circuit_file, routed_layout, out_file):
             return
+        fallbacks.take("output.flat_copies")
         _LOGGER.warning(
             f"{circuit_file}: the file could not be written with the routes added (the "
             "routed layout does not hold one copy for each instance of the file at its "
-            "place, the file changed, or its database unit is coarser than the routes), "
-            f"so {out_file} holds flat copies of the cells in place of the cells of the file"
+            "place, the file changed, its database unit is no whole fraction of the "
+            f"routed layout's, or the router added an array), so {out_file} holds flat "
+            "copies of the cells in place of the cells of the file"
         )
     routed_layout.write_gds(out_file, save_options=gds_save_options())
 
