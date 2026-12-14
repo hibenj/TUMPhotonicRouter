@@ -145,6 +145,7 @@ def test_endpoint_correction_failure_prints_net_and_endpoints(capsys):
     updated = apply_port_endpoint_corrections(
         [record],
         router=FailingRouter(),
+        dbu_um=0.001,
         realization_grid_spec=(100, 100, 0.5, 0.0, 0.0),
     )
 
@@ -776,6 +777,7 @@ def test_crossing_aware_endpoint_correction_succeeds_via_checked_native_method()
         setup=EndpointCorrectionSetup(
             realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
             route_width_um=0.5,
+            dbu_um=0.001,
             allow_unchecked_bumps=True,
             log_failures=True,
         ),
@@ -805,6 +807,7 @@ def test_crossing_aware_endpoint_correction_fails_honestly_when_the_kernel_rejec
         setup=EndpointCorrectionSetup(
             realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
             route_width_um=0.5,
+            dbu_um=0.001,
             allow_unchecked_bumps=True,
             log_failures=True,
         ),
@@ -828,6 +831,7 @@ def test_crossing_free_endpoint_correction_uses_normal_corrected_centerline():
         setup=EndpointCorrectionSetup(
             realization_grid_spec=(20, 20, 1.0, 0.0, 0.0),
             route_width_um=0.5,
+            dbu_um=0.001,
             allow_unchecked_bumps=True,
             log_failures=True,
         ),

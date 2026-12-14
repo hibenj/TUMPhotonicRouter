@@ -19,10 +19,33 @@ from photonic_router.plm.path_length_requirements import (
 )
 from photonic_router.records.route_types import MeanderEdgeReport, MeanderInsertionReport
 
-#: Tolerance for the realized (bookkept-by-physical-edge) arrival spread of a
-#: group, in um: one nanometre, the database unit; the planned check keeps
-#: its 1e-6 um.
-REALIZED_PATH_LENGTH_TOLERANCE_UM = 1.0e-3
+#: Tolerance for the realized arrival spread of a group, in um, the limit
+#: itself included: two nanometres, twice the database unit of the files
+#: the router writes. Realized lengths are lengths on the grid of the file
+#: (`records.file_grid`), and a group is closed on that grid by moving the
+#: tip of a U-turn (`plm.grid_closing`), which changes a length by an even
+#: number of units: a net lands within one unit of its target and two
+#: nets within two units of each other. The planned check keeps its
+#: 1e-6 um.
+REALIZED_PATH_LENGTH_TOLERANCE_UM = 2.0e-3
+#: What a spread may exceed the tolerance by and still count as inside it,
+#: in um: the float noise of the spread. An arrival is a sum of a few
+#: lengths, each a sum of square roots over the points of a line, of up to
+#: about 1e6 um; such a sum is exact to about 1e-9 um (16 digits, and the
+#: rounding errors of some 1e5 terms do not add up in one direction). A
+#: thousandth of a nanometre is a thousand times that noise and a
+#: thousandth of the grid step, so a spread of two units exactly passes
+#: and no spread that is longer by a real difference does.
+REALIZED_SPREAD_FLOAT_ALLOWANCE_UM = 1.0e-6
+
+
+def realized_spread_within_tolerance(spread_um: float) -> bool:
+    """Whether a realized arrival spread (um) counts as matched.
+
+    At most `REALIZED_PATH_LENGTH_TOLERANCE_UM`, the limit included, to
+    the float noise `REALIZED_SPREAD_FLOAT_ALLOWANCE_UM`.
+    """
+    return spread_um <= REALIZED_PATH_LENGTH_TOLERANCE_UM + REALIZED_SPREAD_FLOAT_ALLOWANCE_UM
 
 
 def object_to_float(value: object, default: float = 0.0) -> float:
@@ -123,7 +146,8 @@ def matching_group_diagnostics_to_info(
     ``within_tolerance`` when no edge has an accepted unmatched length
     above ``tolerance_um``, and ``realized_within_tolerance`` when its
     realized arrivals differ by at most
-    `REALIZED_PATH_LENGTH_TOLERANCE_UM`. Lengths are in um.
+    `REALIZED_PATH_LENGTH_TOLERANCE_UM` (`realized_spread_within_tolerance`).
+    Lengths are in um.
 
     An edge that is not an incoming edge of the group's node in
     ``analysis`` is left out. Raises ``KeyError`` when a group names a
@@ -220,9 +244,7 @@ def matching_group_diagnostics_to_info(
                 "within_tolerance": bool(max_unmatched <= tolerance_um),
                 "has_disregarded_residual": bool(max_disregarded > tolerance_um),
                 "realized_arrival_spread_um": float(realized_spread),
-                "realized_within_tolerance": bool(
-                    realized_spread <= REALIZED_PATH_LENGTH_TOLERANCE_UM
-                ),
+                "realized_within_tolerance": realized_spread_within_tolerance(realized_spread),
                 "incoming_edges": edges,
             }
         )
@@ -341,9 +363,7 @@ def output_matching_diagnostics_to_info(
             "within_tolerance": bool(max_unmatched <= tolerance_um),
             "has_disregarded_residual": bool(max_disregarded > tolerance_um),
             "realized_arrival_spread_um": float(realized_output_spread),
-            "realized_within_tolerance": bool(
-                realized_output_spread <= REALIZED_PATH_LENGTH_TOLERANCE_UM
-            ),
+            "realized_within_tolerance": realized_spread_within_tolerance(realized_output_spread),
             "realized_output_arrivals_um": dict(sorted(realized_output_arrival.items())),
             "incoming_edges": edges,
         }
@@ -366,7 +386,7 @@ def path_length_acceptance_summary(
     for group in diagnostics:
         realized_spread = object_to_float(group.get("realized_arrival_spread_um", 0.0))
         max_realized_spread = max(max_realized_spread, realized_spread)
-        if realized_spread > REALIZED_PATH_LENGTH_TOLERANCE_UM:
+        if not realized_spread_within_tolerance(realized_spread):
             realized_failed_groups.append(
                 {
                     "node_name": group.get("node_name", ""),

@@ -5,7 +5,6 @@ per requirement, bundle commits, the reports and the search policy."""
 
 from __future__ import annotations
 
-import itertools
 import math
 from typing import Any, cast
 
@@ -22,6 +21,7 @@ from photonic_router.plm.meander_planning import (
 )
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
+from photonic_router.records.file_grid import grid_length_um
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_records import meander_point_indices, with_meander
 from photonic_router.records.route_types import MeanderInsertionConfig, RoutedNetRecord
@@ -39,6 +39,9 @@ from tests.fixtures.path_length import (
     search_config,
 )
 
+#: the database unit of the layouts the router writes, in um
+DBU_UM = 0.001
+
 
 def test_planner_context_without_records_takes_the_static_cells_of_the_handle():
     class _StaticHandle:
@@ -53,6 +56,7 @@ def test_planner_context_without_records_takes_the_static_cells_of_the_handle():
             realization_grid_spec=(16, 16, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
             static_blocked_cells=None,
             static_blocked_cell_handle=_StaticHandle(),
         ),
@@ -74,6 +78,7 @@ def test_planner_context_without_records_hands_the_static_cells_to_the_router():
             realization_grid_spec=(16, 16, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
             static_blocked_cells=[(3, 3)],
             route_clearance_radius_cells=1,
         ),
@@ -97,6 +102,7 @@ def test_planner_context_builds_no_profile_without_debug_meanders():
             realization_grid_spec=(16, 16, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
             static_blocked_cells=[(3, 3)],
         ),
     )
@@ -169,6 +175,7 @@ def test_requirement_request_carries_the_split_fallback_to_rust():
         base_static_cells=set(),
         grid_size_um=1.0,
         bend_radius_um=10.0,
+        dbu_um=DBU_UM,
     )
     direct = DelayInsertionCandidate(
         requirement_edge_key=edge,
@@ -242,6 +249,7 @@ def _refusing_context(edge: RoutedEdgeKey) -> _MeanderPlannerContext:
         base_static_cells=set(),
         grid_size_um=1.0,
         bend_radius_um=10.0,
+        dbu_um=DBU_UM,
     )
 
 
@@ -377,6 +385,7 @@ def test_meander_planner_commits_bundle_candidate_atomically(monkeypatch):
             realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -489,6 +498,7 @@ def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch)
             realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -575,6 +585,7 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
             realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -661,6 +672,7 @@ def test_a_split_result_is_counted_when_another_edge_of_it_is_taken(monkeypatch)
             realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -738,6 +750,7 @@ def test_a_split_before_a_failing_edge_is_not_counted_as_taken(monkeypatch):
             realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -846,6 +859,7 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
             realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -889,18 +903,18 @@ def test_main_meander_report_uses_auto_multi_bump_path():
             realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 
     # the matched record holds the line with the meander, and its length is
-    # the length of that line: the routed line (50 um) and the 32 um asked for
+    # the length of that line on the grid: the routed line (50 um) and the
+    # 32 um asked for, to the rounding of the comb's arcs (under 1 nm here)
     assert record.total_length_um == 30.0 and record.meander_auto_plan is None
     line = updated[0].corrected_centerline_um
     assert len(line) > len(record.corrected_centerline_um)
-    assert updated[0].total_length_um == pytest.approx(
-        sum(math.dist(a, b) for a, b in itertools.pairwise(line)), abs=1e-9
-    )
-    assert updated[0].total_length_um == pytest.approx(50.0 + 32.0, abs=1e-6)
+    assert updated[0].total_length_um == grid_length_um(line, DBU_UM)
+    assert updated[0].total_length_um == pytest.approx(50.0 + 32.0, abs=1e-3)
     results = report.results
     assert len(results) == 1
     entry = results[0]
@@ -940,6 +954,7 @@ def test_meander_report_builds_no_profile_without_debug_meanders():
             realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     }
 
@@ -1002,6 +1017,7 @@ def test_auto_meander_endpoint_inset_relaxes_when_radius_seven_needs_more_run():
             realization_grid_spec=(256, 256, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=7,
+            dbu_um=DBU_UM,
         ),
     )
     fixed_results = fixed_report.results
@@ -1021,6 +1037,7 @@ def test_auto_meander_endpoint_inset_relaxes_when_radius_seven_needs_more_run():
             realization_grid_spec=(256, 256, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=7,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -1230,6 +1247,7 @@ def test_meander_insertion_adapts_bump_cap_for_large_matching_request():
             realization_grid_spec=(1200, 100, 1.0, 0.0, 0.0),
             allow_45_degree_turns=False,
             bend_radius_cells=2,
+            dbu_um=DBU_UM,
         ),
     )
 
@@ -1282,6 +1300,7 @@ def test_a_record_without_a_corrected_centerline_is_refused(monkeypatch):
                 realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
                 allow_45_degree_turns=True,
                 bend_radius_cells=4,
+                dbu_um=DBU_UM,
                 static_blocked_cells=[(1, 1)],
             ),
         )
@@ -1332,6 +1351,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         base_static_cells=set(),
         grid_size_um=1.0,
         bend_radius_um=4.0,
+        dbu_um=DBU_UM,
         profile=_ContextProfile(),
     )
 
@@ -1394,7 +1414,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
     with pytest.raises(RuntimeError, match="second meander plan"):
         context.commit_planned_edge(selected_edge_key=committed_edge, **again)
     with pytest.raises(ValueError, match="carries a meander already"):
-        with_meander(planned, (1, 2), plan["centerline"])
+        with_meander(planned, (1, 2), plan["centerline"], DBU_UM)
     assert context.updated[committed_edge] is planned
     # a plan without a run or without points is refused, not drawn without its meander
     context.updated[committed_edge] = committed_record
@@ -1443,7 +1463,7 @@ def test_the_indices_of_a_plan_follow_the_points_the_splice_drops():
     ]
 
     indices = meander_point_indices(record, (2, 3), meander)
-    line = with_meander(record, (2, 3), meander).corrected_centerline_um
+    line = with_meander(record, (2, 3), meander, DBU_UM).corrected_centerline_um
 
     assert indices == (2, 2, 3, 4, 4, 5, 6, 7)
     assert len(line) == 9 and line[8] == (40.0, 0.0)
@@ -1484,6 +1504,7 @@ def test_too_short_route_reports_no_meander_candidate():
             realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
             allow_45_degree_turns=True,
             bend_radius_cells=4,
+            dbu_um=DBU_UM,
         ),
     )
 

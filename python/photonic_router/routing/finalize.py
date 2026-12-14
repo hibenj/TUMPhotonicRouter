@@ -12,6 +12,7 @@ from typing import Any, TypedDict, cast
 from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
+from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.grid_geometry import compress_centerline
 from photonic_router.records.route_records import (
     EndpointCorrectionRouter,
@@ -294,7 +295,8 @@ def _take_checked_corrections(
         if state.run.collect_timing:
             state.search.timing_buckets["endpoint_correction"].record_elapsed(elapsed_per_job_s)
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            with_centerline(record, centerline), endpoint_correction_error=None
+            with_centerline(record, centerline, layout_database_unit_um(state.routed_layout)),
+            endpoint_correction_error=None,
         )
     return failed_net_ids
 
@@ -578,7 +580,10 @@ def _take_fanout_stub_corrections(
         if state.run.collect_timing:
             state.search.timing_buckets["endpoint_correction"].record_elapsed(elapsed_per_job_s)
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            with_centerline(record, merged_centerline), endpoint_correction_error=None
+            with_centerline(
+                record, merged_centerline, layout_database_unit_um(state.routed_layout)
+            ),
+            endpoint_correction_error=None,
         )
     return failed_net_ids
 
@@ -971,6 +976,7 @@ def _apply_crossing_aware_endpoint_corrections_for_net_ids(
             setup=EndpointCorrectionSetup(
                 realization_grid_spec=state.run.realization_grid_spec,
                 route_width_um=float(settings.route_width_um),
+                dbu_um=layout_database_unit_um(state.routed_layout),
                 allow_unchecked_bumps=False,
                 log_failures=print_warnings,
                 crossing_plan_info=state.crossing_plan_info.to_dict(),
@@ -1117,7 +1123,8 @@ def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
         if len(new_centerline) < 2:
             continue
         state.search.bookkeeping.records_by_id[net_id] = replace(
-            with_centerline(record, new_centerline), target_port_center_um=true_port_um
+            with_centerline(record, new_centerline, layout_database_unit_um(state.routed_layout)),
+            target_port_center_um=true_port_um,
         )
 
 

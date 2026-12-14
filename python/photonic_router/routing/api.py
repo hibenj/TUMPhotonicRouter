@@ -19,6 +19,7 @@ from photonic_router.crossings.crossing_plan_record import (
     write_crossing_debug_artifacts,
 )
 from photonic_router.plm import meander_planning as _meander_impl
+from photonic_router.plm.grid_closing import close_groups_on_the_grid
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
     analysis_to_info_dict,
@@ -38,6 +39,7 @@ from photonic_router.plm.path_length_requirements import (
     requirement_to_dict,
 )
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
+from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
@@ -165,6 +167,9 @@ def _meander_planning_space(
         realization_grid_spec=debug_artifacts.realization_grid_spec,
         allow_45_degree_turns=debug_artifacts.realization_allow_45_degree_turns,
         bend_radius_cells=debug_artifacts.realization_bend_radius_cells,
+        # The layout the routes are drawn into is a copy of this one
+        # (`RouteNetsRustSession`), in the same database unit.
+        dbu_um=layout_database_unit_um(unrouted_layout),
         static_blocked_cells=meander_static_blocked_cells,
         static_blocked_cell_handle=meander_static_blocked_cell_handle,
         route_occupancy_radius_cells=meander_clearance_policy.plm_registered_route_keepout_radius_cells,
@@ -220,6 +225,41 @@ def _judge_matching(
         # leaves unmatched on purpose; the run finishes and reports them
         # (SUMMARY plm_over_tolerance).
         _LOGGER.info(f"      - WARNING: {failure} (declared unmatched groups)")
+
+
+def _close_on_the_grid(
+    analysis: Any,
+    records: list[RoutedNetRecord],
+    meander_report: MeanderInsertionReport,
+    *,
+    closing: tuple[float, str | None],
+    analysis_info: Any,
+    pipeline_timings_s: dict[str, float],
+) -> tuple[list[RoutedNetRecord], MeanderInsertionReport]:
+    """Close the planned groups on the grid of the file; the records and the report after it.
+
+    `closing` is the database unit in um and the output scope (None
+    without output matching). The walks and the moves go into
+    `analysis_info` (``grid_closing``) and the run's log, the time into
+    `pipeline_timings_s`.
+
+    Raises:
+        GridClosingError: a group cannot be closed (`close_groups_on_the_grid`).
+    """
+    dbu_um, output_scope = closing
+    t_start = time.perf_counter()
+    closed = close_groups_on_the_grid(
+        analysis, records, meander_report, dbu_um=dbu_um, output_scope=output_scope
+    )
+    pipeline_timings_s["grid_closing"] = time.perf_counter() - t_start
+    info = closed.to_info_dict()
+    analysis_info["grid_closing"] = info
+    _LOGGER.info(
+        f"      - grid closing: walks={info['walks']} nets_moved={info['nets_moved']} "
+        f"largest_tip_move_dbu={info['largest_tip_move_dbu']} "
+        f"time_s={pipeline_timings_s['grid_closing']:.4f}"
+    )
+    return closed.records, closed.report
 
 
 @dataclass(frozen=True)
@@ -355,6 +395,15 @@ def _match_path_lengths(
         space=space,
     )
     pipeline_timings_s["meander_planning"] = time.perf_counter() - t_meander_planning_start
+    output_scope = matching.path_length_output_scope if matching.path_length_match_outputs else None
+    records_for_realization, meander_report = _close_on_the_grid(
+        analysis,
+        records_for_realization,
+        meander_report,
+        closing=(space.dbu_um, output_scope),
+        analysis_info=analysis_info,
+        pipeline_timings_s=pipeline_timings_s,
+    )
     meander_report_info = meander_report.to_info_dict()
     _judge_matching(
         analysis,
@@ -370,9 +419,7 @@ def _match_path_lengths(
         records=list(records_for_realization),
         meander_report=meander_report,
         declared_unmatched_groups=tuple(matching.path_length_declared_unmatched_groups),
-        output_scope=(
-            matching.path_length_output_scope if matching.path_length_match_outputs else None
-        ),
+        output_scope=output_scope,
     )
     stage_observer.notify("matched", None, matched)
     return _Matching(

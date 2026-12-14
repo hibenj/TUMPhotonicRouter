@@ -118,9 +118,17 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
         assert required_by_edge[long_edge] == pytest.approx(25.0)
         captured["planner_requirements"] = requirements
         captured["planning_space"] = _kwargs["space"]
+        # a matched record holds its meander: its length is the routed
+        # length and the extra length
         updated = [
             replace(
                 record,
+                total_length_um=record.total_length_um
+                + required_by_edge[
+                    RoutedEdgeKey(
+                        net_name=record.net_name, source=record.source, target=record.target
+                    )
+                ],
                 meander_auto_plan={
                     "requested_extra_length_um": required_by_edge[
                         RoutedEdgeKey(

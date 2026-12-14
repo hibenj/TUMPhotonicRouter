@@ -21,7 +21,11 @@ along the light is not checked here.
 
 The *extra length* of a net is what the matching added to it: the length
 of its record after the matching less the routed length the analysis read
-from the record before it.
+from the record before it. Both are lengths on the grid of the file. The
+kernel plans a comb for a requested extra length on its own float model;
+the extra length differs from that request by the rounding of the comb to
+the grid and by the tip moves that close the group on the grid
+(`plm.grid_closing`).
 
 A record with a meander says where the comb is in its centre line
 (`meander_auto_plan`): the first and the last point of what replaced the
@@ -48,6 +52,10 @@ Errors:
 - `matching.extra_not_the_report`: the extra length of a net is not what
   the meander report booked as drawn on that net (to
   `EXTRA_TOLERANCE_UM`)
+- `matching.extra_not_the_request`: the extra length of a net with a
+  meander is further from the extra length its plan was asked for
+  (``requested_extra_length_um``) than the closing of a group on the grid
+  can take it (`REQUEST_TOLERANCE_UM`)
 - `matching.plan_without_extra`: a record carries a meander plan and the
   report booked no meander on its net, or the report booked one and the
   record carries no plan
@@ -86,13 +94,25 @@ from typing import Any
 from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 from photonic_router.records.route_records import REPEATED_POINT_UM
 
-#: the matching's own tolerance for realized arrivals (`REALIZED_PATH_LENGTH_TOLERANCE_UM`)
-TOLERANCE_UM = 1e-3
-#: for the lengths of the drawn centre lines, which follow the records to 1e-10 um
+#: The matching's own tolerance for realized arrivals
+#: (`plm.path_length_diagnostics`): two database units of 1 nm, the limit
+#: included, and the float noise a spread of exactly two units may carry.
+#: A group is closed on the grid by tip moves, which change a length by an
+#: even number of units.
+TOLERANCE_UM = 2e-3 + 1e-6
+#: for the lengths of the drawn centre lines on the grid, which are the lengths of the records
 LAYOUT_TOLERANCE_UM = TOLERANCE_UM
-#: between the length a meander adds to a centre line and the extra length
-#: its plan was booked with (the kernel refuses a plan that is off by more)
+#: between the extra length of a record and the extra length the meander
+#: report booked on its net, which is read from the record
 EXTRA_TOLERANCE_UM = 1e-6
+#: How far the tip of a U-turn can be moved away from the run: the room
+#: the kernel leaves in the box it checks free (`GRID_CLOSING_ROOM_UM`).
+CLOSING_ROOM_UM = 0.032
+#: Between the extra length of a record and the extra length its plan was
+#: asked for: the rounding of the comb to the grid and the tip moves that
+#: close its group on the grid, each of which changes the length by twice
+#: the move.
+REQUEST_TOLERANCE_UM = 2 * CLOSING_ROOM_UM
 
 
 def final_lengths_um(records: list[Any]) -> dict[str, float]:
@@ -219,6 +239,20 @@ def _extra_findings(
                     name,
                     f"the record is {extra_um:.6f} um longer than routed, "
                     f"the report booked {booked_um:.6f} um",
+                )
+            )
+        requested_um = (record.meander_auto_plan or {}).get("requested_extra_length_um")
+        if (
+            isinstance(requested_um, (int, float))
+            and abs(extra_um - requested_um) > REQUEST_TOLERANCE_UM
+        ):
+            findings.append(
+                Finding(
+                    "matching.extra_not_the_request",
+                    ERROR,
+                    name,
+                    f"the record is {extra_um:.6f} um longer than routed, "
+                    f"its plan was asked for {float(requested_um):.6f} um",
                 )
             )
     return findings

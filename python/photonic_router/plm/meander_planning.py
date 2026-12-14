@@ -278,6 +278,8 @@ class MeanderPlanningSpace:
     realization_grid_spec: tuple[int, int, float, float, float]
     allow_45_degree_turns: bool
     bend_radius_cells: int
+    #: the database unit of the layout in um; the length of a line is booked on its grid
+    dbu_um: float
     #: cells no meander may use; None blocks nothing beyond the handle
     static_blocked_cells: Iterable[tuple[int, int]] | None = None
     #: the kernel's own handle of the blocked cells, used instead of the list when given
@@ -468,6 +470,7 @@ class _MeanderPlannerContext:
     base_static_cells: set[GridCell]
     grid_size_um: float
     bend_radius_um: float
+    dbu_um: float
     profile: _ContextProfile | None = None
     grid_width_cells: int = 0
     grid_height_cells: int = 0
@@ -810,9 +813,8 @@ class _MeanderPlannerContext:
                 f"net {record.net_name!r} was given a second meander plan in one pass"
             )
         self.updated[selected_edge_key] = _planned_record(
-            record=record,
+            spliced=_spliced_meander(record, rr, self.dbu_um),
             requested=requested,
-            rr=rr,
             search_config=search_config,
             max_bumps=max_bumps,
             endpoint_inset_um=endpoint_inset_um,
@@ -890,25 +892,31 @@ def _parse_grid_rect(grid_rect: object) -> tuple[int, int, int, int] | None:
     return min_x, max_x, min_y, max_y
 
 
-def _planned_record(
-    *,
-    record: RoutedNetRecord,
-    requested: float,
-    rr: dict[str, object],
-    search_config: _MeanderSearchConfig,
-    max_bumps: int,
-    endpoint_inset_um: float,
-    meander_box_clearance_radius_cells: int,
-) -> RoutedNetRecord:
-    """The record with the planned meander in its centerline and the plan beside it.
+class _SplicedMeander(NamedTuple):
+    """A record with a planned comb in its line, and where the comb is in that line."""
+
+    record: RoutedNetRecord
+    #: the first and the last point of what replaced the run
+    replaced_run: tuple[int, int]
+    #: the two end points of each leg of the comb, in drawing order
+    legs: tuple[tuple[int, int], ...]
+    #: what the kernel's plan says of the box it checked for the comb: the
+    #: side of the run, the box in um and in cells, and its depth in um
+    side: object
+    selected_box: object
+    selected_grid_rect: object
+    box_depth_um: float
+
+
+def _spliced_meander(
+    record: RoutedNetRecord, rr: Mapping[str, object], dbu_um: float
+) -> _SplicedMeander:
+    """``record`` with the comb of the plan ``rr`` in its centerline.
 
     The record's line becomes the line that is drawn and its length the
-    length of that line (`with_meander`). The plan kept on the record says
-    where the comb is in that line, as indices into it:
-    ``replaced_run_point_indices`` are the first and the last point of what
-    replaced the run, ``leg_point_indices`` the two end points of each leg
-    of the comb in drawing order (the kernel's ``leg_point_indices``, which
-    index the plan's meander points, moved by `meander_point_indices`).
+    length of that line on the grid of ``dbu_um`` (`with_meander`). The
+    indices are into that line: the kernel's ``leg_point_indices`` index
+    the plan's meander points and are moved by `meander_point_indices`.
 
     Raises:
         RuntimeError: the plan names no run of the centerline, carries no
@@ -937,30 +945,55 @@ def _planned_record(
         )
     try:
         index_in_line = meander_point_indices(record, (start_index, end_index), points)
-        with_line = with_meander(record, (start_index, end_index), points)
+        with_line = with_meander(record, (start_index, end_index), points, dbu_um)
     except ValueError as exc:
         raise RuntimeError(f"meander plan of net {record.net_name!r}: {exc}") from exc
+    return _SplicedMeander(
+        record=with_line,
+        replaced_run=(index_in_line[0], index_in_line[-1]),
+        legs=tuple((index_in_line[first], index_in_line[second]) for first, second in legs),
+        side=rr.get("side"),
+        selected_box=rr.get("selected_box"),
+        selected_grid_rect=rr.get("selected_grid_rect"),
+        box_depth_um=as_float(rr.get("box_depth_um", 20.0), 20.0),
+    )
+
+
+def _planned_record(
+    *,
+    spliced: _SplicedMeander,
+    requested: float,
+    search_config: _MeanderSearchConfig,
+    max_bumps: int,
+    endpoint_inset_um: float,
+    meander_box_clearance_radius_cells: int,
+) -> RoutedNetRecord:
+    """The spliced record with the plan beside it.
+
+    The plan kept on the record says where the comb is in the record's
+    line, as indices into it: ``replaced_run_point_indices`` are the first
+    and the last point of what replaced the run, ``leg_point_indices`` the
+    two end points of each leg of the comb in drawing order.
+    """
     return replace(
-        with_line,
+        spliced.record,
         meander_auto_plan={
             "requested_extra_length_um": requested,
             "min_bend_radius_um": None,
             "min_straight_um": search_config.min_straight_um,
             "max_bumps": max_bumps,
             "max_meander_height_um": search_config.max_height_um,
-            "box_depth_um": as_float(rr.get("box_depth_um", 20.0), 20.0),
+            "box_depth_um": spliced.box_depth_um,
             "min_segment_length_um": search_config.min_segment_um,
             "endpoint_inset_um": endpoint_inset_um,
             "clearance_radius_cells": int(meander_box_clearance_radius_cells),
             "side_policy": "both",
-            "selected_side": rr.get("side"),
-            "selected_box": rr.get("selected_box"),
-            "selected_grid_rect": rr.get("selected_grid_rect"),
+            "selected_side": spliced.side,
+            "selected_box": spliced.selected_box,
+            "selected_grid_rect": spliced.selected_grid_rect,
             "planning_mode": "fill_box_multi_bump",
-            "replaced_run_point_indices": (index_in_line[0], index_in_line[-1]),
-            "leg_point_indices": tuple(
-                (index_in_line[first], index_in_line[second]) for first, second in legs
-            ),
+            "replaced_run_point_indices": spliced.replaced_run,
+            "leg_point_indices": spliced.legs,
         },
     )
 
@@ -1183,6 +1216,7 @@ def _build_planner_context(
         grid_height_cells=int(height),
         grid_size_um=float(grid_size_um_cfg),
         bend_radius_um=bend_radius_um,
+        dbu_um=float(space.dbu_um),
         route_occupancy_radius_cells=route_occupancy_radius_cells,
         meander_box_clearance_radius_cells=meander_box_clearance_radius_cells,
         profile=profile,

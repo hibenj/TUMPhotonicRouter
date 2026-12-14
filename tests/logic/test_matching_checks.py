@@ -20,6 +20,8 @@ from photonic_router.logic_checks import ERROR, count_by_check
 from photonic_router.logic_checks.matching import (
     EXTRA_TOLERANCE_UM,
     LAYOUT_TOLERANCE_UM,
+    REQUEST_TOLERANCE_UM,
+    TOLERANCE_UM,
     arrival_findings,
     check_layout_matching,
     check_matched,
@@ -30,6 +32,11 @@ from photonic_router.logic_checks.realized import (
     drawn_centerline_lengths_um,
     polygon_lengths_um,
     route_layer_polygons,
+)
+from photonic_router.plm.path_length_diagnostics import (
+    REALIZED_PATH_LENGTH_TOLERANCE_UM,
+    REALIZED_SPREAD_FLOAT_ALLOWANCE_UM,
+    realized_spread_within_tolerance,
 )
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 
@@ -52,7 +59,7 @@ def cascade():
     realized = seen["realized"]
     polygons = route_layer_polygons(realized.routed_layout, realized.route_layer)
     areas = polygon_lengths_um(polygons, realized.records, realized.route_width_um, [])
-    lengths = drawn_centerline_lengths_um(realized.records)
+    lengths = drawn_centerline_lengths_um(realized.records, realized.routed_layout.kcl.dbu)
     return SimpleNamespace(matched=seen["matched"], lengths=lengths, areas=areas)
 
 
@@ -175,6 +182,40 @@ def test_a_record_whose_extra_is_off_by_more_than_the_kernel_allows(cascade) -> 
     assert count_by_check(check_matched(matched._replace(records=records))) == {
         "matching.extra_not_the_report": 1
     }
+
+
+@pytest.mark.e2e
+def test_a_record_whose_extra_is_not_what_its_plan_was_asked_for(cascade) -> None:
+    """The extra of a matched net is its request, to the rounding and the closing on the grid."""
+    matched = cascade.matched
+    for record in matched.records:
+        if record.meander_auto_plan is not None:
+            extra = record.total_length_um - _routed_um(matched, record.net_name)
+            requested = record.meander_auto_plan["requested_extra_length_um"]
+            assert abs(extra - requested) < REQUEST_TOLERANCE_UM / 2
+    broken, record = _with_plan(
+        matched,
+        requested_extra_length_um=next(
+            record.meander_auto_plan["requested_extra_length_um"]
+            for record in matched.records
+            if record.meander_auto_plan
+        )
+        + 2 * REQUEST_TOLERANCE_UM,
+    )
+    findings = check_matched(broken)
+    assert count_by_check(findings) == {"matching.extra_not_the_request": 1}
+    assert findings[0].subject == record.net_name
+
+
+def test_the_tolerance_of_the_harness_is_the_tolerance_of_the_matching() -> None:
+    assert (
+        pytest.approx(
+            REALIZED_PATH_LENGTH_TOLERANCE_UM + REALIZED_SPREAD_FLOAT_ALLOWANCE_UM, abs=1e-15
+        )
+        == TOLERANCE_UM
+    )
+    assert realized_spread_within_tolerance(2.0e-3)
+    assert not realized_spread_within_tolerance(2.0e-3 + 2 * REALIZED_SPREAD_FLOAT_ALLOWANCE_UM)
 
 
 @pytest.mark.e2e

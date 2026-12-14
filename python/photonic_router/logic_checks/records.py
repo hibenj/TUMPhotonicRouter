@@ -23,7 +23,8 @@ Errors:
   does not run the way the source port points, or the last step does not
   run against the way the target port points (to `ASKEW_TOLERANCE_DEG`)
 - `records.length_not_the_centerline`: the recorded length of a corrected
-  net is not the length of its centerline
+  net is not the length of its centerline on the grid of the layout
+  (`grid_line_length_um`)
 - `records.base_length_not_the_route`: a corrected net does not keep the
   length of its kernel route as its base length
 
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Iterable
 from itertools import pairwise
 from typing import Any
 
@@ -50,8 +52,27 @@ ASKEW_TOLERANCE_DEG = 5.0
 Point = tuple[float, float]
 
 
-def check_records(schematic: Any, records: list[Any]) -> list[Finding]:
-    """The statements about the routed net records of a session after phase 7."""
+def grid_line_length_um(points: Iterable[Point], dbu_um: float) -> float:
+    """The length in um of the line through `points` once each is on the grid of `dbu_um`.
+
+    The length a reader of the written file computes: every coordinate
+    goes to the nearest whole database unit (a tie away from zero) and a
+    piece between two points that fall together has no length. Written
+    out here, not taken from the router's own rounding.
+    """
+
+    def unit(value_um: float) -> int:
+        return int(math.copysign(math.floor(abs(value_um) / dbu_um + 0.5), value_um))
+
+    on_grid = [(unit(x), unit(y)) for x, y in points]
+    return sum(math.dist(a, b) for a, b in pairwise(on_grid)) * dbu_um
+
+
+def check_records(schematic: Any, records: list[Any], dbu_um: float) -> list[Finding]:
+    """The statements about the routed net records of a session after phase 7.
+
+    `dbu_um` is the database unit of the layout the session routes into.
+    """
     links = Counter(schematic_links(schematic))
     recorded = Counter(
         (
@@ -83,7 +104,7 @@ def check_records(schematic: Any, records: list[Any]) -> list[Finding]:
             findings.append(Finding("records.end_not_corrected", NOTE, record.net_name))
             continue
         findings.extend(_centerline_findings(record))
-        findings.extend(_length_findings(record))
+        findings.extend(_length_findings(record, dbu_um))
     return findings
 
 
@@ -141,17 +162,18 @@ def _centerline_findings(record: Any) -> list[Finding]:
     return findings
 
 
-def _length_findings(record: Any) -> list[Finding]:
+def _length_findings(record: Any, dbu_um: float) -> list[Finding]:
     name = record.net_name
     findings: list[Finding] = []
-    line_um = sum(math.dist(a, b) for a, b in pairwise(record.corrected_centerline_um))
+    line_um = grid_line_length_um(record.corrected_centerline_um, dbu_um)
     if abs(float(record.total_length_um) - line_um) > LENGTH_TOLERANCE_UM:
         findings.append(
             Finding(
                 "records.length_not_the_centerline",
                 ERROR,
                 name,
-                f"recorded {float(record.total_length_um):.6f} um, centerline {line_um:.6f} um",
+                f"recorded {float(record.total_length_um):.6f} um, "
+                f"centerline on the grid {line_um:.6f} um",
             )
         )
     route_um = float(record.route_obj.total_length_um)

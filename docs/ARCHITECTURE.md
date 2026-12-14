@@ -343,12 +343,26 @@ into the record, the map keeps the grid route. `EndpointCorrectionCategory`
 stubs, crossing nets, plain nets).
 
 A record's line and its length are written together by `with_centerline`
-(`records/route_records.py`): `total_length_um` is `polyline_length_um` of
-the points stored, the sum of the straight pieces in the kernel's
-arithmetic, and a line the kernel would refuse (fewer than two points, a
-point that is not finite, a repeated point) is refused there. The
-corrections of this phase, the fan-out stub passes and the splice of a
-meander (`with_meander`, 2.13) call it. One place
+(`records/route_records.py`): `total_length_um` is the length of the line
+on the grid of the file (`grid_length_um` in `records/file_grid.py`: every
+point goes to the nearest whole database unit, a tie away from zero,
+points that fall together become one, and the pieces between the grid
+points are summed). That is the length a reader computes from the written
+file, whose coordinates are whole database units (decision 0018).
+The points are stored as they were computed and the grid line is derived
+from them; the polygon is drawn from the stored points (2.12). Storing
+the grid points themselves is one statement in `with_centerline`, and is
+not in force: the kernel refuses to draw such a line where a net leaves a
+port straight into an arc (its tangent check at a port allows 1e-6, the
+rounding turns the first chord by about 1e-3 rad; 20 of the 111 nets of
+`multiportmmi_8x8`, measured 2026-12-14). A line the kernel would refuse
+(fewer than two points, a point that is not finite, a repeated point) and
+a line that is one point on the grid are refused in `with_centerline`.
+The database unit is read from the layout in one place
+(`layout_database_unit_um`) and handed to every caller. The
+corrections of this phase, the fan-out stub passes, the splice of a
+meander (`with_meander`, 2.13) and the closing of a group on the grid
+(2.13) call `with_centerline`. One place
 does not: `RouteBookkeeping.record_route`, which stores the line a route
 is first recorded with beside the length its caller names; for a route
 joined to its source fan-out stub that is the route's own length, without
@@ -389,7 +403,10 @@ path-length matching (2.13) by `api._realize`, so that a matched record is
 drawn once, with its meander. Every record is drawn the same way: its
 centerline, widened by the kernel
 (`realize_centerline_polygon_with_terminal_tangents`); a meander is part
-of that line. Phase 9 draws the records itself only when
+of that line. The line that is widened is the record's stored points,
+which lie within half a database unit of the grid line the length is
+booked on (2.10); each vertex of the polygon is rounded to the grid on
+its own when it is added to the layout. Phase 9 draws the records itself only when
 the session is called directly without the deferral. `session.run` returns
 the routed layout and the debug artifacts.
 
@@ -433,18 +450,55 @@ stage, `flow_optical.py`, calls) continues after the session when
    points the splice drops; the harness holds every leg against the line
    (`matching.leg_not_named`, `matching.leg_not_across_the_run`,
    `matching.leg_too_short`). The matched record's
-   `total_length_um` is the length of the line that is drawn, the meander
-   included; the routed length before the meander is the analysis's
-   `routed_length_um` of the edge, and the extra the report books
-   (`realized_extra_by_edge`) is the kernel's formula for the comb, which
-   the line follows to 1e-6 um (the harness holds it,
-   `matching.extra_not_the_report`). A record takes one meander: a second
-   plan for a record that carries one is refused, in `with_meander` and
-   in the planner context's commit. The report is a
+   `total_length_um` is the length on the grid of the line that is drawn,
+   the meander included; the routed length before the meander is the
+   analysis's `routed_length_um` of the edge. A record takes one meander:
+   a second plan for a record that carries one is refused, in
+   `with_meander` and in the planner context's commit.
+5. The groups are closed on the grid (`plm/grid_closing.py`,
+   `close_groups_on_the_grid`, called between the planning and the
+   acceptance). The kernel plans a comb for a requested extra length on
+   its float model; the length of the line on the grid differs from the
+   request by the rounding of its points (up to 8.8 nm per net on the
+   thirteen matching circuits). The pass walks the entries of the report
+   in their order. An entry that planned a meander and is not satisfied
+   through another entry is measured against its group, on the realized
+   arrivals the acceptance computes (`realized_arrivals`): the nets into
+   the node its edge enters, or the outputs of its scope; the target is
+   the latest arrival among the members without a requirement, or the
+   latest of all when every member has one. The difference is applied as
+   a *tip move* to every planned edge of the entry (a requirement met on a
+   bundle of edges upstream moves them alike): the points of one U-turn
+   of the comb, from the far end of one leg to the far end of the next
+   (`leg_point_indices`), are translated by `k` whole database units
+   along the legs. Two legs change by `k`, the arcs keep their shape, and
+   the length on the grid changes by exactly `2 k` units; no other move
+   is made, so a net lands within one unit of its target. A move that
+   would take a point out of the plan's `selected_box` or leave a leg
+   under the plan's `min_straight_um` is an error that names the net
+   (`GridClosingError`); of the U-turns with room, the one whose shorter
+   leg is the longest takes the move. The walk is repeated until one
+   moves nothing, and a group that still moves after 8 walks is an error
+   with its name. Measured 2026-12-14 on the thirteen circuits: one or two
+   walks, at most 19 of 57 nets moved, tip moves of at most 6 units, no
+   move refused, at most 0.65 s; the largest spread left is 0.994 nm in
+   a group and 1.919 nm over the outputs. The moved records are written through `with_centerline`, and
+   the report's extra per physical edge (`realized_extra_by_edge`) and its
+   physical totals are read from the records: the record's length less
+   the analysis's routed length (the harness holds it,
+   `matching.extra_not_the_report`, and that the extra stays within the
+   closing room of the request, `matching.extra_not_the_request`). The
+   SUMMARY's `meander_inserted_um` stays the sum of the credited requests.
+6. The report is a
    `MeanderInsertionReport` of `MeanderEdgeReport`s, stored in the GDS meta
    info as `meander_insertion_report`. `plm/path_length_diagnostics.py` and
-   `flow_plm.py` check acceptance (a 1 nm tolerance on a group's realized
-   spread). Groups a benchmark declares unmatched on purpose
+   `flow_plm.py` check acceptance: a group's realized spread, on the grid
+   lengths, is at most 2 nm, the limit included
+   (`REALIZED_PATH_LENGTH_TOLERANCE_UM`; a spread may read 1e-6 um more,
+   the float noise of a difference of two sums,
+   `REALIZED_SPREAD_FLOAT_ALLOWANCE_UM`). Two database units, because a
+   tip move reaches even changes only: two nets that are each within one
+   unit of a target are within two of each other. Groups a benchmark declares unmatched on purpose
    (`--path-length-declared-unmatched-groups`, decision 11 of 2026-11-05) are
    reported (`plm_over_tolerance` in the SUMMARY) instead of failing the run;
    a residual in any other group fails it. Path-length matching with the
@@ -1000,9 +1054,9 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 5, 3,870 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,940) |
+| `plm/` | 6, 4,690 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,150), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 4, 2,520 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (330, the length of every net measured in a written GDS, and the report of the command `lengths`) |
-| `records/` | 11, 3,820 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `records/` | 12, 3,930 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 
@@ -1134,8 +1188,8 @@ docstring:
   endpoint correction failed; every corrected centerline runs from the
   centre of its source port to the centre of its target port (to 1 nm),
   without a repeated point, leaving and arriving along the ports'
-  directions; the recorded length is the centerline's and the base length
-  the kernel route's.
+  directions; the recorded length is the centerline's on the grid of the
+  layout and the base length the kernel route's.
 * `realized.py`, phase 8's product and the polygons of the routed layout:
   no realized crossing is left illegal; every polygon on the route layer
   is simple and belongs to a net, every net has polygons, one more than it
@@ -1149,15 +1203,18 @@ docstring:
   the nets of the graph along the light are the records; no net is
   shorter than the analysis read it before the meanders, the length a
   record gained is what the meander report booked on its net (to
-  1e-6 um), and a record carries a plan exactly when the report booked a
-  meander on it; the legs the plan of a record names are straights of its
+  1e-6 um) and within 0.064 um of what its plan was asked for (the
+  rounding of the comb and the tip moves of the closing, twice the
+  kernel's closing room), and a record carries a plan exactly when the
+  report booked a meander on it; the legs the plan of a record names are straights of its
   centre line that stand across the run the comb replaced and are at
   least the plan's least straight long; the arrivals over the nets into one node, recomputed from the
   records' lengths and the lengths inside the instances, are equal
-  to 1 nm unless the benchmark declared the group unmatched, and so are
+  to 2 nm unless the benchmark declared the group unmatched, and so are
   the arrivals at the outputs when they are matched. At `realized` the
   same two statements are made on the centre lines the polygons are
-  drawn from, the meander's points included, to 1 nm as well. They are
+  drawn from, the meander's points included, on the grid of the layout
+  and to 2 nm as well. They are
   not made on the polygons: the area of a polygon by the route width is
   off by up to a micrometre on a long meander, and that a polygon is its
   centre line widened is held by `realized.length_not_the_record` to
