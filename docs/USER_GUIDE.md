@@ -360,11 +360,10 @@ A setting of the router that has no flag of its own is set by its path in
 run prints every setting that differs from its default.
 
 Two ports of one component that are closer than a grid cell (the two
-inputs of `mmi2x2` are 1.25 um apart, the grid is 2 um) may leave one of
-them without a way in, depending on where the component sits on the
-grid: moving the component by a quarter or half a micron in y can make
-the net route
-([issue 172](https://github.com/hibenj/TUMPhotonicRouter/issues/172)).
+inputs of `mmi2x2` are 1.25 um apart, the grid is 2 um) each get a lane
+of their own, wherever the component sits on the grid. Of three or more
+ports within one cell the one between the others may be left without a
+way in.
 
 A port that is closed in by its neighbours at the given clearance stays
 unroutable whatever the search does. The file of the failed net lists how

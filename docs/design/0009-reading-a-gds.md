@@ -497,9 +497,10 @@ declares none.
   direction of the nets at the combiner cannot.
 - Found with the same example
   ([issue 172](https://github.com/hibenj/TUMPhotonicRouter/issues/172)):
-  whether a net at the lower input of an `mmi2x2` routes depends on the
-  height of the coupler on the grid. The example places its couplers
-  where it routes.
+  whether a net at the lower input of an `mmi2x2` routed depended on
+  the height of the coupler on the grid. Fixed on 2026-12-14: two close
+  ports get the lanes that belong to them. The example was placed where
+  it routed before and is left there.
 
 - Tried by hand (slice 5), in no test: `heater_s_mod` from its GDS and
   its Python module with the nets in the reader's order end the
