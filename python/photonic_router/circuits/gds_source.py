@@ -69,6 +69,7 @@ from photonic_router.circuits.derived_tables import (
 from photonic_router.gds.gds_circuit_components import internal_delay_um_by_rule
 from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
 from photonic_router.port_roles import source_is_first
+from photonic_router.routing.options import RealizationOptions
 
 #: how far the scale of an instance may be from 1 and still be no scale
 _SCALE_TOLERANCE = 1e-9
@@ -77,6 +78,15 @@ _SCALE_TOLERANCE = 1e-9
 #: This is the one place that holds them: the entry of a PDK is a function
 #: that looks the copy up here.
 _COPIES: dict[str, gf.Component] = {}
+
+#: the waveguide the router draws, which is not settable for a run
+#: (design note 0009, section 7)
+_WIDTH_UM = RealizationOptions().route_width_um
+_LAYER = RealizationOptions().route_layer
+#: how far the width of a port may be from `_WIDTH_UM` and still be it
+_WIDTH_TOLERANCE_UM = 1e-6
+#: how many ports the refusal of `_check_the_technology` names before it counts
+_PORTS_NAMED = 8
 
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
@@ -88,6 +98,8 @@ class GdsCircuit:
 
     schematic: Schematic
     derived: DerivedTables
+    #: what the user should know and the run does not end for
+    warnings: tuple[str, ...] = ()
 
 
 def circuit_of_gds(gds_file: Path, netlist_file: Path, declarations: Declarations) -> GdsCircuit:
@@ -110,7 +122,9 @@ def circuit_of_gds(gds_file: Path, netlist_file: Path, declarations: Declaration
             have, or holds a net that is not two ports (and no pin of the
             top circuit); the `.toml` names a kind, an instance or a port
             the GDS does not have, or input ports that cannot be meant
-            (`_check_the_input_ports`).
+            (`_check_the_input_ports`); a net ends at a port that is not
+            optical or not of the router's width and layer
+            (`_check_the_technology`).
     """
     _activate_the_pdk()
     # A layout of its own: read into gdsfactory's layout, a cell of the file
@@ -137,6 +151,8 @@ def _circuit(
     schematic = Schematic()
     ports_by_instance: dict[str, tuple[str, ...]] = {}
     cells: dict[str, CellOfFile] = {}
+    waveguides: dict[str, _Waveguides] = {}
+    waveguides_of_cell: dict[int, _Waveguides] = {}
     for instance in tops[0].insts:
         trans = instance.dcplx_trans
         cell = layout.dkcells[instance.cell.cell_index()]
@@ -179,6 +195,10 @@ def _circuit(
             ),
             own_length_um=_own_length_um(cell),
         )
+        index = instance.cell.cell_index()
+        if index not in waveguides_of_cell:
+            waveguides_of_cell[index] = _waveguides_of(layout, cell)
+        waveguides[name] = waveguides_of_cell[index]
     own_shapes = _own_shapes(file_key, layout.dkcells[tops[0].cell_index()])
     if own_shapes is not None:
         schematic.add_instance(
@@ -190,7 +210,85 @@ def _circuit(
     ):
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
     nets = [(str(net.p1), str(net.p2)) for net in schematic.nets]
-    return GdsCircuit(schematic, derive_tables(cells, declarations, nets))
+    _check_the_technology(gds_file, nets, waveguides)
+    return GdsCircuit(
+        schematic,
+        derive_tables(cells, declarations, nets),
+        warnings=_cells_without_a_waveguide(nets, cells, waveguides),
+    )
+
+
+@dataclass(frozen=True)
+class _Waveguides:
+    """What a cell says of its ports and whether it draws on the router's layer."""
+
+    #: port -> (port type, width in um, (layer, datatype))
+    ports: Mapping[str, tuple[str, float, tuple[int, int]]]
+    draws_on_the_layer: bool
+
+
+def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
+    ports = {}
+    for port in cell.ports:
+        info = layout.get_info(port.layer)
+        ports[str(port.name)] = (
+            str(port.port_type),
+            float(port.width),
+            (info.layer, info.datatype),
+        )
+    layer = layout.layout.find_layer(*_LAYER)
+    return _Waveguides(
+        ports=ports,
+        draws_on_the_layer=layer is not None and not cell.kdb_cell.begin_shapes_rec(layer).at_end(),
+    )
+
+
+def _check_the_technology(
+    gds_file: Path, nets: Iterable[tuple[str, str]], waveguides: Mapping[str, _Waveguides]
+) -> None:
+    """Refuse a net that ends at a port the router's waveguide does not fit.
+
+    The router joins optical ports with a waveguide `_WIDTH_UM` wide on
+    `_LAYER`. A net at a port of another type, width or layer would be
+    drawn all the same and reported as fine, so it is refused here,
+    where it is first seen. Only the port is asked: a cell whose port
+    fits and that draws on further layers the router does not take as
+    obstacles (`routing_layers.py`) passes.
+    """
+    other = []
+    for end in dict.fromkeys(end for net in nets for end in net):
+        instance, port = end.split(",")
+        port_type, width, layer = waveguides[instance].ports[port]
+        if port_type != "optical":
+            other.append(f"{end} (a port of the type '{port_type}')")
+        elif layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
+            other.append(f"{end} ({width:g} um on layer {layer[0]}/{layer[1]})")
+    if other:
+        more = f", and {len(other) - _PORTS_NAMED} more" if len(other) > _PORTS_NAMED else ""
+        raise CircuitError(
+            f"{gds_file}: the router joins optical ports {_WIDTH_UM:g} um wide on layer "
+            f"{_LAYER[0]}/{_LAYER[1]} and no others, and {len(other)} port(s) of the nets "
+            f"are not such a port: {', '.join(other[:_PORTS_NAMED])}{more}"
+        )
+
+
+def _cells_without_a_waveguide(
+    nets: Iterable[tuple[str, str]],
+    cells: Mapping[str, CellOfFile],
+    waveguides: Mapping[str, _Waveguides],
+) -> tuple[str, ...]:
+    """A warning per kind on a net whose cell draws nothing on the router's layer."""
+    kinds = dict.fromkeys(
+        cells[instance].kind
+        for instance in dict.fromkeys(end.split(",")[0] for net in nets for end in net)
+        if not waveguides[instance].draws_on_the_layer
+    )
+    return tuple(
+        f"the cell of the kind '{kind}' has no shape on layer {_LAYER[0]}/{_LAYER[1]}, the "
+        "layer of the router's waveguides: the router takes as obstacles only shapes on that "
+        "layer and on the heater and metal layers, check that it sees this component"
+        for kind in kinds
+    )
 
 
 def _own_length_um(cell: kf.DKCell) -> float | None:

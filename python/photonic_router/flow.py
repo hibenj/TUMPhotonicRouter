@@ -142,6 +142,8 @@ def _load_benchmark_stage(
     _LOGGER.info(f"\n[1/{total_steps}] Loading benchmark: {benchmark_name}...")
     circuit = read_circuit(source)
     schematic = circuit.schematic
+    for warning in circuit.warnings:
+        _LOGGER.warning(f"      - {warning}")
     step_load_end = time.perf_counter()
     if stats is not None:
         stats.instance_count = len(schematic.netlist.instances)
