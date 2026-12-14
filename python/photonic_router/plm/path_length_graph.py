@@ -8,7 +8,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from graphlib import TopologicalSorter
 
-from photonic_router.port_roles import INPUT, OUTPUT, PortRole, component_port_sides
+from photonic_router.port_roles import (
+    INPUT,
+    OUTPUT,
+    PortRole,
+    component_port_sides,
+    source_is_first,
+)
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.schematic_protocols import SchematicLike
 
@@ -621,13 +627,10 @@ def _oriented_along_the_light(
         return src, dst
     if dst_type == NodeType.INPUT or src_type in (NodeType.OUTPUT, NodeType.SINK):
         return dst, src
-    src_role = role(src.instance, src.port)
-    dst_role = role(dst.instance, dst.port)
-    if src_role == dst_role:
+    as_written = source_is_first(role(src.instance, src.port), role(dst.instance, dst.port))
+    if as_written is None:
         return None  # no role at either end, or two input sides / two output sides
-    if src_role == OUTPUT or dst_role == INPUT:
-        return src, dst
-    return dst, src
+    return (src, dst) if as_written else (dst, src)
 
 
 def annotate_edge_lengths(
