@@ -288,8 +288,11 @@ net open only the cells of its own port, so endpoints that share a cell
 get the run of adjacent lanes in which the fewest lanes belong to another
 port by the rule of the owner groups (`owner_of_lateral_position` in
 `routing/products.py`, used by both), and among such runs the one nearest
-to the ports. For two ports there is always a run in which each has its
-own lane; a port between two others closer than a cell may have none. The plan's typed record is `CrossingPlanInfo`
+to the ports. Only runs that stay in the grid and take the cell of no
+other endpoint are considered; without one the lanes begin in the shared
+cell. For two ports alone in front of their face one of the two runs gives
+each its own lane; a port between two others closer than a cell may have
+none. The plan's typed record is `CrossingPlanInfo`
 (`records/crossing_plan_info.py`), which later phases extend with the
 realized crossings; everything about the ports is one frozen
 `PortFootprints` (`routing/products.py`, `state.ports`). `tests/fixtures/topology_analysis.py` (graph depth and port

@@ -627,7 +627,11 @@ def _assign_lane_offsets(
     that belongs to another port of their dense group (`owner_groups`;
     the hand-off lets a net open only the cells of its own port), then
     the one that leaves the farthest port nearest to the centre of its
-    lane, then the one that begins in the shared cell.
+    lane, then the one that begins in the shared cell. Without such a
+    run (a third port in the cell beside, the edge of the grid) the lanes
+    begin in the shared cell, as they did before this choice existed; two
+    endpoints may then end in one cell, and the search reports the net
+    that cannot be routed.
 
     The run may therefore begin before the shared cell. Begun in it
     always, the first port of a pair that lay at the far side of its

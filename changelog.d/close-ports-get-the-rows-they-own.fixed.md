@@ -6,7 +6,8 @@
   to the upper one, so its net could open no cell in front of it and the
   run ended with "No route found". The lanes are now the run that breaks
   the hand-off's rule least and, among such runs, lies nearest to the
-  ports; for two ports each gets a lane of its own. Close ports of a
+  ports; two ports alone in front of their face each get a lane of
+  their own. Close ports of a
   component with fewer than three connected ports move to the nearest
   lanes as well. `heater_single` routes for the first time; its three
   known errors leave the pin of the logic findings.
