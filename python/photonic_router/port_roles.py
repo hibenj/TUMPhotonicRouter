@@ -73,6 +73,19 @@ OPTICAL_PORTS_BY_COMPONENT: dict[str, frozenset[str]] = {
 }
 
 
+def source_is_first(first_role: str | None, second_role: str | None) -> bool | None:
+    """Whether a net written `first -> second` points along the light, by the roles of its ends.
+
+    True: it does. False: it is written against the light. None: nothing
+    decides it, there is no role at either end, or two input sides or two
+    output sides meet. One role is enough: a net leaves by an output port
+    and enters by an input port.
+    """
+    if first_role == second_role:
+        return None
+    return first_role == OUTPUT or second_role == INPUT
+
+
 def component_port_role(
     component: str,
     port: str,

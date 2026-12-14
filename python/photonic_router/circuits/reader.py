@@ -1,11 +1,14 @@
 """One reader for a circuit (design note 0008).
 
-A circuit is Python with gdsfactory (decision 0009): a file with a
-function `build_schematic()`, tables for the path-length analysis as
-module attributes, and a file of the same name ending in `.toml` beside
-it with the flags and settings it routes with. The command line gives it
-as a name, which stands for `benchmarks/<name>.py`, or as the path of a
-Python file anywhere.
+A circuit is Python with gdsfactory or a GDS (decision 0009). In Python
+it is a file with a function `build_schematic()` and tables for the
+path-length analysis as module attributes; the command line gives it as
+a name, which stands for `benchmarks/<name>.py`, or as the path of a
+Python file anywhere. A GDS is given by its path, and its nets are in a
+SPICE netlist of the same name ending in `.cir` beside it (decision
+0010, `gds_source`); it declares no tables. Either has a file of the
+same name ending in `.toml` beside it with the flags and settings it
+routes with.
 
 The run needs the two halves at different times. The flags and settings
 are the defaults of the command line, so they are read before it is
@@ -29,6 +32,11 @@ from gdsfactory.schematic import Schematic
 
 from photonic_router.benchmark_metadata import DeclaredTables, declared_tables
 from photonic_router.circuit_error import CircuitError
+from photonic_router.circuits.gds_source import schematic_of_gds
+
+#: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
+_GDS = ".gds"
+_NETLIST = ".cir"
 
 _NAME = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
@@ -51,8 +59,8 @@ class CircuitSource:
     """A circuit that was found and not yet built, with the defaults of its run."""
 
     name: str
-    #: the Python file the circuit is in, when it was given by its path;
-    #: None for a name, which is the module `benchmarks.<name>`
+    #: the Python file or the GDS the circuit is in, when it was given by
+    #: its path; None for a name, which is the module `benchmarks.<name>`
     file: Path | None = None
     #: the `[flags]` table of the circuit's `.toml`, in file order: flag name
     #: without `--` to its value as the command line spells it. Empty
@@ -70,8 +78,20 @@ class CircuitSource:
                 the circuit was given by is gone; the module has no
                 `build_schematic()`, or it returned something else than a
                 `Schematic`; the module defines a name that is almost the
-                name of a table (`benchmark_metadata.misspelt_table_names`).
+                name of a table (`benchmark_metadata.misspelt_table_names`); a
+                GDS has no netlist beside it, or the two cannot be read as a
+                circuit (`gds_source.schematic_of_gds`).
         """
+        if self.file is not None and self.file.suffix == _GDS:
+            if not self.file.is_file():
+                raise CircuitError(f"circuit file '{self.file}' not found")
+            netlist = self.file.with_suffix(_NETLIST)
+            if not netlist.is_file():
+                raise CircuitError(
+                    f"the nets of '{self.file}' are read from a SPICE netlist beside it, "
+                    f"'{netlist.name}', which is not there"
+                )
+            return Circuit(name=self.name, schematic=schematic_of_gds(self.file, netlist))
         module = _module(self.name) if self.file is None else _module_of_file(self.file)
         tables = declared_tables(module)  # first: a wrong name is found without building
         return Circuit(name=self.name, schematic=_build_schematic(self.name, module), tables=tables)
@@ -80,9 +100,10 @@ class CircuitSource:
 def find_circuit(source: str) -> CircuitSource:
     """Resolve what the command line names and read the defaults of its run; build nothing.
 
-    `source` ending in `.py` is the path of a Python file; its name is the
-    file's name without the ending, and its defaults are in the `.toml`
-    of the same name beside it. Anything else is a name under
+    `source` ending in `.py` or `.gds` is the path of a Python file or of
+    a GDS; its name is the file's name without the ending, and its
+    defaults are in the `.toml` of the same name beside it. Anything else
+    is a name under
     `benchmarks/`. A circuit without a `.toml`, and a name that is no
     module name, has no defaults. That the module of a name exists is
     checked by `CircuitSource.read`.
@@ -92,7 +113,7 @@ def find_circuit(source: str) -> CircuitSource:
             `.toml` of the circuit is not valid TOML.
     """
     file: Path | None = None
-    if source.endswith(".py"):
+    if source.endswith((".py", _GDS)):
         file = Path(source).resolve()
         if not file.is_file():
             raise CircuitError(f"circuit file '{source}' not found")
@@ -163,7 +184,7 @@ def _module(name: str) -> ModuleType:
         )
         raise CircuitError(
             f"circuit '{name}' not found: {expected}; a circuit is the name of a file "
-            "under benchmarks/ or the path of a file ending in .py"
+            "under benchmarks/ or the path of a file ending in .py or .gds"
         ) from e
 
 

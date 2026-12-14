@@ -1,12 +1,13 @@
 # 0010: A yardstick for path-length matching
 
-Status: **proposal of 2026-12-14.** Three of its questions were decided
+Status: **proposal of 2026-12-14.** Four of its questions were decided
 by the owner on that day (records
 [0015](../adr/0015-the-written-gds-is-checked-in-every-matching-run.md),
 [0016](../adr/0016-the-elite-cases-are-vendored-as-they-are.md),
-[0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md));
-how the file is made to show the match (section 3.1a, question 1 of
-section 9) is open, and slice 1a waits for it. Written from
+[0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md),
+[0018](../adr/0018-the-booked-length-is-the-length-of-the-written-centre-line.md)).
+Built: slice 1 (pull request 162), the measure from polygon sides.
+Written from
 [issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40) (the
 rework of the matching, which is not part of this note) and
 [issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55) (a
@@ -234,7 +235,7 @@ rule 3 replaces that with the ports of the file.
    the statement that tells a wrong drawing from a wrong booking when 2
    fails.
 
-The tolerance of statement 2 follows 3.1a (question 1 of section 9): on
+The tolerance of statement 2 follows 3.1a (record 0018): on
 the paths of the file it is the tolerance of the matching; on polygon
 sides alone it cannot be under the uncertainty measured there. For
 scale, with an effective index of 2.4 and a
@@ -468,8 +469,7 @@ for the reason issue 40 names: no room is made for a meander.
   from the closing, on the two circuits measured), under the 0.01 um of
   the comparison in `plm_baseline.json` and `gate_short`; every pinned
   number that moves all the same is shown before and after with its
-  `Pin:` paragraph (decision 0014 in pull request 160, if accepted;
-  decision 0001 until then).
+  `Pin:` paragraph (decision 0014).
 - The verdict of a pinned run can turn to `no` only if the new check
   fails. With the paths in the file its tolerance is that of the
   matching; all thirteen circuits are measured in slice 1a and 2 before
@@ -495,6 +495,21 @@ for the reason issue 40 names: no room is made for a meander.
   new check; its 1 um and its unused `GATE_TOLERANCE_UM` go.
 - The matching gate compares the measured spread of its two circuits.
 
+### 4.4b A ninth case: `heater_s_mod` in the order of its netlist
+
+Added on 2026-12-14 (record 0017). `heater_s_mod` is pinned and matches
+when its nets are declared in the order of its Python module. With the
+same 81 nets and the same tables in the order of the netlist, which is
+the order the GDS reader gives, the matching fails: "1 edge(s) in 1
+group(s) retain physical residual", at most 149.92 um; the Python
+module with only its nets reordered fails alike *(found by the session
+that built the GDS reader, comment of 2026-12-14 in issue 40; not run
+again for this note)*. Whether a circuit can be matched depends on the
+order its nets are declared in. The case is a module that builds
+`heater_s_mod` and reorders its nets; its pinned state today is "routed
+and not matched". The twin is built in
+`tests/test_circuit_from_gds.py::test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python`.
+
 ## 8. Slices
 
 Slices 1, 2 and 4 add tests; pull request 158 makes the pinned pass
@@ -502,11 +517,11 @@ count a lower bound, after which an added test moves no pin.
 
 | # | slice | checked by | adds tests | pinned number |
 |---|---|---|---|---|
-| 1 | The view of a written file and the two length measures (paths where the file has them, polygon sides else), the polygon-against-path check, as a library and a subcommand; nothing in the flow calls it | unit tests of section 7; the probe numbers of 3.1 and 3.1a as tests | yes, about 12 | none |
-| 1a | The centre line rounded to the grid before it is booked and tuned (kernel and realization); the grid line written as a `PATH` per net | the 13 matching circuits and the 27 cells, before and after; the spread on the grid line measured | yes, few | lengths move by nanometres; any pinned number that moves is shown with its `Pin:` paragraph |
+| 1 | The view of a written file and the length of a net from its polygon sides, as a library and a subcommand; nothing in the flow calls it. Built in pull request 162, without the path measure, which waited for record 0018 | unit tests of section 7; the probe numbers of 3.1 as tests | yes, 23 | none |
+| 1a | The centre line rounded to the grid before it is booked and tuned (kernel and realization); the grid line written as a `PATH` per net on a layer that can be switched off; the length of a net from its path and the polygon-against-path check in the view of slice 1 | the 13 matching circuits and the 27 cells, before and after; the spread on the grid line measured | yes, few | lengths move by nanometres; any pinned number that moves is shown with its `Pin:` paragraph |
 | 2 | The check in the run: report, two SUMMARY fields, the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17 | full check; `heater_s_mod` and the 13 measured first | yes, 2 to 3 (the forced failure); 2 changed | none moves |
 | 3 | The measured spread in `plm_table.py` and in the gate | `plm_baseline.sh`, all 13 | no | `plm_baseline.json` gains a column |
-| 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a) | each routed once; the state of each written into the module | 32 by parametrisation (8 `.toml`, 24 harness runs) | `logic_findings.json` gains 24 entries |
+| 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
 | 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
 
 Later, each its own work: the pieces at crossings; the other sources of
@@ -528,32 +543,22 @@ decision:
   own with a pinned state per case and no failing gate, for the seven
   cases and for `cascade_16_folded_compact` at 700 um. Not chosen: into
   the required cells at once; routed on request with nothing pinned.
+  Added on the same day: `heater_s_mod` in netlist order as a ninth
+  case (4.4b).
+- **How the file is made to show the match** (record 0018, question 1;
+  3.1a): the centre line is rounded before it is booked and tuned, and
+  written as a `PATH` per net on a layer of its own that can be
+  switched off. Not chosen: the rounding before booking only, no layer,
+  the file read from the polygon sides (38 nm on the longest net
+  measured stay in the tolerance); nothing changed in the router and a
+  tolerance of 0.1 um. The owner's sentences are in the record. Which
+  layer, the name of the switch and where the group is closed on the
+  grid are design of slice 1a.
 
 Taken as a default of this note, not put to the owner: the clearance in
 the cases is 3.0 um, as on every matching circuit here, so that the
 seven measure the router the thirteen are routed with (ELITE's pitch of
 10 um is its grid and not a rule it states; its `spacing_um` is 0.5).
-
-Open, question 1: **how the file is made to show the match** (3.1a).
-The owner's directions of 2026-12-14, neither a choice between the
-alternatives below: the tolerance "sollte eignetlich extrem niedrig
-sein. wie gesagt wir berechnen doch unsere eigene geometrie die wir
-einsetzen" (should be extremely low; this code computes the geometry it
-puts in), and "aber wir wissen doch wie viel gerundet wird oder nicht?
-also mam sinnlosesten finde ich dass wir erst dsa gds schrieben dann
-messen und dann plm machen" (the amount of rounding is known; writing
-the GDS first, then measuring, then matching would be the least
-sensible way). The second is met by step 1 of 3.1a: the rounding is
-taken into the booking, and nothing is written before it is matched.
-The alternatives: (a) the centre line is rounded before it is booked,
-and written as a `PATH` per net on a layer of its own; the file is
-checked on the paths to the tolerance of the matching, and each polygon
-against its path to 2 nm; (b) the rounding before booking only, no
-layer: the file is read from the polygon sides, whose uncertainty
-(38 nm on the longest net measured) stays in the tolerance of the
-check; (c) nothing changes in the router, polygon sides, a tolerance of
-0.1 um. Proposed: (a). Slice 1 does not depend on the answer; slice 1a
-and the tolerance of slice 2 do.
 
 ## 10. Open, not measured
 
@@ -563,8 +568,11 @@ and the tolerance of slice 2 do.
 
 - Whether each of the seven routes and matches today, and how long a
   run takes that does not.
-- The check on `heater_s_mod` and on a net with crossing components;
-  its run time on the paper cells.
+- The check on a net with crossing components; its run time on the
+  paper cells. With slice 1, by hand: `heater_s_mod` (a file written
+  without matching) has all 81 nets measured; a net through crossing
+  components is reported as not measured (`benes_4x4_flat` 4 of 40,
+  `benes_8x8_flat` 20 of 128).
 - Whether a marker on a layer that is no obstacle counts for the
   routable box; how the outputs group is declared unmatched.
 - The twelve probe files come from a branch commit (`eff1087`), routed

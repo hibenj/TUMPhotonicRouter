@@ -98,10 +98,18 @@ optical stage resolves the internal delays against the schematic it
 routes) and calls
 `route_circuit(circuit, config, options)`. `photonic_router/circuits/` is
 the one place that finds a circuit (design note 0008): by its name, which
-stands for `benchmarks/<name>.py`, or by the path of a Python file
-anywhere, whose defaults are in the `.toml` of the same name beside it.
+stands for `benchmarks/<name>.py`, by the path of a Python file
+anywhere, or by the path of a GDS that gdsfactory wrote
+(`circuits/gds_source.py`, design note 0009). A GDS gives the components
+with the shapes and ports the file holds; its nets are read from a SPICE
+netlist of the same name ending in `.cir` beside it (decision 0010), and
+it declares no tables for the path-length analysis yet. The defaults of
+a file are in the `.toml` of the same name beside it.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
+The routed GDS of a GDS circuit is the file with the routes added
+(`circuits/gds_result.py`): the flat copies the flow routes on do not
+reach the result, the cells of the file do.
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
 reads the environment.
 
@@ -502,7 +510,7 @@ way; a case that is in neither column is a defect
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
-| GDS, SUMMARY (2.16) | none | none | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
+| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
 
 The statements of 8.1 are tested by the harness and under
 `--verify-stages`; a normal run does not test them and relies on the
@@ -907,10 +915,12 @@ Top-level modules (25 files, 7,550 lines):
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 90, 940 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `_flow_options` |
 | `flow.py` | 800 | `route_benchmark`, `route_circuit` (the stage outline) |
-| `circuits/reader.py` | 160 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
+| `circuits/gds_result.py` | 130 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
+| `circuits/gds_source.py` | 410 | `schematic_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light |
+| `circuits/reader.py` | 250 | `find_circuit` (the defaults of a run, nothing built), `read_circuit` (the `Circuit`: schematic and the tables as declared) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
-| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 570, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
+| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 580, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
 | `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
@@ -988,8 +998,8 @@ result runs them.
   --compare`), ending with `all PLM cells match`. The full thirteen cells are
   `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
 
-Beside them: `scripts/test_baseline.sh` (pass counts and the failure list of
-both suites, and the fast suite under 60 s),
+Beside them: `scripts/test_baseline.sh` (the failure list of both suites,
+their pass counts as lower bounds, and the fast suite under 60 s),
 `scripts/benchmark_electrical.py --suite --check --compare-baseline` (the four
 heater cases against their guardrails and
 `tests/baselines/electrical_suite_metrics.json`; a stage of
