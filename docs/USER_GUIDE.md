@@ -45,7 +45,9 @@ its width is the waveguide width, its ends are flush, and its property 0
 is the net's name. The length of that path is the length the run reports
 for the net. A line of more than 4000 points is written as several paths
 that each begin where the one before ends; property 1 is the number of
-the piece, from 0. `--centerline-paths false` writes the layout without
+the piece, from 0. With pre-placed crossing grids a net through a grid
+has two paths, named `<net>__from_grid` and `<net>__to_grid`.
+`--centerline-paths false` writes the layout without
 that layer; the waveguides are the same either way.
 
 The length of every net in a written layout, measured in the file:
