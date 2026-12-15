@@ -3,8 +3,9 @@
 A run with path-length matching that writes a GDS reads the file back and
 checks it (`verify.gds_length_check`): the result goes into the run's log
 in one line, into `build/verification/<benchmark>_gds_verification.json`
-under `lengths`, into the layout's info (`gds_length_check`) and into the
-verdict of the run (`flow_stats.parts_not_in_order`). A run with matching
+under `lengths`, into the layout's info (`gds_length_check`), into two
+fields of the SUMMARY line (`gds_length_errors`, `plm_measured_spread_um`)
+and into the verdict of the run (`flow_stats.parts_not_in_order`). A run with matching
 that writes no file says in the same place of the log that it was not
 checked.
 """
@@ -57,7 +58,8 @@ def check_written_gds(
     `schematic` is the circuit as it was routed; `paths_written` says
     whether the run wrote the centre-line paths (a file that then holds
     none fails the check). The verdict reads
-    `stats.gds_length_failures`; a file that does not hold is also logged
+    `stats.gds_length_failures`, the SUMMARY line that and
+    `stats.gds_measured_spread_um`; a file that does not hold is also logged
     as a warning, one line per failure.
     """
     matched = route_result.matched
@@ -96,5 +98,6 @@ def check_written_gds(
     routed_layout.info["gds_length_check"] = {**check.summary(), "path": str(report)}
     if run.stats is not None:
         run.stats.gds_length_failures = check.failures
+        run.stats.gds_measured_spread_um = check.largest_judged_spread_um
         run.stats.step_times_s["gds_length_check"] = check.time_s
     return check

@@ -249,6 +249,24 @@ def test_a_group_declared_unmatched_is_counted_and_does_not_fail(tmp_path: Path)
     assert (group.within_tolerance, group.declared_unmatched) == (False, True)
     assert " over_tolerance=1 declared_unmatched=1 " in check.log_line()
     assert check.summary()["groups_declared_unmatched"] == 1
+    # shown in the line, and no part of the largest spread that is judged
+    assert check.largest_spread_um("group") == pytest.approx(3e-3, abs=1e-9)
+    assert check.largest_judged_spread_um == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_largest_judged_spread_is_over_the_groups_and_the_outputs(tmp_path: Path) -> None:
+    check = _check(tmp_path, _lines(group_apart=1, outputs_apart=2))
+    assert check.largest_judged_spread_um == pytest.approx(2e-3, abs=1e-9)
+
+    declared = _matching("g", OUTPUTS_GROUP)
+    check = _check(tmp_path, _lines(group_apart=30, outputs_apart=50), matching=declared)
+    assert check.passed
+    assert check.largest_judged_spread_um is None  # nothing is held to the tolerance
+
+    from_the_sides = _check(tmp_path, _lines(group_apart=7), paths=None, paths_written=False)
+    assert from_the_sides.spreads_judged is False
+    # reported and not judged there, and the measured number all the same
+    assert from_the_sides.largest_judged_spread_um == pytest.approx(7e-3, abs=1e-4)
 
 
 def test_the_outputs_are_not_judged_when_the_run_does_not_match_them(tmp_path: Path) -> None:
@@ -437,7 +455,7 @@ def _flow_check(
     schematic = SimpleNamespace(
         nets=[SimpleNamespace(name=net, p1=f"{net}_from,o1", p2=f"{net}_to,o1") for net in lines]
     )
-    matched = MatchedLengths(_analysis(), records, None, (), "all")
+    matched = MatchedLengths(_analysis(), records, None, how.get("declared", ()), "all")  # type: ignore[arg-type]
     check = check_written_gds(
         run=FlowRun("Made_Up", 3, stats),
         schematic=schematic,  # type: ignore[arg-type]
@@ -460,6 +478,10 @@ def test_the_flow_logs_one_line_writes_the_report_and_fills_the_verdict(
     assert check is not None
     assert not check.passed
     assert stats.gds_length_failures == check.failures
+    assert stats.gds_measured_spread_um == pytest.approx(4e-3, abs=1e-9)
+    assert " gds_length_errors=1 plm_measured_spread_um=0.004000 " in format_flow_summary_line(
+        stats
+    )
     assert "gds_length_check" in stats.step_times_s
     assert parts_not_in_order(stats)[0].startswith(
         "the written GDS does not hold the lengths of the path-length matching: group g: the "
@@ -484,11 +506,32 @@ def test_a_run_without_matching_is_not_checked_and_one_without_a_file_says_so(
     assert (check, stats.gds_length_failures, layout.info) == (None, None, {})
     assert not [line for line in caplog.messages if "gds length check:" in line]
 
+    assert " gds_length_errors=- plm_measured_spread_um=- " in format_flow_summary_line(stats)
+
     check, stats, layout = _flow_check(tmp_path, monkeypatch, _lines(), written=False)
     assert (check, stats.gds_length_failures, layout.info) == (None, None, {})
+    assert stats.gds_measured_spread_um is None
+    assert " gds_length_errors=- plm_measured_spread_um=- " in format_flow_summary_line(stats)
     assert [line for line in caplog.messages if "gds length check:" in line] == [
         "      - gds length check: not run (the layout was shown in KLayout and no GDS was written)"
     ]
+    assert parts_not_in_order(stats) == []
+
+
+def test_a_group_declared_unmatched_enters_neither_field_of_the_summary_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Group `g` is 40 nm apart and declared; the outputs, 1 nm apart, are held to the tolerance."""
+    check, stats, _layout = _flow_check(
+        tmp_path, monkeypatch, _lines(group_apart=40, outputs_apart=1), declared=("g",)
+    )
+
+    assert check is not None and check.passed
+    assert " over_tolerance=1 declared_unmatched=1 " in check.log_line()
+    assert " largest_spread_um=0.040000 output_spread_um=0.001000 " in check.log_line()
+    assert " gds_length_errors=0 plm_measured_spread_um=0.001000 " in format_flow_summary_line(
+        stats
+    )
     assert parts_not_in_order(stats) == []
 
 

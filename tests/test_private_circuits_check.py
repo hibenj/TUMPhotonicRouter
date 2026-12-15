@@ -32,6 +32,14 @@ def test_a_run_passes_with_exit_code_zero_and_a_clean_verifier() -> None:
 
     assert passed
     assert why == "nets=63, plm_groups=17, plm_over_tolerance=0, total_s=5.1"
+    # the two fields of the check of the written file are shown where the line has them
+    line = _SUMMARY.format(ok="yes").replace(
+        " total_s", " gds_length_errors=0 plm_measured_spread_um=0.001776 total_s"
+    )
+    assert check.verdict(0, line)[1] == (
+        "nets=63, plm_groups=17, plm_over_tolerance=0, gds_length_errors=0, "
+        "plm_measured_spread_um=0.001776, total_s=5.1"
+    )
 
 
 def test_a_run_that_ends_with_an_error_fails_with_its_last_line() -> None:

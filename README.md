@@ -62,7 +62,7 @@ command line overrides them. The routed layout is written to
 `build/verification/`, and the run ends with one grep-able line:
 
 ```text
-SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- verifier_errors=0 verifier_warnings=0 plm_groups=- plm_over_tolerance=- meander_inserted_um=- electrical_heaters=- electrical_pads=- electrical_failed_wires=- electrical_ok=- total_s=2.1
+SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- verifier_errors=0 verifier_warnings=0 plm_groups=- plm_over_tolerance=- meander_inserted_um=- gds_length_errors=- plm_measured_spread_um=- electrical_heaters=- electrical_pads=- electrical_failed_wires=- electrical_ok=- total_s=2.1
 ```
 
 `ok=yes` says that every part the run was asked for is in order (the

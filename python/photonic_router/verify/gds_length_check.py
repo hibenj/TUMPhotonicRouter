@@ -162,6 +162,19 @@ class GdsLengthCheck:
         """The largest spread over the groups of `kind`; None when there is none."""
         return max((group.spread_um for group in self.groups if group.kind == kind), default=None)
 
+    @property
+    def largest_judged_spread_um(self) -> float | None:
+        """The largest spread over the groups and the outputs that are held to the tolerance.
+
+        A group the benchmark declares unmatched is left out. For a file
+        measured from the sides, where no spread is judged, it is the
+        measured number all the same. None when there is no such group.
+        """
+        return max(
+            (group.spread_um for group in self.groups if not group.declared_unmatched),
+            default=None,
+        )
+
     def drawings(self, equal: bool | None) -> int:
         """How many drawings are equal (True), unequal (False) or not checked (None)."""
         return sum(1 for net in self.nets if net.drawing.equal is equal)

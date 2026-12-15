@@ -73,6 +73,16 @@ def test_a_matched_run_checks_its_file_and_every_net_is_measured_by_its_path(
     assert " drawings_equal=81 drawings_unequal=0 drawings_not_checked=0 measure=path " in line
     assert fields["failures"] == "0"
     assert "verify.lengths_from_polygon_sides" not in run["taken"]
+    # the SUMMARY line carries the count of the failures and the largest spread of the line
+    of_summary = _fields(run["summary"])
+    assert of_summary["gds_length_errors"] == "0"
+    assert of_summary["plm_measured_spread_um"] == max(
+        fields["largest_spread_um"], fields["output_spread_um"], key=float
+    )
+    assert (
+        " meander_inserted_um=7834.8 gds_length_errors=0 plm_measured_spread_um=0.000"
+        in (run["summary"])
+    )
 
     info = run["layout"].info["gds_length_check"]
     assert (info["passed"], info["measure"], info["nets"], info["measured"]) == (
@@ -114,6 +124,12 @@ def test_written_without_the_paths_the_check_takes_the_named_fallback(tmp_path: 
     # from the sides a net is read to 5 nm + 5 ppm, and a group to tens of nanometres
     assert 1e-6 < float(fields["largest_length_difference_um"]) < 0.05
     assert float(fields["largest_spread_um"]) < 0.1
+    # reported and not judged, and the SUMMARY line shows the measured number
+    of_summary = _fields(run["summary"])
+    assert of_summary["gds_length_errors"] == "0"
+    assert of_summary["plm_measured_spread_um"] == max(
+        fields["largest_spread_um"], fields["output_spread_um"], key=float
+    )
 
 
 def _move_a_point_of_the_path(file: Path, net: str) -> None:
@@ -152,6 +168,9 @@ def test_a_file_changed_before_the_check_ends_the_run_not_in_order_and_names_the
     assert isinstance(error, routing_flow.RunNotInOrderError)
     assert " ok=no " in run["summary"]
     assert " verifier_errors=0 " in run["summary"]
+    assert int(_fields(run["summary"])["gds_length_errors"]) == len(
+        json.loads(run["report"].read_text(encoding="utf-8"))["lengths"]["failures"]
+    )
     assert "the written GDS does not hold the lengths of the path-length matching: " in str(error)
     assert f"net {net[0]}: the file holds " in str(error)
     line = run["check"][0]
@@ -171,6 +190,7 @@ def test_a_run_without_matching_is_not_checked(tmp_path: Path) -> None:
     assert run["error"] is None
     assert " ok=yes " in run["summary"]
     assert " plm_groups=- " in run["summary"]
+    assert " gds_length_errors=- plm_measured_spread_um=- " in run["summary"]
     assert run["check"] == []
     assert "gds_length_check" not in run["layout"].info
     assert not run["report"].exists()

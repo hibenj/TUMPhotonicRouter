@@ -60,7 +60,14 @@ def verdict(exit_code: int, output: str) -> tuple[bool, str]:
     if in_order is None or in_order.group(1) != "yes":
         return False, f"the run is not in order: {summary[:200] or 'no SUMMARY line'}"
     fields = dict(re.findall(r"(\w+)=(\S+)", summary))
-    shown = ("nets", "plm_groups", "plm_over_tolerance", "total_s")
+    shown = (
+        "nets",
+        "plm_groups",
+        "plm_over_tolerance",
+        "gds_length_errors",
+        "plm_measured_spread_um",
+        "total_s",
+    )
     return True, ", ".join(f"{key}={fields[key]}" for key in shown if key in fields)
 
 
