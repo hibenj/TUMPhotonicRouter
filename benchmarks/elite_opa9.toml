@@ -1,0 +1,16 @@
+# Default flags of elite_opa9, a yardstick case after ELITE's case OPA9 (design note 0010, section 4.1); CLI flags and --set override.
+#
+# ELITE's rules for the matched stage: a bend radius of 10 um
+# (`loss.min_bend_radius_um` of its path.yml), no diagonals, no crossings.
+# All nets are one group: path-length matching of the outputs. The
+# clearance is that of every matching circuit of this repository, 3 um (a
+# default of the note, section 9; ELITE states none, its pitch of 10 um is
+# its grid); `benchmarks/elite.py` sizes the obstacles with it.
+
+[flags]
+allow-45-degree-turns = false
+bend-radius-um = 10
+path-length-matching = true
+path-length-match-outputs = true
+waveguide-clearance-um = 3.0
+crossings = false

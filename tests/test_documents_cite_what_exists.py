@@ -39,6 +39,7 @@ NOT_IN_THE_REPOSITORY = {
     "private/": "benchmarks/private/, confidential and kept out by .gitignore",
     "results_paper/": "written by a run",
     "results_plm/": "written by a run",
+    "results_plm_yardstick/": "written by a run",
     "docs/design/NNNN-short-title.md": "the pattern of a design note's name",
     "EXPERIMENTS_TABLE_SOURCES.json": "a file next to the paper's sources",
     "reproduce.txt": "written by a run",

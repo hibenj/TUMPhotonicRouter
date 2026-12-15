@@ -1453,7 +1453,7 @@ or the `photonic_router.routing` re-exports.
 
 | path | contents |
 | --- | --- |
-| `benchmarks/` | one module per benchmark (`build_schematic()`), `benchmarks/<name>.toml` defaults, shared builders (`benes.py`, `cascade.py`), `data/` (mesh YAML), `private/` (git-ignored) |
+| `benchmarks/` | one module per benchmark (`build_schematic()`), `benchmarks/<name>.toml` defaults, shared builders (`benes.py`, `cascade.py`, `elite.py`), `data/` (mesh YAML; `data/elite/`: seven cases of ELITE as its repository has them, under its BSD 3-Clause licence), `private/` (git-ignored) |
 | `scripts/` | `check.sh` (the one entry to every check), `hooks/pre-commit`, `lint.sh`, `test_baseline.sh`, `quality_ratchet.py`, `logic_check.py` (the logic harness on benchmarks), the generators (`generate_config_reference.py`, `generate_rust_stubs.py`), `benchmark_photonic.py`, `benchmark_electrical.py`, `profile_astar.py`, `extract_private_benchmark.py`, `make_mesh_slice_benchmark.py`, `crossing_benchmark_report.py`, `lidar_bridge/`, `path_investigation/` (an exploratory harness kept as written) |
 | `scripts/results/` | the oracles and the archive tooling (section 8) |
 | `tests/` | unit tests by module, `e2e/` (full runs, marker `e2e`), `electrical/` (one module per electrical stage), `fixtures/` (synthetic layouts, sessions, PLM fixtures), `baselines/` (pinned numbers) |
@@ -1506,6 +1506,25 @@ result runs them.
   (the booked spreads and the lengths to 0.01 um); a quantity an entry of
   the baseline does not hold is a mismatch. The full thirteen cells are
   `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
+
+No gate, and no circuit that has to route: **the yardstick for
+path-length matching** (design note
+[0010](design/0010-a-yardstick-for-path-length-matching.md), section 4;
+decisions 0016 and 0017). Nine cases, each with a pinned state `matched`,
+`routed and not matched` or `not routed` in `docs/plm_yardstick.json`:
+seven circuits after ELITE's cases (`benchmarks/elite.py` builds them
+from ELITE's `path.yml`, vendored unchanged under `benchmarks/data/elite/`
+with its BSD 3-Clause licence), `cascade_16_folded_compact_700` and
+`heater_s_mod_netlist_order`. `scripts/results/plm_yardstick.sh` routes
+them, each a second time with `--path-length-matching false` when its run
+is not `ok=yes`; `plm_yardstick_table.py` reads the state from the exit
+codes and the verdicts of the two runs and from nothing else, and
+`--compare` holds it against the pin (`plm_yardstick_gate.sh`, about half
+a minute, the end-to-end test of `tests/test_plm_yardstick.py`). That a
+case does not match is its pinned state; a state that changes in either
+direction is a re-pin with its reason. A matched case is compared on the
+quantities of the PLM gate. See
+[`docs/reproduction/PLM_YARDSTICK.md`](reproduction/PLM_YARDSTICK.md).
 
 Beside them: `scripts/test_baseline.sh` (the failure list of both suites,
 their pass counts as lower bounds, and the fast suite under 60 s),
@@ -1679,7 +1698,14 @@ re-pin.
 3. Run it: `.venv/bin/python -m photonic_router route <name>` and read the
    SUMMARY line (`ok=yes`).
 4. If it is to be pinned, add it to `scripts/results/plm_baseline.sh` (PLM)
-   or a results script, and re-pin the table in the same commit.
+   or a results script, and re-pin the table in the same commit. A
+   circuit that is a target of the matching and does not have to route
+   goes into `scripts/results/plm_yardstick.sh` instead, with its state
+   in `docs/plm_yardstick.json` (8.1).
+5. Every public module is in `tests/baselines/logic_findings.json`
+   (`scripts/logic_check.py <name>` prints its counts); an error of a run
+   that is known and open is named in `KNOWN_ERRORS` of
+   `tests/logic/test_logic_findings.py`.
 
 A benchmark built from a foundry GDS goes through
 `scripts/extract_private_benchmark.py <name>` into the git-ignored
@@ -1694,6 +1720,7 @@ repository names a foundry cell.
 | `python/photonic_router/_rust.pyi` | `scripts/generate_rust_stubs.py` (reads the built module) | `--check`, `tests/test_rust_stub.py` |
 | `docs/paper_crossing_bounds.json` | `scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | `compare_results.py --with-bounds` reads it |
 | `docs/plm_baseline.json` | `scripts/results/plm_table.py results_plm --json docs/plm_baseline.json` | `plm_gate.sh` |
+| `docs/plm_yardstick.json` | `scripts/results/plm_yardstick_table.py results_plm_yardstick --json docs/plm_yardstick.json` | `plm_yardstick_gate.sh`, `tests/test_plm_yardstick.py` |
 | `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | `scripts/test_baseline.sh` |
 | `tests/baselines/electrical_suite_metrics.json` | `scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | `--compare-baseline` |
 | `benchmarks/<slice>.py` + `.toml` | `scripts/make_mesh_slice_benchmark.py` | the slice's own tests |
