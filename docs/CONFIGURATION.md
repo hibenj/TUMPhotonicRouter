@@ -38,7 +38,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 The switches a run is traced and debugged with are the last part of this
-document, apart from the settings a result is made with.
+document, apart from the settings.
 
 Totals: 71 `RoutingConfig` fields, 53 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
 
@@ -307,7 +307,7 @@ Configuration for the first electrical common-bus routing milestone. ``pad_side`
 
 ## Diagnostics -- the switches a run is traced and debugged with
 
-The 45 fields of these groups are for finding a fault: most print a trace, write a file beside the result or draw a picture and change no route; the `debug_*` fields that stop a run early or route chosen nets first, `crossing_mismatch_fatal` and `verify_stages` change what a run does. No result is made with them. They are set like the settings above and are listed apart from them. Two switches of this kind are fields of a group of settings and stay there: `crossing_grid.trace_column_grid` and `write_gds_on_photonic_verification_failure`.
+The 45 fields of these groups are for finding a fault: most print a trace, write a file beside the result or draw a picture and change no route. Some change the result of a run: `debug_route_first_instance` and `debug_route_first_nets` change the order of the nets, `debug_execution_limit` and `debug_stop_after_route_index` stop a run early, `crossing_mismatch_fatal` and `verify_stages` end it on a finding. All are off by default. They are set like the settings above and are listed apart from them. Two switches of this kind are fields of a group of settings and stay there: `crossing_grid.trace_column_grid` and `write_gds_on_photonic_verification_failure`.
 
 ### `router.diagnostics` -- `KernelDiagnostics`
 
