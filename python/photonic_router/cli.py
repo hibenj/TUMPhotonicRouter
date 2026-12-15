@@ -864,7 +864,9 @@ def main(argv: list[str] | None = None) -> Component:
     printed alone (`circuits.describe`) and the program ends with
     `SystemExit(0)`. The switch is refused in the `[flags]` of a `.toml`.
 
-    Raises `SystemExit` (argparse) on an invalid command line, `CircuitError`
+    Raises `SystemExit` (argparse) on an invalid command line, `SystemExit(2)`
+    after `error: <message>` for a setting of `--set` or of the `[config]`
+    table that is not known or whose value does not fit, `CircuitError`
     for a circuit that cannot be read as it was given, and whatever
     `route_benchmark` raises.
     """
@@ -883,7 +885,8 @@ def main(argv: list[str] | None = None) -> Component:
     try:
         config = build_config(benchmark_settings, assignments=args.set)
     except ValueError as error:
-        raise SystemExit(f"error: {error}") from error
+        sys.stderr.write(f"error: {error}\n")
+        raise SystemExit(2) from error  # a wrong input, as a wrong flag is
     if args.describe_circuit:
         if not _build_arg_parser().parse_args(user_argv).describe_circuit:
             raise CircuitError(
@@ -1029,9 +1032,11 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     whose path-length matching fails its acceptance (`MatchingFailedError`)
     ends the same way, with the text of the failure: the groups, and what
     the room report measured for the requirements without a plan. A circuit
-    that cannot be read as it was given (`CircuitError`) ends it the same
-    way with exit code 2, the code argparse gives a wrong flag (design
-    note 0009, section 8). A net that finds no route (`NoRouteError`; with
+    that cannot be read as it was given (`CircuitError`), or whose nets
+    name what the layout does not have or one port twice (its subclass
+    `CircuitContentError`), ends it the same way with exit code 2, the code
+    argparse gives a wrong flag and `main` a wrong `--set` (design note
+    0009, section 8). A net that finds no route (`NoRouteError`; with
     the cause when one is known, issue 180) ends it the same way with
     `EXIT_NO_ROUTE_FOUND`. Every other error keeps its traceback and
     Python's exit code 1. The three entry points (`routing_flow.py`, `python -m photonic_router`,
