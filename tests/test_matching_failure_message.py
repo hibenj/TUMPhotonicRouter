@@ -22,7 +22,6 @@ from photonic_router.plm.matching_failure import (
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
-    SPLIT_OVER_RUNS,
     MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -502,22 +501,18 @@ def test_a_way_that_an_earlier_requirement_described_is_named_and_not_repeated()
     assert sum(line == "      on a net upstream:" for line in lines) == 1
 
 
-def test_a_way_the_final_pass_did_not_place_is_not_called_the_one_way_that_was_tried() -> None:
+def test_a_net_that_carries_length_already_is_asked_for_its_total() -> None:
+    """A net upstream that an earlier requirement drew on is asked for what it
+    carries and what this requirement adds: the line gives both."""
     room = _room(_with_room(UPSTREAM, 500.0))
     entry = _failed(
         OWN,
-        MeanderCandidateRequest(
-            "transparent_serial_upstream", (UPSTREAM,), (188.67,), 149.92, final_pass=True
-        ),
+        MeanderCandidateRequest("transparent_serial_upstream", (UPSTREAM,), (188.67,), 149.92),
     )
 
     lines = room_lines_of_failed_requirements(_report(room, entry), GROUPS)
 
-    assert lines[2] == (
-        "  - group gate0 needs 149.92 um more on own; the planner had chosen a way for it, "
-        "and its final pass, which plans the whole length of each net at once, did not place it:"
-    )
-    assert "tried 1 way" not in "\n".join(lines)
+    assert lines[2] == "  - group gate0 needs 149.92 um more on own; the planner tried 1 way:"
     assert lines[4].startswith(
         "        upstream, asked for 188.67 um in all (149.92 um of it for this requirement): "
     )
@@ -608,34 +603,6 @@ def test_a_requirement_without_a_recorded_way_is_not_given_one() -> None:
     assert lines[3] == "        other: the room report has no entry for it"
 
 
-def test_the_split_over_the_straights_of_the_net_is_one_way_with_the_net_as_one_meander() -> None:
-    """The planner asks for the length as one meander on the net and, after
-    the candidates, split over several of its straights: one net, one way."""
-    room = _room(
-        _net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))),
-        _net(UPSTREAM, longest_um=32.493),
-    )
-    split = MeanderCandidateRequest(SPLIT_OVER_RUNS, (OWN,), (149.92,), 149.92)
-
-    lines = room_lines_of_failed_requirements(
-        _report(room, _failed(OWN, _direct(OWN), _upstream(UPSTREAM), split)), GROUPS
-    )
-
-    assert lines[2] == "  - group gate0 needs 149.92 um more on own; the planner tried 2 ways:"
-    assert [line for line in lines if line.startswith("      on ")] == [
-        "      on the net itself, as one meander or split over several of its straights:",
-        "      on a net upstream:",
-    ]
-    # the split alone, for a requirement whose net is no candidate of its own
-    lines = room_lines_of_failed_requirements(
-        _report(room, _failed(OWN, _upstream(UPSTREAM), split)), GROUPS
-    )
-    assert [line for line in lines if line.startswith("      on ")] == [
-        "      on the net itself, split over several of its straights:",
-        "      on a net upstream:",
-    ]
-
-
 def test_the_candidates_of_a_requirement_stay_out_of_the_meta_info() -> None:
     """A run that passes with a group declared unmatched has such a requirement
     in its report; its GDS meta info is what it was before the candidates
@@ -656,7 +623,6 @@ def test_the_candidates_of_a_requirement_stay_out_of_the_meta_info() -> None:
         "edges": [edge_key_info(UPSTREAM)],
         "requested_total_um": [149.92],
         "requested_for_requirement_um": 149.92,
-        "final_pass": False,
     }
 
 
