@@ -56,6 +56,15 @@ def test_the_path_length_table_reads_the_verdict_and_compares_it(tmp_path: Path)
     assert table.mismatches(dict(pinned), pinned) == []
 
 
+def test_the_path_length_table_notes_a_run_that_ended_by_one_line(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(_LINE.format(ok="no") + "\nerror: No route found for n0: a,o2 -> b,o1.\n")
+
+    note = _load("plm_table").log_cells(log)["note"]
+
+    assert note == "error: No route found for n0: a,o2 -> b,o1."
+
+
 def _pinned(table: ModuleType) -> dict:
     """An entry of a baseline with every compared quantity."""
     compared = (*table.EXACT_KEYS, *table.LENGTH_KEYS, *table.MEASURED_SPREAD_KEYS)

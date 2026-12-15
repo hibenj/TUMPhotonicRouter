@@ -2,7 +2,7 @@
 
 The chip is the box of the components with no margin. A straight turned by
 90 degrees at the top of the layout has its upper port on that edge: the
-run ends with exit code 1 and a message that names the port, the edge, the
+run ends with the exit code of a net without a route and a message that names the port, the edge, the
 room and the switch, without a traceback, and with the switch it routes.
 """
 
@@ -47,7 +47,7 @@ def test_the_run_names_the_port_the_edge_the_room_and_the_switch(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    assert _run(tmp_path) == 1
+    assert _run(tmp_path) == cli.EXIT_NO_ROUTE_FOUND
 
     said = capsys.readouterr()
     assert "Traceback" not in said.err and "Traceback" not in said.out

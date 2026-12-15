@@ -104,10 +104,12 @@ def test_the_differences_from_the_defaults_name_what_was_set():
     assert differences_from_defaults(config) == [("router.negotiation.budget_first", 7)]
 
 
-def test_main_refuses_an_unknown_setting_before_it_routes(monkeypatch):
+def test_main_refuses_an_unknown_setting_before_it_routes(monkeypatch, capsys):
     monkeypatch.setattr(cli, "route_benchmark", lambda *_: pytest.fail("routed"))
-    with pytest.raises(SystemExit, match="no setting is named"):
+    with pytest.raises(SystemExit) as ended:
         cli.main(["benes_4x4_flat", "--set", "router.nothing=1"])
+    assert ended.value.code == 2
+    assert "error: --set: no setting is named" in capsys.readouterr().err
 
 
 def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> None:

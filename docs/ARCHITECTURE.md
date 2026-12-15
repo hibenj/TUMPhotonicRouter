@@ -916,6 +916,25 @@ routed layout alone (`unrouted_layout` not given), the check reads the
 owners from the routed layout and leaves out the route layer, which holds
 the routes themselves.
 
+The distance is measured apart from that, in every run that has the
+layout without routes: edge to edge on the route layer, between each
+route and the shapes of every instance that is foreign to it in the sense
+above. The route's own two instances are exempt everywhere, and so is an
+instance whose shapes the route covers in legal crossing regions only;
+crossing components and pre-placed tiles are not in that layout; a shape
+drawn in the top cell without an instance is not measured. The search is
+exact and not limited to a window (at most 0.2 s per run on six public
+circuits). The report's `metrics` carry the smallest distance of the run
+with its net and instance (`smallest_foreign_distance_um`, `..._net`,
+`..._instance`; null without a foreign shape) and the resolved
+`waveguide_clearance_um`. A route closer than that number to an instance
+is a `waveguide_foreign_distance` issue of severity warning, one per net
+and instance, printed on standard error as a line `WARNING: ...` and
+counted in `verifier_warnings`; at 0.0 nothing falls short. It is a
+warning and not an error for now because the cells the search opens at a
+port do not follow the number yet (issue 187): `cascade_8_compact`, at
+3.0 um, has one net 2.524 um from a foreign MMI.
+
 `verify/gds_lengths.py` measures the length of every net in a written
 GDS, from the file and the circuit's nets alone (design note
 [0010](design/0010-a-yardstick-for-path-length-matching.md), sections
@@ -1139,12 +1158,21 @@ written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
 1 with one line on standard error (`cli.run_as_program`). A circuit that
 cannot be read as it was given (`circuits.CircuitError`) ends there with
-exit code 2 and one line. A net that finds no route while one of its
-ports faces the chip edge without room to turn
-(`routing.dispatch.NoRoomAtChipEdgeError`) ends there with exit code 1
-and its message, which names the port, the edge and the switch that adds
-room. A run that ends by another error keeps that
-error. A caller of `route_benchmark` from
+exit code 2 and one line. So does a circuit that was read and says what
+cannot be (its subclass `circuit_error.CircuitContentError`, a
+`ValueError` too): a net at an instance or a port the layout does not
+have (`gds/route_gds.py`, with the net named by `routing/route_jobs.py`),
+and a port that is an end of two links of the optical netlist
+(`route_jobs.refuse_a_port_in_two_nets`, before the jobs are built). A
+setting of `--set` that is not known or does not fit ends `cli.main` with
+exit code 2 as well. A net that finds no route
+(`routing.dispatch.NoRouteError`) ends there with exit code 3
+(`cli.EXIT_NO_ROUTE_FOUND`) and its message; when one of its ports faces
+the chip edge without room to turn (the subclass `NoRoomAtChipEdgeError`)
+the message names the port, the edge and the switch that adds room, and
+when the bounding boxes of its two instances overlap it names the
+overlap. A run that ends by another error keeps that
+error, its traceback and exit code 1. A caller of `route_benchmark` from
 Python gets the same: the error in place of a returned layout, with the
 layout as its `routed_layout`.
 
@@ -1212,8 +1240,8 @@ way; a case that is in neither column is a defect
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`crossing_plan_record.py`) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
-| 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
-| 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on: `No route found`, with the diagnostics and the failed log written first; when a port of that net faces the chip edge with fewer cells in front of it than the bend radius plus two, the error is `NoRoomAtChipEdgeError`: the same message plus the port, the edge, the room and the `--chip-add-*-um` switch, exit code 1 without a traceback |
+| 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net at an instance or a port the layout does not have, and a port that is an end of two nets (`CircuitContentError`, exit code 2 and one line; 2.16); a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
+| 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on ends the run by `NoRouteError` (`No route found`, exit code 3, one line), with the diagnostics and the failed log written first; when a port of that net faces the chip edge with fewer cells in front of it than the bend radius plus two, the error is its subclass `NoRoomAtChipEdgeError`: the same message plus the port, the edge, the room and the `--chip-add-*-um` switch |
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
@@ -1636,7 +1664,7 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 22, 9,600 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 22, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 9, 5,400 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (230, the rule that names the nets a requirement without room would have routed again), `matching_failure.py` (600, the error of a failed matching with the claim it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |

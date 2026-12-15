@@ -58,6 +58,7 @@ from photonic_router.circuits import CircuitError
 from photonic_router.logic_checks import ERROR, NOTE, Finding, count_by_check
 from photonic_router.logic_checks.stages import stage_findings
 from photonic_router.records import fallbacks
+from photonic_router.routing.dispatch import NoRouteError
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 
@@ -196,7 +197,7 @@ def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     note `fallback.flow.standard_router` (`findings_for_benchmark`).
     """
     message = str(error).splitlines()[0][:300]
-    if "handoff" in seen and "routed" not in seen and "No route found" in message:
+    if "handoff" in seen and "routed" not in seen and isinstance(error, NoRouteError):
         return Finding("routing.net_not_routed", ERROR, benchmark, message)
     return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {message}")
 
