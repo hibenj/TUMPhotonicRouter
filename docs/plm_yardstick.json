@@ -7,8 +7,8 @@
     "plm_groups": 0,
     "plm_over_tolerance": 1,
     "wall_s": 4,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "stamp": "20261215-122821",
+    "commit": "854ce4b6"
   },
   "elite_opa9": {
     "state": "routed and not matched",
@@ -18,8 +18,8 @@
     "plm_groups": 0,
     "plm_over_tolerance": 1,
     "wall_s": 4,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "stamp": "20261215-122821",
+    "commit": "854ce4b6"
   },
   "elite_opa16": {
     "state": "not routed",
@@ -29,8 +29,8 @@
     "plm_groups": null,
     "plm_over_tolerance": null,
     "wall_s": 12,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "stamp": "20261215-122821",
+    "commit": "854ce4b6"
   },
   "elite_odl6": {
     "state": "routed and not matched",
@@ -40,8 +40,8 @@
     "plm_groups": 0,
     "plm_over_tolerance": 1,
     "wall_s": 4,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "stamp": "20261215-122821",
+    "commit": "854ce4b6"
   },
   "elite_bba8a": {
     "state": "matched",
@@ -60,12 +60,12 @@
     "output_spread_um": 0.000233,
     "measured_group_spread_um": null,
     "measured_output_spread_um": 0.000233,
-    "routing_loop_s": 0.052,
-    "plm_phase_s": 0.046,
+    "routing_loop_s": 0.054,
+    "plm_phase_s": 0.045,
     "gds_length_check_s": 0.05,
-    "wall_s": 4,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "wall_s": 3,
+    "stamp": "20261215-122825",
+    "commit": "854ce4b6"
   },
   "elite_bba8b": {
     "state": "not routed",
@@ -74,9 +74,9 @@
     "nets": 8,
     "plm_groups": null,
     "plm_over_tolerance": null,
-    "wall_s": 7,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "wall_s": 5,
+    "stamp": "20261215-122825",
+    "commit": "854ce4b6"
   },
   "elite_bba14": {
     "state": "matched",
@@ -95,23 +95,36 @@
     "output_spread_um": 0.000466,
     "measured_group_spread_um": null,
     "measured_output_spread_um": 0.000466,
-    "routing_loop_s": 0.11,
-    "plm_phase_s": 0.126,
-    "gds_length_check_s": 0.14,
+    "routing_loop_s": 0.111,
+    "plm_phase_s": 0.116,
+    "gds_length_check_s": 0.13,
     "wall_s": 4,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "stamp": "20261215-122825",
+    "commit": "854ce4b6"
   },
   "cascade_16_folded_compact_700": {
-    "state": "routed and not matched",
-    "rc": 1,
-    "ok": "no",
+    "state": "matched",
+    "rc": 0,
+    "ok": "yes",
     "nets": 177,
     "plm_groups": 58,
-    "plm_over_tolerance": 1,
-    "wall_s": 14,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "plm_over_tolerance": 0,
+    "photonic_error_count": 0,
+    "electrical_error_count": 0,
+    "gds_length_errors": 0,
+    "measure": "path",
+    "gds_length_um": 287526.194,
+    "meander_inserted_um": 149763.036,
+    "group_spread_um": 0.000994,
+    "output_spread_um": 0.001356,
+    "measured_group_spread_um": 0.000994,
+    "measured_output_spread_um": 0.001356,
+    "routing_loop_s": 6.537,
+    "plm_phase_s": 1.874,
+    "gds_length_check_s": 2.99,
+    "wall_s": 25,
+    "stamp": "20261215-122828",
+    "commit": "854ce4b6"
   },
   "heater_s_mod_netlist_order": {
     "state": "routed and not matched",
@@ -120,8 +133,8 @@
     "nets": 81,
     "plm_groups": 26,
     "plm_over_tolerance": 1,
-    "wall_s": 7,
-    "stamp": "20261215-062236",
-    "commit": "285643a5"
+    "wall_s": 5,
+    "stamp": "20261215-122829",
+    "commit": "854ce4b6"
   }
 }

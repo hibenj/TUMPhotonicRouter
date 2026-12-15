@@ -423,9 +423,10 @@ def print_why(rows: dict[str, dict]) -> None:
             "report of the matching in the archive. The room is what the room report measured "
             "before the first meander was planned, per net for ONE comb beside one straight. "
             "It is not all a net can take: several combs on a net add more, and a meander "
-            "planned earlier in the run can have taken the room. The planner tries the height "
-            "limit and then a fixed list of lower comb heights, so it can miss a comb that was "
-            "read here. The report has no upper bound.\n"
+            "planned earlier in the run can have taken the room. The planner tries the endpoint "
+            "insets largest first; within one inset it takes the comb with the fewest U-turns at "
+            "the exact height the length asked needs, and that can be a comb of another height "
+            "than the one read here. The report has no upper bound.\n"
         )
         _print_combs(not_matched)
         print(

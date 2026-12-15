@@ -13,10 +13,11 @@
 //!   within the limit from being deeper.
 //!
 //! No second model of the occupancy is involved. The free stretches come
-//! from the strip check the depth sweep calls, and every comb the report
-//! names is the one `depth_sweep_selects_on_run` selected, which is the
-//! sweep's own step (strip check, box check, analytic plan with the exact
+//! from the strip check the planner's search calls, and every comb the
+//! report names is the one `search_accepts_on_run` selected, which is the
+//! search's own step (strip check, box check, analytic plan with the exact
 //! length): its length, its amplitude and its U-turns are the planner's.
+//! The search reads nothing from here.
 //!
 //! What a reported length says, and what it does not:
 //!
@@ -32,8 +33,10 @@
 //!   step refuses a comb the strip check left room for, a comb with fewer
 //!   U-turns in the same row is not asked for; the strip may then take a
 //!   longer comb than the reported one.
-//! * It does not say that the planner's search finds the comb: the search
-//!   tries the depths of a fixed list.
+//! * Asked for exactly a reported length on the same occupancy, the
+//!   planner's search places a comb: the reported one, unless a comb with
+//!   fewer U-turns or a place that comes earlier in its order takes the
+//!   length. For a shorter length the report does not say so.
 //!
 //! The report plans nothing and reserves nothing.
 
@@ -44,8 +47,8 @@ use crate::meander::geometry::{
 };
 use crate::meander::plan::RegisteredPlmContext;
 use crate::meander::search::{
-    build_meander_box_for_segment, depth_sweep_selects_on_run, extract_axis_aligned_straight_runs,
-    meander_box_to_grid_rect, point_on_run_at_distance, projected_free_interval_segments,
+    build_meander_box_for_segment, extract_axis_aligned_straight_runs, meander_box_to_grid_rect,
+    point_on_run_at_distance, projected_free_interval_segments, search_accepts_on_run,
     segment_length_um, AutoMeanderConfig, AutoMeanderSidePolicy, CenterlineStraightRun,
     MeanderGridRect, OverlayOccupancyQuery, RectOccupancyQuery, GRID_CLOSING_ROOM_UM,
 };
@@ -366,8 +369,8 @@ impl StripProbe<'_> {
     }
 
     /// The comb the planner's acceptance step takes for the candidate: the
-    /// depth sweep at the one depth of the candidate's amplitude, on this
-    /// run and side, asked for the candidate's length. The numbers of the
+    /// search's one comb of the candidate's length under the candidate's
+    /// amplitude as the limit, on this run and side. The numbers of the
     /// answer are those of the step's footprint and plan.
     fn selected(&self, candidate: Candidate) -> Option<RoomComb> {
         let config = AutoMeanderConfig {
@@ -386,8 +389,7 @@ impl StripProbe<'_> {
             },
             mode: self.config.mode,
         };
-        let selected =
-            depth_sweep_selects_on_run(&config, self.grid, self.occupancy.clone(), self.run)?;
+        let selected = search_accepts_on_run(&config, self.grid, self.occupancy.clone(), self.run)?;
         Some(RoomComb {
             extra_um: selected.plan.inserted_extra_length_um,
             amplitude_um: selected.amplitude_um,
@@ -769,7 +771,7 @@ mod tests {
     };
     use crate::meander::plan::RegisteredMeanderGeometry;
     use crate::meander::search::{
-        plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix, DenseOccupancyPrefix,
+        plan_auto_analytic_meander_for_centerline_with_prefix, DenseOccupancyPrefix,
     };
     use crate::obstacle_map::ObstacleMap;
 
@@ -925,9 +927,8 @@ mod tests {
             .expect("the net has one run with two sides")
     }
 
-    /// The planner itself, asked for `extra_um` on the own net on `side`
-    /// under the rules of `room`, at every depth a comb could have: a
-    /// depth every 0.005 um, where the planner's own list has thirteen.
+    /// The planner's search itself, asked for `extra_um` on the own net on
+    /// `side` under the rules of `room`.
     fn planner_places_on(
         context: &RegisteredPlmContext,
         grid: &GeometryGridSpec,
@@ -952,11 +953,7 @@ mod tests {
             },
             mode: room.mode,
         };
-        let depths: Vec<f64> = (0..4000)
-            .map(|step| limit_um - 0.005 * f64::from(step))
-            .take_while(|depth| *depth > 2.0)
-            .collect();
-        plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
+        plan_auto_analytic_meander_for_centerline_with_prefix(
             &context.geometries[0].centerline,
             grid,
             context.base_prefix.as_ref().expect("the occupancy"),
@@ -966,7 +963,6 @@ mod tests {
             context.reserved_index.as_ref(),
             None,
             &request,
-            &depths,
         )
         .is_ok()
     }

@@ -60,7 +60,12 @@ def cascade():
     polygons = route_layer_polygons(realized.routed_layout, realized.route_layer)
     areas = polygon_lengths_um(polygons, realized.records, realized.route_width_um, [])
     lengths = drawn_centerline_lengths_um(realized.records, realized.routed_layout.kcl.dbu)
-    return SimpleNamespace(matched=seen["matched"], lengths=lengths, areas=areas)
+    return SimpleNamespace(
+        matched=seen["matched"],
+        lengths=lengths,
+        areas=areas,
+        dbu_um=realized.routed_layout.kcl.dbu,
+    )
 
 
 def _net_into(matched, *, node_type: str, incoming: int) -> tuple[str, str]:
@@ -251,6 +256,7 @@ def test_the_plan_of_every_meander_names_its_legs_in_the_line_of_the_record(casc
     with_plan = [record for record in matched.records if record.meander_auto_plan is not None]
     assert len(with_plan) == 25
     leg_count = 0
+    tip_moves = []
     for record in with_plan:
         plan, line = record.meander_auto_plan, record.corrected_centerline_um
         first, last = plan["replaced_run_point_indices"]
@@ -272,14 +278,26 @@ def test_the_plan_of_every_meander_names_its_legs_in_the_line_of_the_record(casc
             for c, d in ((a - 1, a), (b, b + 1)):
                 assert abs(line[d][0] - line[c][0]) > 1e-9 and abs(line[d][1] - line[c][1]) > 1e-9
             leg_count += 1
-        # beyond the comb's far side the box has the closing room
+        # beyond the far side of the comb as planned the box has the closing room
+        depth = (max_y - min_y) if run_is_horizontal else (max_x - min_x)
+        amplitude = plan["box_depth_um"]
+        assert depth == pytest.approx(amplitude + 0.032, abs=1e-9)
+        # The line reaches as far as the plan says, or further by the tip
+        # move that closed its group on the grid: a whole number of database
+        # units on one U-turn, inside the room. A comb of several U-turns
+        # does not reach less: it keeps a tip that did not move.
         reach = max(
             abs(point[1] - line[first][1]) if run_is_horizontal else abs(point[0] - line[first][0])
             for point in line[first : last + 1]
         )
-        depth = (max_y - min_y) if run_is_horizontal else (max_x - min_x)
-        assert depth == pytest.approx(reach + 0.032, abs=1e-9)
+        moved = (reach - amplitude) / cascade.dbu_um
+        assert moved == pytest.approx(round(moved), abs=1e-5)
+        assert round(moved) <= round(0.032 / cascade.dbu_um)
+        assert round(moved) >= 0 or len(legs) == 2
+        tip_moves.append(round(moved))
     assert leg_count >= 50
+    # most combs are drawn as planned; the closing moved a tip outwards on few
+    assert tip_moves.count(0) >= 20
 
 
 @pytest.mark.e2e

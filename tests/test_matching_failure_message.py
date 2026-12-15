@@ -175,13 +175,13 @@ def test_the_head_says_what_the_figure_is_and_the_end_what_a_user_can_change() -
     )
     assert "for ONE comb beside one straight" in lines[0]
     assert "several combs on a net add more" in lines[0]
-    # why a plan can fail where a comb was read: the planner's list of heights.
-    # The list is the kernel's; the text does not copy its numbers.
+    # how the planner chooses: no list of heights (design note 0011, slice R2)
     assert lines[0].endswith(
-        "The planner tries the height limit and then a fixed list of lower comb heights, so "
-        "it can miss a comb that was read here."
+        "The planner tries the endpoint insets largest first; within one inset it takes the "
+        "comb with the fewest U-turns that fits beside a straight, at the exact height the "
+        "length needs within the height limit."
     )
-    assert "40" not in lines[0]
+    assert "list" not in lines[0]
     assert lines[1].startswith(
         "  The smallest comb adds 24.8298 um, replaces 50 um of straight and needs a strip "
         "21.032 um deep; the height limit is 80 um. Points are (x, y) in um"
@@ -334,8 +334,8 @@ def test_a_way_whose_nets_all_read_enough_says_so_and_why_the_plan_can_fail() ->
     assert lines[5].endswith("(275 U-turns of 80 um); its bound is the height limit of 80 um")
     assert lines[6] == (
         "        this way: the net reads at least what was asked in one comb, and the plan "
-        "failed all the same: the planner tries a fixed list of comb heights and can miss the "
-        "comb that was read"
+        "failed all the same: a meander planned earlier in the run can hold the room that was "
+        "read, or the length asked can need a comb of another height than the strip takes"
     )
 
 
@@ -371,8 +371,9 @@ def test_the_way_that_comes_closest_stands_first_whatever_the_planner_tried_firs
         "      on 2 nets upstream that must each take it:",
         (
             "        this way: every net reads at least what was asked in one comb, and the "
-            "plan failed all the same: the planner tries a fixed list of comb heights and can "
-            "miss the comb that was read"
+            "plan failed all the same: a meander planned earlier in the run can hold the room "
+            "that was read, or the length asked can need a comb of another height than the "
+            "strip takes"
         ),
         # then the way that lacks least: the net itself reads 571 um of 9650 um
         "      on the net itself:",
@@ -481,8 +482,9 @@ def test_a_way_that_an_earlier_requirement_described_is_named_and_not_repeated()
     assert lines[start + 1 : -1] == [
         (
             "      on a net upstream (upstream): the same way as for own above; the net reads "
-            "at least what was asked in one comb, and the plan failed all the same: the "
-            "planner tries a fixed list of comb heights and can miss the comb that was read"
+            "at least what was asked in one comb, and the plan failed all the same: a meander "
+            "planned earlier in the run can hold the room that was read, or the length asked "
+            "can need a comb of another height than the strip takes"
         ),
         "      on the net itself:",
         "        second, asked for 149.92 um: no comb was accepted beside any of its straights",

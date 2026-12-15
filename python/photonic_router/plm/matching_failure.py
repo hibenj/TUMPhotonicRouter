@@ -203,8 +203,9 @@ def _held_by(holders: tuple[str, ...]) -> str:
 def _without_the_limit(strip: MeanderStripRoom, room: MeanderRoomReport) -> str:
     """What was read on the strip without the height limit; nothing when that is no higher comb.
 
-    It says what was read and promises nothing: the planner tries the limit
-    and then fixed lower heights, so a raised limit need not place this comb.
+    It says what was read and promises nothing: no run with a raised limit
+    was made since the planner takes the exact height, and a deeper comb
+    takes other room than the one before.
     """
     deep = strip.comb_without_height_limit
     if deep is None or deep.amplitude_um <= room.max_meander_height_um + _SAME_UM:
@@ -345,8 +346,8 @@ def _way_verdict(room: MeanderRoomReport, way: _Way) -> str:
         every = "the net reads" if len(way.nets) == 1 else "every net reads"
         return (
             f"{every} at least what was asked in one comb, and the plan failed all the "
-            "same: the planner tries a fixed list of comb heights and can miss the comb "
-            "that was read"
+            "same: a meander planned earlier in the run can hold the room that was read, "
+            "or the length asked can need a comb of another height than the strip takes"
         )
     unread = [edge.net_name for edge, _, no_entry in short if no_entry]
     less = [edge.net_name for edge, _, no_entry in short if not no_entry]
@@ -508,8 +509,9 @@ def room_lines_of_failed_requirements(
             "  What the room report measured before the first meander was planned, per net "
             "for ONE comb beside one straight. It is not all a net can take: several combs "
             "on a net add more, and a meander planned earlier in the run can have taken the "
-            "room. The planner tries the height limit and then a fixed list of lower comb "
-            "heights, so it can miss a comb that was read here."
+            "room. The planner tries the endpoint insets largest first; within one inset it "
+            "takes the comb with the fewest U-turns that fits beside a straight, at the exact "
+            "height the length needs within the height limit."
         ),
         (
             f"  The smallest comb adds {_um(room.smallest_comb_extra_um)} um, replaces "

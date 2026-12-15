@@ -15,9 +15,9 @@ use crate::geometry_realization::{
     EPS,
 };
 use crate::meander::geometry::{
-    plan_analytic_meander, plan_fill_box_multi_bump_footprint, AnalyticMeanderConfig,
-    AnalyticMeanderFootprint, AnalyticMeanderPlan, MeanderBox, MeanderPlanningMode, MeanderSide,
-    PhysicalPoint, StraightSegment,
+    fill_box_multi_bump_footprints, plan_analytic_meander, AnalyticMeanderConfig,
+    AnalyticMeanderFootprint, AnalyticMeanderPlan, MeanderBox, MeanderPlanningError,
+    MeanderPlanningMode, MeanderSide, PhysicalPoint, StraightSegment,
 };
 use crate::obstacle_map::{unpack_xy, CellKey, ObstacleMap};
 use crate::static_obstacle_builder::floor_snap_to_grid;
@@ -610,11 +610,11 @@ pub struct AutoMeanderConfig {
     pub min_straight_um: f64,
     /// Upper bound on the number of U-turns; must be > 0.
     pub max_bumps: usize,
-    /// Largest amplitude in um; each box depth of the sweep is capped by
-    /// it. Must be > 0.
+    /// Largest amplitude in um; must be > 0.
     pub max_meander_height_um: f64,
-    /// A box depth in um; must be > 0. The depth sweep only validates it
-    /// and takes the depths to try from its `box_depths_um` argument.
+    /// Depth in um of the box the comb may fill; must be > 0. The comb's
+    /// amplitude is at most the smaller of this and
+    /// `max_meander_height_um`.
     pub box_depth_um: f64,
     /// Shortest straight run in um, and shortest free stretch of one, the
     /// search considers; must be > 0.
@@ -662,7 +662,7 @@ pub struct AutoRouteAnalyticMeanderPlan {
     /// Number of straight runs of the centerline that are long enough to be
     /// considered.
     pub candidate_runs: usize,
-    /// Number of free stretches found, summed over the depths, runs and
+    /// Number of free stretches found, summed over the combs, runs and
     /// sides tried.
     pub candidate_intervals: usize,
     /// Attempts rejected because the strip beside the run had no free
@@ -731,14 +731,14 @@ pub struct AutoMeanderRejectionDetail {
     pub planning_error: Option<String>,
 }
 
-/// Timings and counters of one depth sweep. Times are in seconds.
+/// Timings and counters of one search. Times are in seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AutoMeanderPlanningProfile {
-    /// Time of the whole sweep.
+    /// Time of the whole search.
     pub total_s: f64,
     /// Time extracting the straight runs from the centerline.
     pub run_extraction_s: f64,
-    /// Time computing the meander footprint for each box depth.
+    /// Time computing the footprints of the combs.
     pub footprint_s: f64,
     /// Time finding the free stretches beside the runs.
     pub free_interval_s: f64,
@@ -748,9 +748,10 @@ pub struct AutoMeanderPlanningProfile {
     pub analytic_plan_s: f64,
     /// Time re-checking the box of a candidate that planned.
     pub replacement_check_s: f64,
-    /// Number of box depths tried.
-    pub depth_count: usize,
-    /// Number of (run, side) pairs searched for free stretches.
+    /// Number of combs (numbers of U-turns) tried.
+    pub comb_count: usize,
+    /// Number of strip checks: a comb beside a run on one side, searched
+    /// for free stretches.
     pub run_side_checks: usize,
     /// Number of candidate boxes checked against the occupancy.
     pub box_checks: usize,
@@ -1203,10 +1204,16 @@ fn build_run_replacement_centerline(
         .collect();
     (replacement, legs)
 }
-/// Place one meander on a centerline (points in um). For each box depth in
-/// order, the straight runs are tried longest first on the sides the policy
-/// allows; the first free stretch in which the comb plans with exactly the
-/// requested length is taken. A cell is blocked when `base_prefix` blocks
+/// Place one meander on a centerline (points in um): the comb that adds
+/// exactly the requested length with the fewest U-turns for which a place
+/// is found. Every number of U-turns the request allows has one amplitude
+/// (`fill_box_multi_bump_footprints`, within the smaller of
+/// `max_meander_height_um` and `box_depth_um`); the combs are tried from
+/// the fewest U-turns, which is the deepest, to the most, each on the
+/// straight runs longest first and on the sides the policy allows, left
+/// first, and the first free stretch in which the comb plans is taken. So
+/// of two places for the same number of U-turns the one on the longer run
+/// wins, then the left side. A cell is blocked when `base_prefix` blocks
 /// it and it is not opened, or when the extra blocked cells or the overlay
 /// index hold it; where an index is given it is used in place of its cell
 /// set.
@@ -1214,7 +1221,7 @@ fn build_run_replacement_centerline(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"
 )]
-pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
+pub fn plan_auto_analytic_meander_for_centerline_with_prefix(
     centerline: &[(f64, f64)],
     grid: &GeometryGridSpec,
     base_prefix: &DenseOccupancyPrefix,
@@ -1224,11 +1231,10 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     extra_blocked_index: Option<&SparseCellIndex>,
     extra_blocked_overlay_index: Option<&SparseCellIndex>,
     config: &AutoMeanderConfig,
-    box_depths_um: &[f64],
 ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
     let total_start = Instant::now();
-    validate_depth_sweep_inputs(centerline, config, box_depths_um)?;
-    let mut sweep = DepthSweep::new(
+    validate_search_inputs(centerline, config)?;
+    let mut search = CombSearch::new(
         config,
         grid,
         OverlayOccupancyQuery::new(
@@ -1243,7 +1249,7 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
 
     let run_extraction_start = Instant::now();
     let runs = extract_axis_aligned_straight_runs(centerline, config.min_segment_length_um);
-    sweep.profile.run_extraction_s += run_extraction_start.elapsed().as_secs_f64();
+    search.profile.run_extraction_s += run_extraction_start.elapsed().as_secs_f64();
     if runs.is_empty() {
         return Err(GeometryError::NoMeanderCandidateSegment);
     }
@@ -1257,10 +1263,8 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
         }
     });
 
-    let selected = box_depths_um
-        .iter()
-        .find_map(|&box_depth_um| sweep.at_depth(box_depth_um, &run_order));
-    let DepthSweep {
+    let selected = search.fewest_u_turns(&run_order, usize::MAX);
+    let CombSearch {
         mut profile,
         rejected_box_blocked,
         rejected_planning_failed,
@@ -1269,7 +1273,7 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
         candidate_intervals,
         first_rejection,
         ..
-    } = sweep;
+    } = search;
     let Some(SelectedMeander {
         run,
         segment,
@@ -1318,26 +1322,30 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     })
 }
 
-/// The meander the depth sweep takes for `config.requested_extra_length_um`
-/// beside the one `run`, at the one box depth `config.box_depth_um`, on the
-/// sides of `config.side_policy`; `None` when it takes none. This is
-/// `DepthSweep::at_depth`, the step that accepts a comb for the planner
-/// (strip check, box check, analytic plan), asked for one run; the room
-/// report asks it for every comb it reports and reports what it selected.
-pub(crate) fn depth_sweep_selects_on_run(
+/// The meander the search takes for `config.requested_extra_length_um`
+/// beside the one `run` when it may try one number of U-turns only: the
+/// fewest whose amplitude is within the smaller of
+/// `config.max_meander_height_um` and `config.box_depth_um`, on the sides
+/// of `config.side_policy`. `None` when that comb is not taken, and also
+/// when that number misses the length at the limit and so has no comb:
+/// the step does not go on to more U-turns in either case. This is
+/// the step of `CombSearch` that accepts a comb for the planner (strip
+/// check, box check, analytic plan), asked for one run and one comb; the
+/// room report asks it for every comb it reports and reports what it
+/// selected.
+pub(crate) fn search_accepts_on_run(
     config: &AutoMeanderConfig,
     grid: &GeometryGridSpec,
     occupancy: OverlayOccupancyQuery<'_>,
     run: CenterlineStraightRun,
 ) -> Option<SelectedMeander> {
-    DepthSweep::new(config, grid, occupancy).at_depth(config.box_depth_um, &[run])
+    CombSearch::new(config, grid, occupancy).fewest_u_turns(&[run], 1)
 }
 
-/// The checks of the depth sweep's inputs.
-fn validate_depth_sweep_inputs(
+/// The checks of the search's inputs.
+fn validate_search_inputs(
     centerline: &[(f64, f64)],
     config: &AutoMeanderConfig,
-    box_depths_um: &[f64],
 ) -> Result<(), GeometryError> {
     if !config.requested_extra_length_um.is_finite()
         || config.requested_extra_length_um <= 0.0
@@ -1355,20 +1363,14 @@ fn validate_depth_sweep_inputs(
         || !config.endpoint_inset_um.is_finite()
         || config.endpoint_inset_um < 0.0
         || config.clearance_radius_cells < 0
-        || box_depths_um.is_empty()
     {
         return Err(GeometryError::InvalidMeanderBox);
     }
     let _ = centerline_length_um(centerline)?;
-    for depth_um in box_depths_um {
-        if !depth_um.is_finite() || *depth_um <= 0.0 {
-            return Err(GeometryError::InvalidMeanderBox);
-        }
-    }
     Ok(())
 }
 
-/// The meander the depth sweep takes: the first one that plans.
+/// The meander the search takes: the first one that plans.
 pub(crate) struct SelectedMeander {
     run: CenterlineStraightRun,
     segment: StraightSegment,
@@ -1380,7 +1382,7 @@ pub(crate) struct SelectedMeander {
     pub(crate) amplitude_um: f64,
 }
 
-/// Where the sweep tries a meander: beside a run, on one side, at the
+/// Where the search tries a meander: beside a run, on one side, at the
 /// depth the footprint needs and `GRID_CLOSING_ROOM_UM`, over at least the
 /// given length of run.
 #[derive(Clone, Copy)]
@@ -1391,9 +1393,9 @@ struct MeanderStrip {
     required_interval_length_um: f64,
 }
 
-/// One sweep over box depths, runs and sides: what it reads and what it
+/// One search over combs, runs and sides: what it reads and what it
 /// counts on the way.
-struct DepthSweep<'a> {
+struct CombSearch<'a> {
     config: &'a AutoMeanderConfig,
     grid: &'a GeometryGridSpec,
     occupancy: OverlayOccupancyQuery<'a>,
@@ -1406,8 +1408,8 @@ struct DepthSweep<'a> {
     first_rejection: Option<AutoMeanderRejectionDetail>,
 }
 
-impl<'a> DepthSweep<'a> {
-    /// A sweep that has counted nothing yet.
+impl<'a> CombSearch<'a> {
+    /// A search that has counted nothing yet.
     fn new(
         config: &'a AutoMeanderConfig,
         grid: &'a GeometryGridSpec,
@@ -1427,7 +1429,7 @@ impl<'a> DepthSweep<'a> {
         }
     }
 
-    /// Keep the detail of the first candidate the sweep rejects.
+    /// Keep the detail of the first candidate the search rejects.
     fn note_rejection(
         &mut self,
         strip: MeanderStrip,
@@ -1451,45 +1453,59 @@ impl<'a> DepthSweep<'a> {
         ));
     }
 
-    /// The first meander that plans in a box of `box_depth_um`, trying
-    /// the runs in the given order and each side of a run.
-    fn at_depth(
+    /// The first meander that plans, trying at most `most_combs` numbers
+    /// of U-turns for the requested length from the fewest on, each on the
+    /// runs in the given order and on each side of a run. The numbers are
+    /// the entries of `fill_box_multi_bump_footprints`: those whose
+    /// amplitude is within the limits. An entry that misses the length at
+    /// a limit (`RequestedExtraLengthDoesNotFit`) is one of the numbers
+    /// tried: it has no comb, counts as one failed planning, and the
+    /// search goes on to the next. Any other error of an entry ends the
+    /// search without a meander, as one failed planning. A request no
+    /// number of U-turns meets within the limits, or one the footprints
+    /// refuse as a whole, counts as one failed planning too.
+    fn fewest_u_turns(
         &mut self,
-        box_depth_um: f64,
         run_order: &[CenterlineStraightRun],
+        most_combs: usize,
     ) -> Option<SelectedMeander> {
         let config = self.config;
-        self.profile.depth_count += 1;
         let footprint_start = Instant::now();
-        let footprint = plan_fill_box_multi_bump_footprint(
+        let footprints = fill_box_multi_bump_footprints(
             config.requested_extra_length_um,
             config.min_bend_radius_um,
             config.min_straight_um,
             config.max_bumps,
-            box_depth_um.min(config.max_meander_height_um),
-        );
+            config.max_meander_height_um.min(config.box_depth_um),
+        )
+        .map(|entries| entries.take(most_combs).collect::<Vec<_>>())
+        .unwrap_or_default();
         self.profile.footprint_s += footprint_start.elapsed().as_secs_f64();
-        let Ok(footprint) = footprint else {
+        if footprints.is_empty() {
             self.rejected_planning_failed += 1;
             return None;
-        };
+        }
         let side_order: &[MeanderSide] = match config.side_policy {
             AutoMeanderSidePolicy::Left => &[MeanderSide::Left],
             AutoMeanderSidePolicy::Right => &[MeanderSide::Right],
             AutoMeanderSidePolicy::Both => &[MeanderSide::Left, MeanderSide::Right],
         };
-        for run in run_order.iter().copied() {
-            for &side in side_order {
-                let strip = MeanderStrip {
-                    run,
-                    side,
-                    depth_um: footprint.amplitude_um + GRID_CLOSING_ROOM_UM,
-                    required_interval_length_um: footprint
-                        .insertion_width_um
-                        .max(config.min_segment_length_um),
-                };
-                for free_segment in self.free_segments(strip) {
-                    let selected = self.in_free_segment(strip, free_segment, &footprint);
+        for entry in &footprints {
+            self.profile.comb_count += 1;
+            let footprint = match entry {
+                Ok(footprint) => footprint,
+                Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit) => {
+                    self.rejected_planning_failed += 1;
+                    continue;
+                }
+                Err(_) => {
+                    self.rejected_planning_failed += 1;
+                    return None;
+                }
+            };
+            for &run in run_order {
+                for &side in side_order {
+                    let selected = self.beside(run, side, footprint);
                     if selected.is_some() {
                         return selected;
                     }
@@ -1497,6 +1513,27 @@ impl<'a> DepthSweep<'a> {
             }
         }
         None
+    }
+
+    /// The comb of `footprint` beside one run on one side, when a free
+    /// stretch takes it.
+    fn beside(
+        &mut self,
+        run: CenterlineStraightRun,
+        side: MeanderSide,
+        footprint: &AnalyticMeanderFootprint,
+    ) -> Option<SelectedMeander> {
+        let strip = MeanderStrip {
+            run,
+            side,
+            depth_um: footprint.amplitude_um + GRID_CLOSING_ROOM_UM,
+            required_interval_length_um: footprint
+                .insertion_width_um
+                .max(self.config.min_segment_length_um),
+        };
+        self.free_segments(strip)
+            .into_iter()
+            .find_map(|free_segment| self.in_free_segment(strip, free_segment, footprint))
     }
 
     /// The free stretches of run beside which the strip's box may lie;
@@ -1742,6 +1779,7 @@ pub(crate) fn extract_axis_aligned_straight_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meander::geometry::{plan_fill_box_multi_bump_footprint, MeanderTurnModel};
 
     fn grid() -> GeometryGridSpec {
         GeometryGridSpec::new(1.0, 0.0, 0.0).unwrap()
@@ -1771,10 +1809,9 @@ mod tests {
         centerline: &[(f64, f64)],
         map: &ObstacleMap,
         config: &AutoMeanderConfig,
-        box_depths_um: &[f64],
     ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
         let prefix = DenseOccupancyPrefix::from_obstacle_map(map, None);
-        plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
+        plan_auto_analytic_meander_for_centerline_with_prefix(
             centerline,
             &grid(),
             &prefix,
@@ -1784,7 +1821,6 @@ mod tests {
             None,
             None,
             config,
-            box_depths_um,
         )
     }
 
@@ -1821,13 +1857,12 @@ mod tests {
     }
 
     #[test]
-    fn centerline_depth_sweep_selects_valid_box_on_empty_map() {
+    fn centerline_search_selects_valid_box_on_empty_map() {
         let map = ObstacleMap::new(20, 20);
         let cfg = default_config();
 
-        let plan =
-            plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[cfg.box_depth_um])
-                .expect("empty map should support an auto meander");
+        let plan = plan_centerline_with_map(&straight_centerline(), &map, &cfg)
+            .expect("empty map should support an auto meander");
 
         assert!(!plan.plan.centerline.is_empty());
         assert!(!plan.replacement_centerline.is_empty());
@@ -1837,16 +1872,15 @@ mod tests {
     }
 
     #[test]
-    fn centerline_depth_sweep_chooses_right_when_left_box_blocked() {
+    fn centerline_search_chooses_right_when_left_box_blocked() {
         let mut map = ObstacleMap::new(20, 20);
         for x in 1..=5 {
             assert!(map.add_static_cell(x, 3));
         }
         let cfg = default_config();
 
-        let plan =
-            plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[cfg.box_depth_um])
-                .expect("right side should remain available");
+        let plan = plan_centerline_with_map(&straight_centerline(), &map, &cfg)
+            .expect("right side should remain available");
 
         assert_eq!(plan.plan.side, MeanderSide::Right);
         assert!(plan.selected_box.max_y_um <= 2.5 + EPS);
@@ -1854,7 +1888,7 @@ mod tests {
     }
 
     #[test]
-    fn centerline_depth_sweep_returns_no_candidate_when_both_sides_blocked() {
+    fn centerline_search_returns_no_candidate_when_both_sides_blocked() {
         let mut map = ObstacleMap::new(20, 20);
         for x in 1..=5 {
             assert!(map.add_static_cell(x, 3));
@@ -1862,8 +1896,7 @@ mod tests {
         }
         let cfg = default_config();
 
-        let err = plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[cfg.box_depth_um])
-            .unwrap_err();
+        let err = plan_centerline_with_map(&straight_centerline(), &map, &cfg).unwrap_err();
 
         assert!(matches!(
             err,
@@ -1876,14 +1909,13 @@ mod tests {
     }
 
     #[test]
-    fn centerline_depth_sweep_is_deterministic_for_tie() {
+    fn centerline_search_is_deterministic_for_tie() {
         let map = ObstacleMap::new(30, 30);
         let cfg = default_config();
         let centerline = vec![(2.5, 10.5), (6.5, 10.5), (10.5, 10.5)];
 
-        let first = plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap();
-        let second =
-            plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap();
+        let first = plan_centerline_with_map(&centerline, &map, &cfg).unwrap();
+        let second = plan_centerline_with_map(&centerline, &map, &cfg).unwrap();
 
         assert_eq!(first.selected_segment_index, 0);
         assert_eq!(first.selected_run_start_index, 0);
@@ -1907,9 +1939,7 @@ mod tests {
         let map = ObstacleMap::new(20, 20);
         let cfg = default_config();
 
-        let plan =
-            plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[cfg.box_depth_um])
-                .unwrap();
+        let plan = plan_centerline_with_map(&straight_centerline(), &map, &cfg).unwrap();
 
         let amplitude = reach_um(&plan.replacement_centerline, 2.5);
         assert!((plan.selected_box_depth_um - amplitude).abs() < 1.0e-9);
@@ -1952,7 +1982,7 @@ mod tests {
         let cfg = default_config();
         let (centerline, run_y) = run_with_its_room_in_the_next_row(&cfg);
         let empty = ObstacleMap::new(20, 20);
-        let free = plan_centerline_with_map(&centerline, &empty, &cfg, &[cfg.box_depth_um])
+        let free = plan_centerline_with_map(&centerline, &empty, &cfg)
             .expect("an empty map takes the comb");
         assert_eq!(free.plan.side, MeanderSide::Left);
         assert_eq!(free.selected_grid_rect.max_y, 3);
@@ -1963,8 +1993,8 @@ mod tests {
         for x in 0..20 {
             assert!(map.add_static_cell(x, 3));
         }
-        let plan = plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um])
-            .expect("the right side is free");
+        let plan =
+            plan_centerline_with_map(&centerline, &map, &cfg).expect("the right side is free");
         assert_eq!(plan.plan.side, MeanderSide::Right);
         assert!(plan.rejected_box_blocked >= 1);
     }
@@ -1981,8 +2011,7 @@ mod tests {
             assert!(map.add_static_cell(x, 3));
         }
 
-        let err =
-            plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap_err();
+        let err = plan_centerline_with_map(&centerline, &map, &cfg).unwrap_err();
 
         assert!(matches!(
             err,
@@ -2006,7 +2035,7 @@ mod tests {
         // start before the comb's first point
         let centerline = vec![(1.5, 20.5), (30.5, 20.5)];
 
-        let plan = plan_centerline_with_map(&centerline, &map, &cfg, &[cfg.box_depth_um]).unwrap();
+        let plan = plan_centerline_with_map(&centerline, &map, &cfg).unwrap();
 
         assert!(plan.plan.u_turns >= 3);
         assert_eq!(
@@ -2069,20 +2098,350 @@ mod tests {
         assert_eq!(replacement[3], meander[2]);
     }
 
+    /// The rules of the tests of the choice: 12 um on a run of 20 um, on
+    /// its left side, a radius of 0.5 um and up to 9 U-turns. One U-turn
+    /// needs an amplitude of 6.43 um, three need 3.43 um, five 2.43 um,
+    /// seven 1.93 um and nine 1.63 um; the comb replaces 2.5, 4.5, 6.5,
+    /// 8.5 and 10.5 um of run.
+    fn choice_config() -> AutoMeanderConfig {
+        AutoMeanderConfig {
+            requested_extra_length_um: 12.0,
+            min_bend_radius_um: 0.5,
+            max_bumps: 9,
+            box_depth_um: 20.0,
+            side_policy: AutoMeanderSidePolicy::Left,
+            ..default_config()
+        }
+    }
+
+    /// The amplitude at which `u_turns` U-turns add the length of
+    /// `choice_config`: A = requested / legs + 4r - 2q, q the sampled
+    /// quarter-arc length.
+    fn choice_amplitude_um(u_turns: usize) -> f64 {
+        12.0 / (u_turns + 1) as f64 + 4.0 * 0.5
+            - 2.0 * crate::geometry_realization::sampled_quarter_arc_length_um(0.5)
+    }
+
+    /// A run of 20 um along y = `run_y` + 0.5, in the direction of +x: its
+    /// left side is +y.
+    fn long_run(run_y: i32) -> Vec<(f64, f64)> {
+        let y = f64::from(run_y) + 0.5;
+        vec![(1.5, y), (21.5, y)]
+    }
+
+    /// A 30 x 30 map with the given cells blocked.
+    fn map_with(cells: impl IntoIterator<Item = (i32, i32)>) -> ObstacleMap {
+        let mut map = ObstacleMap::new(30, 30);
+        for (x, y) in cells {
+            assert!(map.add_static_cell(x, y));
+        }
+        map
+    }
+
+    /// The cells of row `y` from column `first_x` to `last_x`.
+    fn row(y: i32, first_x: i32, last_x: i32) -> impl Iterator<Item = (i32, i32)> {
+        (first_x..=last_x).map(move |x| (x, y))
+    }
+
     #[test]
-    fn centerline_depth_sweep_tries_later_depth_after_shallow_depth_fails() {
-        let map = ObstacleMap::new(20, 20);
-        let cfg = default_config();
+    fn the_fewest_u_turns_within_the_limit_are_taken_where_they_fit() {
+        let plan = plan_centerline_with_map(&long_run(2), &map_with([]), &choice_config())
+            .expect("an empty map takes the deepest comb");
 
-        let plan = plan_centerline_with_map(&straight_centerline(), &map, &cfg, &[0.4, 1.6])
-            .expect("second depth should satisfy the analytic footprint");
+        assert_eq!(plan.plan.u_turns, 1);
+        assert!((plan.selected_box_depth_um - choice_amplitude_um(1)).abs() < 1.0e-9);
+        assert_eq!(plan.profile.comb_count, 1);
+        assert_eq!(plan.profile.run_side_checks, 1);
+    }
 
-        assert_eq!(plan.profile.depth_count, 2);
-        // One U-turn (two legs) at r = 0.2 for 1.0 um of extra length:
-        // A = requested / legs + 4r - 2q, q the sampled quarter-arc length.
-        let expected_depth = 1.0 / 2.0 + 4.0 * 0.2
-            - 2.0 * crate::geometry_realization::sampled_quarter_arc_length_um(0.2);
-        assert!((plan.selected_box_depth_um - expected_depth).abs() < 1.0e-9);
-        assert!(!plan.plan.centerline.is_empty());
+    #[test]
+    fn the_amplitude_is_within_the_smaller_of_the_height_limit_and_the_box_depth() {
+        for (max_meander_height_um, box_depth_um, u_turns) in
+            [(5.0, 20.0, 3), (20.0, 5.0, 3), (3.0, 5.0, 5), (5.0, 3.0, 5)]
+        {
+            let cfg = AutoMeanderConfig {
+                max_meander_height_um,
+                box_depth_um,
+                ..choice_config()
+            };
+
+            let plan = plan_centerline_with_map(&long_run(2), &map_with([]), &cfg)
+                .expect("an empty map takes the deepest comb within the limit");
+
+            assert_eq!(plan.plan.u_turns, u_turns);
+            assert!((plan.selected_box_depth_um - choice_amplitude_um(u_turns)).abs() < 1.0e-9);
+            assert_eq!(plan.profile.comb_count, 1);
+        }
+    }
+
+    #[test]
+    fn a_side_too_shallow_for_the_deepest_comb_takes_the_next_at_its_exact_amplitude() {
+        // 5.5 um are free above the run: too shallow for one U-turn (6.43 um
+        // and the closing room), deep enough for three at 3.43 um, an
+        // amplitude no list of depths holds
+        let map = map_with(row(8, 0, 29));
+
+        let plan = plan_centerline_with_map(&long_run(2), &map, &choice_config())
+            .expect("three U-turns fit under the wall");
+
+        assert_eq!(plan.plan.u_turns, 3);
+        assert!((plan.selected_box_depth_um - choice_amplitude_um(3)).abs() < 1.0e-9);
+        assert!((plan.plan.inserted_extra_length_um - 12.0).abs() < 1.0e-6);
+        assert_eq!(plan.profile.comb_count, 2);
+        assert_eq!(plan.rejected_box_blocked, 1);
+    }
+
+    #[test]
+    fn every_comb_is_checked_beside_a_side_until_one_fits() {
+        // 2.5 um are free: one U-turn and three (3.43 um) are refused, each
+        // by a strip check of its own, and five at 2.43 um with their
+        // closing room of 0.032 um fit
+        let map = map_with(row(5, 0, 29));
+
+        let plan = plan_centerline_with_map(&long_run(2), &map, &choice_config())
+            .expect("five U-turns fit under the wall");
+
+        assert_eq!(plan.plan.u_turns, 5);
+        assert!((plan.selected_box_depth_um - choice_amplitude_um(5)).abs() < 1.0e-9);
+        assert_eq!(plan.profile.comb_count, 3);
+        assert_eq!(plan.profile.run_side_checks, 3);
+        assert_eq!(plan.rejected_box_blocked, 2);
+    }
+
+    #[test]
+    fn a_comb_too_wide_for_a_deep_pocket_is_followed_by_a_shallower_one() {
+        // 2.5 um are free above the run, and 5.5 um in a pocket of 3 um:
+        // the pocket is deep enough for three U-turns, but they replace
+        // 4.5 um of run and do not fit into it
+        let wall = row(5, 0, 9).chain(row(5, 13, 29)).chain(row(8, 10, 12));
+        let map = map_with(wall);
+
+        let plan = plan_centerline_with_map(&long_run(2), &map, &choice_config())
+            .expect("five U-turns fit under the wall");
+
+        assert_eq!(plan.plan.u_turns, 5);
+        assert_eq!(plan.profile.comb_count, 3);
+        assert_eq!(plan.profile.run_side_checks, 3);
+        assert_eq!(plan.rejected_box_blocked, 2);
+    }
+
+    #[test]
+    fn fewer_u_turns_on_the_other_side_win_over_more_on_the_first() {
+        // the left side takes three U-turns, the right side one
+        let map = map_with(row(20, 0, 29));
+        let cfg = AutoMeanderConfig {
+            side_policy: AutoMeanderSidePolicy::Both,
+            ..choice_config()
+        };
+
+        let plan =
+            plan_centerline_with_map(&long_run(14), &map, &cfg).expect("the right side is free");
+
+        assert_eq!(plan.plan.u_turns, 1);
+        assert_eq!(plan.plan.side, MeanderSide::Right);
+    }
+
+    #[test]
+    fn fewer_u_turns_on_a_shorter_run_win_over_more_on_the_longest() {
+        // the run of 20 um has 5.5 um free on both sides (three U-turns);
+        // the run of 12 um after it has 2.5 um on its left and the room
+        // for one U-turn on its right
+        let walls = || {
+            row(20, 0, 20)
+                .chain(row(8, 0, 20))
+                .chain((9..=29).map(|y| (18, y)))
+        };
+        let map = map_with(walls());
+        let centerline = [(1.5, 14.5), (21.5, 14.5), (21.5, 26.5)];
+        let cfg = AutoMeanderConfig {
+            side_policy: AutoMeanderSidePolicy::Both,
+            ..choice_config()
+        };
+
+        let plan =
+            plan_centerline_with_map(&centerline, &map, &cfg).expect("the shorter run has room");
+
+        assert_eq!(plan.plan.u_turns, 1);
+        assert_eq!(plan.selected_run_start_index, 1);
+        assert_eq!(plan.plan.side, MeanderSide::Right);
+
+        // without that room the longest run takes its three U-turns
+        let hemmed = map_with(walls().chain((9..=29).map(|y| (24, y))));
+        let plan = plan_centerline_with_map(&centerline, &hemmed, &cfg)
+            .expect("the longest run takes three U-turns");
+        assert_eq!(plan.plan.u_turns, 3);
+        assert_eq!(plan.selected_run_start_index, 0);
+        assert_eq!(plan.plan.side, MeanderSide::Left);
+    }
+
+    #[test]
+    fn of_two_runs_that_take_the_same_comb_the_longer_wins_wherever_it_comes() {
+        // both runs take the comb of one U-turn on their left side; the
+        // run of 12 um comes first on the centerline in the one case and
+        // last in the other
+        let cfg = choice_config();
+        for (centerline, longer_run_start_index) in [
+            ([(15.5, 2.5), (27.5, 2.5), (27.5, 22.5)], 1),
+            ([(27.5, 2.5), (27.5, 22.5), (15.5, 22.5)], 0),
+        ] {
+            let plan = plan_centerline_with_map(&centerline, &map_with([]), &cfg)
+                .expect("an empty map takes the deepest comb");
+
+            assert_eq!(plan.plan.u_turns, 1);
+            assert_eq!(plan.selected_run_start_index, longer_run_start_index);
+            assert_eq!(plan.profile.run_side_checks, 1);
+
+            // the shorter run alone takes the same comb
+            let shorter: Vec<(f64, f64)> = if longer_run_start_index == 1 {
+                centerline[..2].to_vec()
+            } else {
+                centerline[1..].to_vec()
+            };
+            let plan = plan_centerline_with_map(&shorter, &map_with([]), &cfg)
+                .expect("the shorter run takes the comb as well");
+            assert_eq!(plan.plan.u_turns, 1);
+        }
+    }
+
+    #[test]
+    fn of_two_runs_of_one_length_the_first_on_the_centerline_wins() {
+        // both runs are 20 um long and take the comb of one U-turn
+        let centerline = [(7.5, 2.5), (27.5, 2.5), (27.5, 22.5)];
+
+        let plan = plan_centerline_with_map(&centerline, &map_with([]), &choice_config())
+            .expect("an empty map takes the deepest comb");
+
+        assert_eq!(plan.plan.u_turns, 1);
+        assert_eq!(plan.selected_run_start_index, 0);
+    }
+
+    #[test]
+    fn a_length_that_fits_beside_no_run_is_no_candidate_with_one_refusal_per_comb() {
+        // 1.5 um are free: nine U-turns, the most allowed, need 1.63 um;
+        // the five combs (1, 3, 5, 7, 9 U-turns) are refused one by one
+        let map = map_with(row(4, 0, 29));
+
+        let err = plan_centerline_with_map(&long_run(2), &map, &choice_config()).unwrap_err();
+
+        assert!(matches!(
+            err,
+            GeometryError::NoAutoMeanderCandidate {
+                candidate_runs: 1,
+                candidate_intervals: 0,
+                rejected_box_blocked: 5,
+                rejected_planning_failed: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_length_no_allowed_number_of_u_turns_gives_is_one_failed_planning() {
+        // one U-turn would need 6.43 um of amplitude, the limit is 5 um
+        let cfg = AutoMeanderConfig {
+            max_bumps: 1,
+            max_meander_height_um: 5.0,
+            ..choice_config()
+        };
+
+        let err = plan_centerline_with_map(&long_run(2), &map_with([]), &cfg).unwrap_err();
+
+        assert!(matches!(
+            err,
+            GeometryError::NoAutoMeanderCandidate {
+                candidate_intervals: 0,
+                rejected_box_blocked: 0,
+                rejected_planning_failed: 1,
+                ..
+            }
+        ));
+    }
+
+    /// Rules under which the comb with the fewest U-turns within the
+    /// limit is no comb: 2001 U-turns need the limit of 2 um and 0.9e-9 um
+    /// more, which counts as the limit, and at the limit their 2002 legs
+    /// miss the length by 1.8e-6 um. 2003 U-turns give the length at an
+    /// amplitude just under the limit, and their comb replaces 16.036 um
+    /// of run.
+    fn config_whose_first_count_misses_the_length() -> AutoMeanderConfig {
+        let radius_um = 0.004;
+        let limit_um = 2.0;
+        let model = MeanderTurnModel::from_u_turns(2001).expect("an odd number of U-turns");
+        AutoMeanderConfig {
+            requested_extra_length_um: model.legs() as f64 * (limit_um + 0.9e-9)
+                + model.fixed_extra_length_term_um(radius_um),
+            min_bend_radius_um: radius_um,
+            min_straight_um: 0.0,
+            max_bumps: 2003,
+            max_meander_height_um: limit_um,
+            ..choice_config()
+        }
+    }
+
+    #[test]
+    fn a_count_of_u_turns_that_misses_the_length_at_the_limit_is_an_error_entry() {
+        let cfg = config_whose_first_count_misses_the_length();
+
+        let entries: Vec<_> = fill_box_multi_bump_footprints(
+            cfg.requested_extra_length_um,
+            cfg.min_bend_radius_um,
+            cfg.min_straight_um,
+            cfg.max_bumps,
+            cfg.max_meander_height_um,
+        )
+        .expect("the inputs are valid")
+        .collect();
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries[0],
+            Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit)
+        );
+        assert_eq!(entries[1].as_ref().map(|comb| comb.u_turns), Ok(2003));
+    }
+
+    #[test]
+    fn a_count_that_misses_the_length_is_counted_and_the_search_goes_on() {
+        let cfg = config_whose_first_count_misses_the_length();
+
+        let plan = plan_centerline_with_map(&long_run(2), &map_with([]), &cfg)
+            .expect("2003 U-turns give the length");
+
+        assert_eq!(plan.plan.u_turns, 2003);
+        assert_eq!(plan.profile.comb_count, 2);
+        assert_eq!(plan.rejected_planning_failed, 1);
+    }
+
+    #[test]
+    fn the_one_comb_step_takes_no_comb_when_the_fewest_u_turns_miss_the_length() {
+        let cfg = config_whose_first_count_misses_the_length();
+        let map = map_with([]);
+        let prefix = DenseOccupancyPrefix::from_obstacle_map(&map, None);
+        let run = extract_axis_aligned_straight_runs(&long_run(2), cfg.min_segment_length_um)[0];
+        let occupancy = || OverlayOccupancyQuery::new(&prefix, None, None, None, None, None);
+
+        // not the comb of 2003 U-turns, which the whole search takes
+        assert!(search_accepts_on_run(&cfg, &grid(), occupancy(), run).is_none());
+    }
+
+    #[test]
+    fn the_one_comb_step_does_not_go_on_to_more_u_turns() {
+        // under a wall that leaves three U-turns, the step the room report
+        // asks tries the one comb of fewest U-turns and no other
+        let map = map_with(row(8, 0, 29));
+        let prefix = DenseOccupancyPrefix::from_obstacle_map(&map, None);
+        let cfg = choice_config();
+        let occupancy = || OverlayOccupancyQuery::new(&prefix, None, None, None, None, None);
+        let run = extract_axis_aligned_straight_runs(&long_run(2), cfg.min_segment_length_um)[0];
+
+        assert!(search_accepts_on_run(&cfg, &grid(), occupancy(), run).is_none());
+
+        let within = AutoMeanderConfig {
+            max_meander_height_um: 5.0,
+            ..cfg
+        };
+        let selected = search_accepts_on_run(&within, &grid(), occupancy(), run)
+            .expect("three U-turns are the fewest within 5 um");
+        assert_eq!(selected.plan.u_turns, 3);
     }
 }

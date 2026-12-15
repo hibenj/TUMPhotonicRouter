@@ -300,7 +300,6 @@ def planned_meander(requested: float, grid_rect: tuple[int, int, int, int]) -> d
         "bumps": 1,
         "side": "left",
         "box_depth_um": 10.0,
-        "box_depths_um": [10.0],
         "endpoint_inset_um": 4.0,
         "endpoint_insets_um": [4.0],
         "selected_run_start_index": 0,
@@ -336,7 +335,6 @@ def planned_result(
         ],
         "endpoint_inset_um": 4.0,
         "endpoint_insets_um": [4.0],
-        "box_depths_um": [10.0],
     }
     if plan_input_indices is None:
         result["split_part_count"] = None
@@ -447,7 +445,6 @@ def search_config() -> _MeanderSearchConfig:
         min_straight_um=1.0,
         min_segment_um=1.0,
         max_height_um=80.0,
-        box_depths_um=[80.0],
         endpoint_inset_um=0.0,
         endpoint_insets_um=[0.0],
     )

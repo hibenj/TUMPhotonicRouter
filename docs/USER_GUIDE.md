@@ -193,8 +193,14 @@ The numbers are those of one meander beside one straight, read before the
 first meander of the run was planned; they are not all a net can take.
 The ways the router tried stand by how close they come, and each ends
 with what its numbers come to. A way can read "every net reads at least
-what was asked ... and the plan failed all the same": the router tries a
-fixed list of meander heights and can miss the meander that was read.
+what was asked ... and the plan failed all the same": a meander planned
+earlier in the run can hold the room that was read, or the length asked
+can need a meander of another height than the strip takes. For a length
+on a net the router tries distances kept free at the ends of a straight,
+the largest first. Within one such distance it takes the meander with
+the fewest U-turns that fits beside one of the net's straights, on
+either side, at the exact height the length needs within the height
+limit.
 What can be changed with what the tool offers:
 
 - the placement of the components that a named net connects, so that
@@ -208,11 +214,10 @@ What can be changed with what the tool offers:
 
 A higher height limit (`--path-length-meander-height-um`) is not among
 them. Where the limit is the bound, the message says how high a meander
-would be without it and how much it would add; setting the limit to that
-height is not sufficient and can make other groups fail, because the
-router tries the limit and then a fixed list of lower heights, and a
-limit above the free depth of a strip leaves that strip the highest of
-the lower ones as its best try. The whole report of the matching is in
+would be without it and how much it would add. Whether a run with the
+limit set to that height matches has not been measured: a higher limit
+lets the router take deeper meanders with fewer U-turns, which take
+other room than the ones before. The whole report of the matching is in
 `build/verification/<benchmark>_failed_matching.json`; a later run with
 path-length matching removes it when it starts.
 
