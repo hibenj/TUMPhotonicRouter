@@ -63,7 +63,15 @@ EXACT_KEYS = (
     "plm_over_tolerance",
 )
 LENGTH_KEYS = ("gds_length_um", "meander_inserted_um", "group_spread_um", "output_spread_um")
-INFO_KEYS = ("routing_loop_s", "plm_phase_s", "wall_s", "stamp", "commit", "note")
+INFO_KEYS = (
+    "routing_loop_s",
+    "plm_phase_s",
+    "gds_length_check_s",
+    "wall_s",
+    "stamp",
+    "commit",
+    "note",
+)
 
 
 def _number(value: str) -> int | float | None:
@@ -93,6 +101,10 @@ def log_cells(log_path: Path) -> dict:
     plm_phase = re.findall(r"path-length matching phase: ([0-9.]+) s", text)
     if plm_phase:
         out["plm_phase_s"] = round(sum(float(v) for v in plm_phase), 3)
+    # `      - gds length check: passed=yes ... gds_length_check_s=0.32` (the check of the written file)
+    check = re.findall(r"gds length check: .* gds_length_check_s=([0-9.]+)", text)
+    if check:
+        out["gds_length_check_s"] = float(check[-1])
     failure = re.search(r"Path-length matching failed: .*$", text, re.MULTILINE)
     if failure is not None:
         out["note"] = failure.group(0).strip()
@@ -172,6 +184,7 @@ def cells(run: Path) -> dict:
         "plm_accepted": gds.get("plm_accepted"),
         "routing_loop_s": m.get("net_routing_phase_s"),
         "plm_phase_s": log.get("plm_phase_s"),
+        "gds_length_check_s": log.get("gds_length_check_s"),
         "wall_s": m.get("wall_s"),
         "stamp": run.name,
         "commit": commit.group(1) if commit else None,
@@ -202,16 +215,16 @@ def fmt(value: object, digits: int | None = None) -> str:
 def print_table(rows: dict[str, dict]) -> None:
     print(
         "| benchmark | rc | errors ph/el | nets | GDS length um | meander um | groups | over tol | "
-        "group spread um | output spread um | t_loop s | t_plm s | wall s | note |"
+        "group spread um | output spread um | t_loop s | t_plm s | t_check s | wall s | note |"
     )
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for bench, c in rows.items():
         print(
             f"| {bench} | {fmt(c['rc'])} | {fmt(c['photonic_error_count'])}/{fmt(c['electrical_error_count'])} | "
             f"{fmt(c['nets'])} | {fmt(c['gds_length_um'], 3)} | {fmt(c['meander_inserted_um'], 3)} | "
             f"{fmt(c['plm_groups'])} | {fmt(c['plm_over_tolerance'])} | {fmt(c['group_spread_um'], 4)} | "
             f"{fmt(c['output_spread_um'], 4)} | {fmt(c['routing_loop_s'], 1)} | {fmt(c['plm_phase_s'], 1)} | "
-            f"{fmt(c['wall_s'])} | {c.get('note', '')} |"
+            f"{fmt(c.get('gds_length_check_s'), 2)} | {fmt(c['wall_s'])} | {c.get('note', '')} |"
         )
 
 

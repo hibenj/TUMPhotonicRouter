@@ -723,10 +723,82 @@ measured, and `grid_pieces` finds the two ports of each piece by their
 place in the file (the first and the last piece have to end at a port of
 the net), after which a piece is measured and checked like a net.
 
-No stage of the flow calls the module yet, and no fallback is named for
-the measure from the sides until one does; the command
-`python -m photonic_router lengths <circuit> <gds file>` prints both
-measures (`report_net_lengths`).
+The command `python -m photonic_router lengths <circuit> <gds file>`
+prints both measures (`report_net_lengths`).
+
+**The check of the written file** (`verify/gds_length_check.py`, called by
+`flow_gds_check.check_written_gds`; decision
+[0015](adr/0015-the-written-gds-is-checked-in-every-matching-run.md)).
+A run with path-length matching that writes a GDS reads the file back
+from disk after it is written and makes four statements on it:
+
+1. Every net of the circuit as it was routed is measured (`net_length`).
+2. The length of the file is the length the record of the net books
+   (`total_length_um`), to `RECORD_LENGTH_TOLERANCE_UM`, 1e-6 um: the
+   two are the same sum over the same integer points.
+3. The arrivals are walked again with the lengths of the file
+   (`plm.path_length_diagnostics.arrivals_with_net_lengths`, the walk
+   `realized_arrivals` of the acceptance makes, here with a whole length
+   per net and no routed length of the analysis), and the spread of every
+   node with two or more incoming nets, and of the outputs of one scope
+   when they are matched (the widest scope is reported, under the name
+   `output_arrivals`), is judged by the predicate of the acceptance
+   (`realized_spread_within_tolerance`: 2 nm, the limit included). A
+   group the benchmark declares unmatched is counted and shown and does
+   not fail.
+4. The drawing of every net is its path (`net_drawing`). A net through a
+   crossing component is counted as not checked and does not fail.
+
+Of the run the check takes the schematic (which two ports a net joins),
+the graph of the matching (`routing.products.MatchedLengths`, handed on
+in `RouteRustPipelineResult.matched`), the declared groups, the scope of
+the outputs, and the booked length per net for statement 2. A net that
+is not measured fails the check, and the spreads are then not recomputed
+(a second failure says so). A file that cannot be read fails it too.
+
+A file without paths is measured from the polygon sides; the check
+takes the fallback `verify.lengths_from_polygon_sides` and says
+`measure=sides`. Statement 2 is then held to 5 nm + 5 ppm of the booked
+length (`SIDES_LENGTH_TOLERANCE_UM`, `SIDES_LENGTH_TOLERANCE_PART`; note
+0010, section 3.3), statement 3 is **reported and not judged**
+(`spreads=reported_not_judged`: the sides give a group to tens of
+nanometres, and no tolerance is decided for that case), and statement 4
+is not made. A file without paths of a run that wrote them
+(`options.output.write_centerline_paths`) fails the check, so that a
+lost layer does not turn it into the weaker one unseen.
+
+The result is one line of the log,
+
+```text
+gds length check: passed=... nets=... measured=... groups=... largest_spread_um=...
+output_spread_um=... spreads=judged over_tolerance=... declared_unmatched=...
+largest_length_difference_um=... drawings_equal=... drawings_unequal=...
+drawings_not_checked=... measure=path failures=... gds_length_check_s=...
+```
+
+(one line in the output; `groups` counts the matching groups without the
+outputs, `over_tolerance` the groups and the outputs over the tolerance,
+the declared ones included), a warning per failure, the report
+`build/verification/<benchmark>_gds_verification.json` (key `lengths`:
+`summary` with the counts, `failures`, `times_s`, and one entry per
+group and per net under `groups` and `nets`), the entry
+`gds_length_check` of the layout's info in memory (the file is written
+before the check, so it does not hold it), and
+`RoutingFlowStats.gds_length_failures`, which the verdict reads (2.16).
+A run with matching that writes no file logs `gds length check: not run
+(...)` with the reason: the layout was shown (`--show-klayout`), or the
+run ended by an error before the GDS (a failed photonic verification, a
+group that is not matched, a net without a route).
+
+Measured on the thirteen matching circuits (2026-12-15, one run each):
+the check takes 0.3 s of a run of 4 s on `cascade_8_compact` and 3.6 s
+of 24 s on `cascade_16_folded` (8.3 MB), 5 to 16 % of a run; half
+of it is the comparison of the drawings and the rest reading and merging
+the file. Measuring by path and walking the arrivals take under 0.1 s. The time
+is the last field of the line (`gds_length_check_s`), the entry
+`gds_length_check` of `RoutingFlowStats.step_times_s`, and a cell of
+`scripts/results/plm_table.py` beside `plm_phase_s`, for information and
+not compared.
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
@@ -762,7 +834,9 @@ not import `photonic_router.electrical`. Its parameters are
 ### 2.16 GDS and the SUMMARY line
 
 `flow_reporting.write_or_show_routed_layout` writes
-`build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`).
+`build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`)
+and returns the file it wrote; a run with path-length matching then reads
+that file back and checks it (2.14).
 The file holds the routes on (1, 0) and, unless `--centerline-paths
 false`, the centre line of every net as paths on (201, 0) (2.12). For a
 circuit read from a GDS the paths go into the user's file with the
@@ -782,9 +856,17 @@ guessed zero. `ok` is the verdict of the run (`flow_stats.run_is_ok`,
 [decision 0006](adr/0006-the-verdict-of-a-run.md)): `no` when the run ended
 by an error, when the photonic verification counted an error or did not
 run although the run has nets, when path-length matching was asked for and
-did not finish, or when
+did not finish, when the check of the written GDS of a run with matching
+found something that does not hold (2.14; the phrase of the verdict names
+the first three nets or groups with their numbers and counts the rest),
+or when
 electrical routing was asked for and its own verification did not pass. A
-group declared unmatched does not enter. The exit code follows the
+group declared unmatched does not enter. The check of the written file
+is no part of its own: "the path-length matching is in order" rests on
+the booked acceptance and on the file
+([decision 0015](adr/0015-the-written-gds-is-checked-in-every-matching-run.md)),
+and the SUMMARY line has no field for it; the numbers are in the line
+`gds length check:` above it. The exit code follows the
 field: a run that finishes without an error and is `ok=no` ends with
 `flow.RunNotInOrderError`, raised after the line is printed and the GDS is
 written, and the two entry points (`routing_flow.py`, `python -m
@@ -821,6 +903,7 @@ way; a case that is in neither column is a defect
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched; in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
+| check of the written GDS (2.14; only with path-length matching and a written file) | none: the check is the statement | `verify.lengths_from_polygon_sides`: a file without centre-line paths is measured from the sides of its polygons, each net to 5 nm + 5 ppm, the spreads of the groups reported and not judged | nothing here: a net that is not measured, a length off its record, a group over the tolerance that is not declared unmatched, a drawing that is not its path and a file that cannot be read are failures of the check, and the run ends `ok=no` (next row) |
 | GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too; a GDS circuit whose file holds a shape or a text on the layer of the centre-line paths while the run wrote paths (`circuits/gds_result.py`, `CircuitError`) |
 
 The statements of 8.1 are tested by the harness and under
@@ -1233,7 +1316,7 @@ Top-level modules (25 files, 6,990 lines) and `circuits/`:
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
 | `circuits/reader.py` | 320 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
-| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py` | 210, 360, 230, 230 | the flow's stage helpers |
+| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 210, 360, 230, 230, 100 | the flow's stage helpers; the last one is the check of the written GDS in a run with matching (2.14) |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 580, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
@@ -1248,7 +1331,7 @@ Sub-packages:
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 7, 4,980 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,250), `meander_room.py` (190, the kernel's room report checked and booked by net), `grid_closing.py` (460, the groups closed on the grid of the file) |
-| `verify/` | 4, 2,970 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`) |
+| `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
 | `records/` | 13, 4,330 | `route_types.py` (1,790, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
@@ -1411,7 +1494,9 @@ docstring:
   not made on the polygons: the area of a polygon by the route width is
   off by up to a micrometre on a long meander, and that a polygon is its
   centre line widened is held by `realized.length_not_the_record` to
-  0.5 %. The orientation of the nets
+  0.5 % (a wrong width, a missing or doubled piece; the length to the
+  nanometre is held by the check of the written file, 2.14, in a run
+  with matching). The orientation of the nets
   along the light is taken from the analysis and not checked.
 * `electrical.py`, the result of the flow's electrical step: every heater has one terminal on the common bus and
   the other wired to a pad of its own, by exactly one wire; no pad slot

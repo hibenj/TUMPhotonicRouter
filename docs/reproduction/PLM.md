@@ -36,6 +36,7 @@ PLM cell is pinned with crossings on.
 | `group_spread_um` | max over the matching groups of `realized_arrival_spread_um` (max minus min realized arrival of the group's incoming edges, `path_length_analysis.matching_group_diagnostics`) | 0.01 um |
 | `output_spread_um` | the same for the output-coupler group (`output_matching_diagnostics`) | 0.01 um |
 | `routing_loop_s`, `plm_phase_s`, `wall_s` | `net routing phase` and `path-length matching phase` lines, run.txt | information only |
+| `gds_length_check_s` | the time of the check of the written file, the last field of the line `gds length check:` (decision 0015; the table prints it as `t_check s`, added 2026-12-15 and not in the capture below) | information only |
 
 The PLM result needs no extra archive step: gdsfactory writes the routed
 layout's `info` (`path_length_analysis`, `meander_insertion_report`,

@@ -648,6 +648,7 @@ def route_match_and_realize(
         meander_insertion_report_info=getattr(matching_result, "meander_report_info", None),
         meander_insertion_report=getattr(matching_result, "meander_report", None),
         pipeline_timings_s=pipeline_timings_s,
+        matched=matching_result.matched if matching_result is not None else None,
     )
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from photonic_router.plm.path_length_graph import (
     MissingLengthRequirement,
@@ -601,6 +601,46 @@ def realized_arrivals(
     candidates kept every gate balanced: a gate's incoming realized
     arrivals must agree, whichever edges the meanders were drawn on.
     """
+    return _arrivals(
+        analysis,
+        lambda source_out, edge_timing, edge_id: (
+            source_out + float(edge_timing.routed_length_um) + realized_by_edge.get(edge_id, 0.0)
+        ),
+    )
+
+
+def arrivals_with_net_lengths(
+    analysis: PathLengthAnalysisResult,
+    length_um_by_net: Mapping[str, float],
+) -> tuple[dict[str, float], dict[tuple[str, str, str, str, str], float]]:
+    """The walk of `realized_arrivals` with the whole length of every net given by name.
+
+    For lengths that do not come from the records: the check of the
+    written file (`verify.gds_length_check`) walks the graph with the
+    lengths it read from the file. Of the analysis only the graph is
+    read (the order, the incoming nets of a node, the internal delays),
+    no routed length.
+
+    Raises:
+        KeyError: a net of the graph has no length in `length_um_by_net`.
+    """
+    return _arrivals(
+        analysis,
+        lambda source_out, edge_timing, _edge_id: (
+            source_out + float(length_um_by_net[str(edge_timing.edge_key.net_name)])
+        ),
+    )
+
+
+def _arrivals(
+    analysis: PathLengthAnalysisResult,
+    arrival_over: Callable[[float, NodeIncomingEdgeTiming, tuple[str, str, str, str, str]], float],
+) -> tuple[dict[str, float], dict[tuple[str, str, str, str, str], float]]:
+    """Every node's output arrival and every edge's arrival, in topological order.
+
+    `arrival_over` gives the arrival over one edge from the output arrival
+    of its source, the edge and its identity.
+    """
     output_arrival: dict[str, float] = {}
     arrival_by_edge: dict[tuple[str, str, str, str, str], float] = {}
     for node_name in analysis.topological_order:
@@ -609,11 +649,7 @@ def realized_arrivals(
         for edge_timing in timing.incoming_edges:
             edge_id = edge_identity(edge_timing.edge_key)
             source_out = output_arrival.get(edge_timing.source_instance, 0.0)
-            arrival = (
-                source_out
-                + float(edge_timing.routed_length_um)
-                + realized_by_edge.get(edge_id, 0.0)
-            )
+            arrival = arrival_over(source_out, edge_timing, edge_id)
             arrival_by_edge[edge_id] = arrival
             arrivals.append(arrival)
         input_arrival = max(arrivals) if arrivals else 0.0

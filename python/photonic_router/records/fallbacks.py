@@ -42,6 +42,11 @@ FALLBACKS: dict[str, str] = {
         "the GDS of a GDS circuit could not be written as the file with the routes added, "
         "and the routed layout with its flat copies of the cells is written"
     ),
+    "verify.lengths_from_polygon_sides": (
+        "the written GDS of a run with path-length matching holds no centre-line paths "
+        "(`--centerline-paths false`), and the check of the file measures every net from "
+        "the sides of its polygon, to tens of nanometres"
+    ),
     "electrical.pad_wire_full_grid": (
         "the channel router could not place a pad wire and the full-grid search "
         "routed it (per wire)"

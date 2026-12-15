@@ -47,7 +47,10 @@ The verdict on a run is `ok=yes` in its SUMMARY line, and an exit code of
 and heater wiring, where asked for, are in order
 (decision [0006](adr/0006-the-verdict-of-a-run.md), `ARCHITECTURE.md`
 section 2.16). `verifier_errors=0` is the photonic part of it
-(`ARCHITECTURE.md` section 2.14).
+(`ARCHITECTURE.md` section 2.14). The path-length matching is in order
+when its acceptance on the booked lengths passed and the written GDS
+holds it (decision
+[0015](adr/0015-the-written-gds-is-checked-in-every-matching-run.md)).
 
 What that verdict rests on, and what it does not:
 
@@ -64,13 +67,37 @@ What that verdict rests on, and what it does not:
 - The crossing report judges the crossings the kernel recorded, with the
   kernel's data on each; it does not find crossings in the geometry.
 - The acceptance of a matched group compares lengths booked per route, before
-  the layout is drawn. The length of the drawn polygon is measured by the
-  logic harness and by one end-to-end test, not by a normal run.
+  the layout is drawn. A run with matching that writes a GDS then reads
+  that file back from disk (`verify/gds_length_check.py`, `ARCHITECTURE.md`
+  section 2.14): every net is measured by its path on the centre-line
+  layer (201, 0); the length of the path is the length its record books,
+  to 1e-6 um; the spread of every matching group and of the matched
+  outputs, walked again with the lengths of the file, is within the
+  tolerance of the matching (2 nm, decision
+  [0019](adr/0019-a-group-is-closed-on-the-grid-by-moving-tips-and-the-tolerance-is-2-nm.md));
+  and the polygon of every net is its path widened to its width, to under
+  2 nm. What does not hold turns the verdict to `ok=no` with the net or
+  the group and the numbers. Not covered: a net through a crossing
+  component is measured and its polygon is not compared with its path
+  (counted as "not checked"); the lengths inside the components are the
+  declared ones (decision
+  [0012](adr/0012-the-internal-delay-is-the-physical-length.md)), not
+  measured; a run that writes no GDS (`--show-klayout`, a run that ended
+  by an error) is not checked and says so; a run without matching is not
+  checked.
+- A file written without the paths (`--centerline-paths false`) is
+  measured from the sides of its polygons, the named second way
+  `verify.lengths_from_polygon_sides`. The sides give a length to tens of
+  nanometres: each net is held to 5 nm + 5 ppm of its booked length, and
+  the spreads of the groups are reported and not judged. For such a run
+  the verdict on the 2 nm of a group rests on the booked lengths alone.
 - Of the numbers the gates compare, the GDS length is measured on the
   written file; the crossing count and the error counts are read from the
   router's reports.
 
-A check that reads the written GDS back is not built
+Of the written GDS a run reads back the lengths of a matched run, as
+above. The other statements (clearance, overlaps, crossings, that every
+net is connected) are not read from the file
 ([issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55)).
 
 ## 3. What the router has to route
