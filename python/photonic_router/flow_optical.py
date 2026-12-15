@@ -43,6 +43,7 @@ from photonic_router.routing.options import (
     SearchOptions,
     SessionOptions,
 )
+from photonic_router.routing_layers import CENTERLINE_LAYER
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 _LOGGER = logging.getLogger(__name__)
@@ -120,7 +121,10 @@ def build_optical_routing_stage_config(
             collect_route_stats=options.stats.collect_route_stats,
             collect_attempt_diagnostics=debug.collect_attempt_diagnostics,
         ),
-        realization=RealizationOptions(bend_radius_um=options.layout.bend_radius_um),
+        realization=RealizationOptions(
+            bend_radius_um=options.layout.bend_radius_um,
+            centerline_layer=CENTERLINE_LAYER if options.output.write_centerline_paths else None,
+        ),
         obstacle_config=inputs.obstacle_config,
         include_heater_obstacles=options.obstacles.include_heater_obstacles,
         ripup_reroute_config=optical.ripup_reroute_config,

@@ -19,6 +19,13 @@ HEATER_METAL_OBSTACLE_LAYERS: tuple[Layer, ...] = (
     (43, 0),  # VIA2
 )
 
+#: The layer of the centre-line paths (`records/centerline_paths.py`). A
+#: number of its own, not a datatype of layer 1: the paths are as wide as
+#: the waveguide, and a flow that merges every datatype of layer 1 would
+#: take them for waveguide. It is in none of the obstacle lists above, and
+#: 201 is free in the generic layer map of gdsfactory.
+CENTERLINE_LAYER: Layer = (201, 0)
+
 HEATER_OPTICAL_ACCESS_LENGTH_UM = 20.0
 HEATER_OPTICAL_ACCESS_WIDTH_UM = 12.0
 

@@ -294,6 +294,19 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
         default=SCRIPT_SHOW_KLAYOUT,
         help="Open the routed layout in KLayout instead of only writing GDS.",
     )
+    parser.add_argument(
+        "--centerline-paths",
+        type=_parse_bool_flag,
+        default=OutputOptions().write_centerline_paths,
+        metavar="BOOL",
+        help=(
+            "Write each net's centre line into the GDS as a path on layer 201/0, beside "
+            "its polygon: the points are whole database units, the width is the route "
+            "width, property 0 is the net's name. The length of a path is the length "
+            "the run reports for the net "
+            f"(default: {str(OutputOptions().write_centerline_paths).lower()})."
+        ),
+    )
 
 
 def _add_layout_and_matching_arguments(parser: argparse.ArgumentParser) -> None:
@@ -993,7 +1006,10 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
             collect_attempt_diagnostics=args.attempt_diagnostics,
             verify_stages=args.verify_stages,
         ),
-        output=OutputOptions(show_klayout=args.show_klayout),
+        output=OutputOptions(
+            show_klayout=args.show_klayout,
+            write_centerline_paths=args.centerline_paths,
+        ),
     )
 
 

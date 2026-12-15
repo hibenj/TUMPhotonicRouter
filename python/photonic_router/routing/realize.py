@@ -9,6 +9,7 @@ from photonic_router.crossings.crossing_components import (
     place_realized_crossing_components,
 )
 from photonic_router.crossings.crossing_plan_record import write_crossing_debug_artifacts
+from photonic_router.gds.gds_write_options import centerline_paths_on
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realize_routed_net_records,
@@ -66,6 +67,7 @@ def realize_and_assemble_debug_artifacts(
             geometry=RealizationGeometry(
                 route_width_um=settings.route_width_um,
                 route_layer=settings.route_layer,
+                centerline_paths=centerline_paths_on(settings.centerline_layer),
                 realization_grid_spec=state.run.realization_grid_spec,
             ),
         )

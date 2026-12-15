@@ -380,7 +380,8 @@ class RealizedNets(NamedTuple):
     """What `route_match_and_realize` reports once the routes are polygons (`stage_observer`)."""
 
     routed_layout: Any
-    """The layout with one polygon per net on the route layer."""
+    """The layout with one polygon per net on the route layer and, when the
+    centre-line paths are on, the paths of each net beside it."""
     records: list[Any]
     """The routed net records the polygons were made from (after any meander insertion)."""
     route_layer: tuple[int, int]

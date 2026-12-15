@@ -95,6 +95,7 @@ class SessionSettings:
     # Consumed by the router setup (cell sizes), the finalizer and the realizer.
     route_width_um: float
     route_layer: tuple[int, int]
+    centerline_layer: tuple[int, int] | None
     bend_radius_um: float | None
     defer_realization: bool
     enable_checked_endpoint_correction: bool
@@ -230,6 +231,7 @@ class SessionSettings:
             ripup_reroute_config=options.ripup_reroute_config,
             route_width_um=realization.route_width_um,
             route_layer=realization.route_layer,
+            centerline_layer=realization.centerline_layer,
             bend_radius_um=realization.bend_radius_um,
             defer_realization=realization.defer_realization,
             enable_checked_endpoint_correction=realization.enable_checked_endpoint_correction,

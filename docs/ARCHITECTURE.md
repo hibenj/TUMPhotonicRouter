@@ -424,6 +424,37 @@ its own when it is added to the layout. Phase 9 draws the records itself only wh
 the session is called directly without the deferral. `session.run` returns
 the routed layout and the debug artifacts.
 
+Beside its polygon every record gets its centre line as a GDS `PATH`
+(`records/centerline_paths.py`, decision 0018), when
+`RealizationOptions.centerline_layer` names a layer; the flow names
+`routing_layers.CENTERLINE_LAYER`, (201, 0), unless `--centerline-paths
+false` (`OutputOptions.write_centerline_paths`), and a session called
+directly writes none unless asked. The points of a path are the grid line
+of the record (`grid_points` of its stored points, whole database units,
+written as integers), so the length of the path is the record's
+`total_length_um`; its width is the route width and its ends are flush.
+Property 0 of a path is the net's name, property 1 the number of the
+piece from 0: a line of more than `GDS_MAX_VERTEX_COUNT` (4000) points is
+written as several paths, each beginning with the last point of the one
+before, because KLayout writes a path as one record of any length and
+reads one of more than 4000 points back with a warning or not at all. A
+reader joins the pieces before it widens or measures (the union of flush
+pieces lacks a wedge at a cut inside an arc). Every routed net gets its
+path, matched or not, with a meander or without; a net through a
+crossing gets one path that runs through the crossing, while its polygon
+is cut at the footprint. With pre-placed crossing grids a net through a
+grid is two records, `<net>__from_grid` and `<net>__to_grid`, and gets
+two paths under those names: property 0 is the name of the record, which
+is the net's name wherever a net is one record. A record whose line is one point on the grid, a
+route width that is no whole number of database units and a path layer
+equal to the route layer end the realization with an error. The layer is
+in no obstacle list (`routing_layers.py`, `records/obstacle_config.py`)
+and the photonic verification reads the routes from the records and the
+obstacles from those lists, so no stage takes a path for a waveguide. A
+circuit that draws on (201, 0) itself is refused before routing while the
+paths are on (`routing/api.py::route_match_and_realize`,
+`CircuitError`). No stage reads the paths yet.
+
 ### 2.13 Path-length matching (PLM)
 
 `routing/api.py::route_match_and_realize` (the boundary the flow's optical
@@ -619,8 +650,13 @@ not import `photonic_router.electrical`. Its parameters are
 ### 2.16 GDS and the SUMMARY line
 
 `flow_reporting.write_or_show_routed_layout` writes
-`build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`), and
-every run, a failed one too, ends with one line from
+`build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`).
+The file holds the routes on (1, 0) and, unless `--centerline-paths
+false`, the centre line of every net as paths on (201, 0) (2.12). For a
+circuit read from a GDS the paths go into the user's file with the
+polygons, as paths with their properties (`circuits/gds_result.py`); a
+file that holds a shape or a text on (201, 0) already ends the run there
+with a `CircuitError` that names the layer and the switch. Every run, a failed one too, ends with one line from
 `flow_stats.format_flow_summary_line`:
 
 ```text
@@ -669,11 +705,11 @@ way; a case that is in neither column is a defect
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
-| 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build |
+| 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build; for the centre-line paths (`records/centerline_paths.py`): a route width that is no whole number of database units, a record whose line is one point on the grid, a path layer equal to the route layer, and, before anything is routed, a circuit that draws on the layer of the paths itself (`routing/api.py`, `CircuitError`) |
 | path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge | a residual over the tolerance in a group the benchmark did not declare unmatched; in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
-| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too |
+| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too; a GDS circuit whose file holds a shape or a text on the layer of the centre-line paths while the run wrote paths (`circuits/gds_result.py`, `CircuitError`) |
 
 The statements of 8.1 are tested by the harness and under
 `--verify-stages`; a normal run does not test them and relies on the
@@ -1101,7 +1137,7 @@ Sub-packages:
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 6, 4,690 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,150), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 4, 2,520 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (330, the length of every net measured in a written GDS, and the report of the command `lengths`) |
-| `records/` | 12, 3,930 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `records/` | 13, 4,120 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 
