@@ -14,10 +14,10 @@ of slice 1 and in the command `lengths`; what it measures on routed
 files is in section 8), and slice 2, the check in the run (2026-12-15;
 what it does where this note left a choice, and what it measures on the
 thirteen matching circuits, is in sections 3.4 and 8), slice 3, the
-measured spread in the gate, and slice 4, the nine cases with their
-pinned states (2026-12-15; what was built where this note left a
-choice, and the state of each case, is in section 8). Not built: slice
-5, the yardstick table of section 4.3.
+measured spread in the gate, and slices 4 and 5, the nine cases with
+their pinned states and the yardstick table (2026-12-15; what was built
+where this note left a choice, and the state of each case, is in section
+8). Slices 1 to 5 are built; what is left is under "Later" in section 8.
 Written from
 [issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40) (the
 rework of the matching, which is not part of this note) and
@@ -638,7 +638,7 @@ count a lower bound, after which an added test moves no pin.
 | 2 | The check in the run: report, one line of the log (no SUMMARY field, 3.4), the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17. Built 2026-12-15 | the 13 measured first and after (below); the two gates | yes: 26 fast and 4 end-to-end (the forced failure among them); 2 changed (`test_path_length_realized_gds.py`) | none moves |
 | 3 | The two fields of the SUMMARY line; the measured spreads, the failures of the check and its measure in `plm_table.py` and in the gate. Built 2026-12-15 | `plm_baseline.sh`, all 13 (below); the two gates | yes, fast ones, and the end-to-end tests of slice 2 read the two fields | `plm_baseline.json` gains four compared quantities; none that was compared moves |
 | 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b). Built 2026-12-15, with the pin of the states (below) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
-| 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
+| 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line. Built 2026-12-15 | the capture | no, or 1 | `plm_yardstick.json` is new |
 
 **Slice 1a, the reading side, as built** (2026-12-15;
 `verify/gds_lengths.py`, measured on files routed for it, one run each):
@@ -725,9 +725,9 @@ quantities it did not hold):
 The measured spreads are the booked ones of the same file
 (`group_spread_um`, `output_spread_um`) to the six decimals.
 
-**Slice 4, the cases, as built** (2026-12-15;
+**Slices 4 and 5, the cases and their table, as built** (2026-12-15;
 `benchmarks/elite.py`, `scripts/results/plm_yardstick.sh`,
-`plm_yardstick_table.py`,
+`plm_yardstick_table.py`, `plm_yardstick_report.py`,
 `docs/reproduction/PLM_YARDSTICK.md`). The states, one run per case and
 the comparison run twice more:
 
@@ -779,8 +779,8 @@ leave open:
   "checked by" of slice 4). A module points to `docs/plm_yardstick.json`,
   which holds it once.
 - **The pin came with slice 4**, not with slice 5, so that the cases were
-  never in the tree without their states; slice 5 is the table of the
-  columns that are shown, and is still to come.
+  never in the tree without their states; slice 5 is the report of the
+  columns that are shown.
 - **What a pin of a case holds.** For every case the state, `rc`, `ok`,
   `nets` and the verdict of the run without matching; for a matched case
   also every quantity `plm_table.py` compares, by its comparison. A case
@@ -788,6 +788,13 @@ leave open:
 - **`tests/baselines/logic_findings.json` gains 27 entries** (section 6
   says 24: it was written before the ninth case), and 21 known errors
   are named, seven cases in three configurations.
+- **The table of 4.3** is `plm_yardstick_report.py`. "Bends per net" is
+  read from the centre-line path of a net in the file, not from a side
+  of its polygon; the two turn alike. The U-turns and the box area of
+  the combs (note 0011, section 1.4) are read in the run, from the plan
+  on the record of each net, by `scripts/results/run_counting_combs.py`:
+  the meander report in the file cannot be counted. The loss by ELITE's
+  formula is not a column.
 - **The check of section 7 on the 65 committed paths** is
   `tests/test_gds_lengths.py::test_the_paths_elite_committed_are_measured_to_their_known_length`.
 

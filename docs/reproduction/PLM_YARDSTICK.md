@@ -34,7 +34,7 @@ to the latest arrival, as in every circuit), its grid of 10 um and its
 length measure, which counts a corner as sharp. The clearance is 3 um, as
 on the thirteen; ELITE states none. So a length of this router on a case
 and a length ELITE reports are not comparable; what is comparable is in
-design note 0010, section 4.3.
+the section "Beside ELITE".
 
 No case is in `scripts/results/plm_baseline.sh`, in the PLM gate or in
 `REQUIRED_CELLS` of `scripts/logic_check.py`. As public benchmark modules
@@ -149,6 +149,82 @@ reason. The comparison is the end-to-end test
 `tests/test_plm_yardstick.py::test_the_nine_cases_are_in_their_pinned_state`
 and so part of `scripts/check.sh --full`; it is not one of the two gates.
 
-The table of design note 0010, section 4.3 (the columns that are shown
-and not judged, and the reference line from ELITE's committed paths), is
-not built yet.
+## The table
+
+`scripts/results/plm_yardstick_report.py <results_root>` prints, from the
+same archives, what the yardstick shows beside the state: the columns of
+design note 0010, section 4.3, and the quantities design note 0011,
+section 1.4, adds (the U-turns of all combs, the area of the comb boxes,
+the smallest column pitch of the compact fold). **Every column of this
+section is shown, not judged**: nothing here is compared with a pin, and
+no number is a verdict.
+
+| column | read from |
+|---|---|
+| arrival of the outputs | `path_length_analysis.output_matching.target_output_arrival_um` of the GDS meta information: the arrival every output is matched to |
+| longest net before matching | per net its length read from the written file (`<case>_gds_verification.json`) less the meander drawn on it (`meander_insertion_report`), the largest |
+| meander | `meander_inserted_um`, as in [`PLM.md`](PLM.md) |
+| total length in the file | the sum over the nets of the lengths read from the written file (the centre-line paths); not `gds_length_um`, which is area by width |
+| bends per net | the absolute turning of the centre-line path of a net in the file, in quarter turns, least to most over the nets; a comb of n U-turns adds 2n + 2 |
+| U-turns | the line `drawn combs:` of the log: the U-turns of all drawn combs, the most in one comb, the nets with a comb. `plm_yardstick.sh` runs every case through `scripts/results/run_counting_combs.py`, which is `routing_flow.py` with that line: it reads the plan on the record of each net at the stage `realized`. The meander report in the GDS cannot be counted (one entry per requirement, each with the plan of its first drawn net; on `heater_s_mod` 788 over the entries, 486 over the distinct first nets, 491 drawn) |
+| comb boxes | the same line: the summed area of the boxes the drawn combs were placed in |
+| measured spread | the largest spread of a group and of the outputs measured in the file, in nm |
+
+A case that is not matched has no written file and no drawn comb; its
+cells are empty.
+
+Capture of 2026-12-15 (the tree of the pin; nine cases at once on the
+workstation, one run each):
+
+| case | state | nets | arrival of the outputs um | longest net before matching um | meander um | total length in the file um | bends per net | U-turns: all combs / most in one / nets with a comb | comb boxes um2 | measured spread nm: groups / outputs | file errors | t_loop s | t_plm s | wall s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| elite_opa4 | routed and not matched | 4 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 3 |
+| elite_opa9 | routed and not matched | 9 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 4 |
+| elite_opa16 | not routed | 16 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 13 |
+| elite_odl6 | routed and not matched | 6 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 4 |
+| elite_bba8a | matched | 8 | 945.707 | 945.707 | 1840.000 | 7565.660 | 1 to 17 | 26 / 7 / 6 | 46449 | -- / 0.233 | 0 | 0.1 | 0.1 | 3 |
+| elite_bba8b | not routed | 8 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 7 |
+| elite_bba14 | matched | 14 | 1425.707 | 1425.707 | 6720.000 | 19959.906 | 1 to 29 | 96 / 13 / 12 | 161098 | -- / 0.466 | 0 | 0.1 | 0.1 | 4 |
+| cascade_16_folded_compact_700 | routed and not matched | 177 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 14 |
+| heater_s_mod_netlist_order | routed and not matched | 81 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 6 |
+
+### Beside ELITE
+
+The reference line is computed from ELITE's committed
+`final_paths.txt` (`benchmarks/elite.py`, `reference_lengths_um`): each
+path with a quarter arc of 5 um at every corner, the largest radius every
+one of the 65 paths admits (the paths have stretches of one grid, 10 um,
+between two bends, which a radius of 10 um cannot draw). A corner
+shortens a path by `(2 - pi/2) R`. The line favours ELITE by the smaller
+radius.
+
+| case | after | nets | state here | ELITE's paths: spread um, corners sharp / with arcs of 5 um | bends per net: here / ELITE | total length um: here, in the file / ELITE's paths with arcs of 5 um (corners sharp) |
+|---|---|---|---|---|---|---|
+| elite_opa4 | OPA4 | 4 | routed and not matched | 0.00 / 0.00 | -- / 4 | -- / 1405.7 (1440) |
+| elite_opa9 | OPA9 | 9 | routed and not matched | 0.00 / 0.00 | -- / 8 | -- / 5965.5 (6120) |
+| elite_opa16 | OPA16 | 16 | not routed | 0.00 / 0.00 | -- / 10 | -- / 23976.6 (24320) |
+| elite_odl6 | ODL6 | 6 | routed and not matched | 0.00 / 4.29 | -- / 8 to 10 | -- / 1095.5 (1220) |
+| elite_bba8a | BBA8A | 8 | matched | 0.00 / 0.00 | 1 to 17 / 5 | 7565.7 / 7514.2 (7600) |
+| elite_bba8b | BBA8B | 8 | not routed | 0.00 / 0.00 | -- / 9 | -- / 22725.5 (22880) |
+| elite_bba14 | BBA14 | 14 | matched | 0.00 / 0.00 | 1 to 29 / 11 | 19959.9 / 19689.5 (20020) |
+
+
+| quantity | comparable? |
+|---|---|
+| matched or not | yes: both say spread zero, each in its own measure. ODL6 is the one case whose match does not survive real arcs (4.29 um: its nets differ by two bends) |
+| ELITE's lengths and targets | no: corners are counted sharp |
+| total length | against the reference line |
+| bends per net | yes; ELITE equalises them, this router does not, and the spread of the bends is shown and not gated |
+| loss | not in the table: it would be ELITE's formula applied to both geometries |
+| run time | no: ELITE reports none and is not run |
+
+### The smallest column pitch of the compact fold
+
+`scripts/results/compact_fold_pitch_sweep.py <results_root>` routes
+`cascade_16_folded_compact` at column pitches from 700 to 800 um in steps
+of 10 um (each run a process that sets
+`benchmarks.cascade.FOLDED_COMPACT_COLUMN_PITCH_UM` before the module is
+imported) and writes the smallest pitch that matches into the root, where
+the report reads it. Sweep of 2026-12-15, one run per pitch: 700 to 750 um
+do not match, 760 to 800 um match. The number is 760 um, as in decision
+0013; design note 0011 holds the rework to 700 um or less.

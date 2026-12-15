@@ -10,7 +10,10 @@
 # second time with `--path-length-matching false`, config label `routed`:
 # the state of a case is read from the verdicts of the two runs and from
 # nothing else (scripts/results/plm_yardstick_table.py), so it does not
-# depend on how a failed matching ends.
+# depend on how a failed matching ends. The runs are made through
+# scripts/results/run_counting_combs.py, which is routing_flow.py with one
+# more line in the log: the combs the run drew, for the U-turns and the
+# box area of scripts/results/plm_yardstick_report.py.
 #
 # Usage: plm_yardstick.sh [all|<case>...]      (default all, sequential)
 #        plm_yardstick.sh --list                prints the case names
@@ -26,6 +29,7 @@ YARDSTICK_CASES="elite_opa4 elite_opa9 elite_opa16 elite_odl6 elite_bba8a elite_
 YARDSTICK_CASES="$YARDSTICK_CASES cascade_16_folded_compact_700 heater_s_mod_netlist_order"
 if [ "${1:-}" = "--list" ]; then echo "$YARDSTICK_CASES" | tr ' ' '\n'; exit 0; fi
 export RESULTS_ROOT="${RESULTS_ROOT:-$R/results_plm_yardstick}"; mkdir -p "$RESULTS_ROOT"
+export ROUTING_ENTRY=scripts/results/run_counting_combs.py
 timeout_s="${PLM_TIMEOUT_S:-3600}"
 log="$RESULTS_ROOT/reproduce.txt"; say() { echo "$(date -Is) $*" >> "$log"; }
 archive() { # <config> <case> [routing_flow args...]
