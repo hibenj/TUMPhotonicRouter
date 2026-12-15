@@ -21,6 +21,11 @@ stage works gets a design note first
       other (a test shows it); such an edge is now refused (`B6-14`).
 - [ ] Draw several meanders on one net, so that a split of the final pass
       can be used; needs a design note (`B6-14`, `B8-08`).
+      Overtaken 2026-12-15 in its reason: the final pass and its split
+      are removed (design note
+      [`0011`](../design/0011-the-rework-of-the-path-length-matching.md),
+      slice R3). Several meanders on one net stay open as slice R4 of
+      that note.
 - [x] Decide what the verdict of a run is: one field
       ([record 0006](../adr/0006-the-verdict-of-a-run.md)).
 - [x] Build it, in the four slices of the design note
@@ -170,8 +175,9 @@ stage works gets a design note first
       `B6-15`: the fallback `plm.meander_per_edge` is removed
       ([record 0008](../adr/0008-the-meander-fallback-nothing-took.md)).
       Open of `B6-15`: `plm.meander_split` is counted before the status
-      of the plan is read; a commit whose rectangle is blocked returns
-      without a word.
+      of the plan is read (overtaken 2026-12-15: the key went with the
+      split, design note 0011, slice R3); a commit whose rectangle is
+      blocked returns without a word (still open).
 
 **What can be exchanged** (summary point 6; needs a scenario for goal 5)
 

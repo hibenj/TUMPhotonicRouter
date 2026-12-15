@@ -25,13 +25,12 @@ use router_core::meander::geometry::{
     MeanderSide,
 };
 use router_core::meander::plan::{
-    plan_registered_geometry_final_requests, plan_registered_geometry_requirement_requests,
-    MeanderPlanningProfileTotals, MeanderWrapperProfileTotals, RegisteredMeanderGeometry,
-    RegisteredPlmContext, RegisteredRequirementResult, SplitFallbackRequest,
+    plan_registered_requirements_in_order, MeanderPlanningProfileTotals,
+    MeanderWrapperProfileTotals, OrderedPassConfig, OrderedRequirement, OrderedStatus, OrderedWay,
+    RegisteredMeanderGeometry, RegisteredPlmContext, RegisteredRequirementEdgePlan,
+    RegisteredRequirementResult,
 };
-use router_core::meander::room::{
-    registered_room, NetRoom, RoomComb, RoomConfig, RoomHolder, StripRoom,
-};
+use router_core::meander::room::{NetRoom, RoomComb, RoomHolder, RoomReport, StripRoom};
 use router_core::meander::search::{
     plan_auto_analytic_meander_for_centerline_with_prefix as plan_auto_analytic_meander_for_centerline_with_prefix_rs,
     AutoMeanderConfig, AutoMeanderPlanningProfile, AutoMeanderSidePolicy,
@@ -116,7 +115,6 @@ pub(crate) fn set_meander_wrapper_profile_totals_item(
     totals: &MeanderWrapperProfileTotals,
 ) -> PyResult<()> {
     let profile = PyDict::new_bound(dict.py());
-    profile.set_item("reserved_snapshot_s", totals.reserved_snapshot_s)?;
     profile.set_item("planner_call_s", totals.planner_call_s)?;
     profile.set_item("selected_rect_cells_s", totals.selected_rect_cells_s)?;
     profile.set_item(
@@ -655,14 +653,32 @@ fn net_room_to_dict(py: Python<'_>, net: &NetRoom) -> PyResult<PyObject> {
     Ok(d.into())
 }
 
+/// The room report as a dict: the smallest comb and the room per net.
+fn room_report_to_dict(py: Python<'_>, report: &RoomReport) -> PyResult<PyObject> {
+    let out = PyDict::new_bound(py);
+    out.set_item("narrowest_comb_um", report.narrowest_comb_um)?;
+    out.set_item("shallowest_comb_depth_um", report.shallowest_comb_depth_um)?;
+    out.set_item("smallest_comb_extra_um", report.smallest_comb_extra_um)?;
+    let nets = PyList::empty_bound(py);
+    for net in &report.nets {
+        nets.append(net_room_to_dict(py, net)?)?;
+    }
+    out.set_item("nets", nets)?;
+    Ok(out.into())
+}
+
+/// One way of a requirement as the binding takes it: the registered geometries
+/// it draws on, the most it adds (um) and the credit slots it serves.
+type WayInput = (Vec<usize>, f64, Vec<usize>);
+
 /// The path-length-matching planner of one router: the routes registered
 /// as occupied cells with each
 /// route's own cells open to its meanders, the route geometries, the cells
 /// the planned meanders reserve, and the two caches the planning calls
 /// rebuild on demand -- the router's dense occupancy prefix and the sparse
 /// index of the reserved cells. `MeanderPlanner(router)` starts empty;
-/// `register` then `register_geometries` fill it, `plan_requests` and
-/// `plan_final` decide the meanders, `reserve_rect` books a planned box.
+/// `register` then `register_geometries` fill it, `plan_in_order` decides
+/// the meanders.
 ///
 /// The router keeps two counters the planner syncs on at every call:
 /// `obstacle_generation` moves whenever the obstacle map changes and drops
@@ -1079,40 +1095,6 @@ impl PyMeanderPlanner {
         Ok(indices)
     }
 
-    /// Reserve a planned meander's grid rectangle for the following plans.
-    /// Returns the number of newly reserved cells.
-    fn reserve_rect(
-        &mut self,
-        py: Python<'_>,
-        min_x: i32,
-        max_x: i32,
-        min_y: i32,
-        max_y: i32,
-    ) -> PyResult<usize> {
-        if max_x < min_x || max_y < min_y {
-            return Err(PyValueError::new_err(
-                "registered meander reserved grid rect must be non-empty",
-            ));
-        }
-        let router = self.router.bind(py).try_borrow()?;
-        self.sync_with_router(&router);
-        Ok(self.context.add_reserved_grid_rect(
-            min_x,
-            max_x,
-            min_y,
-            max_y,
-            router.inner.grid.width as i32,
-        ))
-    }
-
-    fn clear_reserved(&mut self, py: Python<'_>) -> PyResult<()> {
-        let router = self.router.bind(py).try_borrow()?;
-        self.sync_with_router(&router);
-        self.context
-            .clear_reserved_cells(router.inner.grid.height as i32);
-        Ok(())
-    }
-
     fn open_cell_count(&mut self, py: Python<'_>, index: usize) -> PyResult<usize> {
         {
             let router = self.router.bind(py).try_borrow()?;
@@ -1154,34 +1136,52 @@ impl PyMeanderPlanner {
         Ok(d.into())
     }
 
-    /// Plan one path-length requirement from its request vector:
-    /// `candidate_geometry_indices[i]` is the i-th candidate bundle
-    /// of registered geometries and `candidate_requested_extra_lengths_um[i]`
-    /// its requested extra length per edge (the edge's new total where it
-    /// already carries a planned meander). The candidates are tried in order
-    /// at each endpoint inset; the first bundle that plans as one sequence
-    /// wins. When none plans and `split_geometry_index` is given, that
-    /// geometry is tried as 2..`max_split_parts` same-edge chunks of
-    /// `split_requested_extra_length_um`, each at least
-    /// `min_insertable_extra_length_um`. The result's `planning_mode` says
-    /// which branch planned (`rust_registered_candidate`,
-    /// `rust_registered_split_route_runs`, `none`), `selected_candidate_index`
-    /// the planned candidate (the split's part-count attempts follow the
-    /// candidates) and `split_part_count` the chunks of a planned split.
-    #[pyo3(signature=(candidate_geometry_indices,candidate_requested_extra_lengths_um,split_geometry_index=None,split_requested_extra_length_um=None,min_insertable_extra_length_um=0.0,max_split_parts=8,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
+    /// Plan every path-length requirement in one ordered pass
+    /// (`plan_registered_requirements_in_order`): the tightest first, each
+    /// planned comb reserved for those after it, a net that is asked again
+    /// planned for its total. Requirement `i` is `identities[i]` (what
+    /// names its net), `missing_um[i]`, `credit_slots[i]`,
+    /// `own_geometry_indices[i]` and `ways[i]`, each way
+    /// `(geometry indices, extra length in um, credit slots)`.
+    /// `credit_slot_missing_um[s]` is what slot `s` misses in all (`None`
+    /// for a slot that is no requirement's) and `geometry_identities[g]`
+    /// names the net of geometry `g`.
+    ///
+    /// The answer holds `order` (the requirements in the order taken),
+    /// `requirements` (per requirement, in the order given: `status`, one
+    /// of `nothing_asked`, `below_minimum`, `planned`, `no_candidate`;
+    /// `requested_extra_length_um`; `slack_um`; `way_requests`, per way
+    /// `(asked totals in um, credit in um, most already carried in um,
+    /// already satisfied)`; `asked_way_indices`; `selected_way_index`;
+    /// `result`, the search's account of the ways tried, or `None`),
+    /// `plans` (per net that carries a comb `(geometry index, plan)`) and
+    /// `room`, the room report the slack was read from (`None` when no net
+    /// was asked): the smallest comb and per net `geometry_index`,
+    /// `longest_run_um`, `one_comb_extra_um`,
+    /// `one_comb_extra_without_height_limit_um` (the longest of its strips'
+    /// combs, 0.0 when none was accepted) and `strips`, each with
+    /// `run_start_um`, `run_end_um`, `run_length_um`, `side`,
+    /// `free_depth_um`, `free_depth_holders`, `comb`, `comb_holders` and
+    /// `comb_without_height_limit`. Holders are `(kind, route index)` with
+    /// the kinds `route`, `fixed_obstacle`, `reserved_comb`, `grid_edge` and
+    /// `height_limit`.
+    /// Nothing is reserved in the planner.
+    #[pyo3(signature=(identities,missing_um,credit_slots,own_geometry_indices,ways,credit_slot_missing_um,geometry_identities,min_insertable_extra_length_um=0.0,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
     #[expect(
         clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
+        reason = "the planner's keywords, and the requirements as parallel lists"
     )]
-    fn plan_requests(
+    fn plan_in_order(
         &mut self,
         py: Python<'_>,
-        candidate_geometry_indices: Vec<Vec<usize>>,
-        candidate_requested_extra_lengths_um: Vec<Vec<f64>>,
-        split_geometry_index: Option<usize>,
-        split_requested_extra_length_um: Option<f64>,
+        identities: Vec<Vec<String>>,
+        missing_um: Vec<f64>,
+        credit_slots: Vec<usize>,
+        own_geometry_indices: Vec<Option<usize>>,
+        ways: Vec<Vec<WayInput>>,
+        credit_slot_missing_um: Vec<Option<f64>>,
+        geometry_identities: Vec<Vec<String>>,
         min_insertable_extra_length_um: f64,
-        max_split_parts: usize,
         min_bend_radius_um: Option<f64>,
         min_straight_um: f64,
         max_meander_height_um: f64,
@@ -1191,6 +1191,20 @@ impl PyMeanderPlanner {
         side_policy: &str,
         planning_mode: &str,
     ) -> PyResult<PyObject> {
+        let count = identities.len();
+        if [
+            missing_um.len(),
+            credit_slots.len(),
+            own_geometry_indices.len(),
+            ways.len(),
+        ]
+        .iter()
+        .any(|&length| length != count)
+        {
+            return Err(PyValueError::new_err(
+                "the lists of the requirements must have one length",
+            ));
+        }
         let router = self.router.bind(py).try_borrow()?;
         self.sync_with_router(&router);
         let effective_radius_um = router
@@ -1203,7 +1217,6 @@ impl PyMeanderPlanner {
             min_segment_length_um,
             auto_endpoint_inset_um,
         )?;
-        let policy = parse_auto_meander_side_policy(side_policy)?;
         let mode = parse_meander_planning_mode(planning_mode)?;
         let primitive_bend_radius_um = actual_bend_radius_um_from_cells_rs(
             router.inner.primitive_cfg.bend_radius_cells,
@@ -1216,247 +1229,140 @@ impl PyMeanderPlanner {
             router.inner.grid.origin_y_um,
         )
         .map_err(|err| PyValueError::new_err(err.to_string()))?;
-        let split_fallback = match (split_geometry_index, split_requested_extra_length_um) {
-            (Some(geometry_index), Some(requested_extra_length_um)) => Some(SplitFallbackRequest {
-                geometry_index,
-                requested_extra_length_um,
-                min_insertable_extra_um: min_insertable_extra_length_um,
-                max_parts: max_split_parts,
-            }),
-            (None, None) => None,
-            _ => {
-                return Err(PyValueError::new_err(
-                    "split_geometry_index and split_requested_extra_length_um go together",
-                ))
-            }
-        };
-
-        self.ensure_base_prefix(&router);
-        self.ensure_reserved_index(&router);
-        let plm = &self.context;
-        let base_prefix = plm
-            .base_prefix
-            .as_ref()
-            .expect("meander base prefix should be initialized");
-        let requests_result = plan_registered_geometry_requirement_requests(
-            &candidate_geometry_indices,
-            &candidate_requested_extra_lengths_um,
-            split_fallback,
-            &plm.geometries,
-            &plm.open_cells,
-            &plm.open_indices,
-            base_prefix,
-            plm.reserved_index.as_ref(),
-            &grid,
-            router.inner.grid.width as i32,
-            router.inner.grid.height as i32,
-            &endpoint_insets_um,
-            auto_endpoint_inset_um.is_some(),
+        let config = OrderedPassConfig {
+            grid: &grid,
+            grid_width: router.inner.grid.width as i32,
+            grid_height: router.inner.grid.height as i32,
+            endpoint_insets_um: &endpoint_insets_um,
+            fixed_endpoint_inset: auto_endpoint_inset_um.is_some(),
             effective_radius_um,
             min_straight_um,
             max_meander_height_um,
             min_segment_length_um,
-            clearance_radius_cells,
-            policy,
-            mode,
-        )
-        .map_err(PyValueError::new_err)?;
-
-        let py_result = registered_requirement_result_to_py_object(
-            py,
-            requests_result.result,
-            min_bend_radius_um,
-            effective_radius_um,
-            router.inner.primitive_cfg.bend_radius_cells,
-            primitive_bend_radius_um,
-            mode,
-            min_straight_um,
-            min_segment_length_um,
-            max_meander_height_um,
-        )?;
-        let py_result_dict = py_result.bind(py).downcast::<PyDict>()?;
-        py_result_dict.set_item("planning_mode", requests_result.planning_mode)?;
-        py_result_dict.set_item("split_part_count", requests_result.split_part_count)?;
-        Ok(py_result)
-    }
-
-    /// The room of the registered geometries `geometry_indices`: per
-    /// straight run (`run_start_um`, `run_end_um`) and side the free
-    /// depth beside it with who holds the cells that end it
-    /// (`free_depth_holders`), one comb the planner's acceptance step
-    /// takes there (`comb`, within `max_meander_height_um`, with what
-    /// keeps it from being deeper as `comb_holders`;
-    /// `comb_without_height_limit`, without the limit). Holders are
-    /// `(kind, route index)` with the kinds `route`, `fixed_obstacle`,
-    /// `reserved_comb`, `grid_edge` and `height_limit`. Per net,
-    /// `one_comb_extra_um` and `one_comb_extra_without_height_limit_um`
-    /// are the longest of its strips' combs (0.0 when none was
-    /// accepted): one comb adds at least that much, read from the
-    /// occupancy as it stands. Nothing is planned or reserved. The
-    /// keywords are those of `plan_requests`; of the endpoint insets the
-    /// smallest is used.
-    #[pyo3(signature=(geometry_indices,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the planner's keywords, as plan_requests takes them"
-    )]
-    fn room(
-        &mut self,
-        py: Python<'_>,
-        geometry_indices: Vec<usize>,
-        min_bend_radius_um: Option<f64>,
-        min_straight_um: f64,
-        max_meander_height_um: f64,
-        min_segment_length_um: f64,
-        auto_endpoint_inset_um: Option<f64>,
-        clearance_radius_cells: i32,
-        side_policy: &str,
-        planning_mode: &str,
-    ) -> PyResult<PyObject> {
-        let router = self.router.bind(py).try_borrow()?;
-        self.sync_with_router(&router);
-        let bend_radius_um = router
-            .inner
-            .effective_bend_radius_um(min_bend_radius_um)
-            .map_err(py_err)?;
-        let endpoint_inset_um = default_endpoint_insets_um(
-            bend_radius_um,
-            min_segment_length_um,
-            auto_endpoint_inset_um,
-        )?
-        .into_iter()
-        .fold(f64::INFINITY, f64::min);
-        let config = RoomConfig {
-            bend_radius_um,
-            min_straight_um,
-            max_meander_height_um,
-            min_segment_length_um,
-            endpoint_inset_um,
             clearance_radius_cells,
             side_policy: parse_auto_meander_side_policy(side_policy)?,
-            mode: parse_meander_planning_mode(planning_mode)?,
+            mode,
+            min_insertable_extra_um: min_insertable_extra_length_um,
         };
-        let grid = GeometryGridSpec::new(
-            router.inner.grid.grid_size_um,
-            router.inner.grid.origin_x_um,
-            router.inner.grid.origin_y_um,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        let requirements: Vec<OrderedRequirement> = identities
+            .into_iter()
+            .zip(missing_um)
+            .zip(credit_slots)
+            .zip(own_geometry_indices)
+            .zip(ways)
+            .map(
+                |((((identity, missing_length_um), credit_slot), own_geometry_index), ways)| {
+                    OrderedRequirement {
+                        identity,
+                        missing_length_um,
+                        credit_slot,
+                        own_geometry_index,
+                        ways: ways
+                            .into_iter()
+                            .map(
+                                |(geometry_indices, extra_length_um, credit_slots)| OrderedWay {
+                                    geometry_indices,
+                                    extra_length_um,
+                                    credit_slots,
+                                },
+                            )
+                            .collect(),
+                    }
+                },
+            )
+            .collect();
+
         self.ensure_base_prefix(&router);
         self.ensure_reserved_index(&router);
-        let report = registered_room(&self.context, &geometry_indices, &grid, &config)
-            .map_err(PyValueError::new_err)?;
+        let pass = plan_registered_requirements_in_order(
+            &self.context,
+            &requirements,
+            &credit_slot_missing_um,
+            &geometry_identities,
+            &config,
+        )
+        .map_err(PyValueError::new_err)?;
+
+        let plan_to_py = |edge_plan: &RegisteredRequirementEdgePlan| -> PyResult<PyObject> {
+            let py_plan = auto_meander_plan_to_py_object(
+                py,
+                &edge_plan.plan,
+                min_bend_radius_um,
+                effective_radius_um,
+                router.inner.primitive_cfg.bend_radius_cells,
+                primitive_bend_radius_um,
+                mode,
+            )?;
+            let py_plan_dict = py_plan.bind(py).downcast::<PyDict>()?;
+            py_plan_dict.set_item("endpoint_inset_um", edge_plan.endpoint_inset_um)?;
+            py_plan_dict.set_item("endpoint_insets_um", &endpoint_insets_um)?;
+            Ok(py_plan)
+        };
         let out = PyDict::new_bound(py);
-        out.set_item("narrowest_comb_um", report.narrowest_comb_um)?;
-        out.set_item("shallowest_comb_depth_um", report.shallowest_comb_depth_um)?;
-        out.set_item("smallest_comb_extra_um", report.smallest_comb_extra_um)?;
-        let nets = PyList::empty_bound(py);
-        for net in &report.nets {
-            nets.append(net_room_to_dict(py, net)?)?;
+        out.set_item("order", &pass.order)?;
+        let plans = PyList::empty_bound(py);
+        for (geometry_index, edge_plan) in &pass.plans {
+            plans.append((*geometry_index, plan_to_py(edge_plan)?))?;
         }
-        out.set_item("nets", nets)?;
+        out.set_item("plans", plans)?;
+        let outcomes = PyList::empty_bound(py);
+        for outcome in pass.outcomes {
+            let d = PyDict::new_bound(py);
+            d.set_item(
+                "status",
+                match outcome.status {
+                    OrderedStatus::NothingAsked => "nothing_asked",
+                    OrderedStatus::BelowMinimum => "below_minimum",
+                    OrderedStatus::Planned => "planned",
+                    OrderedStatus::NoCandidate => "no_candidate",
+                },
+            )?;
+            d.set_item(
+                "requested_extra_length_um",
+                outcome.requested_extra_length_um,
+            )?;
+            d.set_item("slack_um", outcome.slack_um)?;
+            let way_requests: Vec<(Vec<f64>, f64, f64, bool)> = outcome
+                .way_requests
+                .into_iter()
+                .map(|request| {
+                    (
+                        request.asked_totals_um,
+                        request.credit_um,
+                        request.existing_physical_extra_um,
+                        request.already_satisfied,
+                    )
+                })
+                .collect();
+            d.set_item("way_requests", way_requests)?;
+            d.set_item("asked_way_indices", outcome.asked_way_indices)?;
+            d.set_item("selected_way_index", outcome.selected_way_index)?;
+            match outcome.result {
+                Some(result) => d.set_item(
+                    "result",
+                    registered_requirement_result_to_py_object(
+                        py,
+                        result,
+                        min_bend_radius_um,
+                        effective_radius_um,
+                        router.inner.primitive_cfg.bend_radius_cells,
+                        primitive_bend_radius_um,
+                        mode,
+                        min_straight_um,
+                        min_segment_length_um,
+                        max_meander_height_um,
+                    )?,
+                )?,
+                None => d.set_item("result", py.None())?,
+            }
+            outcomes.append(d)?;
+        }
+        out.set_item("requirements", outcomes)?;
+        match &pass.room {
+            Some(report) => out.set_item("room", room_report_to_dict(py, report)?)?,
+            None => out.set_item("room", py.None())?,
+        }
         Ok(out.into())
-    }
-
-    /// Plan every physical edge's total in one call: the whole sequence,
-    /// then each edge direct, then the same-edge split. The result's
-    /// `planning_mode` names the branch that planned and
-    /// `plan_input_indices` the input edge of each plan.
-    #[pyo3(signature=(geometry_indices,requested_extra_lengths_um,min_insertable_extra_length_um,max_split_parts=8,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-    )]
-    fn plan_final(
-        &mut self,
-        py: Python<'_>,
-        geometry_indices: Vec<usize>,
-        requested_extra_lengths_um: Vec<f64>,
-        min_insertable_extra_length_um: f64,
-        max_split_parts: usize,
-        min_bend_radius_um: Option<f64>,
-        min_straight_um: f64,
-        max_meander_height_um: f64,
-        min_segment_length_um: f64,
-        auto_endpoint_inset_um: Option<f64>,
-        clearance_radius_cells: i32,
-        side_policy: &str,
-        planning_mode: &str,
-    ) -> PyResult<PyObject> {
-        let router = self.router.bind(py).try_borrow()?;
-        self.sync_with_router(&router);
-        let effective_radius_um = router
-            .inner
-            .effective_bend_radius_um(min_bend_radius_um)
-            .map_err(py_err)?;
-        check_max_meander_height_um(max_meander_height_um)?;
-        let endpoint_insets_um = default_endpoint_insets_um(
-            effective_radius_um,
-            min_segment_length_um,
-            auto_endpoint_inset_um,
-        )?;
-        let policy = parse_auto_meander_side_policy(side_policy)?;
-        let mode = parse_meander_planning_mode(planning_mode)?;
-        let primitive_bend_radius_um = actual_bend_radius_um_from_cells_rs(
-            router.inner.primitive_cfg.bend_radius_cells,
-            router.inner.grid.grid_size_um,
-        )
-        .map_err(PyValueError::new_err)?;
-        let grid = GeometryGridSpec::new(
-            router.inner.grid.grid_size_um,
-            router.inner.grid.origin_x_um,
-            router.inner.grid.origin_y_um,
-        )
-        .map_err(|err| PyValueError::new_err(err.to_string()))?;
-
-        self.ensure_base_prefix(&router);
-        self.ensure_reserved_index(&router);
-        let plm = &self.context;
-        let base_prefix = plm
-            .base_prefix
-            .as_ref()
-            .expect("meander base prefix should be initialized");
-        let final_result = plan_registered_geometry_final_requests(
-            &geometry_indices,
-            &requested_extra_lengths_um,
-            min_insertable_extra_length_um,
-            max_split_parts,
-            &plm.geometries,
-            &plm.open_cells,
-            &plm.open_indices,
-            base_prefix,
-            plm.reserved_index.as_ref(),
-            &grid,
-            router.inner.grid.width as i32,
-            router.inner.grid.height as i32,
-            &endpoint_insets_um,
-            auto_endpoint_inset_um.is_some(),
-            effective_radius_um,
-            min_straight_um,
-            max_meander_height_um,
-            min_segment_length_um,
-            clearance_radius_cells,
-            policy,
-            mode,
-        )
-        .map_err(PyValueError::new_err)?;
-
-        let py_result = registered_requirement_result_to_py_object(
-            py,
-            final_result.result,
-            min_bend_radius_um,
-            effective_radius_um,
-            router.inner.primitive_cfg.bend_radius_cells,
-            primitive_bend_radius_um,
-            mode,
-            min_straight_um,
-            min_segment_length_um,
-            max_meander_height_um,
-        )?;
-        let py_result_dict = py_result.bind(py).downcast::<PyDict>()?;
-        py_result_dict.set_item("planning_mode", final_result.planning_mode)?;
-        py_result_dict.set_item("plan_input_indices", final_result.plan_input_indices)?;
-        Ok(py_result)
     }
 
     /// The search over one centerline against the router's occupancy (its

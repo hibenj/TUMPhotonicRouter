@@ -35,9 +35,6 @@ FALLBACKS: dict[str, str] = {
         "the kernel rejected the checked correction of a terminal segment; "
         "that end keeps its baseline"
     ),
-    "plm.meander_split": (
-        "no single meander fitted and the extra length was split over several runs of the same edge"
-    ),
     "plm.failure_room_not_worded": (
         "an error was raised while the text of a failed path-length matching put the room "
         "report into words, and the text holds one line in place of the room; the run ends "
