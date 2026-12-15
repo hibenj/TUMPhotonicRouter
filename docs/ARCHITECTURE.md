@@ -859,6 +859,25 @@ routed layout alone (`unrouted_layout` not given), the check reads the
 owners from the routed layout and leaves out the route layer, which holds
 the routes themselves.
 
+The distance is measured apart from that, in every run that has the
+layout without routes: edge to edge on the route layer, between each
+route and the shapes of every instance that is foreign to it in the sense
+above. The route's own two instances are exempt everywhere, and so is an
+instance whose shapes the route covers in legal crossing regions only;
+crossing components and pre-placed tiles are not in that layout; a shape
+drawn in the top cell without an instance is not measured. The search is
+exact and not limited to a window (at most 0.2 s per run on six public
+circuits). The report's `metrics` carry the smallest distance of the run
+with its net and instance (`smallest_foreign_distance_um`, `..._net`,
+`..._instance`; null without a foreign shape) and the resolved
+`waveguide_clearance_um`. A route closer than that number to an instance
+is a `waveguide_foreign_distance` issue of severity warning, one per net
+and instance, printed on standard error as a line `WARNING: ...` and
+counted in `verifier_warnings`; at 0.0 nothing falls short. It is a
+warning and not an error for now because the cells the search opens at a
+port do not follow the number yet (issue 187): `cascade_8_compact`, at
+3.0 um, has one net 2.524 um from a foreign MMI.
+
 `verify/gds_lengths.py` measures the length of every net in a written
 GDS, from the file and the circuit's nets alone (design note
 [0010](design/0010-a-yardstick-for-path-length-matching.md), sections
@@ -1167,7 +1186,7 @@ way; a case that is in neither column is a defect
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`crossing_plan_record.py`) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
-| 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net at an instance or a port the layout does not have, and a port that is an end of two nets (`CircuitContentError`, exit code 2); a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
+| 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net at an instance or a port the layout does not have, and a port that is an end of two nets (`CircuitContentError`, exit code 2 and one line; 2.16); a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
 | 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on ends the run by `NoRouteError` (`No route found`, exit code 3, one line), with the diagnostics and the failed log written first; when a port of that net faces the chip edge with fewer cells in front of it than the bend radius plus two, the error is its subclass `NoRoomAtChipEdgeError`: the same message plus the port, the edge, the room and the `--chip-add-*-um` switch |
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |

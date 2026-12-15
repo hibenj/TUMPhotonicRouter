@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,7 @@ from photonic_router.routing.products import LoadedDesign
 from photonic_router.routing_layers import get_routing_obstacle_layers
 from photonic_router.verify.photonic_verification import (
     LegalCrossings,
+    PhotonicVerificationResult,
     RealizedRouteGeometry,
     VerificationChecks,
     verify_photonic_routing,
@@ -53,6 +55,9 @@ class FinalCheckSettings:
     debug_stop_after_route_index: int | None = None
     #: write the layout although it failed, so that it can be looked at
     write_gds_on_failure: bool = False
+    #: the resolved `waveguide_clearance_um` of the run, for the distance
+    #: of a route to a foreign shape
+    waveguide_clearance_um: float = 0.0
 
 
 def verify_and_attach_photonic_reports(
@@ -136,9 +141,12 @@ def verify_and_attach_photonic_reports(
             ),
         ),
         checks=VerificationChecks(
-            check_route_coverage=route_coverage_check_enabled, check_endpoint_connectivity=True
+            check_route_coverage=route_coverage_check_enabled,
+            check_endpoint_connectivity=True,
+            waveguide_clearance_um=settings.waveguide_clearance_um,
         ),
     )
+    _warn_of_routes_closer_than_the_clearance(photonic_verification)
     photonic_report = _write_photonic_verification_report(
         benchmark_name=benchmark_name,
         verification=photonic_verification,
@@ -163,6 +171,13 @@ def verify_and_attach_photonic_reports(
         f"{photonic_verification.error_count} error(s). "
         f"{_photonic_verification_failure_preview(photonic_verification)}"
     )
+
+
+def _warn_of_routes_closer_than_the_clearance(verification: PhotonicVerificationResult) -> None:
+    """One line on standard error per route and foreign instance below `waveguide_clearance_um`."""
+    for issue in verification.issues:
+        if issue.code == "waveguide_foreign_distance":
+            sys.stderr.write(f"WARNING: {issue.message}\n")
 
 
 def _crossing_report_route_cost_terms(

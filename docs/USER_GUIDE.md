@@ -131,6 +131,16 @@ A layout that fails the photonic verification is not written, unless the setting
 `write_gds_on_photonic_verification_failure` is set
 (`ARCHITECTURE.md` section 2.14).
 
+The verification also measures how close each route passes the waveguide
+shapes of a component it does not connect to. The smallest distance of the
+run, with its net and instance, is in the `metrics` of
+`build/verification/<benchmark>_photonic_verification.json`
+(`smallest_foreign_distance_um`). A route closer than
+`--waveguide-clearance-um` prints a line `WARNING: Waveguide for <net> (<port> -> <port>)
+passes instance <instance> at <distance> um, below waveguide_clearance_um=<number>.`
+on standard error and counts in `verifier_warnings`; `ok` and the exit code
+do not change by it. At the default of 0.0 there is no such warning.
+
 ## 4. The three configurations
 
 The router handles the crossings of waveguides in one of three ways.
@@ -484,6 +494,35 @@ or layer is refused.
 
 The details, and the optional attributes path-length matching reads, are
 in `ARCHITECTURE.md` section 8.2.
+
+### 7.3 From Python
+
+```python
+import photonic_router
+
+photonic_router.show_reports()  # optional: the reports and the SUMMARY line on the console
+layout = photonic_router.route_file("mine.py")
+```
+
+`route_file(path, config=None, options=None)` routes the Python file or
+the GDS at `path` and writes `build/routed_<name>.gds` under the current
+directory, as the command line does. It returns the routed layout, a
+gdsfactory `Component`; a run that returns is `ok=yes`. `config` is a
+`photonic_router.RoutingConfig` and `options` a
+`photonic_router.FlowOptions`; left out, both are the defaults of the
+command line, and `FlowOptions.from_names(enable_path_length_matching=True)`
+sets single options. The `[flags]` and `[config]` of a `.toml` beside
+the file are applied by the command line only: `route_file` warns in one
+line that names them, since the same circuit may then route differently
+from the command line.
+
+It raises `photonic_router.CircuitError` when the file is not there or is
+not a circuit, and `photonic_router.RunNotInOrderError` when the run
+finished and is `ok=no`; the GDS is written then, and the error carries
+the layout as `routed_layout`. A circuit already read is routed by
+`route_circuit(read_circuit(path), config, options)`, which names its
+outputs after `options.loading.benchmark_name` and raises no
+`RunNotInOrderError`.
 
 ## 8. When a net does not route
 
