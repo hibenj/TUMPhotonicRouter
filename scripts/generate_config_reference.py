@@ -447,6 +447,22 @@ def _section(
     return lines
 
 
+#: The groups a run is traced and debugged with; no result is made with them.
+DIAGNOSTIC_GROUPS = ("KernelDiagnostics", "FlowDiagnostics", "DebugArtifactOptions")
+
+
+def _apart(items: list[Any]) -> tuple[list[Any], list[Any]]:
+    """`items` as (the settings, the diagnostic groups with their fields)."""
+    settings: list[Any] = []
+    diagnostics: list[Any] = []
+    into = settings
+    for item in items:
+        if isinstance(item, Group):
+            into = diagnostics if item.cls.__name__ in DIAGNOSTIC_GROUPS else settings
+        into.append(item)
+    return settings, diagnostics
+
+
 def render() -> str:
     config_docs = _field_docs(config_module)
     flow_docs = _field_docs(flow_options_module)
@@ -522,6 +538,8 @@ def render() -> str:
         "`ElectricalRoutingConfig` is no part of `RoutingConfig` and has no paths, so its",
         "section below has a command-line column only, like `FlowOptions`.",
         "See `docs/ARCHITECTURE.md` for how the trees reach the stages.",
+        "The switches a run is traced and debugged with are the last part of this",
+        "document, apart from the settings a result is made with.",
         "",
         (
             f"Totals: {len(routing_leaves)} `RoutingConfig` fields, "
@@ -535,10 +553,12 @@ def render() -> str:
         "## `RoutingConfig` -- the router's settings",
         "",
     ]
-    lines.extend(_section(routing_items, "path", path_column, "RoutingConfig"))
+    routing_settings, routing_diagnostics = _apart(routing_items)
+    flow_settings, flow_diagnostics = _apart(flow_items)
+    lines.extend(_section(routing_settings, "path", path_column, "RoutingConfig"))
     lines.append("## `FlowOptions` -- the flow-level choices")
     lines.append("")
-    lines.extend(_section(flow_items, "command line", flag_column, "FlowOptions"))
+    lines.extend(_section(flow_settings, "command line", flag_column, "FlowOptions"))
     lines.append("## `ElectricalRoutingConfig` -- the heater-metal routing stage's parameters")
     lines.append("")
     lines.append(
@@ -577,6 +597,25 @@ def render() -> str:
         "`common_bus_terminal_selection`, `obstacle_mode` and `clearance_metric` one "
         "of its listed `Literal` choices."
     )
+    diagnostic_leaves = sum(
+        1 for item in (*routing_diagnostics, *flow_diagnostics) if isinstance(item, Leaf)
+    )
+    lines.append("")
+    lines.append("## Diagnostics -- the switches a run is traced and debugged with")
+    lines.append("")
+    lines.append(
+        f"The {diagnostic_leaves} fields of these groups are for finding a fault: most print a "
+        "trace, write a file beside the result or draw a picture and change no route; "
+        "the `debug_*` fields that stop a run early or route chosen nets first, "
+        "`crossing_mismatch_fatal` and `verify_stages` change what a run does. No result "
+        "is made with them. They are set like the settings above and are listed apart "
+        "from them. Two switches of this kind are fields of a group of settings and "
+        "stay there: `crossing_grid.trace_column_grid` and "
+        "`write_gds_on_photonic_verification_failure`."
+    )
+    lines.append("")
+    lines.extend(_section(routing_diagnostics, "path", path_column, "RoutingConfig"))
+    lines.extend(_section(flow_diagnostics, "command line", flag_column, "FlowOptions"))
     while lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines) + "\n"
