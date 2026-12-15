@@ -7,7 +7,7 @@ import logging
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
@@ -22,6 +22,12 @@ from photonic_router.crossings.crossing_plan_record import (
 from photonic_router.gds.gds_write_options import centerline_paths_on
 from photonic_router.plm import meander_planning as _meander_impl
 from photonic_router.plm.grid_closing import close_groups_on_the_grid
+from photonic_router.plm.matching_failure import (
+    AcceptanceInfo,
+    MatchingFailedError,
+    group_by_failed_net,
+    room_lines_of_failed_requirements,
+)
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
     analysis_to_info_dict,
@@ -198,7 +204,11 @@ def _judge_matching(
     (decision 11); the run then says so and goes on.
 
     Raises:
-        RuntimeError: a group the benchmark did not declare stays unmatched.
+        MatchingFailedError: a group the benchmark did not declare stays
+            unmatched. Its text names the groups and, per requirement
+            without a plan, what the room report measured
+            (`plm/matching_failure.py`); it carries `analysis_info` and
+            the report.
     """
     matching_group_diagnostics = matching_group_diagnostics_to_info(
         analysis,
@@ -223,7 +233,17 @@ def _judge_matching(
         undeclared = _undeclared_failed_groups(acceptance_summary, declared)
         analysis_info["path_length_declared_unmatched_groups"] = sorted(declared)
         if undeclared:
-            raise RuntimeError(f"{failure} Undeclared group(s): {', '.join(undeclared)}.")
+            room = room_lines_of_failed_requirements(
+                meander_report,
+                group_by_failed_net(
+                    cast("AcceptanceInfo", acceptance_summary), frozenset(undeclared)
+                ),
+            )
+            raise MatchingFailedError(
+                "\n".join([failure, f"  Undeclared group(s): {', '.join(undeclared)}.", *room]),
+                analysis_info=analysis_info,
+                meander_report=meander_report,
+            )
         # Decision 11 (2026-11-05): the benchmark declares the groups it
         # leaves unmatched on purpose; the run finishes and reports them
         # (SUMMARY plm_over_tolerance).
@@ -299,8 +319,9 @@ def _match_path_lengths(
     `pipeline_timings_s` and reports stage `matched`.
 
     Raises:
-        RuntimeError: the session left no realization grid, or a group the
-            benchmark did not declare stays unmatched.
+        RuntimeError: the session left no realization grid.
+        MatchingFailedError: a group the benchmark did not declare stays
+            unmatched (`_judge_matching`).
     """
     records_for_realization = debug_artifacts.routed_net_records
     t_analysis_start = time.perf_counter()

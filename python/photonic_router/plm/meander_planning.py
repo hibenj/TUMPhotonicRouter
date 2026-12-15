@@ -37,6 +37,7 @@ from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_records import meander_point_indices, with_meander
 from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MIN_STRAIGHT_UM,
+    MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionConfig,
     MeanderInsertionReport,
@@ -1565,12 +1566,15 @@ def _settle_requirements_with_final_plans(
     selected_requirements: list[_SelectedMeanderRequirement],
     final_plan_by_edge: Mapping[RoutedEdgeKey, list[PlannedEdgeInsertion]],
     final_failure_by_edge: Mapping[RoutedEdgeKey, str],
+    final_edge_requests: Mapping[RoutedEdgeKey, float],
 ) -> float:
     """Write the final plans into the report entry of every requirement; the length inserted.
 
     A requirement whose physical edges did not all plan becomes
-    ``no_candidate`` with its credit unmatched. The returned total counts a
-    planned requirement's credit once per affected edge.
+    ``no_candidate`` with its credit unmatched, and carries as its one
+    candidate request what the final pass asked of those edges
+    (`final_edge_requests`, the total per edge). The returned total counts
+    a planned requirement's credit once per affected edge.
     """
     total_inserted = 0.0
     for selected in selected_requirements:
@@ -1589,6 +1593,16 @@ def _settle_requirements_with_final_plans(
             entry.unmatched_length_um = selected.credit_extra_length
             entry.planned_edges = ()
             entry.plan = None
+            entry.candidate_requests = (
+                MeanderCandidateRequest(
+                    reason=entry.candidate_reason or "final_pass",
+                    edges=tuple(selected.physical_edges),
+                    requested_total_um=tuple(
+                        float(final_edge_requests.get(edge_key, selected.credit_extra_length))
+                        for edge_key in selected.physical_edges
+                    ),
+                ),
+            )
         else:
             final_plans = [
                 final_plan
@@ -1712,7 +1726,7 @@ def _plan_and_commit_final_physical_meanders(
         _count_planning_mode(final_planning_mode)
 
     total_inserted = _settle_requirements_with_final_plans(
-        selected_requirements, final_plan_by_edge, final_failure_by_edge
+        selected_requirements, final_plan_by_edge, final_failure_by_edge, final_edge_requests
     )
 
     total_physical_inserted = sum(
@@ -1754,6 +1768,7 @@ def _mirror_entry(entry: MeanderEdgeReport, virtual_entry: MeanderEdgeReport) ->
     virtual_entry.planner_requested_extra_length_um = entry.planner_requested_extra_length_um
     virtual_entry.existing_physical_extra_length_um = entry.existing_physical_extra_length_um
     virtual_entry.plan = entry.plan
+    virtual_entry.candidate_requests = entry.candidate_requests
 
 
 class _Choice(NamedTuple):
@@ -1849,6 +1864,7 @@ class _SelectionPass:
         if choice is None:
             entry.status = "no_candidate"
             entry.reason = outcome.reason
+            entry.candidate_requests = _candidate_requests(work_items, edge_key, requested)
             return
         self._commit(entry, requested, choice, outcome)
 
@@ -1958,6 +1974,36 @@ class _SelectionPass:
                 credit_extra_length=choice.credit,
             )
         )
+
+
+def _candidate_requests(
+    work_items: list[_CandidateWorkItem], edge_key: RoutedEdgeKey, requested: float
+) -> tuple[MeanderCandidateRequest, ...]:
+    """What the planner was asked for a requirement it could not place.
+
+    One entry per candidate that still needed length, with the total asked
+    of each of its nets; the split over the runs of the requirement's own
+    net follows when no candidate is that net alone.
+    """
+    requests = [
+        MeanderCandidateRequest(
+            reason=work_item.candidate.reason,
+            edges=tuple(work_item.candidate.edge_keys),
+            requested_total_um=tuple(
+                float(work_item.requests_by_edge.get(candidate_edge, 0.0))
+                for candidate_edge in work_item.candidate.edge_keys
+            ),
+        )
+        for work_item in work_items
+        if not work_item.already_satisfied
+    ]
+    if all(request.edges != (edge_key,) for request in requests):
+        requests.append(
+            MeanderCandidateRequest(
+                reason="split_route_runs", edges=(edge_key,), requested_total_um=(requested,)
+            )
+        )
+    return tuple(requests)
 
 
 def _room_edges(

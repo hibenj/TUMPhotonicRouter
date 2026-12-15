@@ -57,7 +57,10 @@ from photonic_router.flow_optical import (
 from photonic_router.flow_options import (
     FlowOptions,
 )
-from photonic_router.flow_plm import attach_and_report_path_length_matching
+from photonic_router.flow_plm import (
+    attach_and_report_path_length_matching,
+    report_failed_path_length_matching,
+)
 from photonic_router.flow_reporting import (
     cleanup_debug_artifacts,
     report_debug_svgs,
@@ -82,6 +85,7 @@ from photonic_router.gds.route_overview_svg import (
 )
 from photonic_router.logic_checks.stages import verify_stages
 from photonic_router.placement_analysis import PlacementAnalysis, analyze_placement
+from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records import fallbacks
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.route_order import default_net_order
@@ -660,6 +664,11 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
             is routed; or the centre-line paths are on and the circuit
             draws on their layer (`routing.api.route_match_and_realize`),
             before a net is routed.
+        MatchingFailedError: a group of paths stays unequal that is not
+            declared so; the groups are counted in the statistics and the
+            report of the matching is written first
+            (`flow_plm.report_failed_path_length_matching`), and no layout
+            is drawn or written.
     """
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
@@ -669,11 +678,25 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
             return _route_circuit(circuit, config, options, reached_the_write)
         with verify_stages():
             return _route_circuit(circuit, config, options, reached_the_write)
+    except MatchingFailedError as failure:
+        # The acceptance of the matching ended the run before the layout was
+        # drawn (section 2.17 of the architecture): no GDS is written, and
+        # what the matching found is reported and written beside the other
+        # reports. The program ends with exit code 1 and the text of the
+        # error (`cli.run_as_program`).
+        report_failed_path_length_matching(
+            benchmark_name=options.loading.benchmark_name,
+            failure=failure,
+            debug_meanders=options.debug.debug_meanders,
+            stats=options.stats.stats,
+        )
+        report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+        raise
     except Exception:
         if options.path_length.enable_path_length_matching and not reached_the_write:
-            # no GDS was written (a failed photonic verification, a group
-            # that is not matched, a net without a route): nothing to check.
-            # An error after the write, the check's own included, is not this.
+            # no GDS was written (a failed photonic verification, a net
+            # without a route): nothing to check. An error after the write,
+            # the check's own included, is not this.
             report_gds_not_checked(ENDED_BEFORE_THE_GDS)
         raise
 

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 
 from gdsfactory.component import Component
 
 from photonic_router.flow_stats import RoutingFlowStats
+from photonic_router.plm.matching_failure import (
+    MatchingAnalysisInfo,
+    MatchingFailedError,
+    failed_group_names,
+)
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -46,39 +53,107 @@ def attach_and_report_path_length_matching(
         "      - Path-length matching: "
         f"{len(routed_layout.info['meander_requirements'])} edge(s) require extra length"
     )
-    group_diagnostics = analysis_info.get(
-        "matching_group_diagnostics",
-        analysis_info.get("matching_groups", []),
-    )
-    if isinstance(group_diagnostics, list):
-        groups_over_tolerance = sum(
-            1
-            for group in group_diagnostics
-            if isinstance(group, dict) and group.get("within_tolerance") is False
-        )
-        max_residual = max(
-            (
-                float(group.get("max_accepted_unmatched_um", 0.0))
-                for group in group_diagnostics
-                if isinstance(group, dict)
-            ),
-            default=0.0,
-        )
-        if stats is not None:
-            stats.path_length_groups = len(group_diagnostics)
-            stats.path_length_groups_over_tolerance = int(groups_over_tolerance)
-        _LOGGER.info(
-            "      - Path-length groups: "
-            f"{len(group_diagnostics)} group(s), "
-            f"over_tolerance={groups_over_tolerance}, "
-            f"max_residual={max_residual:.6f}um"
-        )
+    _report_groups(analysis_info, stats)
     if debug_meanders:
         _report_path_length_node_timings(analysis_info)
     if isinstance(meander_report, MeanderInsertionReport):
         _report_meander_insertion(meander_report, debug_meanders=debug_meanders)
         if stats is not None:
             stats.meander_inserted_um = float(meander_report.total_inserted_extra_length_um)
+
+
+def _report_groups(analysis_info: MatchingAnalysisInfo, stats: RoutingFlowStats | None) -> None:
+    """Log the groups and how many stay unequal, and count both in `stats`."""
+    # read as it is found: the info of a run is a dict that a caller built
+    group_diagnostics: object = analysis_info.get(
+        "matching_group_diagnostics",
+        analysis_info.get("matching_groups", []),
+    )
+    if not isinstance(group_diagnostics, list):
+        return
+    groups_over_tolerance = sum(
+        1
+        for group in group_diagnostics
+        if isinstance(group, dict) and group.get("within_tolerance") is False
+    )
+    max_residual = max(
+        (
+            float(group.get("max_accepted_unmatched_um", 0.0))
+            for group in group_diagnostics
+            if isinstance(group, dict)
+        ),
+        default=0.0,
+    )
+    if stats is not None:
+        stats.path_length_groups = len(group_diagnostics)
+        stats.path_length_groups_over_tolerance = int(groups_over_tolerance)
+    _LOGGER.info(
+        "      - Path-length groups: "
+        f"{len(group_diagnostics)} group(s), "
+        f"over_tolerance={groups_over_tolerance}, "
+        f"max_residual={max_residual:.6f}um"
+    )
+
+
+def report_failed_path_length_matching(
+    *,
+    benchmark_name: str,
+    failure: MatchingFailedError,
+    debug_meanders: bool,
+    stats: RoutingFlowStats | None = None,
+) -> Path | None:
+    """Report a matching that failed its acceptance; the file its report was written to.
+
+    The run ends by `failure` and draws no layout, so what the layout's
+    info would have carried goes into
+    `build/verification/<benchmark>_failed_matching.json`: the text of the
+    failure as `error`, and `path_length_analysis`, `meander_requirements`
+    and `meander_insertion_report` (the room report is its `room`). The
+    groups are logged and counted in `stats` as for a matching that
+    passed; the groups over the tolerance are those the acceptance failed,
+    the group of the outputs included. `meander_inserted_um` stays unset,
+    because no meander was drawn. `failure` gets the file as its
+    `report_file`. A file that cannot be written is logged as a warning
+    and None is returned: the run still ends by `failure`, not by the
+    error of the write.
+    """
+    analysis_info = failure.analysis_info
+    requirements = analysis_info.get("requirements", [])
+    _LOGGER.info(f"      - Path-length matching: {len(requirements)} edge(s) require extra length")
+    _report_groups(analysis_info, stats)
+    failed_groups = failed_group_names(analysis_info.get("path_length_acceptance", {}))
+    if failed_groups:
+        # The acceptance also judges the group of the outputs, which the
+        # line above does not count: a failed matching never prints 0 here.
+        _LOGGER.info(
+            f"      - Groups that failed the acceptance: {len(failed_groups)} "
+            f"({', '.join(failed_groups[:5])}{', ...' if len(failed_groups) > 5 else ''})"
+        )
+        if stats is not None:
+            stats.path_length_groups_over_tolerance = len(failed_groups)
+    _report_meander_insertion(failure.meander_report, debug_meanders=debug_meanders)
+    report = Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
+    text = json.dumps(
+        {
+            "benchmark": benchmark_name,
+            "error": str(failure),
+            "path_length_analysis": analysis_info,
+            "meander_requirements": requirements,
+            "meander_insertion_report": failure.meander_report.to_info_dict(),
+        },
+        indent=2,
+        sort_keys=True,
+        default=str,
+    )
+    try:
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(text, encoding="utf-8")
+    except OSError as error:
+        _LOGGER.warning(f"the report of the failed matching was not written to {report}: {error}")
+        return None
+    failure.report_file = report
+    _LOGGER.info(f"      - Failed matching JSON: {report}")
+    return report
 
 
 def _report_path_length_node_timings(path_length_analysis_info: dict[object, object]) -> None:

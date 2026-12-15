@@ -12,11 +12,15 @@ import pytest
 from gdsfactory.component import Component
 from photonic_router import flow as routing_flow
 from photonic_router import flow_optical
+from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.plm.path_length_graph import MissingLengthRequirement
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_types import (
+    MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionReport,
+    MeanderNetRoom,
+    MeanderRoomReport,
     RoutedNetRecord,
     RouteRustPipelineResult,
     RustRouteDebugArtifacts,
@@ -288,6 +292,7 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
         ),
     ]
     captured: dict[str, object] = {"realized": False}
+    planned: list[MeanderInsertionReport] = []
 
     monkeypatch.setattr(
         routing_api,
@@ -320,7 +325,7 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
         **_kwargs: object,
     ) -> tuple[list[RoutedNetRecord], MeanderInsertionReport]:
         required_by_edge = {req.edge_key: req.missing_length_um for req in requirements}
-        return records, meander_report(
+        report = meander_report(
             [
                 MeanderEdgeReport(
                     edge=edge,
@@ -328,10 +333,31 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
                     status="no_candidate",
                     reason="synthetic planning failure",
                     unmatched_length_um=required_by_edge[edge],
+                    candidate_requests=(
+                        MeanderCandidateRequest("direct_edge", (edge,), (required_by_edge[edge],)),
+                    ),
                 )
                 for edge in (short_edge, long_edge)
             ]
         )
+        report.room = MeanderRoomReport(
+            narrowest_comb_um=50.0,
+            shallowest_comb_depth_um=21.032,
+            smallest_comb_extra_um=24.8298,
+            max_meander_height_um=20.0,
+            nets=tuple(
+                MeanderNetRoom(
+                    edge=edge,
+                    longest_straight_um=32.5,
+                    one_comb_extra_um=0.0,
+                    one_comb_extra_without_height_limit_um=0.0,
+                    strips=(),
+                )
+                for edge in (short_edge, long_edge)
+            ),
+        )
+        planned.append(report)
+        return records, report
 
     monkeypatch.setattr(
         routing_api,
@@ -349,7 +375,7 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
         lambda *args, **kwargs: captured.update(realized=True),
     )
 
-    with pytest.raises(RuntimeError, match="Path-length matching failed") as exc_info:
+    with pytest.raises(MatchingFailedError, match="Path-length matching failed") as exc_info:
         route_match_and_realize(
             Component(name="unrouted_lifted_pipeline_fail"),
             schematic,
@@ -366,8 +392,28 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
             ),
         )
 
-    assert "gc0_to_mmi_in1" in str(exc_info.value)
-    assert "no_candidate" in str(exc_info.value)
+    failure = exc_info.value
+    lines = str(failure).splitlines()
+    assert "gc0_to_mmi_in1" in str(failure)
+    assert "no_candidate" in str(failure)
+    # the groups that are not declared stand on a line of their own, and
+    # the room of each requirement without a plan follows
+    assert "  Undeclared group(s): mmi_0." in lines
+    assert (
+        "  - group mmi_0 needs 25.5 um more on gc0_to_mmi_in1; the planner tried 1 way:"
+    ) in lines
+    assert (
+        "        gc0_to_mmi_in1, asked for 25.5 um: no straight is long enough for a comb "
+        "(its longest is 32.5 um, the smallest comb replaces 50 um)"
+    ) in lines
+    assert "  - group mmi_0 needs 25 um more on gc1_to_mmi_in2; the planner tried 1 way:" in lines
+    # the error carries what the matching found, for the run that reports it
+    # (the report after the closing on the grid, with the planner's room)
+    assert failure.meander_report.room is planned[0].room
+    acceptance = failure.analysis_info["path_length_acceptance"]
+    assert isinstance(acceptance, dict) and acceptance["passed"] is False
+    assert failure.report_file is None
+    # nothing is drawn after a failed acceptance
     assert captured["realized"] is False
 
 

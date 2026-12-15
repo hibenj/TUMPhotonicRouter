@@ -1593,6 +1593,39 @@ class MeanderRoomReport:
         }
 
 
+class MeanderCandidateRequestInfo(TypedDict):
+    """`MeanderCandidateRequest` as it is written to the GDS meta info; lengths in um."""
+
+    reason: str
+    edges: list[EdgeKeyInfo]
+    requested_total_um: list[float]
+
+
+@dataclass(frozen=True)
+class MeanderCandidateRequest:
+    """One candidate of a requirement the planner could not place.
+
+    ``edges`` are the nets the candidate would draw on and
+    ``requested_total_um`` the length asked of each: the requirement's
+    length plus what the net already carries from earlier requirements.
+    ``reason`` names the rule the candidate comes from
+    (`DelayInsertionCandidate.reason`), ``split_route_runs`` for the split
+    over the runs of the requirement's own net.
+    """
+
+    reason: str
+    edges: tuple[RoutedEdgeKey, ...]
+    requested_total_um: tuple[float, ...]
+
+    def to_info_dict(self) -> MeanderCandidateRequestInfo:
+        """The candidate as a dict for the GDS meta info."""
+        return {
+            "reason": self.reason,
+            "edges": [edge_key_info(edge) for edge in self.edges],
+            "requested_total_um": [float(value) for value in self.requested_total_um],
+        }
+
+
 @dataclass
 class MeanderEdgeReport:
     """One path-length requirement's meander result.
@@ -1604,7 +1637,10 @@ class MeanderEdgeReport:
     satisfied through another requirement's candidate (a shared upstream
     bundle) carries that requirement in ``satisfied_by_requirement_edge``.
     ``plan`` is the Rust plan of the drawn meander (its scalars go into the
-    info dict, see ``MEANDER_PLAN_INFO_KEYS``).
+    info dict, see ``MEANDER_PLAN_INFO_KEYS``). A requirement the planner
+    could not place carries what was asked of each of its candidates in
+    ``candidate_requests``; the message of a failed matching reads them
+    (`plm/matching_failure.py`).
     """
 
     edge: RoutedEdgeKey
@@ -1620,15 +1656,17 @@ class MeanderEdgeReport:
     planner_requested_extra_length_um: float = 0.0
     existing_physical_extra_length_um: float = 0.0
     plan: Mapping[str, object] | None = None
+    candidate_requests: tuple[MeanderCandidateRequest, ...] = ()
 
     def to_info_dict(self) -> dict[str, object]:
         """The result as a dict for the GDS meta info.
 
         The edges are written with ``edge_key_to_dict`` and the lengths as
         floats in um; ``candidate_reason`` appears as
-        ``selected_candidate_reason``. ``satisfied_by_requirement_edge`` is
-        present only when set, and of ``plan`` only the scalars named in
-        ``MEANDER_PLAN_INFO_KEYS`` that the plan has.
+        ``selected_candidate_reason``. ``satisfied_by_requirement_edge``
+        and ``candidate_requests`` are present only when set, and of
+        ``plan`` only the scalars named in ``MEANDER_PLAN_INFO_KEYS`` that
+        the plan has.
         """
         info: dict[str, object] = {
             "edge": edge_key_to_dict(self.edge),
@@ -1647,6 +1685,10 @@ class MeanderEdgeReport:
             info["satisfied_by_requirement_edge"] = edge_key_to_dict(
                 self.satisfied_by_requirement_edge
             )
+        if self.candidate_requests:
+            info["candidate_requests"] = [
+                request.to_info_dict() for request in self.candidate_requests
+            ]
         if self.plan is not None:
             for key in MEANDER_PLAN_INFO_KEYS:
                 if key in self.plan:

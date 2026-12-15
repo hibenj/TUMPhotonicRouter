@@ -596,6 +596,12 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
         "the final pass split the edge into 3 meanders; a net can carry one"
     )
     assert report.results[0].unmatched_length_um == pytest.approx(120.0)
+    # the requirement was selected and the final pass failed it: its one
+    # candidate is what the final pass asked of the edge
+    assert [
+        (request.edges, request.requested_total_um)
+        for request in report.results[0].candidate_requests
+    ] == [((edge,), (120.0,))]
     # nothing of the split result is taken, so the fallback is not counted
     assert fallbacks.taken() == {}
 
@@ -882,6 +888,15 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     (keywords,) = backend.planners[0].room_keywords
     assert keywords[2] == report.room.max_meander_height_um
     assert keywords[4:] == (4.0, 0, "both", "fill_box_multi_bump")
+    # what was asked of each candidate is kept for the message of a failed
+    # matching: the bundle upstream, then the split over the net's own runs
+    assert [
+        (request.reason, request.edges, request.requested_total_um)
+        for request in results[0].candidate_requests
+    ] == [
+        ("common_mode_upstream_bundle", (edge_a, edge_b), (32.0, 32.0)),
+        ("split_route_runs", (requirement_edge,), (32.0,)),
+    ]
 
 
 def test_main_meander_report_uses_auto_multi_bump_path():

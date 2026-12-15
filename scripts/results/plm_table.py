@@ -24,7 +24,8 @@ output_matching_diagnostics, path_length_acceptance), `meander_insertion_
 report` (total_inserted_extra_length_um, exact) and `electrical_routing`
 (verification_error_count). A run that failed before the GDS was written
 (PLM acceptance raises, rc != 0) keeps its rc and whatever the log says
-(`Path-length matching failed: ...`); its other cells are empty.
+(`Path-length matching failed: ...`, and the groups and the over-tolerance
+count of its SUMMARY line); its other cells are empty.
 
 `--json <path>` writes the cells keyed by benchmark. `--compare <json>`
 compares the root against that stored baseline on the exact quantities (rc,

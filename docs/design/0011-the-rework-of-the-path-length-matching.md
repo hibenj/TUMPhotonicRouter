@@ -1,10 +1,12 @@
 # 0011: The rework of the path-length matching
 
 Status: **Direction chosen 2026-12-14: alternative B, built as A first
-(record 0021). Built 2026-12-15: of slice R1 the room report in the
-kernel and in the meander report, for one comb per net (section 6).
-Not built of R1: what several combs add to a net, and the lines the
-room adds to the failure message. Nothing else is built.** The record is
+(record 0021). Built 2026-12-15: slice R1 for one comb per net (the room
+report in the kernel and in the meander report, and what the message of
+a failed matching says from it) and slice R1b (a failed matching ends
+as an `ok=no` run with its report and without a traceback), section 6.
+Not built of R1: what several combs add to a net. Nothing else is
+built.** The record is
 [0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md);
 questions 2 to 4 of section 7 are open.
 
@@ -47,6 +49,11 @@ How a statement is marked:
   4.1 came out the same, and 4.4 gives those of the second run. A value
   the tree does not hold (the column pitch, the order of the nets) was
   replaced at run time by a script outside the repository.
+- **[measured, R1b]**: measured on 2026-12-15 on the tree of the second
+  change of slice R1 (the message and the end of a failed matching), one
+  run each, started as the program (`cli.run_as_program`), electrical
+  routing off, `BROWSER=/bin/true`, no `--debug-svgs`; the order of the
+  nets and the column pitch replaced at run time as above.
 - **[supposed]**: a conclusion. Not shown.
 
 "Room model" below is the estimate of the room probe, not the kernel's
@@ -80,7 +87,7 @@ What fails, and why:
 | `cascade_16_folded_compact` at a column pitch of 700 to 750 um | fails; two nets into `gc_out_0` and `gc_out_1` need 9649.92 um each [measured, record 0013; again by the room probe at 700 and in M1 at 650, 700 and 750] | **Room is there; the search does not find it.** See 1.2. |
 | `cascade_12_folded_compact` at a column pitch of 610 to 640 um | fails; two nets into `gc_out_0` and `gc_out_1` need 6364.79 um each [measured, M1] | The same picture in the room model (4.1). No run with a changed search was made. |
 | the seven cases after ELITE | not known: no case is in the tree [read] | not measured |
-| any failure of the matching | a traceback; the SUMMARY line shows `-` in every matching field [measured, survey: one run of `heater_s_mod` in netlist order] | the acceptance raises before the layout is drawn |
+| any failure of the matching | until 2026-12-15 a traceback, and the SUMMARY line showed `-` in every matching field [measured, survey: one run of `heater_s_mod` in netlist order]. Since slice R1b: exit code 1 with the text of the failure, the SUMMARY line with `ok=no`, `plm_groups` and `plm_over_tolerance`, and the report of the matching written to `build/verification/` [measured, R1b: the same case, and `cascade_16_folded_compact` at 700 um] | the acceptance raised before the layout was drawn and nothing took the error up; it still ends the run there, and no layout is written |
 | every matched run | the verdict rests on booked lengths; the written file is not read back [read, `PURPOSE.md` section 2] | the rest of note 0010 is not built ([issue 184](https://github.com/hibenj/TUMPhotonicRouter/issues/184)) |
 
 Whether a circuit matches depends on the order its nets are declared
@@ -895,8 +902,8 @@ of note 0010 (4.4a, 4.4b); neither is in the tree.
 
 | # | change | verifies | pinned numbers it may move |
 |---|---|---|---|
-| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). **Built 2026-12-15 for one comb per net:** the kernel's report (`registered_room`) and the entry `room` of the meander report are in the tree, the cases 8 and 9 were read with it (4.1) and the time is measured (4.4). Its figure is `one_comb_extra_um`: a length one comb adds at least, by the planner's own acceptance step, read before any comb is planned. **Not built:** what several combs add to a net (the "in several" of 3.1; R3's slack needs it or a decision to do without), and the lines in the message of a failed matching. | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
-| R1b | **A failed matching ends as an `ok=no` run:** SUMMARY with its matching fields, the report, no traceback. | the forced-failure test; case 9 | none; tests of the SUMMARY text |
+| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). **Built 2026-12-15 for one comb per net:** the kernel's report (`registered_room`) and the entry `room` of the meander report are in the tree, the cases 8 and 9 were read with it (4.1) and the time is measured (4.4). Its figure is `one_comb_extra_um`: a length one comb adds at least, by the planner's own acceptance step, read before any comb is planned. **The message, built 2026-12-15:** a failed matching says per requirement without a plan the group, the need, and per way the planner tried what was asked of each net, that one comb adds "at least" so much to it, each strip by the two ends of its straight and who holds it; where the height limit is the bound, the height it would have to be raised to (`plm/matching_failure.py`). It says what the figure is and does not say that there is no room: at 700 um the net `mmi_extra_1_o3_to_mmi_extra_26_o1` reads 19710.5 um in one comb against 9649.92 um asked, and the plan fails. The text is bounded (3 requirements, 3 ways of each, 2 strips of a net; the rest counted) and names the file with the whole report. **Not built:** what several combs add to a net (the "in several" of 3.1; R3's slack needs it or a decision to do without). | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
+| R1b | **A failed matching ends as an `ok=no` run:** SUMMARY with its matching fields, the report, no traceback. **Built 2026-12-15:** the acceptance raises `MatchingFailedError` before the layout is drawn, as before; the run counts `plm_groups` and `plm_over_tolerance` (the groups the acceptance failed), writes what the layout's info would have carried to `build/verification/<benchmark>_failed_matching.json`, prints the SUMMARY line with `ok=no` and ends with exit code 1 and the text of the failure. No GDS is written (`ARCHITECTURE.md` 2.17: the failure ends the run before the layout is drawn), and `meander_inserted_um` stays `-`. Open beside it: the group of the outputs is none of the groups `plm_groups` counts, in a run that passes too; the pinned rows hold that number. | the forced-failure test (`tests/test_path_length_flow.py`), the tests of the end (`tests/test_failed_matching_end.py`); case 9 (`tests/e2e/test_the_matching_reports_the_room.py`) | none; tests of the SUMMARY text |
 | R2 | **The comb is chosen from the room:** fewest U-turns whose exact amplitude fits, over all straights and both sides. The depth list leaves the binding. Built so that a requirement that plans today keeps its comb unless a deeper one with fewer U-turns fits. | kernel tests; the thirteen: verdict, nets, groups, over-tolerance unchanged, `meander_inserted_um` unchanged to 0.01 um, U-turns not more per net (counted per drawn comb, 4.3); case 8 expected to flip to matched | `gds_length_um` of the thirteen (area by width follows a comb; expected under 1 um); the two spreads (within 2 nm). Shown before and after. Case 8 re-pinned. |
 | R3 | **One ordered pass:** tightest requirement first, contested room last; the selection pass, the final pass and the edge-by-edge retry go. | the thirteen as in R2; a test with two nets that want one gap (the pattern of case 8); the gap of `ARCHITECTURE.md` 2.17 closed | as R2 |
 | R4 | **Several combs on one net:** the record carries a list; the split becomes unequal parts by room; the closing pass, the harness statements on legs, the GDS check and the `PATH` layer take the list; `plm.meander_split` gets a name that says what was taken (issue 40, second comment of 2026-12-08). | a test that forces two combs; the fallback test; the thirteen unchanged (none needs it today) | none expected; a move is shown |

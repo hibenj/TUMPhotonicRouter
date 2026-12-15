@@ -1,12 +1,15 @@
-"""The room report on a matching that fails for lack of room.
+"""The room report on a matching that fails for lack of room, and how that run ends.
 
 `heater_s_mod` with its nets in the order of a netlist is the case of
 design note 0011, section 1.2: one net into `mmi_extra_0` misses 149.92 um
-and lies between two nets about 20 um away on either side.
+and lies between two nets about 20 um away on either side. The run ends
+as the program ends it: exit code 1, a SUMMARY line with `ok=no`, the text
+of the failure with the room on standard error, and no layout.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -43,7 +46,7 @@ def _in_netlist_order(tmp_path: Path) -> Schematic:
 
 
 def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from benchmarks import heater_s_mod
 
@@ -60,10 +63,55 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
 
     monkeypatch.setattr(routing_api, "analyze_meander_insertion_for_requirements", planned)
 
-    with pytest.raises(RuntimeError, match="Path-length matching failed") as failure:
-        cli.main(["heater_s_mod", "--electrical-routing", "false"])
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(lambda: cli.main(["heater_s_mod", "--electrical-routing", "false"]))
 
-    assert "residual=149.92 um, status=no_candidate" in str(failure.value)
+    # the run ends as one that is not in order: exit code 1 and no traceback
+    assert ended.value.code == 1
+    said = capsys.readouterr()
+    assert "Traceback" not in said.err and "Traceback" not in said.out
+    message = said.err.splitlines()
+    assert message[0].startswith("error: Path-length matching failed: 1 edge(s) in 1 group(s)")
+    assert "residual=149.92 um, status=no_candidate" in message[1]
+    assert "  Undeclared group(s): mmi_extra_0." in message
+    # the message names the group, the need, the straight and the two nets beside it
+    assert (
+        f"  - group mmi_extra_0 needs 149.92 um more on {NET}; the planner tried 2 ways:"
+    ) in message
+    assert (
+        f"        {NET}, asked for 149.92 um: no comb was accepted beside any of its straights"
+    ) in message
+    straight = "          straight (1179.507, 147) to (1299.507, 147)"
+    assert (
+        f"{straight}, left side: 17.527 um deep is free, the smallest comb needs 21.032 um; "
+        f"held by {PARTNER}"
+    ) in message
+    assert (
+        f"{straight}, right side: 16.473 um deep is free, the smallest comb needs 21.032 um; "
+        f"held by {BELOW}"
+    ) in message
+    assert (
+        f"        {UPSTREAM}, asked for 149.92 um: no straight is long enough for a comb "
+        "(its longest is 32.493 um, the smallest comb replaces 50 um)"
+    ) in message
+    assert "no room" not in said.err  # one comb was measured; the text does not say more
+    # the SUMMARY line has the matching fields that are known, and the verdict
+    output = said.out.splitlines()
+    (summary,) = [line for line in output if line.startswith("SUMMARY ")]
+    assert summary.startswith("SUMMARY benchmark=heater_s_mod ok=no nets=81 ")
+    assert " plm_groups=26 plm_over_tolerance=1 meander_inserted_um=- " in summary
+    # no layout is written, and the check of the written file says so once
+    assert not list(tmp_path.glob("build/**/*.gds"))
+    assert [line.strip() for line in output if "gds length check:" in line] == [
+        "- gds length check: not run (the run ended before a GDS was written)"
+    ]
+    # the report of the matching is written beside the other reports, and the message names it
+    written = tmp_path / "build" / "verification" / "heater_s_mod_failed_matching.json"
+    assert message[-1].endswith(": build/verification/heater_s_mod_failed_matching.json")
+    booked = json.loads(written.read_text(encoding="utf-8"))
+    assert len(booked["meander_insertion_report"]["room"]["nets"]) == 45
+    assert booked["error"].splitlines() == [line.removeprefix("error: ") for line in message[:-1]]
+
     (report,) = reports
     (failed,) = [entry for entry in report.results if entry.status == "no_candidate"]
     assert failed.edge.net_name == NET

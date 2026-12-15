@@ -160,6 +160,33 @@ declares the group unmatched on purpose
 (`--path-length-declared-unmatched-groups`); such a group is counted in
 `plm_over_tolerance` and does not fail the run.
 
+A run with a group that cannot be matched writes no layout: a layout
+without the missing meanders would read as matched. It ends with exit
+code 1, and its SUMMARY line shows the groups and how many of them stay
+unequal (`meander_inserted_um` is `-`, nothing was drawn). On standard
+error it names the group and the path that misses length, and says what
+was measured of the room: for each net that could carry the length, how
+much one meander adds to it at least, where the straight lies (its two
+ends in um), and which net, obstacle or limit holds the strip beside it.
+
+```text
+error: Path-length matching failed: 1 edge(s) in 1 group(s) retain physical residual ...
+  ...
+  - group mmi_extra_0 needs 149.92 um more on HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN; the planner tried 2 ways:
+      on the net itself:
+        HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN, asked for 149.92 um: no comb was accepted beside any of its straights
+          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep is free, the smallest comb needs 21.032 um; held by MMI_B_0_LOWER_TO_MMI_EXTRA_0_UPPER_IN
+          ...
+```
+
+The numbers are those of one meander beside one straight, read before the
+first meander of the run was planned; they are not all a net can take.
+What to change follows from the holder: move the named net or component
+away from the straight, give the net a longer straight, or raise the
+height limit (`--path-length-meander-height-um`) where the message names
+it with the height it would need. The whole report of the matching is in
+`build/verification/<benchmark>_failed_matching.json`.
+
 A run with path-length matching checks the layout it wrote. After the
 file is written it is read back from disk, and the run says in one line
 what it found:

@@ -11,6 +11,7 @@ from photonic_router.plm.meander_room import KernelRoom, room_report_from_kernel
 from photonic_router.plm.path_length_graph import MissingLengthRequirement
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
+    MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionConfig,
     MeanderInsertionReport,
@@ -87,6 +88,10 @@ def test_the_report_holds_the_room_of_the_net_and_names_the_net_beside_it() -> N
     _, report = _matched([_record(OWN, 60), _record(BESIDE, 78)], 5000.0)
 
     assert report.results[0].status == "no_candidate"
+    # the requirement without a plan keeps what was asked of its candidate
+    assert report.results[0].candidate_requests == (
+        MeanderCandidateRequest(reason="direct_edge", edges=(OWN,), requested_total_um=(5000.0,)),
+    )
     assert report.room is not None and report.room.of(BESIDE) is None
     room = _room_of_own(report)
     assert room.longest_straight_um == pytest.approx(100.0)
