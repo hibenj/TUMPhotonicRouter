@@ -227,6 +227,6 @@ A confidential circuit is described in an issue and never attached.
 | A search engine or negotiation policy | `docs/ARCHITECTURE.md` sections 4 and 5 |
 | A routing phase | `python/photonic_router/routing/`, typed by a Protocol in `stages.py` |
 | An electrical stage | `python/photonic_router/electrical/`, typed by a Protocol in `stages.py` |
-| A configuration field | both config trees, the overlay table, then regenerate `docs/CONFIGURATION.md` |
+| A configuration field | `python/photonic_router/config.py` or `flow_options.py`, then regenerate `docs/CONFIGURATION.md`. A field the kernel reads is also written in `crates/router-py/src/types.rs` and `crates/router-core/src/config.rs`; `tests/test_router_config_to_rust.py` holds the three defaults together |
 | An idea for later, whose changes are not yet known | an issue with the label `idea` (`docs/standards/DESIGN_NOTES.md` section 3) |
 | An experiment and its record | `experiments/<name>/` (`experiments/README.md`) |
