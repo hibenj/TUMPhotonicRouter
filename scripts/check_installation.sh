@@ -1,0 +1,49 @@
+#!/bin/bash
+# An installation without the checkout: build the wheel, install it into a
+# fresh virtual environment in a temporary folder, and route a small circuit
+# of one's own from an empty directory, with an empty environment. Exit 0
+# only when the run says `ok=yes`, the routed GDS is written and nothing was
+# written beside the installed files. Needs the network (the dependencies
+# come from PyPI) and the Rust toolchain; about two minutes.
+#   KEEP=1  keeps the temporary folder and prints its path.
+set -eu
+R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON="${PYTHON:-$R/.venv/bin/python}"
+work="$(mktemp -d "${TMPDIR:-/tmp}/check_installation_XXXX")"
+trap '[ "${KEEP:-0}" = 1 ] && echo "kept: $work" || rm -rf "$work"' EXIT
+
+(cd "$R" && "$PYTHON" -m maturin build --release --out "$work/wheels" >"$work/build.log" 2>&1) \
+  || { tail -20 "$work/build.log"; echo "installation: the wheel was not built"; exit 1; }
+"$PYTHON" -m venv "$work/venv"
+"$work/venv/bin/pip" install --quiet "$work"/wheels/*.whl
+before="$(find "$work/venv" -type f | wc -l)"
+
+mkdir "$work/run"
+cat > "$work/run/mine.py" <<'CIRCUIT'
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    straight = Instance(component="straight", settings={"length": 20})
+    schematic.add_instance("a", straight, Placement(x=0, y=0))
+    schematic.add_instance("b", straight, Placement(x=120, y=60))
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="n0"))
+    return schematic
+CIRCUIT
+
+# -B: the interpreter writes no bytecode into the environment, so that a
+# file beside the installed ones is one the package wrote.
+cd "$work/run"
+env -i PATH=/usr/bin:/bin HOME="$work/home" BROWSER=/bin/true \
+  "$work/venv/bin/python" -B -m photonic_router route mine.py >"$work/run.log" 2>&1 \
+  || { tail -20 "$work/run.log"; echo "installation: the run failed"; exit 1; }
+grep -q "^SUMMARY benchmark=mine ok=yes nets=1 " "$work/run.log" \
+  || { tail -5 "$work/run.log"; echo "installation: the run did not say ok=yes"; exit 1; }
+[ -s build/routed_mine.gds ] || { echo "installation: no routed GDS"; exit 1; }
+after="$(find "$work/venv" -type f | wc -l)"
+[ "$before" = "$after" ] \
+  || { echo "installation: the run wrote $((after - before)) file(s) beside the installed ones"; exit 1; }
+echo "installation: passed ($(basename "$work"/wheels/*.whl))"
