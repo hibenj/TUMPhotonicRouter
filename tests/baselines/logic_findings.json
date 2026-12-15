@@ -328,6 +328,27 @@
       "realized.net_with_meander": 57
     }
   },
+  "cascade_16_folded_compact_700": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 62,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 90
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 62,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 90
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 62,
+      "fallback.flow.standard_router": 1,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 90
+    }
+  },
   "cascade_8_compact": {
     "discover": {
       "crossing_plan.net_outside_band_model": 25,
@@ -427,6 +448,131 @@
       "obstacle_map.routable_cell_outside_routable_box": 1
     }
   },
+  "elite_bba14": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 14,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 12
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 14,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 12
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 14,
+      "fallback.flow.standard_router": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 12
+    }
+  },
+  "elite_bba8a": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 8,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 6
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 8,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 6
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 8,
+      "fallback.flow.standard_router": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "realized.net_with_meander": 6
+    }
+  },
+  "elite_bba8b": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 8,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 8,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 8,
+      "fallback.flow.standard_router": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    }
+  },
+  "elite_odl6": {
+    "discover": {
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "guided": {
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "tiles": {
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 2
+    }
+  },
+  "elite_opa16": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 15,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 15,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 15,
+      "fallback.flow.standard_router": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "routing.net_not_routed": 1
+    }
+  },
+  "elite_opa4": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 3,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 3,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 3,
+      "fallback.flow.standard_router": 1,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    }
+  },
+  "elite_opa9": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 8,
+      "fallback.plm.meander_split": 2,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 8,
+      "fallback.plm.meander_split": 2,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 8,
+      "fallback.flow.standard_router": 1,
+      "fallback.plm.meander_split": 2,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1
+    }
+  },
   "heater_lanes_20": {
     "discover": {
       "obstacle_map.routable_cell_outside_routable_box": 1,
@@ -474,6 +620,27 @@
       "obstacle_map.routable_cell_outside_routable_box": 1,
       "reading.port_recessed": 42,
       "realized.net_with_meander": 25
+    }
+  },
+  "heater_s_mod_netlist_order": {
+    "discover": {
+      "crossing_plan.net_outside_band_model": 26,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 42
+    },
+    "guided": {
+      "crossing_plan.net_outside_band_model": 26,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 42
+    },
+    "tiles": {
+      "crossing_plan.net_outside_band_model": 26,
+      "fallback.flow.standard_router": 1,
+      "flow.run_failed": 1,
+      "obstacle_map.routable_cell_outside_routable_box": 1,
+      "reading.port_recessed": 42
     }
   },
   "heater_single": {

@@ -28,6 +28,7 @@ PIN_FILES = (
     "tests/baselines/",
     "docs/routed_results.json",
     "docs/plm_baseline.json",
+    "docs/plm_yardstick.json",
     "docs/paper_crossing_bounds.json",
     "docs/paper_table_sources.json",
     "docs/astar_quality_baseline.json",

@@ -39,6 +39,7 @@ dist/
 /results_paper/
 /results_plm/
 /results_plm_workstation/
+/results_plm_yardstick/
 # The agent-process layer lives outside the public tree (decision 21, 2026-11-05).
 /.agent/
 /.claude/

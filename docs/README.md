@@ -19,6 +19,7 @@ of another; it points to it.
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
 | What does a route cost in the search, and where do the weights come from? | [`COST_WEIGHTS.md`](COST_WEIGHTS.md) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |
+| Which circuits is the path-length matching measured on, and which of them work? | [`reproduction/PLM_YARDSTICK.md`](reproduction/PLM_YARDSTICK.md) |
 | What changed, and why? | [`../CHANGELOG.md`](../CHANGELOG.md), and the entries not collected into it yet under [`../changelog.d/`](../changelog.d/README.md) |
 | How is the Rust toolchain set up on Windows? | [`WINDOWS_RUST_TOOLCHAIN.md`](WINDOWS_RUST_TOOLCHAIN.md) |
 
@@ -27,5 +28,5 @@ not the code as it is.
 
 The JSON files in this folder are pinned data that scripts read
 (`routed_results.json`, `paper_table_sources.json`, `paper_crossing_bounds.json`,
-`plm_baseline.json`, `astar_quality_baseline.json`); the documents under
+`plm_baseline.json`, `plm_yardstick.json`, `astar_quality_baseline.json`); the documents under
 `reproduction/` say where each comes from.
