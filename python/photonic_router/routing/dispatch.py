@@ -137,7 +137,7 @@ def _fanout_stubbed_centerline(
     effective target port at the anchor's exact position
     (`target_port_center_um_override`), letting ordinary endpoint
     correction resolve it the same way it would for any ordinary port,
-    and `_append_target_fanout_stubs_after_correction` appends the
+    and `append_target_fanout_stubs_after_correction` appends the
     fixed, pre-built anchor-to-true-port segment once that correction
     has completed.
     """

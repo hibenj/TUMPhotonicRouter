@@ -33,10 +33,13 @@ ENVIRONMENT_READERS = {"__init__.py"}
 COMMAND_LINE_READERS = {"__main__.py", "cli.py"}
 #: The packages of the optical stages.
 OPTICAL_PACKAGES = ("crossings", "gds", "plm", "records", "routing", "verify")
-#: The callers of the kernel's batch entry point: the first routing, the
-#: detour pass, and the verify-repair passes.
-BATCH_CALLERS = {"routing/detour_pass.py", "routing/dispatch.py", "routing/verify_repair.py"}
+#: The callers of the kernel's batch entry point: the first routing, and the
+#: one function every pass that routes nets again calls (the detour pass,
+#: the crossing repair).
+BATCH_CALLERS = {"routing/dispatch.py", "routing/reroute.py"}
 BATCH_METHOD = "route_many_with_negotiated_repair_and_commit"
+#: The kernel's rip-up of one routed net.
+RIP_UP_METHOD = "ripup_route"
 #: Methods of the obstacle map that write it.
 MAP_WRITE = re.compile(
     r"\.(commit_route\w*|ripup_route|clear_dynamic\w*|add_static\w*|remove_static\w*"
@@ -116,18 +119,22 @@ def test_3_a_search_does_not_write_the_obstacle_map() -> None:
     assert _lines_with(search, MAP_WRITE) == []
 
 
-def test_4_the_negotiated_batch_has_one_caller_in_the_kernel_and_three_stages() -> None:
+def _modules_that_use(method: str) -> set[str]:
+    """The modules of the package with an attribute access `<something>.<method>`."""
+    return {
+        name
+        for name, tree in _python_modules().items()
+        if any(isinstance(node, ast.Attribute) and node.attr == method for node in ast.walk(tree))
+    }
+
+
+def test_4_the_negotiated_batch_has_one_caller_in_the_kernel_and_two_modules() -> None:
     callers = _lines_with(_rust_sources(CRATES), re.compile(r"\.run_negotiated_batch\("))
     assert [line.rsplit(":", 1)[0] for line in callers] == ["crates/router-py/src/lib.rs"]
 
-    stages = {
-        name
-        for name, tree in _python_modules().items()
-        if any(
-            isinstance(node, ast.Attribute) and node.attr == BATCH_METHOD for node in ast.walk(tree)
-        )
-    }
-    assert stages == BATCH_CALLERS
+    assert _modules_that_use(BATCH_METHOD) == BATCH_CALLERS
+    # A pass that routes nets again rips them up nowhere but in the one function.
+    assert _modules_that_use(RIP_UP_METHOD) == {"routing/reroute.py"}
 
 
 def test_4_the_jobs_of_the_kernel_are_packed_in_one_place() -> None:

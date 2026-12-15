@@ -1021,10 +1021,10 @@ def apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids(
     net gets handled). Both passes filter by classification themselves,
     so both are called with the same, unfiltered `net_ids` list.
 
-    The callers that route nets again after the first routing (the
-    crossing repair of `verify_repair.py` and the detour pass of
-    `detour_pass.py`) call this pair for the rerouted nets, not the
-    crossing-aware pass.
+    `reroute.rip_up_and_reroute`, through which the crossing repair of
+    `verify_repair.py` and the detour pass of `detour_pass.py` route nets
+    again after the first routing, calls this pair for the rerouted nets,
+    not the crossing-aware pass.
     """
     net_id_list = [int(net_id) for net_id in net_ids]
     failed_net_ids = list(
@@ -1065,8 +1065,9 @@ def _apply_all_endpoint_corrections_for_net_ids(
     or fails honestly with `RoutedNetRecord.endpoint_correction_error`
     set -- there is no unchecked fallback strategy.
 
-    This function is not used by the crossing repair and the detour
-    pass, which call only the first two passes (see
+    This function is not used by `reroute.rip_up_and_reroute` (the
+    crossing repair and the detour pass), which calls only the first two
+    passes (see
     `apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids`).
     """
     net_id_list = [int(net_id) for net_id in net_ids]
@@ -1087,8 +1088,14 @@ def _apply_all_endpoint_corrections_for_net_ids(
     return failed_net_ids
 
 
-def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
+def append_target_fanout_stubs_after_correction(
+    state: SessionState, net_ids: Iterable[int] | None = None
+) -> None:
     """Splice each target-anchored net's fixed stub onto its corrected route.
+
+    For every recorded net, or only for those of `net_ids`: a pass that
+    routes nets again (`reroute.rip_up_and_reroute`) names the nets it
+    recorded anew, because the others carry their stub already.
 
     `record_route`/`RouteBookkeeping.record_route` pointed any
     target-anchored net's own `target_port_center_um` at the anchor's
@@ -1102,7 +1109,10 @@ def _append_target_fanout_stubs_after_correction(state: SessionState) -> None:
     restore `target_port_center_um` to the true port so downstream
     verification and reporting see the net's real, declared endpoint.
     """
+    chosen = None if net_ids is None else {int(net_id) for net_id in net_ids}
     for net_id, record in list(state.search.bookkeeping.records_by_id.items()):
+        if chosen is not None and int(net_id) not in chosen:
+            continue
         target_spec = f"{record.target.instance},{record.target.port}"
         anchor = state.fanout.anchor_by_port_spec.get(target_spec)
         if anchor is None:
@@ -1161,7 +1171,7 @@ def finalize_routing_results(
                 or settings.verbose_route_diagnostics
             ),
         )
-    _append_target_fanout_stubs_after_correction(state)
+    append_target_fanout_stubs_after_correction(state)
 
     t_record_assembly_start = timing.pipeline_timer_start(settings)
     routed_net_records = state.search.bookkeeping.ordered_records()
