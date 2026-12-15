@@ -634,10 +634,12 @@
       "routing.net_not_routed": 1
     },
     "guided": {
+      "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "tiles": {
       "fallback.crossings.layer_to_router": 8,
+      "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
   }

@@ -11,6 +11,7 @@ import photonic_router.verify.photonic_verification as photonic_verification_mod
 import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
+from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realization_router,
@@ -30,11 +31,13 @@ from photonic_router.verify.photonic_verification import (
     _BoxBucketIndex,
     _combined_region,
     _component_layer_region,
+    _instance_layer_regions,
     _LegalOverlaps,
     _net_id_pair,
     _ObstacleSources,
     _polygon_regions_by_pair_um,
     _polyline_self_intersects_um,
+    _PortWindow,
     _realized_record_region,
     _region_area_um2,
     _region_bbox_um,
@@ -1067,18 +1070,50 @@ def test_photonic_verifier_allows_centerline_in_the_cell_holding_the_bound():
     )
 
 
+def _layout_of_owned_boxes(
+    boxes: list[tuple[str | None, tuple[int, int], tuple[float, float, float, float]]],
+) -> Component:
+    """A layout of boxes (owner, layer, (xmin, ymin, xmax, ymax) in um).
+
+    Every owner is one top-level instance of that name whose cell holds its
+    boxes; a box whose owner is None is drawn in the top cell.
+    """
+    top = Component()
+    cells: dict[str, Component] = {}
+    for owner, layer, (xmin, ymin, xmax, ymax) in boxes:
+        if owner is None:
+            cell = top
+        elif owner in cells:
+            cell = cells[owner]
+        else:
+            cell = cells[owner] = Component()
+            top.add_ref(cell).name = owner
+        cell.add_polygon([(xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)], layer=layer)
+    return top
+
+
+def _shapes_by_owner(
+    boxes: list[tuple[str | None, tuple[int, int], tuple[float, float, float, float]]],
+) -> dict[tuple[int, int], dict[str | None, kdb.Region]]:
+    """The boxes of `_layout_of_owned_boxes` as regions per layer and owner, in dbu of 1 nm."""
+    shapes: dict[tuple[int, int], dict[str | None, kdb.Region]] = {}
+    for owner, layer, box_um in boxes:
+        region = shapes.setdefault(layer, {}).setdefault(owner, kdb.Region())
+        region.insert(kdb.Box(*(round(value * 1000) for value in box_um)))
+    return shapes
+
+
 def _shipped_route_obstacle_overlaps(
     issues,
     *,
     route_regions_by_key,
-    obstacle_component,
-    routed_layout,
+    owned_boxes,
     route_layer,
     obstacle_layers,
     dbu,
     legal_overlap_region,
-    legal_overlap_regions_by_key=None,
-    legal_overlap_regions_by_layer=None,
+    port_windows_by_key=None,
+    port_windows_by_layer=None,
     min_overlap_area_um2=0.0,
 ):
     """The shipped check, called with the arguments the oracle below takes."""
@@ -1086,15 +1121,15 @@ def _shipped_route_obstacle_overlaps(
         issues,
         route_regions_by_key,
         obstacles=_ObstacleSources(
-            obstacle_component=obstacle_component,
-            routed_layout=routed_layout,
+            obstacle_component=_layout_of_owned_boxes(owned_boxes),
+            routed_layout=Component(),
             route_layer=route_layer,
             obstacle_layers=obstacle_layers,
         ),
         legal=_LegalOverlaps(
             everywhere=legal_overlap_region,
-            by_key=legal_overlap_regions_by_key,
-            by_layer=legal_overlap_regions_by_layer,
+            by_key=port_windows_by_key,
+            by_layer=port_windows_by_layer,
         ),
         dbu=dbu,
         min_overlap_area_um2=min_overlap_area_um2,
@@ -1105,63 +1140,58 @@ def _oracle_verify_route_obstacle_overlaps(
     issues,
     route_regions_by_key,
     *,
-    obstacle_component,
-    routed_layout,
+    owned_boxes,
     route_layer,
     obstacle_layers,
     dbu,
     legal_overlap_region,
-    legal_overlap_regions_by_key=None,
-    legal_overlap_regions_by_layer=None,
+    port_windows_by_key=None,
+    port_windows_by_layer=None,
     min_overlap_area_um2=0.0,
 ):
-    """The plain per-route loop that `_verify_route_obstacle_overlaps` was before
-    it got its index: intersects each route directly with the FULL residue,
-    with no bounding-box index. Used as the correctness oracle for
-    `_BoxBucketIndex`.
+    """The rule of `_verify_route_obstacle_overlaps` as a plain loop.
+
+    Every route is intersected with the full shapes of every owner, taken
+    from the list of boxes and not from the layout: no residue, no
+    bounding-box index, no reading of instances. The correctness oracle
+    for all three. `route_layer` is not read: the layout is the one
+    without routes.
     """
     overlap_count = 0
+    shapes = _shapes_by_owner(owned_boxes)
     for layer in obstacle_layers:
-        source_component = obstacle_component
-        if source_component is None:
-            if layer == route_layer:
-                continue
-            source_component = routed_layout
-        obstacle_region = _component_layer_region(source_component, layer)
-        if obstacle_region.is_empty():
-            continue
-        all_routes_region = kdb.Region()
-        for route_region in route_regions_by_key.values():
-            all_routes_region.insert(route_region)
-        residue = (all_routes_region & obstacle_region) - legal_overlap_region
-        if residue.is_empty():
-            continue
+        windows_by_key = port_windows_by_key
+        if port_windows_by_layer is not None:
+            windows_by_key = port_windows_by_layer.get(layer, windows_by_key)
         for key, route_region in route_regions_by_key.items():
-            touching = route_region & residue
-            if touching.is_empty():
-                continue
-            per_key_regions = legal_overlap_regions_by_key
-            if legal_overlap_regions_by_layer is not None:
-                per_key_regions = legal_overlap_regions_by_layer.get(
-                    layer,
-                    per_key_regions,
-                )
-            overlap = touching
-            if per_key_regions is not None:
-                overlap = touching - per_key_regions.get(key, kdb.Region())
+            overlap = kdb.Region()
+            names = []
+            for owner, owner_region in shapes.get(layer, {}).items():
+                illegal = (route_region & owner_region) - legal_overlap_region
+                for window_owner, window_region in (windows_by_key or {}).get(key, ()):
+                    if window_owner == owner:
+                        illegal -= window_region
+                if illegal.is_empty():
+                    continue
+                overlap += illegal
+                if owner is not None:
+                    names.append(owner)
+            overlap = overlap.merged()
             if overlap.is_empty():
                 continue
             overlap_area_um2 = _region_area_um2(overlap, dbu)
             if overlap_area_um2 <= float(min_overlap_area_um2):
                 continue
             overlap_count += 1
+            whose = f" on instance {', '.join(sorted(names))}" if names else ""
             issues.append(
                 PhotonicVerificationIssue(
                     code="waveguide_obstacle_overlap",
-                    message=f"Waveguide for {key[0]} overlaps obstacle layer {layer}.",
+                    message=f"Waveguide for {key[0]} overlaps obstacle layer {layer}{whose}.",
                     net_name=key[0],
                     details={
                         "obstacle_layer": layer,
+                        "obstacle_instances": sorted(names),
                         "overlap_area_um2": overlap_area_um2,
                         "overlap_bbox_um": _region_bbox_um(overlap, dbu),
                     },
@@ -1170,62 +1200,53 @@ def _oracle_verify_route_obstacle_overlaps(
     return overlap_count
 
 
-def test_obstacle_overlap_issues_match_full_residue_oracle():
-    obstacle_layout = Component()
+def test_obstacle_overlap_issues_match_plain_loop_oracle():
     layer_a = (1, 0)
     layer_b = (2, 0)
-    # Layer A: two illegal overlaps (n1, n2) and one overlap fully inside a
-    # per-key legal window (n5, so no issue).
-    obstacle_layout.add_polygon([(5.0, 0.0), (15.0, 0.0), (15.0, 2.0), (5.0, 2.0)], layer=layer_a)
-    obstacle_layout.add_polygon(
-        [(25.0, -1.0), (35.0, -1.0), (35.0, 3.0), (25.0, 3.0)], layer=layer_a
-    )
-    obstacle_layout.add_polygon(
-        [(45.0, -1.0), (55.0, -1.0), (55.0, 3.0), (45.0, 3.0)], layer=layer_a
-    )
-    # Layer B: two illegal overlaps (n3, n4) and one legal-window overlap (n6).
-    obstacle_layout.add_polygon(
-        [(5.0, 10.0), (15.0, 10.0), (15.0, 12.0), (5.0, 12.0)], layer=layer_b
-    )
-    obstacle_layout.add_polygon(
-        [(25.0, 9.0), (35.0, 9.0), (35.0, 13.0), (25.0, 13.0)], layer=layer_b
-    )
-    obstacle_layout.add_polygon(
-        [(45.0, 9.0), (55.0, 9.0), (55.0, 13.0), (45.0, 13.0)], layer=layer_b
-    )
+    owned_boxes = [
+        # Layer A: two overlaps on shapes of no instance (n1, n2; a legal
+        # crossing region below takes a part of the first and all of the second), one
+        # overlap inside a window of the shape's own instance (n5, no issue)
+        # and one inside a window of another instance (n8).
+        (None, layer_a, (5.0, 0.0, 15.0, 2.0)),
+        (None, layer_a, (25.0, -1.0, 35.0, 3.0)),
+        ("a", layer_a, (45.0, -1.0, 55.0, 3.0)),
+        ("c", layer_a, (65.0, -1.0, 75.0, 3.0)),
+        # Layer B: two illegal overlaps (n3, n4) and one own-window overlap (n6).
+        (None, layer_b, (5.0, 10.0, 15.0, 12.0)),
+        ("c", layer_b, (25.0, 9.0, 35.0, 13.0)),
+        ("a", layer_b, (45.0, 9.0, 55.0, 13.0)),
+    ]
 
-    key1 = ("n1", ("a", "o1"), ("b", "o2"))
-    key2 = ("n2", ("a", "o1"), ("b", "o2"))
-    key3 = ("n3", ("a", "o1"), ("b", "o2"))
-    key4 = ("n4", ("a", "o1"), ("b", "o2"))
-    key5 = ("n5", ("a", "o1"), ("b", "o2"))
-    key6 = ("n6", ("a", "o1"), ("b", "o2"))
-    key7 = ("n7", ("a", "o1"), ("b", "o2"))
-
+    keys = {n: (f"n{n}", ("a", "o1"), ("b", "o2")) for n in range(1, 9)}
     route_regions_by_key = {
-        key1: _box_region(0, 0, 10_000, 2_000),
-        key2: _box_region(20_000, 0, 30_000, 2_000),
-        key3: _box_region(0, 10_000, 10_000, 12_000),
-        key4: _box_region(20_000, 10_000, 30_000, 12_000),
-        key5: _box_region(40_000, 0, 50_000, 2_000),
-        key6: _box_region(40_000, 10_000, 50_000, 12_000),
+        keys[1]: _box_region(0, 0, 10_000, 2_000),
+        keys[2]: _box_region(20_000, 0, 30_000, 2_000),
+        keys[3]: _box_region(0, 10_000, 10_000, 12_000),
+        keys[4]: _box_region(20_000, 10_000, 30_000, 12_000),
+        keys[5]: _box_region(40_000, 0, 50_000, 2_000),
+        keys[6]: _box_region(40_000, 10_000, 50_000, 12_000),
         # Far from every obstacle on both layers.
-        key7: _box_region(1_000_000, 1_000_000, 1_010_000, 1_002_000),
+        keys[7]: _box_region(1_000_000, 1_000_000, 1_010_000, 1_002_000),
+        keys[8]: _box_region(60_000, 0, 70_000, 2_000),
     }
-    legal_overlap_regions_by_key = {
-        key5: _box_region(44_000, -1_000, 51_000, 3_000),
-        key6: _box_region(44_000, 9_000, 51_000, 13_000),
+    port_windows_by_key = {
+        keys[5]: (_PortWindow("a", _box_region(44_000, -1_000, 51_000, 3_000)),),
+        keys[6]: (_PortWindow("a", _box_region(44_000, 9_000, 51_000, 13_000)),),
+        keys[8]: (_PortWindow("a", _box_region(64_000, -1_000, 71_000, 3_000)),),
     }
 
     kwargs = {
         "route_regions_by_key": route_regions_by_key,
-        "obstacle_component": obstacle_layout,
-        "routed_layout": Component(),
+        "owned_boxes": owned_boxes,
         "route_layer": (99, 0),
         "obstacle_layers": (layer_a, layer_b),
         "dbu": 0.001,
-        "legal_overlap_region": kdb.Region(),
-        "legal_overlap_regions_by_key": legal_overlap_regions_by_key,
+        # a legal crossing region over 2 of the 5 um that n1 lies on its
+        # obstacle, and over all that n2 lies on on layer A
+        "legal_overlap_region": _box_region(5_000, 0, 7_000, 2_000)
+        + _box_region(24_000, -1_000, 31_000, 3_000),
+        "port_windows_by_key": port_windows_by_key,
     }
 
     shipped_issues: list[PhotonicVerificationIssue] = []
@@ -1234,14 +1255,21 @@ def test_obstacle_overlap_issues_match_full_residue_oracle():
     oracle_count = _oracle_verify_route_obstacle_overlaps(oracle_issues, **kwargs)
 
     assert shipped_count == oracle_count
-    assert len(shipped_issues) >= 4
     assert shipped_issues == oracle_issues
-    assert [issue.net_name for issue in shipped_issues] == ["n1", "n2", "n3", "n4"]
+    assert [issue.net_name for issue in shipped_issues] == ["n1", "n8", "n3", "n4"]
+    assert [issue.details["obstacle_instances"] for issue in shipped_issues] == [
+        [],
+        ["c"],
+        [],
+        ["c"],
+    ]
+    # 5 um by 2 um on the obstacle, 2 um by 2 um of it legal
+    assert shipped_issues[0].details["overlap_area_um2"] == pytest.approx(6.0)
+    assert shipped_issues[0].details["overlap_bbox_um"] == (7.0, 0.0, 10.0, 2.0)
 
 
 def test_obstacle_overlap_index_is_exact_on_random_rectangles():
     rng = random.Random(20260925)
-    obstacle_layout = Component()
     layer = (7, 0)
 
     def _random_box_um(rng: random.Random) -> tuple[float, float, float, float]:
@@ -1253,6 +1281,9 @@ def test_obstacle_overlap_index_is_exact_on_random_rectangles():
 
     route_boxes_um = [_random_box_um(rng) for _ in range(60)]
     obstacle_boxes_um = [_random_box_um(rng) for _ in range(80)]
+    # Shapes of the three instances that have a window below, of two that
+    # have none, and of the top cell; overlapping shapes of two owners occur.
+    owners = [rng.choice(("src0", "src5", "src10", "p", "q", None)) for _ in range(80)]
 
     # Force a few deterministic edge cases the pure randomness might miss.
     route_boxes_um[0] = (0.0, 0.0, 10.0, 10.0)
@@ -1261,6 +1292,9 @@ def test_obstacle_overlap_index_is_exact_on_random_rectangles():
     obstacle_boxes_um[1] = (60.0, 60.0, 65.0, 65.0)  # fully inside route 1
     route_boxes_um[2] = (110.0, 110.0, 115.0, 115.0)
     obstacle_boxes_um[2] = (100.0, 100.0, 140.0, 140.0)  # fully contains route 2
+    # one shape of the window's own instance and one of another inside window 0
+    obstacle_boxes_um[3], owners[3] = (2.0, 2.0, 6.0, 6.0), "src0"
+    obstacle_boxes_um[4], owners[4] = (4.0, 4.0, 8.0, 8.0), "p"
 
     route_keys = [(f"n{i}", (f"src{i}", "o1"), (f"dst{i}", "o2")) for i in range(60)]
     route_regions_by_key = {
@@ -1272,27 +1306,26 @@ def test_obstacle_overlap_index_is_exact_on_random_rectangles():
         )
         for key, (xmin, ymin, xmax, ymax) in zip(route_keys, route_boxes_um, strict=True)
     }
-    for xmin, ymin, xmax, ymax in obstacle_boxes_um:
-        obstacle_layout.add_polygon(
-            [(xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)],
-            layer=layer,
-        )
 
-    legal_overlap_regions_by_key = {
-        route_keys[0]: _box_region(0, 0, 10_000, 10_000),
-        route_keys[5]: _box_region(0, 0, 5_000, 5_000),
-        route_keys[10]: _box_region(0, 0, 1_000, 1_000),
-    }
+    def _window_around_route(index: int) -> tuple[_PortWindow, ...]:
+        xmin, ymin, xmax, ymax = route_boxes_um[index]
+        box = _box_region(
+            round(xmin * 1000), round(ymin * 1000), round(xmax * 1000), round(ymax * 1000)
+        )
+        return (_PortWindow(f"src{index}", box),)
 
     kwargs = {
         "route_regions_by_key": route_regions_by_key,
-        "obstacle_component": obstacle_layout,
-        "routed_layout": Component(),
+        "owned_boxes": [
+            (owner, layer, box) for owner, box in zip(owners, obstacle_boxes_um, strict=True)
+        ],
         "route_layer": (98, 0),
         "obstacle_layers": (layer,),
         "dbu": 0.001,
         "legal_overlap_region": kdb.Region(),
-        "legal_overlap_regions_by_key": legal_overlap_regions_by_key,
+        "port_windows_by_key": {
+            route_keys[index]: _window_around_route(index) for index in (0, 5, 10)
+        },
     }
 
     shipped_issues: list[PhotonicVerificationIssue] = []
@@ -1304,6 +1337,294 @@ def test_obstacle_overlap_index_is_exact_on_random_rectangles():
     assert shipped_issues != []
     assert shipped_count == oracle_count
     assert shipped_issues == oracle_issues
+    # the window of route 0 covers the whole route: only the foreign shape is left
+    assert shipped_issues[0].net_name == "n0"
+    assert "p" in shipped_issues[0].details["obstacle_instances"]
+    assert "src0" not in shipped_issues[0].details["obstacle_instances"]
+
+
+def _verify_one_route_on(
+    monkeypatch,
+    owned_boxes,
+    *,
+    read_the_routed_layout: bool = False,
+    crossings: LegalCrossings | None = None,
+):
+    """Verify one straight route of net n1 from `src,o1` at (0, 0) to `dst,o2` at (40, 0).
+
+    The route is 0.5 um wide on layer (1, 0) and the grid is 2 um, so the
+    window around a port has a half side of 2 um on the route layer and of
+    25 um on the heater layer (47, 0). `owned_boxes` is the layout without
+    the route, as `_layout_of_owned_boxes` takes it or built already; with
+    `read_the_routed_layout` the verifier gets it as the routed layout and
+    no layout without routes.
+    """
+    layout = (
+        owned_boxes if isinstance(owned_boxes, Component) else _layout_of_owned_boxes(owned_boxes)
+    )
+    monkeypatch.setattr(
+        photonic_verification_module,
+        "_realized_record_region",
+        lambda *args, **kwargs: _box_region(0, -250, 40_000, 250),
+    )
+    return verify_photonic_routing(
+        layout if read_the_routed_layout else Component(),
+        _schematic_with_one_net(),
+        routed_net_records=[
+            _routed_record(
+                centerline=((0.0, 0.0), (40.0, 0.0)),
+                source_port_center_um=(0.0, 0.0),
+                target_port_center_um=(40.0, 0.0),
+            )
+        ],
+        unrouted_layout=None if read_the_routed_layout else layout,
+        geometry=RealizedRouteGeometry(
+            route_width_um=0.5,
+            route_layer=(1, 0),
+            obstacle_layers=((1, 0), (47, 0)),
+            realization_grid_spec=(40, 20, 2.0, -10.0, -10.0),
+        ),
+        crossings=crossings,
+    )
+
+
+def _obstacle_overlaps(result) -> list[tuple[tuple[int, int], list[str], float]]:
+    """Layer, touched instances and area of every obstacle overlap of a result."""
+    assert {issue.code for issue in result.issues} <= {"waveguide_obstacle_overlap"}
+    return [
+        (
+            issue.details["obstacle_layer"],
+            issue.details["obstacle_instances"],
+            pytest.approx(issue.details["overlap_area_um2"]),
+        )
+        for issue in result.issues
+    ]
+
+
+def test_a_foreign_waveguide_inside_the_port_window_is_an_error(monkeypatch):
+    # issue 179: a waveguide of another component crosses 1 um in front of the port
+    result = _verify_one_route_on(monkeypatch, [("wall", (1, 0), (1.0, -5.0, 1.5, 5.0))])
+
+    assert result.success is False
+    assert _obstacle_overlaps(result) == [((1, 0), ["wall"], 0.25)]
+    assert result.issues[0].message == (
+        "Waveguide for n1 overlaps obstacle layer (1, 0) on instance wall."
+    )
+    assert result.issues[0].details["overlap_bbox_um"] == (1.0, -0.25, 1.5, 0.25)
+
+
+def test_the_ports_own_component_inside_the_window_is_legal(monkeypatch):
+    # both ends of the route lie 1.5 um deep on the waveguide of their own component
+    result = _verify_one_route_on(
+        monkeypatch,
+        [("src", (1, 0), (-5.0, -0.25, 1.5, 0.25)), ("dst", (1, 0), (38.5, -0.25, 45.0, 0.25))],
+    )
+
+    assert result.success is True
+    assert result.metrics["waveguide_obstacle_overlap_count"] == 0
+
+
+def test_the_ports_own_component_beyond_the_window_is_an_error(monkeypatch):
+    # the window keeps its size: 2 um on the route layer; 1 um of the 3 lies beyond it
+    result = _verify_one_route_on(monkeypatch, [("src", (1, 0), (-5.0, -0.25, 3.0, 0.25))])
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["src"], 0.5)]
+
+
+def test_the_other_ports_component_is_foreign_in_a_window(monkeypatch):
+    # a shape of the target's instance in front of the source port
+    result = _verify_one_route_on(monkeypatch, [("dst", (1, 0), (1.0, -5.0, 1.5, 5.0))])
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["dst"], 0.25)]
+
+
+def test_a_shape_of_no_instance_is_legal_in_no_window(monkeypatch):
+    result = _verify_one_route_on(monkeypatch, [(None, (1, 0), (-5.0, -0.25, 1.5, 0.25))])
+
+    assert _obstacle_overlaps(result) == [((1, 0), [], 0.75)]
+    assert result.issues[0].message == "Waveguide for n1 overlaps obstacle layer (1, 0)."
+
+
+def test_a_foreign_shape_on_the_own_component_inside_the_window_is_an_error(monkeypatch):
+    result = _verify_one_route_on(
+        monkeypatch,
+        [("src", (1, 0), (-5.0, -0.25, 1.5, 0.25)), ("wall", (1, 0), (1.0, -5.0, 1.5, 5.0))],
+    )
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["wall"], 0.25)]
+
+
+def test_a_record_whose_instance_the_layout_does_not_hold_has_no_legal_window(monkeypatch):
+    # the record says `src`; the layout calls the component at the port `source`
+    result = _verify_one_route_on(monkeypatch, [("source", (1, 0), (-5.0, -0.25, 1.5, 0.25))])
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["source"], 0.75)]
+
+
+def test_the_own_heater_near_the_port_is_legal_and_a_foreign_one_is_not(monkeypatch):
+    own_heater = ("src", (47, 0), (-5.0, -5.0, 20.0, 5.0))
+    foreign_metal = ("pad", (47, 0), (10.0, -1.0, 11.0, 1.0))
+
+    under_the_own_heater = _verify_one_route_on(monkeypatch, [own_heater])
+    with_a_foreign_shape = _verify_one_route_on(monkeypatch, [own_heater, foreign_metal])
+    beyond_the_window = _verify_one_route_on(
+        monkeypatch, [("src", (47, 0), (-5.0, -5.0, 27.0, 5.0))]
+    )
+
+    # 20 um under the own heater, all within 25 um of the port
+    assert under_the_own_heater.success is True
+    # 10 um from the port, inside its window, and of another instance
+    assert _obstacle_overlaps(with_a_foreign_shape) == [((47, 0), ["pad"], 0.5)]
+    # the target's window begins at 15 um, so only 15 um to 27 um of the
+    # source's heater would be beyond a window; the heater is not the target's
+    assert _obstacle_overlaps(beyond_the_window) == [((47, 0), ["src"], 1.0)]
+
+
+def test_a_clip_of_an_eighth_square_micron_far_from_any_port_is_an_error(monkeypatch):
+    # the smallest clip found by hand (issue 179): 0.5 um of the route's
+    # width over 0.25 um of the end of a foreign waveguide
+    result = _verify_one_route_on(monkeypatch, [("other", (1, 0), (20.0, 0.0, 20.5, 5.0))])
+
+    assert result.success is False
+    assert _obstacle_overlaps(result) == [((1, 0), ["other"], 0.125)]
+
+
+@pytest.mark.parametrize(
+    ("sliver_width_um", "reported"),
+    [(0.006, False), (0.036, False), (0.044, True)],
+)
+def test_a_sliver_is_reported_above_a_hundredth_square_micron(
+    monkeypatch, sliver_width_um, reported
+):
+    # 0.25 um of the route's width lies on the shape: 0.0015, 0.009 and 0.011 um2
+    result = _verify_one_route_on(
+        monkeypatch, [("other", (1, 0), (20.0, 0.0, 20.0 + sliver_width_um, 5.0))]
+    )
+
+    assert result.success is not reported
+    assert VerificationChecks().min_obstacle_overlap_area_um2 == 0.01
+
+
+def test_the_threshold_holds_for_all_a_route_covers_of_one_layer(monkeypatch):
+    # three slivers of 0.006 um2 on three instances, each below 0.01 um2
+    result = _verify_one_route_on(
+        monkeypatch,
+        [
+            ("p", (1, 0), (18.0, 0.0, 18.024, 5.0)),
+            ("q", (1, 0), (20.0, 0.0, 20.024, 5.0)),
+            ("r", (1, 0), (22.0, 0.0, 22.024, 5.0)),
+        ],
+    )
+
+    assert _obstacle_overlaps(result) == [((1, 0), ["p", "q", "r"], 0.018)]
+
+
+def test_a_foreign_shape_inside_a_legal_crossing_region_is_legal(monkeypatch):
+    wall = [("wall", (1, 0), (20.0, -5.0, 20.5, 5.0))]
+
+    crossed = _verify_one_route_on(monkeypatch, wall)
+    at_a_crossing = _verify_one_route_on(
+        monkeypatch,
+        wall,
+        crossings=LegalCrossings(overlap_polygons_um=[_box_polygon_um(19.0, -1.0, 21.0, 1.0)]),
+    )
+    half_at_a_crossing = _verify_one_route_on(
+        monkeypatch,
+        wall,
+        crossings=LegalCrossings(overlap_polygons_um=[_box_polygon_um(19.0, -1.0, 20.25, 1.0)]),
+    )
+
+    assert _obstacle_overlaps(crossed) == [((1, 0), ["wall"], 0.25)]
+    assert at_a_crossing.success is True
+    assert _obstacle_overlaps(half_at_a_crossing) == [((1, 0), ["wall"], 0.125)]
+
+
+def test_instances_that_share_a_name_share_what_is_legal(monkeypatch):
+    stub = Component()
+    stub.add_polygon([(0.0, -0.25), (1.5, -0.25), (1.5, 0.25), (0.0, 0.25)], layer=(1, 0))
+    layout = Component()
+    for name, x in (("src", -1.0), ("src", 0.5), ("dst", 38.5)):
+        placed = layout.add_ref(stub)
+        placed.name = name
+        placed.dmove((x, 0.0))
+
+    regions = _instance_layer_regions(layout, (1, 0))
+    result = _verify_one_route_on(monkeypatch, layout)
+
+    assert set(regions) == {"src", "dst"}
+    assert regions["src"].bbox() == kdb.Box(-1_000, -250, 2_000, 250)
+    # the route lies on both stubs named `src`, from 0 to 2 um, inside the window
+    assert result.success is True
+
+
+def test_metal_over_a_port_is_legal_only_as_part_of_the_ports_instance(monkeypatch):
+    # A strip of metal over the component at the source that overhangs its
+    # port by 1 um. Drawn in the cell of the component it is the
+    # component's; drawn in the top cell, or handed on as the instance a
+    # circuit read from a GDS gets for the shapes of its top cell, it is not.
+    strip = (-10.0, -5.0, 1.0, 5.0)
+
+    in_the_component = _verify_one_route_on(monkeypatch, [("src", (47, 0), strip)])
+    in_the_top_cell = _verify_one_route_on(monkeypatch, [(None, (47, 0), strip)])
+    as_the_top_cells_instance = _verify_one_route_on(
+        monkeypatch, [(OWN_SHAPES_INSTANCE, (47, 0), strip)]
+    )
+
+    assert in_the_component.success is True
+    assert _obstacle_overlaps(in_the_top_cell) == [((47, 0), [], 0.5)]
+    assert _obstacle_overlaps(as_the_top_cells_instance) == [
+        ((47, 0), ["shapes_of_the_top_cell"], 0.5)
+    ]
+
+
+def test_without_a_layout_without_routes_the_routed_layout_names_the_owners(monkeypatch):
+    own_heater = ("src", (47, 0), (-5.0, -5.0, 20.0, 5.0))
+    foreign_metal = ("pad", (47, 0), (10.0, -1.0, 11.0, 1.0))
+    # the route layer of a routed layout holds the routes and is not read
+    on_the_route_layer = ("wall", (1, 0), (20.0, -5.0, 20.5, 5.0))
+
+    own = _verify_one_route_on(
+        monkeypatch, [own_heater, on_the_route_layer], read_the_routed_layout=True
+    )
+    foreign = _verify_one_route_on(
+        monkeypatch, [own_heater, foreign_metal, on_the_route_layer], read_the_routed_layout=True
+    )
+
+    assert own.success is True
+    assert _obstacle_overlaps(foreign) == [((47, 0), ["pad"], 0.5)]
+
+
+def test_instance_layer_regions_cover_arrays_and_the_hierarchy():
+    leaf = Component()
+    leaf.add_polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], layer=(1, 0))
+    middle = Component()
+    middle.add_ref(leaf)
+    top = Component()
+    single = top.add_ref(middle)
+    single.name = "single"
+    single.dmove((100.0, 0.0))
+    array = top.add_ref(leaf, columns=3, rows=2, column_pitch=10.0, row_pitch=5.0)
+    array.name = "array"
+    # a box of 3 um by 1 um mirrored at the x axis and then turned by 90
+    # degrees stands on its origin; turned alone it would lie left of it
+    turned = Component()
+    turned.add_polygon([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)], layer=(1, 0))
+    mirrored = top.add_ref(turned)
+    mirrored.name = "mirrored"
+    mirrored.dcplx_trans = kdb.DCplxTrans(1.0, 90.0, True, 200.0, 0.0)
+    top.add_polygon([(50.0, 50.0), (51.0, 50.0), (51.0, 51.0), (50.0, 51.0)], layer=(1, 0))
+
+    regions = _instance_layer_regions(top, (1, 0))
+
+    assert set(regions) == {"single", "array", "mirrored"}
+    assert regions["mirrored"].bbox() == kdb.Box(200_000, 0, 201_000, 3_000)
+    assert regions["single"].bbox() == kdb.Box(100_000, 0, 101_000, 1_000)
+    assert regions["array"].area() == 6_000_000
+    assert regions["array"].bbox() == kdb.Box(0, 0, 21_000, 6_000)
+    owned = regions["single"] + regions["array"] + regions["mirrored"]
+    in_the_top_cell = _component_layer_region(top, (1, 0)) - owned
+    assert in_the_top_cell.bbox() == kdb.Box(50_000, 50_000, 51_000, 51_000)
+    assert _instance_layer_regions(top, (2, 0)) == {}
 
 
 def test_polygon_bucket_index_candidates_are_conservative_and_exact():
