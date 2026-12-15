@@ -710,3 +710,55 @@ def test_the_command_ends_with_one_when_a_drawing_is_not_its_path(
             "drawing_checked=2 drawing_unequal=1 shapes_of_no_net=0"
         ),
     ]
+
+
+def _with_arcs(corner_points_dbu: list[tuple[int, int]], radius: int) -> list[tuple[int, int]]:
+    """An axis-parallel line through `corner_points_dbu` with a quarter arc of `radius` at each corner."""
+    points = [corner_points_dbu[0]]
+    for before, at, after in zip(
+        corner_points_dbu, corner_points_dbu[1:], corner_points_dbu[2:], strict=False
+    ):
+        into = (
+            (at[0] > before[0]) - (at[0] < before[0]),
+            (at[1] > before[1]) - (at[1] < before[1]),
+        )
+        out = ((after[0] > at[0]) - (after[0] < at[0]), (after[1] > at[1]) - (after[1] < at[1]))
+        centre = (at[0] + radius * (out[0] - into[0]), at[1] + radius * (out[1] - into[1]))
+        start = math.degrees(math.atan2(-out[1], -out[0]))
+        left = into[0] * out[1] - into[1] * out[0] > 0
+        arc = _arc(centre[0], centre[1], radius, start, start + (90 if left else -90))
+        points += arc if arc[0] != points[-1] else arc[1:]
+    if corner_points_dbu[-1] != points[-1]:
+        points.append(corner_points_dbu[-1])
+    return points
+
+
+@pytest.mark.parametrize("case", ["OPA4", "OPA9", "OPA16", "ODL6", "BBA8A", "BBA8B", "BBA14"])
+def test_the_paths_elite_committed_are_measured_to_their_known_length(
+    case: str, tmp_path: Path
+) -> None:
+    """Strips the router did not make, with lengths known in closed form (design note 0010,
+    section 4.3): the paths of `benchmarks/data/elite/<case>/final_paths.txt`, drawn with
+    arcs of 5 um, the largest radius every one of them admits."""
+    from benchmarks import elite
+
+    radius = 5_000
+    closed_form = elite.reference_lengths_um(case, radius / 1000.0)
+    paths = elite.read_final_paths(case)
+    lines = [
+        _with_arcs([(round(x * 10_000), round(y * 10_000)) for x, y in path], radius)
+        for path in paths
+    ]
+    pins = {}
+    for index, line in enumerate(lines):
+        pins[f"a{index}"], pins[f"b{index}"] = line[0], line[-1]
+
+    view = GdsFileView.read(_write(tmp_path / f"{case}.gds", lines, pins))
+
+    for index, line in enumerate(lines):
+        measured = view.net_length(f"n{index}", ((f"a{index}", "o1"), (f"b{index}", "o1")))
+        known = _length_um(line)
+        assert measured.length_um is not None, measured
+        assert abs(measured.length_um - known) <= 0.005 + 5e-6 * known
+        # a sampled arc on the grid is within a nanometre of the arc of the closed form
+        assert abs(closed_form[index] - known) <= 0.001 * elite.corners(paths[index])

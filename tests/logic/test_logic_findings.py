@@ -40,6 +40,36 @@ KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
     ),
 }
 
+#: the yardstick cases for path-length matching that do not work today, with
+#: the check a run of theirs ends on in every configuration. A case of the
+#: yardstick does not have to route (decision 0017; none is in
+#: `REQUIRED_CELLS`); its state is pinned in `docs/plm_yardstick.json`, and
+#: each is an open target of the rework of the matching, issue 40.
+_NOT_MATCHED = "flow.run_failed"
+_NOT_ROUTED = "routing.net_not_routed"
+YARDSTICK_CASES_THAT_DO_NOT_WORK: dict[str, tuple[str, str]] = {
+    "elite_opa4": (_NOT_MATCHED, "one net needs 160 um and no meander is found"),
+    "elite_opa9": (_NOT_MATCHED, "four nets need 169 to 320 um and no meander is found"),
+    "elite_opa16": (_NOT_ROUTED, "the negotiated repair does not converge within 10 rounds"),
+    "elite_odl6": (_NOT_MATCHED, "nets 20 um apart leave no room for a comb"),
+    "elite_bba8b": (_NOT_ROUTED, "no route is found for the third net"),
+    "cascade_16_folded_compact_700": (
+        _NOT_MATCHED,
+        "no meander is found for the two nets into gc_out_0 and gc_out_1 (decision 0013)",
+    ),
+    "heater_s_mod_netlist_order": (
+        _NOT_MATCHED,
+        "one net keeps a residual of 149.92 um: two routed nets hold the room beside it",
+    ),
+}
+KNOWN_ERRORS.update(
+    {
+        (case, configuration, check): f"yardstick case, not required to route: {reason}. Issue 40"
+        for case, (check, reason) in YARDSTICK_CASES_THAT_DO_NOT_WORK.items()
+        for configuration in ("discover", "guided", "tiles")
+    }
+)
+
 
 def _is_large(benchmark: str) -> bool:
     """The 64 x 64 and 128 x 128 designs: read fully only with `LOGIC_CHECK_LARGE=1`."""
