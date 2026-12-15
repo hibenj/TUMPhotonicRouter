@@ -61,9 +61,9 @@ types raised before (`NoRouteError` and `ResultRefusedError` of
   wrong `--set` at 2, and a defect at 70.
 - Every `except RuntimeError` or `except ValueError` and every caller of
   `route_benchmark` from Python gets the errors it got before.
-- `cli.run_as_program` holds the one `except Exception` of the package,
-  the exception to rule 4.9 of `docs/standards/CODING.md`. It does not
-  catch `KeyboardInterrupt` or `SystemExit`.
+- `cli.run_as_program` holds the only `except Exception` that ends the
+  program, an exception to rule 4.9 of `docs/standards/CODING.md`. It
+  does not catch `KeyboardInterrupt` or `SystemExit`.
 - The bare raise sites stay as they are. An input that reaches one of
   them ends as a defect (70) until the site gets a named class: a wrong
   `--grid-size-um`, a circuit that activates no PDK and a failed

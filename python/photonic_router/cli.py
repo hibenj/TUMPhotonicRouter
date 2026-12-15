@@ -1049,8 +1049,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     - `EXIT_INTERNAL_DEFECT`: an error of no named class. It keeps its
       traceback, followed by one line `internal error: <Type>: <message>`.
 
-    The last one is the one exception to rule 4.9 of
-    `docs/standards/CODING.md` (no blind `except`): a defect is by
+    The last one is an exception to rule 4.9 of
+    `docs/standards/CODING.md` (no blind `except`), the only one that
+    ends the program: a defect is by
     definition the error nobody named, and only the outermost frame of the
     program can give it an exit code of its own. `KeyboardInterrupt` and
     `SystemExit` are not caught. The three entry points (`routing_flow.py`,
