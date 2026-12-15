@@ -144,8 +144,13 @@ def log_cells(log_path: Path) -> dict:
     if failure is not None:
         out["note"] = failure.group(0).strip()
     elif re.search(r"Traceback \(most recent call last\)", text):
-        last = [line for line in text.splitlines() if line.strip()][-1]
-        out["note"] = last.strip()[:160]
+        # the line `internal error: ...` the command line adds repeats the one before it
+        lines = [
+            line
+            for line in text.splitlines()
+            if line.strip() and not line.startswith("internal error: ")
+        ]
+        out["note"] = lines[-1].strip()[:160]
     else:  # a run the command line ended by one line, without a traceback
         ended = re.findall(r"^error: .*$", text, re.MULTILINE)
         if ended:

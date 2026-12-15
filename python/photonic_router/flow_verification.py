@@ -34,6 +34,15 @@ from photonic_router.verify.photonic_verification import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class ResultRefusedError(RuntimeError):
+    """The crossing report or the photonic verification refuses the routed result.
+
+    Raised before the GDS is written. The command line ends such a run with
+    the message and exit code 1, no traceback (`cli.run_as_program`): the
+    result is not in order, as for `flow.RunNotInOrderError`.
+    """
+
+
 @dataclass(frozen=True)
 class FinalCheckSettings:
     """What the final check of the routed layout is run with."""
@@ -87,7 +96,7 @@ def verify_and_attach_photonic_reports(
             routed_info["crossing_verification"] = crossing_report
             _LOGGER.info(f"      - Crossing verification JSON: {crossing_report['path']}")
             if crossing_report.get("success") is False:
-                raise RuntimeError(
+                raise ResultRefusedError(
                     "Crossing verification failed before GDS write: "
                     f"{crossing_report.get('error_count', 0)} error(s). "
                     f"{_crossing_verification_failure_preview(crossing_report)}"
@@ -149,7 +158,7 @@ def verify_and_attach_photonic_reports(
             "write_gds_on_photonic_verification_failure is set."
         )
         return
-    raise RuntimeError(
+    raise ResultRefusedError(
         "Photonic geometry verification failed before GDS write: "
         f"{photonic_verification.error_count} error(s). "
         f"{_photonic_verification_failure_preview(photonic_verification)}"
