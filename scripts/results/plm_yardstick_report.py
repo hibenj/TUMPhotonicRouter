@@ -3,7 +3,7 @@
 Usage: plm_yardstick_report.py <results_root>
 
 Prints, from the archives of scripts/results/plm_yardstick.sh under
-<results_root>, two Markdown tables and one number. Nothing here is
+<results_root>, three Markdown tables and one number. Nothing here is
 compared with a pin and nothing is a verdict: the state of a case and
 its compared quantities are those of scripts/results/plm_yardstick_table.py
 (`docs/plm_yardstick.json`); every other column is shown, not judged.
@@ -30,7 +30,7 @@ archive of its run:
   outputs, in nm, the failures of the check of the file, and the times.
 
 A case that is not matched has no written file with matching and no drawn
-comb; its cells are empty. Its room report is no column here.
+comb; its cells are empty.
 
 Beside ELITE. For the seven cases after ELITE, the reference line of note
 0010, section 4.3, computed here from the vendored `final_paths.txt`
@@ -40,6 +40,34 @@ smaller radius (the cases route with 10 um). Comparable are: matched or
 not, each in its own measure; the bends per net; the total length against
 that line. ELITE's own lengths and targets count a corner as sharp and
 are not comparable with a length here; its run time is not known.
+
+Why a case is not matched. The state of each case is read, never
+assumed: whichever case is `routed and not matched` in this root has the
+rows, whichever is `not routed` the line of its log.
+
+- For a case that is routed and not matched, from the report of its
+  matching (`<case>_failed_matching.json` in the archive, written by
+  `flow_plm.report_failed_path_length_matching`), one row per net that
+  keeps a residual over the tolerance
+  (`path_length_analysis.path_length_acceptance.failed_groups[].failures[]`):
+  its group, the length it needs (`requested_extra_length_um`), the
+  planner's status (`meander_status`), and from the room report
+  (`meander_insertion_report.room`, the entry of the net) what one comb
+  adds to the net at least (`one_comb_extra_um`), the same read without
+  the height limit (`one_comb_extra_without_height_limit_um`), and who
+  holds the room: per strip (one side of one straight; the two with the
+  longest comb, then the deepest) the comb and `comb_holders`, or the
+  free depth and `free_depth_holders` where no comb was accepted. The
+  last column has the ways on other nets that the planner tried for the
+  net (`candidate_requests`), per net what was asked of it and what one
+  comb adds to it at least. A group whose realized arrivals differ and
+  that has no such net (`realized_failed_groups`) has a row with its
+  spread.
+- The room report has a lower bound and no upper bound: one comb adds at
+  least the number, several combs add more, and that sum is not read
+  (`MeanderNetRoom`). The table has no "at most".
+- For a case that is not routed: the last line of its log, as it is. It
+  is shown and nothing is read from its words.
 
 The one number: the smallest column pitch at which
 `cascade_16_folded_compact` matches, read from
@@ -157,8 +185,159 @@ def file_cells(run: Path) -> dict:
     }
 
 
+#: how many strips of one net a row shows, as the message of a failed matching does
+STRIPS_PER_NET = 2
+#: how much of the last line of a log is shown
+LAST_LINE_CHARS = 300
+
+
+def _net_name(edge: object) -> str:
+    return str(edge.get("net_name", "?")) if isinstance(edge, dict) else "?"
+
+
+def _strip_text(strip: dict) -> str:
+    """One side of one straight: the comb read there and what bounds it, or the free depth."""
+    where = f"{strip.get('side', '?')} of the straight of {fmt(strip.get('run_length_um'), 2)} um"
+    comb = strip.get("comb")
+    if isinstance(comb, dict):
+        holders = ", ".join(str(holder) for holder in strip.get("comb_holders") or []) or "--"
+        return (
+            f"{where}: one comb of {fmt(comb.get('extra_um'), 2)} um "
+            f"({comb.get('u_turns')} U-turns of {fmt(comb.get('amplitude_um'), 2)} um), "
+            f"bounded by {holders}"
+        )
+    holders = ", ".join(str(holder) for holder in strip.get("free_depth_holders") or []) or "--"
+    return (
+        f"{where}: no comb, {fmt(strip.get('free_depth_um'), 2)} um deep is free, held by {holders}"
+    )
+
+
+def _room_text(net_room: dict | None, room: dict) -> str:
+    """Who holds the room of one net, from its entry of the room report."""
+    if net_room is None:
+        return "the room report has no entry for the net"
+    strips = [strip for strip in net_room.get("strips") or [] if isinstance(strip, dict)]
+    if not strips:
+        return (
+            f"no straight is long enough for a comb (the longest is "
+            f"{fmt(net_room.get('longest_straight_um'), 2)} um, the smallest comb replaces "
+            f"{fmt(room.get('narrowest_comb_um'), 2)} um)"
+        )
+
+    def order(strip: dict) -> tuple[float, float]:
+        comb = strip.get("comb")
+        extra_um = float(comb.get("extra_um", 0.0)) if isinstance(comb, dict) else 0.0
+        return (-extra_um, -float(strip.get("free_depth_um", 0.0)))
+
+    strips.sort(key=order)
+    shown = "; ".join(_strip_text(strip) for strip in strips[:STRIPS_PER_NET])
+    more = len(strips) - STRIPS_PER_NET
+    return shown + (f"; {more} more strip(s)" if more > 0 else "")
+
+
+def _other_ways(net: str, requests: list, room_of: dict[str, dict]) -> list[str]:
+    """The ways on other nets the planner tried for `net`, each once, in its order."""
+    ways: list[str] = []
+    for entry in requests:
+        if not isinstance(entry, dict) or _net_name(entry.get("edge")) != net:
+            continue
+        for candidate in entry.get("candidates") or []:
+            names = [_net_name(edge) for edge in candidate.get("edges") or []]
+            if all(name == net for name in names):
+                continue
+            asked = candidate.get("requested_total_um") or []
+            parts = []
+            for index, name in enumerate(names):
+                one_comb = room_of.get(name, {}).get("one_comb_extra_um")
+                asked_um = asked[index] if index < len(asked) else None
+                parts.append(f"{name} (asked {fmt(asked_um, 2)}, one comb {fmt(one_comb, 2)})")
+            way = " and ".join(parts)
+            if way not in ways:
+                ways.append(way)
+    return ways
+
+
+def failed_matching_cells(run: Path) -> dict:
+    """What the report of a failed matching in an archive says, for the table of the reasons.
+
+    `{}` when the archive has no `*_failed_matching.json`. Else `comb`,
+    the four lengths the room was read under, and `nets`, one entry per
+    net over the tolerance and per group that only differs in its
+    realized arrivals. Keys the file does not hold give empty cells.
+    """
+    file = next(run.glob("*_failed_matching.json"), None)
+    if file is None:
+        return {}
+    report = json.loads(file.read_text())
+    insertion = report.get("meander_insertion_report") or {}
+    room = insertion.get("room") or {}
+    room_of = {_net_name(net.get("edge")): net for net in room.get("nets") or []}
+    acceptance = (report.get("path_length_analysis") or {}).get("path_length_acceptance") or {}
+    requests = report.get("candidate_requests") or []
+    nets: list[dict] = []
+    groups_with_a_net = set()
+    for group in acceptance.get("failed_groups") or []:
+        for failure in group.get("failures") or []:
+            name = _net_name(failure.get("edge"))
+            net_room = room_of.get(name)
+            groups_with_a_net.add(group.get("node_name"))
+            nets.append(
+                {
+                    "group": group.get("node_name"),
+                    "net": name,
+                    "need_um": failure.get("requested_extra_length_um"),
+                    "status": failure.get("meander_status"),
+                    "one_comb_um": (net_room or {}).get("one_comb_extra_um"),
+                    "one_comb_without_limit_um": (net_room or {}).get(
+                        "one_comb_extra_without_height_limit_um"
+                    ),
+                    "room": _room_text(net_room, room),
+                    "other_ways": _other_ways(name, requests, room_of),
+                }
+            )
+    for group in acceptance.get("realized_failed_groups") or []:
+        if group.get("node_name") not in groups_with_a_net:
+            nets.append(
+                {
+                    "group": group.get("node_name"),
+                    "net": None,
+                    "realized_spread_um": group.get("realized_arrival_spread_um"),
+                }
+            )
+    return {
+        "comb": {
+            key: room.get(key)
+            for key in (
+                "smallest_comb_extra_um",
+                "narrowest_comb_um",
+                "shallowest_comb_depth_um",
+                "max_meander_height_um",
+            )
+        },
+        "nets": nets,
+    }
+
+
+def last_line(log_path: Path) -> str | None:
+    """The last line of a log that is not empty, shortened; None without one."""
+    if not log_path.exists():
+        return None
+    lines = [line.strip() for line in log_path.read_text(errors="replace").splitlines()]
+    lines = [line for line in lines if line]
+    if not lines:
+        return None
+    line = lines[-1]
+    return line if len(line) <= LAST_LINE_CHARS else line[:LAST_LINE_CHARS] + " ..."
+
+
 def rows_of(root: Path) -> dict[str, dict]:
-    """Per case the row of `plm_yardstick_table` with the shown cells of its run added."""
+    """Per case the row of `plm_yardstick_table` with the shown cells of its run added.
+
+    What is added follows the state that was read: the cells of the
+    written file for a matched case, `why` (`failed_matching_cells`) for
+    one that is routed and not matched, `last_line` of the log for one
+    that is not routed.
+    """
     runs = {(case, config): run for case, config, run in latest_runs(root)}
     rows = yardstick.rows_of(root)
     for case, row in rows.items():
@@ -166,6 +345,10 @@ def rows_of(root: Path) -> dict[str, dict]:
         row.update(comb_cells(run / "run.log"))
         if row["state"] == yardstick.MATCHED:
             row.update(file_cells(run))
+        elif row["state"] == yardstick.ROUTED_NOT_MATCHED:
+            row["why"] = failed_matching_cells(run)
+        elif row["state"] == yardstick.NOT_ROUTED:
+            row["last_line"] = last_line(run / "run.log")
     return rows
 
 
@@ -203,6 +386,98 @@ def print_cases(rows: dict[str, dict]) -> None:
             f"{fmt(c.get('gds_length_errors'))} | {fmt(c['routing_loop_s'], 1)} | "
             f"{fmt(c['plm_phase_s'], 1)} | {fmt(c['wall_s'])} |"
         )
+
+
+def _cell(text: object) -> str:
+    """A text as the cell of a Markdown table."""
+    return str(text).replace("|", "\\|")
+
+
+def _print_combs(not_matched: dict[str, dict]) -> None:
+    """The comb the room was read under, once per distinct set of its four lengths."""
+    cases_of: dict[tuple, list[str]] = {}
+    for case, row in not_matched.items():
+        comb = row["why"].get("comb")
+        if comb:
+            cases_of.setdefault(tuple(comb.values()), []).append(case)
+    for (extra_um, narrowest_um, depth_um, limit_um), cases in cases_of.items():
+        print(
+            f"The smallest comb adds {fmt(extra_um, 2)} um, replaces {fmt(narrowest_um, 2)} um "
+            f"of straight and needs a strip {fmt(depth_um, 2)} um deep; the height limit is "
+            f"{fmt(limit_um, 2)} um ({', '.join(cases)}).\n"
+        )
+
+
+def print_why(rows: dict[str, dict]) -> None:
+    """Why a case is not matched: the room of the nets over the tolerance, the end of a log."""
+    not_matched = {
+        case: row for case, row in rows.items() if row["state"] == yardstick.ROUTED_NOT_MATCHED
+    }
+    not_routed = {case: row for case, row in rows.items() if row["state"] == yardstick.NOT_ROUTED}
+    without_state = [case for case, row in rows.items() if row["state"] is None]
+    if not not_matched:
+        print("No case of this root is routed and not matched.")
+    else:
+        print(
+            "Routed and not matched: per net that keeps a residual over the tolerance, from the "
+            "report of the matching in the archive. The room is what the room report measured "
+            "before the first meander was planned, per net for ONE comb beside one straight. "
+            "It is not all a net can take: several combs on a net add more, and a meander "
+            "planned earlier in the run can have taken the room. The planner tries the height "
+            "limit and then a fixed list of lower comb heights, so it can miss a comb that was "
+            "read here. The report has no upper bound.\n"
+        )
+        _print_combs(not_matched)
+        print(
+            "| case | group | net | needs um | planner's status | one comb adds at least um | "
+            "the same without the height limit um | who holds the room (per side of a straight) | "
+            "ways on other nets the planner tried: asked um, one comb at least um |"
+        )
+        print("|---|---|---|---|---|---|---|---|---|")
+        for case, row in not_matched.items():
+            nets = row["why"].get("nets")
+            if nets is None:
+                print(f"| {case} | -- | no report of the matching in the archive |" + " -- |" * 6)
+                continue
+            if not nets:
+                print(f"| {case} | -- | the report names no net or group |" + " -- |" * 6)
+            said: dict[tuple, str] = {}
+            for net in nets:
+                if net["net"] is None:
+                    print(
+                        f"| {case} | {_cell(net['group'])} | no net over the tolerance; realized "
+                        f"arrivals differ by {fmt(net.get('realized_spread_um'), 6)} um |"
+                        + " -- |"
+                        * 6
+                    )
+                    continue
+                ways = tuple(net["other_ways"])
+                if not ways:
+                    ways_text = "none"
+                elif ways in said:
+                    ways_text = f"as for {said[ways]}"
+                else:
+                    said[ways] = net["net"]
+                    ways_text = "; ".join(ways)
+                print(
+                    f"| {case} | {_cell(net['group'])} | {_cell(net['net'])} | "
+                    f"{fmt(net['need_um'], 2)} | {_cell(fmt(net['status']))} | "
+                    f"{fmt(net['one_comb_um'], 2)} | {fmt(net['one_comb_without_limit_um'], 2)} | "
+                    f"{_cell(net['room'])} | {_cell(ways_text)} |"
+                )
+    print()
+    if not not_routed:
+        print("No case of this root is not routed.")
+    else:
+        print(
+            "Not routed: the last line of the log of the run, as it is (nothing is read from it).\n"
+        )
+        print("| case | nets | last line of the log |")
+        print("|---|---|---|")
+        for case, row in not_routed.items():
+            print(f"| {case} | {fmt(row['nets'])} | {_cell(fmt(row.get('last_line')))} |")
+    if without_state:
+        print(f"\nWithout a state in this root (no row above): {', '.join(without_state)}.")
 
 
 def reference_line() -> dict[str, dict]:
@@ -273,7 +548,7 @@ def print_smallest_pitch(root: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """Print the two tables and the number for a results root."""
+    """Print the three tables and the number for a results root."""
     if len(argv) != 1 or argv[0].startswith("--"):
         print(__doc__)
         return 2
@@ -281,6 +556,8 @@ def main(argv: list[str]) -> int:
     rows = rows_of(root)
     print("The cases (shown, not judged; the state and its pin: plm_yardstick_table.py):\n")
     print_cases(rows)
+    print("\nWhy a case is not matched (shown, not judged; read from the run of each case):\n")
+    print_why(rows)
     print("\nBeside ELITE (the reference line of design note 0010, section 4.3):\n")
     print_beside_elite(rows)
     print()

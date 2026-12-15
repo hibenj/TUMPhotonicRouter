@@ -735,10 +735,10 @@ the comparison run twice more:
 |---|---|---|
 | `elite_opa4` | routed and not matched | one of three requirements unmet: 160 um needed, one comb adds at least 142.8 um under the height limit |
 | `elite_opa9` | routed and not matched | four of eight unmet (169 to 320 um) |
-| `elite_opa16` | not routed | also with matching off |
+| `elite_opa16` | not routed | the routing ends by an error (with matching off as well, while the second run existed) |
 | `elite_odl6` | routed and not matched | two of five unmet (60 um each), two of 20 um under the smallest comb; 15 um free beside every straight |
 | `elite_bba8a` | matched | 1840.0 um of meander on six nets, outputs within 0.233 nm in the file |
-| `elite_bba8b` | not routed | also with matching off |
+| `elite_bba8b` | not routed | as `elite_opa16` |
 | `elite_bba14` | matched | 6720.0 um on twelve nets, outputs within 0.466 nm |
 | `cascade_16_folded_compact_700` | routed and not matched | as decision 0013: two nets, 9649.92 um each |
 | `heater_s_mod_netlist_order` | routed and not matched | as 4.4b: one net, 149.92 um |
@@ -770,21 +770,28 @@ leave open:
   sources in the order of their place, lowest first, which is the order
   of ELITE's `metrics.csv`; that file is not vendored. With them every
   committed path arrives at ELITE's 260 um (a test holds it).
-- **The state is read from two runs**, the case as it is and the same
-  circuit with `--path-length-matching false`, by exit code and `ok`
-  alone. 4.4 names three states and not how they are told apart; a run
-  whose matching fails and a run whose routing fails print the same
-  SUMMARY line today.
+- **The state is read from one run**, the case as it is: exit code 0
+  and `ok=yes` is matched; `ok=no` with `plm_groups` and
+  `plm_over_tolerance` filled is routed and not matched; `ok=no` with
+  both `-` is not routed. 4.4 names three states and not how they are
+  told apart. As first built (the morning of 2026-12-15) the state was
+  read from two runs, the second with `--path-length-matching false`,
+  because a run whose matching failed and a run whose routing failed
+  printed the same SUMMARY line; since a failed matching ends as an
+  `ok=no` run with its two counts (note 0011, slice R1b) the one run
+  says it, and the second run was removed the same day, after fresh runs
+  of the nine gave the same nine states both ways.
 - **The state is not written into the module** (the table above, column
   "checked by" of slice 4). A module points to `docs/plm_yardstick.json`,
   which holds it once.
 - **The pin came with slice 4**, not with slice 5, so that the cases were
   never in the tree without their states; slice 5 is the report of the
   columns that are shown.
-- **What a pin of a case holds.** For every case the state, `rc`, `ok`,
-  `nets` and the verdict of the run without matching; for a matched case
-  also every quantity `plm_table.py` compares, by its comparison. A case
-  that is not matched holds no other number.
+- **What a pin of a case holds.** For every case the state, what it is
+  read from (`rc`, `ok`, `plm_groups`, `plm_over_tolerance`; `null`
+  where the run printed `-`) and `nets`; for a matched case also every
+  quantity `plm_table.py` compares, by its comparison. A case that is
+  not matched holds no other number.
 - **`tests/baselines/logic_findings.json` gains 27 entries** (section 6
   says 24: it was written before the ninth case), and 21 known errors
   are named, seven cases in three configurations.
@@ -794,7 +801,11 @@ leave open:
   the combs (note 0011, section 1.4) are read in the run, from the plan
   on the record of each net, by `scripts/results/run_counting_combs.py`:
   the meander report in the file cannot be counted. The loss by ELITE's
-  formula is not a column.
+  formula is not a column. A third table says why a case is not
+  matched, for whichever case is in that state: per net over the
+  tolerance its need, what one comb adds at least and who holds the
+  room, read from the report of the failed matching in the archive of
+  the run; `PLM_YARDSTICK.md` has it as printed.
 - **The check of section 7 on the 65 committed paths** is
   `tests/test_gds_lengths.py::test_the_paths_elite_committed_are_measured_to_their_known_length`.
 
