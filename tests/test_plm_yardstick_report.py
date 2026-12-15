@@ -12,6 +12,7 @@ from types import ModuleType, SimpleNamespace
 
 import klayout.db as kdb
 import pytest
+from photonic_router.routing_layers import CENTERLINE_LAYER
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS = REPO_ROOT / "scripts" / "results"
@@ -62,7 +63,7 @@ def test_the_bends_of_a_net_are_read_from_its_pieces_joined_in_their_order(
     layout = kdb.Layout()
     layout.dbu = 0.001
     top = layout.create_cell("top")
-    layer = layout.layer(*report.CENTERLINE_LAYER)
+    layer = layout.layer(*CENTERLINE_LAYER)
     pieces = {  # the second piece of `a` is written first; the turn lies at the cut
         ("a", "1"): [(1000, 0), (1000, 1000), (2000, 1000)],
         ("a", "0"): [(0, 0), (1000, 0)],

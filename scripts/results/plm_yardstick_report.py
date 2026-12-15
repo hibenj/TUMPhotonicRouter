@@ -63,9 +63,6 @@ import plm_yardstick_table as yardstick
 from plm_table import fmt
 from table import latest_runs
 
-CENTERLINE_LAYER = (201, 0)  # `photonic_router.routing_layers.CENTERLINE_LAYER`
-NET_NAME_PROPERTY = 0  # `records/centerline_paths.py`
-PIECE_NUMBER_PROPERTY = 1
 REFERENCE_ARC_RADIUS_UM = 5.0
 SWEEP_NAME = "compact_fold_pitch_sweep.json"
 
@@ -99,41 +96,34 @@ def quarter_turns(points: list[tuple[float, float]]) -> float:
     return turning / (math.pi / 2)
 
 
-def _top_cell_and_info(gds: Path) -> tuple[object, object, dict]:
+def _info_of(gds: Path) -> dict:
+    """The meta information `kfactory:info` of the top cell of a written file."""
     import klayout.db as kdb
 
     layout = kdb.Layout()
     layout.read(str(gds))
     top = next(cell for cell in layout.each_cell() if cell.is_top())
     info = next((meta.value for meta in top.each_meta_info() if meta.name == "kfactory:info"), {})
-    return layout, top, info if isinstance(info, dict) else {}
+    return info if isinstance(info, dict) else {}
 
 
 def bends_per_net(gds: Path) -> dict[str, int]:
     """Quarter turns of each net of a written file, from its centre-line paths.
 
-    A line cut into pieces (4000 points a piece) is joined in the order of
-    the piece numbers before it is measured, so the turn at a cut counts.
+    The paths are read by the reader of the length check
+    (`photonic_router.verify.gds_lengths.GdsFileView`), which joins the
+    pieces of a line in the order of their numbers, so the turn at a cut
+    counts. A name whose pieces are no one line has no cell.
     """
-    layout, top, _info = _top_cell_and_info(gds)
-    layer = layout.find_layer(*CENTERLINE_LAYER)  # type: ignore[attr-defined]
-    if layer is None:
-        return {}
-    pieces: dict[str, list[tuple[int, list[tuple[float, float]]]]] = {}
-    for shape in top.shapes(layer).each():  # type: ignore[attr-defined]
-        if not shape.is_path():
-            continue
-        name = shape.property(NET_NAME_PROPERTY)
-        number = int(shape.property(PIECE_NUMBER_PROPERTY) or 0)
-        points = [(float(point.x), float(point.y)) for point in shape.path.each_point()]
-        pieces.setdefault(str(name), []).append((number, points))
-    bends = {}
-    for name, numbered in pieces.items():
-        line: list[tuple[float, float]] = []
-        for _number, points in sorted(numbered):
-            line += points[1:] if line and line[-1] == points[0] else points
-        bends[name] = round(quarter_turns(line))
-    return bends
+    if str(REPO_ROOT / "python") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "python"))
+    from photonic_router.verify.gds_lengths import GdsFileView
+
+    return {
+        name: round(quarter_turns([(float(x), float(y)) for x, y in path.points]))
+        for name, path in GdsFileView.read(gds).paths.items()
+        if not path.reason
+    }
 
 
 def file_cells(run: Path) -> dict:
@@ -142,7 +132,7 @@ def file_cells(run: Path) -> dict:
     report = next(run.glob("*_gds_verification.json"), None)
     if gds is None or report is None:
         return {}
-    _layout, _top, info = _top_cell_and_info(gds)
+    info = _info_of(gds)
     lengths = {
         net["net"]: net["length_um"]
         for net in json.loads(report.read_text())["lengths"]["nets"]
@@ -162,10 +152,8 @@ def file_cells(run: Path) -> dict:
             (length - drawn.get(net, 0.0) for net, length in lengths.items()), default=None
         ),
         "file_length_um": sum(lengths.values()) if lengths else None,
-        "nets_measured": len(lengths),
         "bends_least": min(bends.values(), default=None),
         "bends_most": max(bends.values(), default=None),
-        "bends_sum": sum(bends.values()) if bends else None,
     }
 
 
