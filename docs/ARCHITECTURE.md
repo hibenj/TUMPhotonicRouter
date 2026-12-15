@@ -443,11 +443,25 @@ set is routed again in one negotiated batch, shortest first, up to three
 passes while the set shrinks (SUMMARY `detours=`). The reroute itself is
 `routing/reroute.py::rip_up_and_reroute`, which the crossing repair of
 phase 8 calls too: the nets are ripped up, routed in the order given
-against everything else committed and recorded as the first routing
-records a net, with the endpoint correction and, for a net that ends at
+against everything else committed and recorded; a net without a crossing
+gets the endpoint correction of the first routing and, when it ends at
 a target fan-out anchor, the anchor's stub. A batch that does not route
 every net leaves them ripped up; the detour pass then raises, the
 crossing repair reports a failed attempt.
+
+A rerouted net that has a crossing is not corrected at its endpoints:
+the function calls the two passes for nets without a crossing, and the
+crossing-aware pass runs in the first routing only. Measured on
+`multiportmmi_8x8` with one net named to the detour pass: `n_93` (no
+fan-out stub) is left without a centre line and the run ends with
+"reached realization without a corrected centerline"; `n_31` (a source
+fan-out stub) keeps the search's line, which ends 2.368 um from its
+port, and the verification reports `target_port_not_connected`. Either
+way the run ends as not in order, with no layout that reads as good. It
+was so before the two passes shared the function (the same input at the
+commit before fails the same way) and is a limit that is not built yet.
+No pinned run reaches it: the detour pass is off by default and no paper
+cell takes the crossing repair.
 
 **Why this way.** The endpoint correction exists because no port of the
 nine gate cells lies on the axis of a cell centre, so a route is either
@@ -1981,8 +1995,10 @@ the sources can decide and runs with the fast tests.
    `run_negotiated_batch`; `routing/dispatch.py::native_route_jobs` is the
    one place that packs the kernel's jobs. A pass that routes nets again
    calls one function for it, `routing/reroute.py::rip_up_and_reroute`:
-   the rip-up, the batch, the record of each new route, its endpoint
-   correction and the stub of a target fan-out anchor. *Checked by*
+   the rip-up, the batch, the record of each new route, the endpoint
+   correction of a net without a crossing and the stub of a target
+   fan-out anchor (a rerouted net with a crossing is not corrected,
+   2.10). *Checked by*
    `tests/test_architecture_invariants.py`: the bindings call
    `run_negotiated_batch` in one place, two modules call the binding (the
    first routing and that function), each packs with `native_route_jobs`,

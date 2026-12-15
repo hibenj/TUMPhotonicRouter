@@ -57,11 +57,23 @@ def rip_up_and_reroute(
     """Rip up the nets of `net_ids` and route them again in one negotiated batch.
 
     The nets are routed in the order given. When the kernel routes all of
-    them, each new route is recorded as the first routing records one: with
-    checked endpoint correction on it is corrected at its endpoints, and a
-    net that ends at a target fan-out anchor gets the anchor's stub again,
-    so its record ends at the port. When the batch fails, the nets stay
-    ripped up and nothing is recorded; the caller decides what that means.
+    them, each new route is recorded. With checked endpoint correction on,
+    a net without a crossing is corrected at its endpoints as after the
+    first routing, and a net that ends at a target fan-out anchor gets the
+    anchor's stub again, so its record ends at the port. When the batch
+    fails, the nets stay ripped up and nothing is recorded; the caller
+    decides what that means.
+
+    A rerouted net that has a crossing is not corrected at its endpoints:
+    the two passes called here leave it to the crossing-aware pass, which
+    only the first routing runs (`finalize_routing_results`). Its record
+    then has no centre line, and the run ends at the realization with
+    "reached realization without a corrected centerline"; or, when the net
+    starts at a source fan-out stub, the search's line joined to the stub,
+    which ends on the grid and not on the port, and the verification
+    reports `target_port_not_connected`. Both end the run as not in order.
+    The copies this function replaces behaved the same; it is a known
+    limit, not built here.
     """
     router = state.kernel.router
     for net_id in net_ids:
