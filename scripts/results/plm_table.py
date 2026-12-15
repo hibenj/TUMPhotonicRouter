@@ -146,6 +146,10 @@ def log_cells(log_path: Path) -> dict:
     elif re.search(r"Traceback \(most recent call last\)", text):
         last = [line for line in text.splitlines() if line.strip()][-1]
         out["note"] = last.strip()[:160]
+    else:  # a run the command line ended by one line, without a traceback
+        ended = re.findall(r"^error: .*$", text, re.MULTILINE)
+        if ended:
+            out["note"] = ended[-1].strip()[:160]
     return out
 
 

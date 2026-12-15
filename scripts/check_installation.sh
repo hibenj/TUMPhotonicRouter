@@ -1,7 +1,8 @@
 #!/bin/bash
 # An installation without the checkout: build the wheel, install it into a
 # fresh virtual environment in a temporary folder, and route a small circuit
-# of one's own from an empty directory, with an empty environment. Exit 0
+# of one's own from an empty directory, with an empty environment, from the
+# command line and from Python. Exit 0
 # only when the run says `ok=yes`, the routed GDS is written and nothing was
 # written beside the installed files. Needs the network (the dependencies
 # come from PyPI) and the Rust toolchain; about two minutes.
@@ -43,6 +44,17 @@ env -i PATH=/usr/bin:/bin HOME="$work/home" BROWSER=/bin/true \
 grep -q "^SUMMARY benchmark=mine ok=yes nets=1 " "$work/run.log" \
   || { tail -5 "$work/run.log"; echo "installation: the run did not say ok=yes"; exit 1; }
 [ -s build/routed_mine.gds ] || { echo "installation: no routed GDS"; exit 1; }
+
+# The same circuit from Python: the call of the user guide, section 7.3.
+mkdir "$work/run/python" && cd "$work/run/python"
+env -i PATH=/usr/bin:/bin HOME="$work/home" BROWSER=/bin/true \
+  "$work/venv/bin/python" -B -c '
+import photonic_router
+layout = photonic_router.route_file("../mine.py")
+assert layout.name == "routed_mine", layout.name
+' >"$work/python.log" 2>&1 \
+  || { tail -20 "$work/python.log"; echo "installation: the call from Python failed"; exit 1; }
+[ -s build/routed_mine.gds ] || { echo "installation: no routed GDS from Python"; exit 1; }
 after="$(find "$work/venv" -type f | wc -l)"
 [ "$before" = "$after" ] \
   || { echo "installation: the run wrote $((after - before)) file(s) beside the installed ones"; exit 1; }

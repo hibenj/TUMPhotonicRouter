@@ -96,7 +96,7 @@ def run(cfg: dict, grid: bool, timeout: float) -> dict:
         m = re.search(r"ValueError: (column grid:[^\n]*|stretched[^\n]*|[^\n]*lattice[^\n]*)", out)
         if m:
             res["rejected"] = m.group(1)[:90]
-    m = re.search(r"RuntimeError: No route found for ([^:]+)", out)
+    m = re.search(r"(?:RuntimeError|error): No route found for ([^:]+)", out)
     if m:
         res["route_fail"] = m.group(1)
     if "Photonic geometry verification failed" in out:
