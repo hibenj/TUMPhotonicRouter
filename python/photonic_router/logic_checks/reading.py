@@ -200,21 +200,31 @@ def _overlaps(boxes: dict[str, tuple[float, float, float, float]]) -> list[Findi
     for index, name in enumerate(names):
         left, bottom, right, top = boxes[name]
         for other in names[index + 1 :]:
-            other_left, other_bottom, other_right, other_top = boxes[other]
-            if other_left >= right - TOLERANCE_UM:
+            if boxes[other][0] >= right - TOLERANCE_UM:
                 break
-            width = min(right, other_right) - max(left, other_left)
-            height = min(top, other_top) - max(bottom, other_bottom)
-            if width > TOLERANCE_UM and height > TOLERANCE_UM:
+            shared = _shared_area((left, bottom, right, top), boxes[other])
+            if shared is not None:
                 findings.append(
-                    Finding(
-                        "reading.instances_overlap",
-                        NOTE,
-                        f"{name} / {other}",
-                        f"{width:.3f} x {height:.3f} um",
-                    )
+                    Finding("reading.instances_overlap", NOTE, f"{name} / {other}", shared)
                 )
     return findings
+
+
+def _shared_area(
+    box: tuple[float, float, float, float], other: tuple[float, float, float, float]
+) -> str | None:
+    """The area two bounding boxes share as `<width> x <height> um`, or None when they share none."""
+    width = min(box[2], other[2]) - max(box[0], other[0])
+    height = min(box[3], other[3]) - max(box[1], other[1])
+    if width > TOLERANCE_UM and height > TOLERANCE_UM:
+        return f"{width:.3f} x {height:.3f} um"
+    return None
+
+
+def overlap_of_instances(first: Any, second: Any) -> str | None:
+    """The area the bounding boxes of two placed instances share, or None: the test of
+    `reading.instances_overlap` for one pair."""
+    return _shared_area(_box(first), _box(second))
 
 
 def _box(instance: Any) -> tuple[float, float, float, float]:

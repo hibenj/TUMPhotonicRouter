@@ -12,9 +12,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from photonic_router import cli
 from photonic_router import flow as routing_flow
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
+from photonic_router.routing.dispatch import NoRoomAtChipEdgeError, NoRouteError
 
 from tests.fixtures.circuits import circuit_of
 from tests.fixtures.path_length import FakeLayout, schematic_from_links
@@ -74,6 +76,22 @@ def test_a_run_that_ends_by_another_error_keeps_that_error(monkeypatch, capsys):
 
     assert type(result) is RuntimeError and str(result) == "No route found for n0"
     assert " ok=no " in _summary(output)
+
+
+def test_a_net_without_a_route_ends_the_program_with_a_code_of_its_own(capsys):
+    assert issubclass(NoRouteError, RuntimeError)
+    assert issubclass(NoRoomAtChipEdgeError, NoRouteError)
+
+    def entry():
+        raise NoRoomAtChipEdgeError("No route found for n0\nPort a,o1 faces the top chip edge")
+
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(entry)
+
+    assert ended.value.code == cli.EXIT_NO_ROUTE_FOUND == 3
+    assert capsys.readouterr().err == (
+        "error: No route found for n0\nPort a,o1 faces the top chip edge\n"
+    )
 
 
 @pytest.mark.e2e  # each case starts the program in a process of its own, 2.5 s

@@ -93,7 +93,7 @@ from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import RipupRerouteConfig
 from photonic_router.reporting import show_reports
-from photonic_router.routing.dispatch import NoRoomAtChipEdgeError
+from photonic_router.routing.dispatch import NoRouteError
 from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
@@ -1015,6 +1015,11 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
     )
 
 
+#: the exit code of a run in which a net finds no route; written here only. The
+#: number is not final: a decision on the exit codes is pending.
+EXIT_NO_ROUTE_FOUND = 3
+
+
 def run_as_program(entry: Callable[[], object] = main) -> None:
     """Run `entry` as the program: the verdict of the run becomes the exit code.
 
@@ -1023,12 +1028,13 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     with the traceback of an error that is none of the program. A run
     whose path-length matching fails its acceptance (`MatchingFailedError`)
     ends the same way, with the text of the failure: the groups, and what
-    the room report measured for the requirements without a plan. So does a
-    net that is not routed because a port of it faces the chip edge without
-    room to turn (`NoRoomAtChipEdgeError`, issue 180). A circuit
+    the room report measured for the requirements without a plan. A circuit
     that cannot be read as it was given (`CircuitError`) ends it the same
     way with exit code 2, the code argparse gives a wrong flag (design
-    note 0009, section 8). The three entry points (`routing_flow.py`, `python -m photonic_router`,
+    note 0009, section 8). A net that finds no route (`NoRouteError`; with
+    the cause when one is known, issue 180) ends it the same way with
+    `EXIT_NO_ROUTE_FOUND`. Every other error keeps its traceback and
+    Python's exit code 1. The three entry points (`routing_flow.py`, `python -m photonic_router`,
     `python -m photonic_router.cli`) all go through here.
     """
     try:
@@ -1039,12 +1045,12 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     except MatchingFailedError as not_matched:
         sys.stderr.write(f"error: {not_matched}\n")
         raise SystemExit(1) from None
-    except NoRoomAtChipEdgeError as no_room:
-        sys.stderr.write(f"error: {no_room}\n")
-        raise SystemExit(1) from None
     except CircuitError as unreadable:
         sys.stderr.write(f"error: {unreadable}\n")
         raise SystemExit(2) from None
+    except NoRouteError as no_route:
+        sys.stderr.write(f"error: {no_route}\n")
+        raise SystemExit(EXIT_NO_ROUTE_FOUND) from None
 
 
 if __name__ == "__main__":

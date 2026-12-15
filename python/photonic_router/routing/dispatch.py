@@ -11,6 +11,7 @@ from typing import Any, NoReturn, TypedDict, cast
 from photonic_router.gds.debug_artifacts import (
     ensure_dir,
 )
+from photonic_router.logic_checks.reading import overlap_of_instances
 from photonic_router.records import fallbacks
 from photonic_router.records.grid_geometry import (
     compress_centerline,
@@ -453,12 +454,29 @@ def _record_batch_attempts(
 _CELLS_BEYOND_THE_BEND = 2
 
 
-class NoRoomAtChipEdgeError(RuntimeError):
-    """A net is not routed and one of its ports faces the chip edge without room to turn.
+class NoRouteError(RuntimeError):
+    """A net finds no route.
 
-    The command line ends such a run like one that is not in order: the
-    message and exit code 1, no traceback (`cli.run_as_program`).
+    The command line ends such a run with the message and an exit code of
+    its own, no traceback (`cli.run_as_program`).
     """
+
+
+class NoRoomAtChipEdgeError(NoRouteError):
+    """A net is not routed and one of its ports faces the chip edge without room to turn."""
+
+
+def _overlap_of_the_instances(state: SessionState, job: RouteJob) -> str | None:
+    """The sentence on the two instances of `job` when their bounding boxes overlap, or None."""
+    if job.inst1 == job.inst2:
+        return None
+    placed = {str(instance.name): instance for instance in state.routed_layout.insts}
+    if job.inst1 not in placed or job.inst2 not in placed:
+        return None
+    shared = overlap_of_instances(placed[job.inst1], placed[job.inst2])
+    if shared is None:
+        return None
+    return f"The bounding boxes of {job.inst1} and {job.inst2} overlap by {shared}."
 
 
 def _port_without_room_at_chip_edge(state: SessionState, job: RouteJob) -> str | None:
@@ -509,17 +527,18 @@ def _raise_for_unrouted_net(
 ) -> NoReturn:
     """Write the diagnostics and the failed log of the batch's unrouted net and raise.
 
-    Raises ``RuntimeError`` with the net, its two grid states and the
+    Raises ``NoRouteError`` with the net, its two grid states and the
     kernel's error; with the kernel's error alone when the batch names no
     net that has a job. When a port of the net faces the chip edge without
-    room to turn, the error is a ``NoRoomAtChipEdgeError`` that says so.
+    room to turn, the error is a ``NoRoomAtChipEdgeError`` that says so;
+    when the boxes of its two instances overlap, one more line names that.
     """
 
     failed_net_id = int(batch_result.get("failed_net_id", -1))
     failed_job = state.run.route_jobs_by_id.get(failed_net_id)
     error_text = str(batch_result.get("error", "No route found"))
     if failed_job is None:
-        raise RuntimeError(error_text)
+        raise NoRouteError(error_text)
     openings = state_openings_for_job(state, failed_job)
     source_state = openings.source_state
     target_state = openings.target_state
@@ -550,10 +569,15 @@ def _raise_for_unrouted_net(
         f"allow_45_degree_turns={settings.allow_45_degree_turns}. "
         f"error={error_text}"
     )
+    overlap = _overlap_of_the_instances(state, failed_job)
+    if overlap is not None:
+        # the room at the chip edge is not judged then: with room added the
+        # net of two overlapping instances still finds no route (measured)
+        raise NoRouteError(f"{message}\n{overlap}")
     no_room = _port_without_room_at_chip_edge(state, failed_job)
     if no_room is not None:
         raise NoRoomAtChipEdgeError(f"{message}\n{no_room}")
-    raise RuntimeError(message)
+    raise NoRouteError(message)
 
 
 def dispatch_native_routing(
