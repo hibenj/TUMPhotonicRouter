@@ -453,7 +453,7 @@ and the photonic verification reads the routes from the records and the
 obstacles from those lists, so no stage takes a path for a waveguide. A
 circuit that draws on (201, 0) itself is refused before routing while the
 paths are on (`routing/api.py::route_match_and_realize`,
-`CircuitError`). No stage reads the paths yet.
+`CircuitError`). No stage reads the paths yet; the command `lengths` does (2.14).
 
 ### 2.13 Path-length matching (PLM)
 
@@ -608,13 +608,48 @@ the routes themselves.
 
 `verify/gds_lengths.py` measures the length of every net in a written
 GDS, from the file and the circuit's nets alone (design note
-[0010](design/0010-a-yardstick-for-path-length-matching.md), section
-3.1): the polygon of a net is the merged polygon of the route layer that
-ends at the net's two ports, and its length is the mean of its two side
-lengths. A polygon that is more than one strip (a third end, a hole, an
-area that is not the strip's) and a net drawn in pieces through a
-crossing component are reported as not measured, with the reason. No stage of the flow calls it yet; the command
-`python -m photonic_router lengths <circuit> <gds file>` does.
+[0010](design/0010-a-yardstick-for-path-length-matching.md), sections
+3.1 and 3.1a). Its view of a file (`GdsFileView`) holds the ports of the
+top cell's instances, the merged polygons of the route layer and, per
+name, the paths of the layer `CENTERLINE_LAYER` joined into one line of
+integer points (the pieces in the order of property 1; names whose
+pieces are not the numbers from 0 once each, do not join or differ in
+width carry the reason instead, as does a name the file holds two paths
+of). What a file is measured from is decided per file (`has_paths`):
+
+- **A file with paths.** The length of a net is the sum over the points
+  of the path that has its name, times the database unit
+  (`NetLength.measure == "path"`); the path has to end at the net's two
+  ports, to 1 nm per axis. A net whose path is missing, broken or ends
+  beside a port is not measured and is not read from the polygon
+  instead. `net_drawing` compares the drawing with the path: the polygon
+  that ends at the two ports, XOR the path widened to its own width with
+  flush ends, shrunk by one database unit, has to be empty (equal to
+  under 2 nm); a path of another width than the polygon has at the
+  ports is unequal. A net through a crossing component has a whole path
+  and a polygon cut at the component; the file shows it by two polygons
+  at the net's two ports that each end at a port of an instance that is
+  no end of the net, and such a net is measured and its drawing "not
+  checked", with the instances named.
+- **A file without paths** (`--centerline-paths false`, or another
+  tool's file). The polygon of a net is the merged polygon that ends at
+  its two ports, and its length is the mean of its two side lengths
+  (`measure == "sides"`). A polygon that is more than one strip (a third
+  end, a hole, an area that is not the strip's) and a net drawn in
+  pieces through a crossing component are not measured, with the
+  reason. No drawing is checked.
+
+With pre-placed crossing grids a net through a grid is several records
+and several paths (`<net>__to_grid`, `<net>__via<i>`, `<net>__from_grid`)
+and the file holds no line for the way through a tile: the net is not
+measured, and `grid_pieces` finds the two ports of each piece by their
+place in the file (the first and the last piece have to end at a port of
+the net), after which a piece is measured and checked like a net.
+
+No stage of the flow calls the module yet, and no fallback is named for
+the measure from the sides until one does; the command
+`python -m photonic_router lengths <circuit> <gds file>` prints both
+measures (`report_net_lengths`).
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
@@ -1136,7 +1171,7 @@ Sub-packages:
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 6, 4,690 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,150), `grid_closing.py` (460, the groups closed on the grid of the file) |
-| `verify/` | 4, 2,520 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (330, the length of every net measured in a written GDS, and the report of the command `lengths`) |
+| `verify/` | 4, 2,970 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`) |
 | `records/` | 13, 4,120 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |

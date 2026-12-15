@@ -57,13 +57,36 @@ The length of every net in a written layout, measured in the file:
 ```
 
 It prints one line per net, the length in um or the reason why the net
-could not be measured, and a last line `LENGTHS ...` with the counts; the
-exit code is 1 when a net was not measured. The file is read as it is:
-the polygon of a net is the one that ends at its two ports. A net that
-runs through a crossing component is drawn in pieces and is reported as
-not measured, so the command ends with 1 on a circuit with crossings
-(`benes_4x4_flat`: 4 of 40 nets). A file that cannot be read ends it
-with 2.
+could not be measured, and a last line `LENGTHS ...` with the counts. The
+file is read as it is, without any record of the run.
+
+In a file with centre-line paths (`measure=path` in the last line) the
+length of a net is the length of the path that has its name; the path has
+to end at the net's two ports. Each line also says whether the drawing is
+the path: the polygon between the two ports against the path widened to
+its width, equal to under 2 nm (`drawing equal`, `drawing unequal: ...`
+with the area and the place of the difference). A net that runs through a
+crossing component has a whole path and a polygon cut at the crossing; it
+is measured, and its drawing is `not checked` (`benes_4x4_flat`: 40 of 40
+nets measured, 36 drawings checked). A net whose path is missing, is in
+pieces that do not join, or ends beside a port is not measured; the
+polygon is not read instead. `shapes_of_no_net` counts what lies on the
+path layer and is no path with a name.
+
+A file without paths (`--centerline-paths false`, or a file of another
+tool) is measured from the sides of its polygons, to about 5 nm + 5 ppm,
+and says `measure=sides`; there the polygon of a net is the one that ends
+at its two ports, no drawing is checked, and a net through a crossing
+component is not measured.
+
+With pre-placed crossing grids (`--configuration tiles`) a net through a
+grid is not measured as a whole, since the file holds no line for the way
+through a tile; its pieces follow on lines of their own, each measured
+and checked between the two ports it joins (`grid_pieces`,
+`grid_pieces_measured` in the last line).
+
+The exit code is 1 when a net was not measured or a drawing is unequal, 0
+otherwise, and 2 for a file that cannot be read.
 
 ## 3. Read the SUMMARY line
 

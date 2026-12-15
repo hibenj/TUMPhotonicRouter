@@ -7,7 +7,8 @@ Two commands:
 
 `route` is `photonic_router.cli.main` - see `python -m photonic_router route
 --help` for the flags. `lengths` measures the length of every net of a
-circuit in a written GDS file (`verify.gds_lengths.report_net_lengths`). Run
+circuit in a written GDS file and compares each polygon with its path
+(`verify.gds_lengths.report_net_lengths`). Run
 without a command, this prints the usage and exits with argparse's
 usage-error status.
 """
@@ -46,15 +47,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def _lengths(argv: list[str]) -> int:
-    """`lengths <circuit> <gds file>`: 0 when every net was measured, 1 otherwise.
+    """`lengths <circuit> <gds file>`: 1 when a net was not measured or is not drawn as its path.
 
-    A file that cannot be read ends the command with 2 and one line.
+    0 otherwise. A file that cannot be read ends the command with 2 and
+    one line.
     """
     parser = argparse.ArgumentParser(
         prog="python -m photonic_router lengths",
         description=(
-            "Measure the length of every net of a circuit in a written GDS file. "
-            "The file is read as it is; no record of a routing run is used."
+            "Measure the length of every net of a circuit in a written GDS file: from "
+            "the centre-line paths of the file, and from the polygon sides when it has "
+            "none. The file is read as it is; no record of a routing run is used."
         ),
     )
     parser.add_argument("circuit", help="the circuit the file was routed from, as for `route`")
