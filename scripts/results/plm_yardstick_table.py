@@ -3,35 +3,40 @@
 Usage: plm_yardstick_table.py <results_root> [--json <path>]
        [--compare <docs/plm_yardstick.json>] [--cases <name>,<name>,...]
 
-Reads the latest runs under <results_root>/<case>/plm and, where there is
-one, <results_root>/<case>/routed (archives of
+Reads the latest run under <results_root>/<case>/plm (the archives of
 scripts/results/plm_yardstick.sh) and prints a Markdown table: per case
 its state and the quantities of scripts/results/plm_table.py, whose
 reading of an archived run this script uses (`plm_table.cells`).
 
-The state of a case is one of three (decision 0017), read from the exit
-codes and the verdicts (`ok` of the SUMMARY line) of the two runs and
-from nothing else:
+The state of a case is one of three (decision 0017), read from ONE run,
+the case as it is: from its exit code and from three fields of its
+SUMMARY line, `ok`, `plm_groups` and `plm_over_tolerance`, and from
+nothing else:
 
-- `matched`: the run of the case as it is ends with exit code 0 and
-  `ok=yes`. That verdict holds every net routed, no error of the
-  verifier, the booked acceptance of the matching and the check of the
-  written file (decisions 0006 and 0015).
-- `routed and not matched`: that run does not, and the run of the same
-  circuit with `--path-length-matching false` ends with exit code 0 and
-  `ok=yes`.
-- `not routed`: neither does.
+- `matched`: exit code 0 and `ok=yes`. That verdict holds every net
+  routed, no error of the verifier, the booked acceptance of the matching
+  and the check of the written file (decisions 0006 and 0015).
+- `routed and not matched`: `ok=no`, and `plm_groups` and
+  `plm_over_tolerance` are both filled. A run fills them when its routing
+  ended and its matching was analysed: a matching that fails its
+  acceptance ends the run as `ok=no` with the two counts.
+- `not routed`: `ok=no`, and both are `-`: the run ended before there was
+  a matching to count.
 
-No text of an error is read, so the state does not depend on how a failed
-matching ends (a traceback today).
+Any other run gives no state: one that has not ended, one without a
+SUMMARY line, one with `ok=yes` and another exit code or `ok=no` and the
+exit code 0, one with only one of the two fields filled. No text of an error is read. What the reading
+does not tell apart: a run whose matching passed and that is `ok=no` for
+another reason (an error of the verifier, a failure of the check of the
+file) also reads `routed and not matched`, with `plm_over_tolerance` 0;
+the pin holds the count, so such a run is not as pinned.
 
 `--json <path>` writes the pin. An entry holds the state and what is
-compared for it: for every case the state, `rc`, `ok` and `nets` of its
-run and, where there is one, `routed_rc` and `routed_ok`; for a matched
-case also every quantity `plm_table.py` compares, with its tolerances. A
-case that is not matched holds no other number of its run: such a run
-gives none that a later way of ending a failed matching would leave as it
-is. Times, the stamp and the commit are information.
+compared for it: for every case the state and what it rests on, `rc`,
+`ok`, `plm_groups` and `plm_over_tolerance` of the run (`null` where the
+run printed `-`), and `nets`; for a matched case also every quantity
+`plm_table.py` compares, with its tolerances. Times, the stamp and the
+commit are information.
 
 `--compare <json>` compares the root with that pin and exits 1 when a
 case is missing or not as pinned, printing `all yardstick cases as
@@ -52,9 +57,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plm_table
 from table import latest_runs
 
-#: the config labels of scripts/results/plm_yardstick.sh
+#: the config label of scripts/results/plm_yardstick.sh
 CASE_CONFIG = "plm"
-ROUTED_CONFIG = "routed"
 
 ORDER = [
     "elite_opa4",
@@ -73,47 +77,42 @@ ROUTED_NOT_MATCHED = "routed and not matched"
 NOT_ROUTED = "not routed"
 STATES = (MATCHED, ROUTED_NOT_MATCHED, NOT_ROUTED)
 
-#: compared for every case, whatever its state
-STATE_KEYS = ("state", "rc", "ok", "nets", "routed_rc", "routed_ok")
+#: the two fields of the SUMMARY line that a run fills once its matching was analysed
+MATCHING_KEYS = ("plm_groups", "plm_over_tolerance")
+#: compared for every case, whatever its state: the state, what it is read from, the nets
+STATE_KEYS = ("state", "rc", "ok", "nets", *MATCHING_KEYS)
 #: shown and written, never compared
-INFO_KEYS = (*plm_table.INFO_KEYS, "routed_wall_s", "routed_stamp")
+INFO_KEYS = plm_table.INFO_KEYS
 
 
-def _in_order(rc: object, ok: object) -> bool:
-    return rc == 0 and ok == "yes"
+def state_of(run: dict) -> str | None:
+    """The state of a case from its one run, given by the cells of `plm_table.cells`.
 
-
-def state_of(case_run: dict, routed_run: dict | None) -> str | None:
-    """The state of a case from its run and the run of its circuit without matching.
-
-    Each run is given by `rc` and `ok` (`plm_table.cells`). None when the
-    runs do not say it: the run of the case has not ended, or it is not in
-    order and there is no ended run without matching.
+    Read are `rc`, `ok` and the two `MATCHING_KEYS`. None when the run
+    does not say it: it has not ended or printed no verdict, its exit
+    code and its `ok` disagree (`ok=yes` with a code that is not 0,
+    `ok=no` with 0), or it filled only one of the two fields.
     """
-    if case_run.get("rc") is None:
+    if run.get("rc") is None:
         return None
-    if _in_order(case_run["rc"], case_run.get("ok")):
-        return MATCHED
-    if routed_run is None or routed_run.get("rc") is None:
+    if run.get("ok") == "yes":
+        return MATCHED if run["rc"] == 0 else None
+    if run.get("ok") != "no" or run["rc"] == 0:
         return None
-    if _in_order(routed_run["rc"], routed_run.get("ok")):
+    filled = [run.get(key) is not None for key in MATCHING_KEYS]
+    if all(filled):
         return ROUTED_NOT_MATCHED
-    return NOT_ROUTED
+    return None if any(filled) else NOT_ROUTED
 
 
-def row_of(case_run: dict, routed_run: dict | None) -> dict:
-    """The cells of one case: its state, the cells of its run and the verdict of the other run.
+def row_of(run: dict) -> dict:
+    """The cells of one case: its state and the cells of its run.
 
     The text of an error (`note` of `plm_table.cells`) is left out: it is
     no part of the yardstick.
     """
-    row = {"state": state_of(case_run, routed_run)}
-    row.update({key: value for key, value in case_run.items() if key != "note"})
-    routed = routed_run or {}
-    row["routed_rc"] = routed.get("rc")
-    row["routed_ok"] = routed.get("ok")
-    row["routed_wall_s"] = routed.get("wall_s")
-    row["routed_stamp"] = routed.get("stamp")
+    row = {"state": state_of(run)}
+    row.update({key: value for key, value in run.items() if key != "note"})
     return row
 
 
@@ -124,14 +123,7 @@ def rows_of(root: Path) -> dict[str, dict]:
         (case for case, config in runs if config == CASE_CONFIG),
         key=lambda case: (ORDER.index(case) if case in ORDER else len(ORDER), case),
     )
-    rows = {}
-    for case in cases:
-        routed = runs.get((case, ROUTED_CONFIG))
-        rows[case] = row_of(
-            plm_table.cells(runs[(case, CASE_CONFIG)]),
-            plm_table.cells(routed) if routed is not None else None,
-        )
-    return rows
+    return {case: row_of(plm_table.cells(runs[(case, CASE_CONFIG)])) for case in cases}
 
 
 def pinned(row: dict) -> dict:
@@ -174,16 +166,15 @@ def print_table(rows: dict[str, dict]) -> None:
     """The Markdown table of the states and the compared quantities."""
     fmt = plm_table.fmt
     print(
-        "| case | state | rc | ok | nets | without matching: rc, ok | GDS length um | meander um | "
+        "| case | state | rc | ok | nets | GDS length um | meander um | "
         "groups | over tol | file errors | measure | measured group spread um | "
         "measured output spread um | t_loop s | t_plm s | wall s |"
     )
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for case, c in rows.items():
-        routed = "--" if c.get("routed_rc") is None else f"{c['routed_rc']}, {fmt(c['routed_ok'])}"
         print(
             f"| {case} | {fmt(c['state'])} | {fmt(c['rc'])} | {fmt(c['ok'])} | {fmt(c['nets'])} | "
-            f"{routed} | {fmt(c['gds_length_um'], 3)} | {fmt(c['meander_inserted_um'], 3)} | "
+            f"{fmt(c['gds_length_um'], 3)} | {fmt(c['meander_inserted_um'], 3)} | "
             f"{fmt(c['plm_groups'])} | {fmt(c['plm_over_tolerance'])} | "
             f"{fmt(c.get('gds_length_errors'))} | {fmt(c.get('measure'))} | "
             f"{fmt(c.get('measured_group_spread_um'), 6)} | "
@@ -204,7 +195,7 @@ def compare(rows: dict[str, dict], pin: dict[str, dict], named: set[str] | None)
         if ours is None:
             status = "MISSING"
         elif ours["state"] is None:
-            status = "NO STATE (a run has not ended, or the run without matching is missing)"
+            status = "NO STATE (the run has not ended, or its SUMMARY line does not say one)"
         else:
             problems = mismatches(ours, pin[case])
             status = "as pinned" if not problems else "NOT AS PINNED " + "; ".join(problems)
