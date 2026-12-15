@@ -29,9 +29,12 @@ mkdir -p "$wd/build"
 for e in "$R"/* "$R"/.venv; do b="$(basename "$e")"; [ "$b" = build ] && continue; [ "$b" = results ] && continue; ln -s "$e" "$wd/$b"; done
 echo "config=$config benchmark=$bench args=$* start=$(date -Is) commit=$(git -C "$R" rev-parse --short HEAD)" > "$out/run.txt"
 start=$(date +%s)
-(cd "$wd" && PYTHONUNBUFFERED=1 "$R/.venv/bin/python" "${ROUTING_ENTRY:-routing_flow.py}" "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
+# the peak memory of the run, where /usr/bin/time is there to measure it
+measure=(); [ -x /usr/bin/time ] && measure=(/usr/bin/time -f "%M" -o "$out/peak_rss_kb")
+(cd "$wd" && PYTHONUNBUFFERED=1 "${measure[@]}" "$R/.venv/bin/python" "${ROUTING_ENTRY:-routing_flow.py}" "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
 rc=$?; wall=$(( $(date +%s) - start ))
-echo "rc=$rc wall=${wall}s end=$(date -Is)" >> "$out/run.txt"
+peak="$(tail -1 "$out/peak_rss_kb" 2>/dev/null)"; rm -f "$out/peak_rss_kb"
+echo "rc=$rc wall=${wall}s${peak:+ peak_rss_kb=$peak} end=$(date -Is)" >> "$out/run.txt"
 cp "$wd"/build/verification/"$bench"_*_verification.json "$out/" 2>/dev/null
 cp "$wd"/build/verification/"${bench,,}"_failed_matching.json "$out/" 2>/dev/null
 cp "$wd"/build/routed_"$bench"*.gds "$out/" 2>/dev/null
