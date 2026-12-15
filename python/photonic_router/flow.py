@@ -663,21 +663,31 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
     """
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
+    reached_the_write: list[bool] = []
     try:
         if not options.debug.verify_stages:
-            return _route_circuit(circuit, config, options)
+            return _route_circuit(circuit, config, options, reached_the_write)
         with verify_stages():
-            return _route_circuit(circuit, config, options)
+            return _route_circuit(circuit, config, options, reached_the_write)
     except Exception:
-        if options.path_length.enable_path_length_matching:
+        if options.path_length.enable_path_length_matching and not reached_the_write:
             # no GDS was written (a failed photonic verification, a group
-            # that is not matched, a net without a route): nothing to check
+            # that is not matched, a net without a route): nothing to check.
+            # An error after the write, the check's own included, is not this.
             report_gds_not_checked(ENDED_BEFORE_THE_GDS)
         raise
 
 
-def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions) -> Component:
+def _route_circuit(
+    circuit: Circuit,
+    config: RoutingConfig,
+    options: FlowOptions,
+    reached_the_write: list[bool],
+) -> Component:
     """The stages of `route_circuit`.
+
+    `reached_the_write` gets one entry when the layout was written or shown,
+    so that the caller can tell an error before the write from one after it.
 
     Keep the body below as the stage outline; detailed behavior belongs in the
     stage modules and the small helpers above.
@@ -835,6 +845,7 @@ def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions
         show_klayout=show_klayout,
         circuit_file=options.loading.circuit_file,
     )
+    reached_the_write.append(True)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
     # A run with matching reads the file it wrote back and checks it

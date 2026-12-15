@@ -519,3 +519,28 @@ def test_a_matched_run_that_ends_before_the_gds_says_that_it_was_not_checked(
         if matching
         else []
     )
+
+
+def test_an_error_after_the_write_is_not_called_a_run_without_a_file(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An error after the layout was written (the check's own included) does
+    not log that the run ended before a GDS was written."""
+
+    def fails_after_the_write(*arguments: object) -> None:
+        reached_the_write = arguments[3]
+        assert isinstance(reached_the_write, list)
+        reached_the_write.append(True)
+        raise OSError("the report of the check could not be written")
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(routing_flow, "_route_circuit", fails_after_the_write)
+    options = FlowOptions(path_length=PathLengthMatchingOptions(enable_path_length_matching=True))
+    with pytest.raises(OSError, match="could not be written"):
+        routing_flow.route_circuit(
+            SimpleNamespace(missing_for_matching=()),  # type: ignore[arg-type]
+            None,  # type: ignore[arg-type]
+            options,
+        )
+
+    assert [line for line in caplog.messages if "gds length check:" in line] == []
