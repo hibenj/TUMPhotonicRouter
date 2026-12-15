@@ -1,0 +1,887 @@
+# 0011: The rework of the path-length matching
+
+Status: **Direction chosen 2026-12-14: alternative B, built as A first
+(record 0021). Nothing is built.** The record is
+[0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md);
+questions 2 to 4 of section 7 are open.
+
+Written from
+[issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40), from a
+survey of the matching made for that issue on 2026-12-14 (not in the
+repository), from design note
+[0010](0010-a-yardstick-for-path-length-matching.md), the records 0011
+to 0020, and ELITE's paper and code (commit `85183b6`), both read for
+this note.
+
+How a statement is marked:
+
+- **[measured, probe]**: run for this note on 2026-12-14 on `main` at
+  `b4511b92`, one run each unless said, electrical routing off,
+  `BROWSER=/bin/true`, no `--debug-svgs`. The runs were made by four
+  probe scripts that are not in the repository: a room probe, a spike of
+  the claim, a linear program, and a reader of ELITE's committed paths.
+  They are probes, not tests, and changed no file of the tree; where a
+  run differs from the tree, the probe replaced a value at run time.
+- **[measured, survey]**: measured for the survey of issue 40 on
+  2026-12-14, on `main` at `b4511b92` and, for `heater_s_mod`, also on
+  the tree of pull request 176 at `14f80945`, by probes outside the
+  repository. Not run again for this note unless said.
+- **[measured, M1]** to **[measured, M7]**: the pre-measurements of
+  section 4, made on 2026-12-14 on `main` at `b4511b92` by probes
+  outside the repository, one run per cell (M7: three).
+- **[measured, record]**: a number held in a file of the repository or
+  in a decision record.
+- **[read]**: read in the code, a document, the paper or ELITE's
+  repository.
+- **[supposed]**: a conclusion. Not shown.
+
+"Room model" below is the estimate of the room probe, not the kernel's
+number: the free room beside a net in cells of the planner's grid, 2
+cells kept free around every other route, combs of one radius.
+
+---
+
+## 1. The problem: what a user with matched groups gets, and should get
+
+### 1.1 Today
+
+What works [measured, record: `docs/plm_baseline.json`; the spreads from
+record 0019]:
+
+- Thirteen circuits match (`heater_s_mod`, twelve cascades). 26 to 58
+  groups each, none over tolerance.
+- With the grid closing (record 0019) the lengths are those of the line
+  on the grid of the file. The largest spread left is 0.994 nm in a
+  group and 1.919 nm over the outputs. The tolerance is 2 nm.
+- The matching costs 0.34 to 1.2 s per circuit. The routing loop costs
+  1.7 to 11.4 s.
+- The inserted length is 7.8 mm (`cascade_8_compact`) to 149.8 mm
+  (`cascade_16_folded`).
+
+What fails, and why:
+
+| case | what the user gets | cause |
+|---|---|---|
+| `heater_s_mod`, nets in the order of the netlist (the order a GDS gives) | `RuntimeError`, residual 149.92 um on `heater_post_1,o2 -> mmi_extra_0,o1`, `no_candidate` [measured, survey: three runs in that order on `main`, six on the tree of pull request 176; once more by the room probe on `main`] | **No room where the net runs.** The net has one straight of 120 um. Two other routed nets run 20 and 22 um beside it (centre lines), one on each side: its own group partner above, an unrelated net below. No fixed obstacle is involved [measured, probe; the survey gives the centre lines 21.25 um above and 20.63 um below, 17.5 and 16.5 um to their kept-free bands, and no static cell in the strip]. The comb needs a strip 90 um long and 46.1 um deep. The upstream candidate net is 115 um long with straights of 32, 19 and 32 um; the narrowest comb is 50 um wide. Room model: 0 um of extra length possible on either net. |
+| `cascade_16_folded_compact` at a column pitch of 700 to 750 um | fails; two nets into `gc_out_0` and `gc_out_1` need 9649.92 um each [measured, record 0013; again by the room probe at 700 and in M1 at 650, 700 and 750] | **Room is there; the search does not find it.** See 1.2. |
+| `cascade_12_folded_compact` at a column pitch of 610 to 640 um | fails; two nets into `gc_out_0` and `gc_out_1` need 6364.79 um each [measured, M1] | The same picture in the room model (4.1). No run with a changed search was made. |
+| the seven cases after ELITE | not known: no case is in the tree [read] | not measured |
+| any failure of the matching | a traceback; the SUMMARY line shows `-` in every matching field [measured, survey: one run of `heater_s_mod` in netlist order] | the acceptance raises before the layout is drawn |
+| every matched run | the verdict rests on booked lengths; the written file is not read back [read, `PURPOSE.md` section 2] | the rest of note 0010 is not built ([issue 184](https://github.com/hibenj/TUMPhotonicRouter/issues/184)) |
+
+Whether a circuit matches depends on the order its nets are declared
+in. The order acts only in the routing: every variant routed in netlist
+order fails, every variant routed in module order passes, whatever
+order the matching sees [measured, survey: eight runs of `heater_s_mod`
+on the tree of pull request 176, the order of the routing, of the graph
+and of the records switched one by one].
+
+### 1.2 Two different failures (this decides the design)
+
+**`cascade_16_folded_compact` at 700 um is a failure of the search.**
+[measured, probe]
+
+- The two short nets into the outputs cannot hold the length. Room
+  model: 975.8 and 1142.7 um within the largest depth of 80 um, 1295.8
+  and 2186.7 um without that limit; the need is 9.65 mm each. The
+  planner rightly looks upstream. One candidate puts the length on two
+  long nets: `mmi_extra_1_o3_to_mmi_extra_26_o1` (straight of 5544 um)
+  and `heater_post_0_o2_to_heater_extra_13_o1` (straight of 6180 um; it
+  already carries 389.9 um of its own). Room model: 20.9 mm and 15.7 mm
+  possible. Need: 9.65 and 10.04 mm.
+- The candidate fails at its second net (`failed_edge_index` 1, read
+  from the run with `--debug-meanders`).
+- The same circuit at 700 um ends **`ok=yes`, 58 groups, 0 over
+  tolerance, `verifier_errors=0`, `meander_inserted_um=149763.0`**, all
+  64 requirements planned, when two settings of the search are changed
+  and nothing else: combs are tried on the right side only
+  (`side_policy`, replaced at run time; it has no switch), and the
+  largest depth is 54 um instead of 80 um
+  (`--path-length-meander-height-um 54`). No net is routed again. No
+  room is made. Run twice, by two separate probes; the second also ran
+  the tree's settings at 700 um, which fail as in record 0013.
+- Neither setting is a fix. Right side only at 80 um: 18 requirements
+  fail. Both sides at 56 um: the same two fail. 50 um: 14 fail. (One
+  run each; not repeated.)
+- Why [supposed, from the code read and the arithmetic]: the kernel
+  tries the depths 80, 40, 30, ... um in turn
+  (`default_meander_box_depths_um` in
+  `crates/router-py/src/meander_py.rs`), and at each depth takes the
+  fewest U-turns whose amplitude is under that depth, on the longest
+  straight, left side first (`at_depth` in
+  `crates/router-core/src/meander/search.rs`). The two long nets run
+  60.6 um apart. The gap takes a comb of about 42 to 54 um amplitude.
+  At depth 80 the gap is too shallow. At depth 40 the comb needs 319
+  U-turns and is 6410 um wide, on a straight of 6180 um. No amplitude
+  between 40 and 80 is ever tried.
+
+**`heater_s_mod` in netlist order is a failure of room.** [measured,
+probe and survey]
+
+- Nothing the planner could do in the room left helps: there is none
+  beside this net.
+- The room was taken by two routes that were laid before anyone knew
+  that length was needed there. In module order the partner runs 21 um
+  higher for 512 um and joins only for the last 10 um; the comb then
+  fits below [measured, survey].
+- A spike [measured, probe, run twice]: after the routing, the net, its
+  group partner and the one net below it are ripped up and routed again
+  in one batch, with the calls the detour pass uses. The three come
+  back with the lengths of the module-order run (190.000, 789.455,
+  1516.705 um). The run ends **`ok=yes`, 26 groups, 0 over tolerance,
+  `verifier_errors=0`, `meander_inserted_um=25166.4`**. A box reserved
+  beside the net made no difference: the result is the same with and
+  without it.
+- Two simpler tries failed [measured, probe]: a box reserved below the
+  net with only the lower neighbour ripped up ("Negotiated repair did
+  not converge for net 8 within 10 rounds"); a box above with only the
+  partner ripped up (the partner must come back to the same MMI; still
+  `no_candidate`, residual 141.3 um).
+- Limits of the spike: one circuit; the three nets were picked by hand,
+  knowing who held the room.
+
+Two points the survey left open, answered by arithmetic [supposed,
+consistent with its counts]: the depths up to 30 um end as
+`rejected_planning_failed` because a comb for 149.92 um under 30 um of
+amplitude needs 7 U-turns and the net is allowed 5
+(`max(1, 2*floor(120/40)-1)`, `_route_geometry_max_meander_bumps` in
+`plm/meander_planning.py`); the upstream net fails at every depth
+because its one allowed U-turn would need an amplitude of 83.5 um, over
+the limit of 80.
+
+### 1.3 The inserted length cannot go down on these circuits
+
+[measured, probe, on `heater_s_mod`, `cascade_8_compact`,
+`cascade_16_folded`; measured, M5, on all thirteen] A linear program
+over the arrivals (every group and the outputs equal, extra length per
+net not negative, no room considered) gives the least total extra
+length that any assignment could reach with the routed lengths. On each
+of the thirteen circuits it is the total the run inserts, to under
+1e-6 um (4.2; for the three above: 25112.107, 7834.830 and
+149763.024 um). Today's rule (latest arrival, shared delay upstream) is
+already at the minimum. The formulation is this note's; no second,
+independently derived one was computed.
+
+So the goal of issue 40 "less inserted length ... for the same match"
+has nothing to gain on these circuits from the matching. The length
+falls only when the routing makes the longest paths shorter. What the
+rework can gain is: circuits that fail today, fewer U-turns, less room
+used, and a verdict that holds in the file.
+
+### 1.4 What "good" means, measurably
+
+The yardstick of note 0010, per case, with three quantities added
+(marked new). `gds_length_errors` is a field note 0010 plans; it is not
+in the code.
+
+| quantity | read from | good |
+|---|---|---|
+| state | the run | matched; today two known cases are "routed and not matched" |
+| measured spread of each group and of the outputs | the written GDS (note 0010, 3.3) | at most 2 nm on the paths of the file |
+| `gds_length_errors` (planned) | the written GDS | 0 |
+| `meander_inserted_um` | the report | equal to the least total of 1.3; it cannot be less |
+| U-turns of all combs (new) | the plans of the drawn combs; the report entries of today count double (4.3) | not more than today on the thirteen (4.3); fewer where a deeper comb fits |
+| area of the comb boxes (new) | the report | shown, not gated |
+| smallest column pitch at which `cascade_16_folded_compact` matches (new, one number) | a sweep | 700 um or less; today 760 um |
+| `plm_phase_s` | the run | not more than twice today's value on any of the thirteen |
+| the same result for any order of the nets | the ninth case | matched |
+
+---
+
+## 2. ELITE, step by step
+
+Sources: the paper (author's version, 7 pages) and the repository at
+`85183b6`, both read for this note. The survey of issue 40 read the
+paper separately and agrees with what is said of it here. What follows
+adds what the code does where the paper is silent. All of it [read]
+unless marked. A name in backticks in 2.1 is a name of ELITE's
+repository, not of this one.
+
+### 2.1 What ELITE's code really does
+
+- **Grid.** Paths are lists of integer grid points. The pitch is 10 um
+  in every case file. Nothing in the repository holds a coordinate in
+  um or draws an arc. It contains no GDS writer (no match for nazca,
+  gds, klayout); the paper's export is not published.
+- **Radius.** `min_bend_radius_um: 10.0`, one pitch. The committed
+  final paths hold stretches of one pitch between two bends: 4, 19, 58,
+  24, 10, 21 and 88 per case [measured, probe: the reader of ELITE's
+  paths; note 0010 says "4 to 88"]. Two arcs of 10 um need 20 um. These
+  paths cannot be drawn with the stated radius.
+- **How the deviation is measured.** `max_length_difference` is the
+  largest minus the smallest Manhattan length of the group in grid
+  units, corners sharp, plus a per-net constant for ODL6. No tolerance
+  exists: the lengths are integers. In OPA4 all four nets measure 35
+  against a target of 36; the reported difference is 0 because they are
+  equal to each other.
+- **Target.** An absolute `target_length` from the case file, not the
+  longest path as in the paper. ODL6 gets one target per net, written
+  by hand ("preserves the trusted geometry", its own note).
+- **Room.** The room check is the paper's: free grid cells of the
+  region against the summed deficit times 1.03. The region may grow
+  into rows or columns that are entirely empty, up to the box of the
+  case.
+- **Diffuse** (pushing the other paths to the boundary) is tried only
+  when detours in place fail. In the committed outputs six of seven
+  cases are `all_paths_direct_detour_feasible`; only ODL6 needs the
+  diffuse step [measured, probe: counted in ELITE's
+  `outputs/*/02_detour/detour_metadata.json`].
+- **Without room.** A candidate that fails is recorded. The best result
+  that does not exceed the target is taken, also when it is short of it
+  (`closest_not_exceed_target`). With no result at all: `RuntimeError`.
+  The final padding writes `no_feasible_u_bend` or `partial` into a CSV
+  and goes on. There is no verdict.
+- **The last step of length** is a U-turn whose bridge is moved by half
+  the deficit. BBA8B: five of eight nets are padded by half a pitch,
+  and the final paths hold 10 points off the grid [measured, probe].
+  This is the tip move of record 0019, in steps of 5 um.
+- **Obstacles** are blocked grid points. The detour, the bend insertion
+  and the padding check them. The lookup-table step is handed the paths
+  only (`NativeLutOptimizer.optimize(paths)`); it checks against other
+  paths, not against obstacles.
+- **The lookup table** is taken only when it lowers the largest loss:
+  in 3 of 7 cases (OPA4, ODL6, BBA8A; ELITE's `outputs/summary.csv`).
+- **Bends.** Bends are inserted until every net of the group has the
+  largest bend count, at constant Manhattan length. [supposed] This is
+  more than a matter of loss for ELITE: a 90 degree arc is shorter than
+  its sharp corner by `(2 - pi/2) r`, so equal Manhattan length gives
+  equal drawn length only when the bend counts are equal. ODL6, where
+  they differ by 2, is 4.29 um apart with arcs of 5 um [measured,
+  record: note 0010, 4.3].
+
+### 2.2 Each step against this router
+
+This router routes all nets first, on a grid with obstacles, with bends
+of one radius, and matches afterwards.
+
+| ELITE step | fits here? | would replace | assumes what does not hold here | cannot do what this router must |
+|---|---|---|---|---|
+| 1. Matched nets routed first, the others around them | **No, as a rule.** In a cascade nearly every net is in a group; there are no "others". The idea behind it (the net that needs length gets its room before the others) is taken, as a step after the fact (3.2, the claim). | the order of the nets | the group and its target are known before routing | targets from the latest arrival through chains: a need is known only when everything upstream is routed |
+| 2. A* on a Manhattan grid of one pitch, loss as cost | No. The kernel's search stays. | nothing | pitch equal to the radius; one wire per cell | eight headings, crossings, obstacles on a 2 um grid |
+| 3. Detour region: a bundle of parallel paths that keep their order and enter and leave through the same two sides | **No.** A group here is two nets into one MMI from different places, or the outputs. [supposed; not counted on the thirteen] | nothing | bundles; no component inside the region | heaters and components inside the region |
+| 4. Room check: free cells against the summed need, with slack | **Yes, in substance.** Know the room before planning, and say it when it is short. Here per net and per straight, because a comb needs a strip of a given length and depth, not a count of cells. | nothing; today no such number exists | any free cell is usable | the report "no room" with numbers (goal 1) |
+| 5. More room by growing the region into empty rows | Partly: a deeper comb where the room is deep. Today's limit of 80 um stays a setting. | the list of depths | the region is a rectangle | obstacles |
+| 6. Diffuse: push the other paths to the boundary | **The aim yes, the method no.** Here the others are routed nets among obstacles; they are moved by the kernel's rip-up and reroute, not by shifting. The spike of 1.2 did this once. | `no_candidate` as the end | paths can be shifted sideways freely | a neighbour that enters the same MMI cannot be pushed away (measured in 1.2) |
+| 7. Spiral detour on the longest segment, again and again until the length is reached | **Yes: several pieces of extra length on one net.** The shape stays the comb, with every arc of the one radius. | "one net, one comb"; the split that is planned and refused | grid units; corners | the owner's rule of 2026-12-14: "Alle Bögen und Geraden müssen genau gleich sein" (record 0019) |
+| 8. Lookup table: replace a piece by one of equal Manhattan length and fewer bends | **No.** With arcs counted, fewer bends is another length (8.58 um per bend at 10 um). The comb is solved in closed form; there is nothing to look up. | nothing | length ignores arcs | 2 nm |
+| 9. Bend equalisation | **No as a step, yes as a number.** Here the length includes the arcs, so equal bends are not needed for equal length. The count is shown (1.4); what a bend costs in loss and phase is not measured (note 0010, 4.3). | nothing | see 2.1 | none |
+| 10. Final padding by moving the bridge of a U-turn | **Already here**: the tip move of the grid closing (record 0019), in steps of 1 nm instead of 5 um. | nothing | half a pitch is fine | 2 nm |
+| 11. The rest of the nets with rip-up and reroute by loss | Exists as the negotiated loop. | nothing | | |
+| no room after all | ELITE accepts a short result in silence | | | "A result is correct or the run says it is not" (goal 1) |
+
+In short. Integrating ELITE makes sense for three things: **know the
+room before planning** (step 4), **several pieces of length on one
+net** (step 7), and **give the net that needs length its room, moving
+others** (steps 1 and 6, by other means). It does not make sense for
+the grid model, the detour region, the lookup table and the bend
+equalisation. ELITE has no answer for obstacles inside a region,
+heaters, a tolerance, groups that share nets, or targets through chains
+of components; these stay this router's own.
+
+---
+
+## 3. Three whole alternatives
+
+Common to all three: the comb and its length formula
+(`crates/router-core/src/meander/geometry.rs`) stay as they are. Groups
+and targets are derived as today (non-goal of issue 40; 1.3 shows the
+rule is at the minimum). The closing on the grid and the 2 nm stay
+(record 0019; the owner on 2026-12-14: "Ich will die Toleranz nicht
+vermindern", then "Wenn das Raster das nicht hergibt dann müssen wir
+die Toleranz eben auf genau 2 ändern"). No slanted leg, no other
+radius. The internal delays are the physical lengths (record
+[0012](../adr/0012-the-internal-delay-is-the-physical-length.md)).
+
+"The room report", "a claim" and every name of a slice in section 6 are
+planned; none is in the code.
+
+### 3.1 Alternative A: after routing only, with a planner that knows the room
+
+- **Where length is planned:** after routing, as today.
+- **Who owns the room:** the routing. The matching takes what is left.
+- **The planner:**
+  1. *Room first.* For every net that may take length (a requirement's
+     own net and its upstream candidates), the kernel reads the free
+     depth beside each straight, on both sides, and from it the largest
+     extra length the net can take, in one comb and in several. This is
+     the room report. It also names who holds the rest (which net,
+     which obstacle).
+  2. *The comb is chosen from the room.* For a requested length, over
+     all straights and both sides: the fewest U-turns whose exact
+     amplitude fits a free window. The list of depths and "left first"
+     go.
+  3. *Several combs on one net* when no single one fits: the length is
+     divided over the free windows by what each can take (unequal
+     parts, each at least the smallest comb of 24.83 um). A record
+     carries a list of combs.
+  4. *Order.* Requirements are placed in the order of their slack (room
+     minus need), the tightest first. Where two places are equal for a
+     net, it takes the one that no other open requirement can use. One
+     pass with reservations replaces the selection pass and the final
+     pass. The order no longer comes from the netlist.
+  5. *The last nanometres:* the tip move of the grid closing (record
+     0019), on one U-turn of any comb of the net.
+- **Groups that depend on each other:** as today. The requirements and
+  the upstream candidates come from the graph; a comb upstream serves
+  every group behind it.
+- **No room:** the run says so with the numbers of the room report: the
+  group, the need, what each candidate could take, who holds the strip.
+  It ends as an `ok=no` run, not as a traceback.
+- **What stays of `crates/router-core/src/meander/`:** `geometry.rs`
+  whole. Of `search.rs`: the strip and box checks and the free-segment
+  search; the loop over depths and sides is replaced. Of `plan.rs`: the
+  registration and the reservation; the two passes, the equal split and
+  the edge-by-edge retry are replaced by the one ordered pass. Python's
+  `plm/meander_planning.py` (2125 lines) loses its two-pass
+  bookkeeping.
+- **Cost:** medium. Kernel and the Python wrapper of one stage. No
+  other stage changes.
+- **Risk:** low. A comb of the thirteen may move where two requirements
+  want the same room.
+- **Removes:** `cascade_16_folded_compact` at 700 um [supposed from the
+  measurement of 1.2: there a changed search alone matched it]. The gap
+  "the final sequence does not plan and no edge needed a split"
+  (`ARCHITECTURE.md` 2.17). The refused split (`B6-14`). The depth list
+  in the binding (`B2-14`).
+- **Does not remove:** `heater_s_mod` in netlist order. Room model:
+  nothing fits on that net as routed.
+
+### 3.2 Alternative B: A, and the matching may claim room back from the routing
+
+- **Where length is planned:** after routing, with one way back into
+  it.
+- **Who owns the room:** the routing first. When the room report shows
+  that a requirement cannot be met on any of its candidates, the
+  matching makes a **claim**: the net that needs the length, the nets
+  that hold the strip beside it (the room report names them), and its
+  group partner. The routing stage rips these up and routes them again
+  in one batch, the net that needs the length first; a box for the comb
+  may be reserved against the others. Then the lengths are analysed
+  again from scratch and the planner of A runs again.
+- **Groups that depend on each other:** a reroute changes lengths, so
+  every need is computed again after each round. Rounds are bounded
+  (three, as `MAX_PASSES` of the detour pass). A round must lower the
+  number of unmet requirements; if not, the run stops and reports, with
+  the records of the last good round.
+- **What it needs in the code:** the routing session must still be open
+  when the matching runs (today it has ended). The matching becomes a
+  caller of the one batch entry point (`ARCHITECTURE.md` section 10,
+  invariant 4, counts three modules that call the binding; this is a
+  fourth). The second way gets a name in `records/fallbacks.py` and is
+  counted (`PURPOSE.md` section 6, rule 3).
+- **Cost:** A plus a medium step in the routing interface.
+- **Risk:** the loop may not settle on some circuit; the bound and the
+  report hold that. The thirteen cannot move by it: none of them makes
+  a claim (the count of the named fallback is 0 and is checked).
+- **Removes:** both known failures. `heater_s_mod` in netlist order by
+  the claim [measured once by the spike of 1.2, with the nets picked by
+  hand]. This is the answer to the question issue 40 holds since
+  2026-12-08, "what the router does when no meander candidate is
+  found", and the content of the withdrawn decision 13
+  (`docs/adr/EARLIER.md`).
+- **Does not give:** the same routing for every net order. It repairs
+  the case where the order costs the match.
+
+### 3.3 Alternative C: length is planned before routing (ELITE's order, carried over)
+
+- **Where length is planned:** both. Before routing, the needs are
+  predicted from the port positions (shortest conceivable length of
+  each net, arrivals through the graph). Nets with a predicted need are
+  routed first, each with a box for its comb reserved against the
+  others. After routing, the planner of A places the combs in the
+  reserved boxes and closes on the grid.
+- **Who owns the room:** the matching, from the start.
+- **Groups that depend on each other:** by the prediction. A net routed
+  longer than predicted changes the needs behind it; the reserved boxes
+  then are too small or too large, and a round of B is needed anyway.
+- **Cost:** large. The order of the nets and the reservation are new in
+  the routing stage. Every one of the thirteen is routed differently
+  and re-pinned.
+- **Risk:** high. How good the prediction is, is not measured. In the
+  measured failure a reserved box did not matter; the order did (1.2).
+  Reserved room that is not used costs routing room on dense circuits.
+- **Removes:** [supposed] both failures, by construction where the
+  prediction holds.
+- **What it has over B:** the room is never taken in the first place.
+
+### 3.4 What could be a contribution beyond ELITE
+
+To be shown by measurement before it is claimed (issue 40). Candidates,
+with what each rests on:
+
+1. **Length equal on the drawn curve to the grid of the file, checked
+   in the written file.** ELITE matches Manhattan grid units; its
+   committed paths cannot be drawn with its radius, and one of seven
+   cases is 4.29 um apart once arcs are drawn (2.1). Here: 2 nm, one
+   radius, read back from the GDS. Needs the rest of note 0010 (issue
+   184).
+2. **Groups from the circuit, through chains.** ELITE takes a list of
+   nets and one target. Here the needs follow from the graph, delay is
+   shared upstream, and the total inserted is at the minimum of the
+   linear program on all thirteen (1.3, 4.2). To claim it: the linear
+   program on the yardstick cases, and a second formulation of it.
+3. **Room made among obstacles by rip-up and reroute, driven by a room
+   report** (B), where ELITE shifts paths in an empty region and
+   accepts a short result. To claim it: more than one case.
+4. **A comparison on both sets:** the seven cases here (the yardstick),
+   and this repository's circuits given to ELITE. The second half is
+   not part of this design (note 0010 excludes it).
+
+### 3.5 What was chosen
+
+**B, built as A first.** The owner, on 2026-12-14, asked "Darf der
+Abgleich Netze neu routen lassen, wenn der Platz fehlt? Ich empfehle
+ja, als begrenzten Schritt.": "3. das macht sinn ja" (record
+[0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md)).
+
+The reasons that were put with the recommendation:
+
+- The two known failures have two different causes (1.2). A removes the
+  first with no change outside the stage. Only a way back into the
+  routing removes the second.
+- A alone leaves the question of 2026-12-08 in issue 40 without an
+  answer. C answers it at the price of re-routing everything, on a
+  prediction that is not measured, when the one measured case was
+  repaired by a reroute of three nets.
+- B keeps the stage order of this router. It is a feature on the same
+  router, and the thirteen stay as they are routed.
+- From ELITE it takes what fits: the room check, several pieces on a
+  net, room for the net that needs it.
+- C stays in reserve. It is taken up only if the claims of B fail to
+  settle on a yardstick case (section 4, M3).
+
+On "who owns the room" (the case of `heater_s_mod` in netlist order):
+in B the routing owns it until the matching shows a need it cannot
+meet; then the need wins, and the routes that took the room are laid
+again. The room is claimed back, not reserved ahead. The case is
+weighed this way because the measured repair needed the order of three
+nets and no reservation.
+
+The record holds the choice. How a claim is bounded (three rounds,
+which nets it takes, the named and counted fallback) is the design of
+this note and may change with M2.
+
+---
+
+## 4. What must be measured before anything is built
+
+| # | run | the number | what it decides | state |
+|---|---|---|---|---|
+| M1 | The room report as a probe (no change of behaviour) on `cascade_16_folded_compact` at 650, 700, 750 um and on the 8- and 12-mode folds at their failing pitches | per failing requirement: what its best candidate could take, against the need | Whether A alone reaches these. If room is short at some pitch, that pitch is a case for the claim of B, not for the search. | done in the room model (4.1); by a run with a changed search at 700 um only |
+| M2 | The claim of 1.2 with the nets chosen by rule (the net, the holders of its strip, its partner), on `heater_s_mod` in netlist order and on one other order of its nets | `ok`, rounds needed, nets rerouted | Whether B's rule is enough, or whether a claim needs more (a reserved box, more nets). | not done; once by hand (1.2) |
+| M3 | The seven cases after ELITE, as they are today (slice 4 of note 0010) | state of each; for a failing one, the room report | The priority of "several combs on one net" (ODL6: six nets in 100 x 150 um), and whether any case fails where neither A nor B helps. That would open C. | not done; no case is in the tree |
+| M4 | `scripts/private_circuits_check.py` with matching on (`benchmarks/private/` was not read for this note) | circuits that end `no_candidate` today, and after A | How pressing each part is on the circuits that count. | not done |
+| M5 | The linear program of 1.3 on the other ten circuits | least total against `meander_inserted_um` | Confirms that inserted length is not a goal of this rework. | done on all thirteen (4.2) |
+| M6 | U-turns per circuit today | the sum | The base for "fewer U-turns". | done (4.3) |
+| M7 | Time of the room report on `cascade_16_diagonal` | seconds against `plm_phase_s` 1.2 s | Whether it runs always or only on failure. | done for the probe, which is Python; says nothing on a kernel version (4.4) |
+
+M1, M5, M6 and M7 were measured on 2026-12-14 on `main` at `b4511b92`
+by probes outside the repository: each run calls the command line with
+electrical routing off, `BROWSER=/bin/true` and no `--debug-svgs`; one
+run per cell, three for M7; at most four runs at a time on one machine
+of 16 cores. No file of the tree was changed. The column pitch of a
+compact fold has no switch; the probes set
+`FOLDED_COMPACT_COLUMN_PITCH_UM` of `benchmarks/cascade.py` (800.0 in
+the tree) before the benchmark module is imported. That the pitch
+arrives shows in the right edge of the layout: 8760.551 um at 700
+against 9260.551 um at 800.
+
+### 4.1 M1: the room probe on the compact folds
+
+What the probe measures. It runs after the planner, on the centre lines
+before the planning, and changes no result. Per net, per axis-parallel
+straight of 50 um or more, per side: the free depth in cells of the
+planning grid (2 um) up to the first blocked cell; blocked are static
+cells, cells within 2 cells of any other centre line, and the boxes of
+the planned meanders of other nets. From it "one comb" (the largest
+extra length of a single comb on one straight, amplitude up to the
+limit of 80 um) and "several combs" (the sum over all straights,
+several combs per straight). It
+looks at the requirements that did not plan, their own net and every
+net of their candidates.
+
+The sweep of the column pitch (the runs at 800 um are those of 4.2):
+
+| circuit | pitch um | ok | groups | `meander_inserted_um` | requirements not planned | ends with |
+|---|---|---|---|---|---|---|
+| `cascade_8_folded_compact` | 800, 750, 700 | yes | 26 | 25066.4 | 0 | |
+| `cascade_8_folded_compact` | 650, 620, 610 | yes | 26 | 24906.6 | 0 | |
+| `cascade_8_folded_compact` | 600, 580, 560 | no | - | - | matching not reached | "No route found" for one net |
+| `cascade_12_folded_compact` | 800, 750, 700 | yes | 42 | 74548.2 | 0 | |
+| `cascade_12_folded_compact` | 650 | yes | 42 | 73794.8 | 0 | |
+| `cascade_12_folded_compact` | 640, 630, 620, 610 | no | - | - | 2 of 46 (requested 73794.799, inserted 61065.224) | "Path-length matching failed", at most 6364.79 um |
+| `cascade_12_folded_compact` | 600 | no | - | - | matching not reached | "No route found" for one net |
+| `cascade_16_folded_compact` | 800 | yes | 58 | 149763.0 | 0 | |
+| `cascade_16_folded_compact` | 750, 700 | no | - | - | 2 of 64 (requested 149763.024, inserted 130463.193) | at most 9649.92 um |
+| `cascade_16_folded_compact` | 650 | no | - | - | 2 of 64 (requested 148050.789, inserted 128979.257) | at most 9535.77 um |
+
+- The 8-mode fold has no pitch in the range run at which the matching
+  fails: it matches down to 610 um, and from 600 um down the routing
+  finds no way. There is no room number for it.
+- The 12-mode fold fails in the matching at 610 to 640 um.
+- Not run: 16 modes under 650 and between 750 and 800 um (record
+  [0013](../adr/0013-the-benchmark-tables-take-the-physical-mmi-length.md)
+  holds 760, 780 and 800 as clean); 12 modes between 640 and 650 and
+  between 600 and 610 um; 8 modes between 600 and 610 um.
+
+In each of the seven failing runs the same two requirements fail: the
+nets into `gc_out_0` and `gc_out_1`. Their own nets, room model against
+need, in um:
+
+| runs | need | one comb | several combs | several, without the limit of 80 um |
+|---|---|---|---|---|
+| 16 modes, 650 | 9535.77 | 571.3 / 1142.7 | 975.8 / 1142.7 | 1295.8 / 2186.7 |
+| 16 modes, 700 and 750 | 9649.92 | 571.3 / 1142.7 | 975.8 / 1142.7 | 1295.8 / 2186.7 |
+| 12 modes, 610 to 640 | 6364.79 | 571.3 / 1142.7 | 975.8 / 1142.7 | 1295.8 / 2186.7 |
+
+Both requirements have the same six candidates and the same best one
+(largest ratio of "several combs" to the request, the smaller of its
+two nets counting): in all seven runs the upstream candidate
+`recursive_transparent_serial_upstream` on two nets, A and B. 16 modes:
+A is `mmi_extra_1_o3_to_mmi_extra_26_o1`, B is
+`heater_post_0_o2_to_heater_extra_13_o1`. 12 modes: A is
+`mmi_extra_1_o3_to_mmi_extra_18_o1`, B is
+`heater_post_0_o2_to_heater_extra_9_o1`. "Requested" is what the
+planner gave the kernel per net (for B the need plus the 389.91 um B
+already carries). In um:
+
+| run | longest straight A / B | A: requested | A: one comb | A: several | B: requested | B: one comb | B: several | smallest ratio, several | smallest ratio, one comb | `failed_edge_index` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 16 modes, 650 | 5296 / 5930 | 9535.77 | 18853.8 | 19996.5 | 9925.68 | 13940.3 | 14997.5 | 1.51 | 1.40 | 1 |
+| 16 modes, 700 | 5544 / 6180 | 9649.92 | 19710.8 | 20853.5 | 10039.82 | 14509.3 | 15661.3 | 1.56 | 1.45 | 1 |
+| 16 modes, 750 | 5792 / 6430 | 9649.92 | 20567.8 | 21710.4 | 10039.82 | 15078.3 | 16230.3 | 1.62 | 1.50 | 1 |
+| 12 modes, 610 | 3616 / 4250 | 6364.79 | 12854.9 | 13997.5 | 6754.70 | 9957.3 | 11014.5 | 1.63 | 1.47 | 1 |
+| 12 modes, 620 | 3648 / 4280 | 6364.79 | 12854.9 | 13997.5 | 6754.70 | 9957.3 | 11109.3 | 1.64 | 1.47 | 1 |
+| 12 modes, 630 | 3672 / 4310 | 6364.79 | 12997.7 | 14140.4 | 6754.70 | 10052.2 | 11204.2 | 1.66 | 1.49 | 1 |
+| 12 modes, 640 | 3704 / 4340 | 6364.79 | 13140.5 | 14283.2 | 6754.70 | 10147.0 | 11299.0 | 1.67 | 1.50 | 1 |
+
+- In all seven runs the room model has more room than requested on both
+  nets of this candidate, also with one comb per net. The planner
+  reports `no_candidate` at the second net (B), with `candidate_runs=3,
+  candidate_intervals=0, rejected_box_blocked=0,
+  rejected_planning_failed=13`.
+- The other five candidates each have a net with 0 um in the room model
+  (at 16 modes and 700 um, nets of 115.29 to 155.29 um), or the
+  requirement's own net with 0.10 to 0.18 of the need.
+- At 700 um, 16 modes, the room of A lies under its long straight (140
+  to 180 um free) and that of B on the side towards A (best single
+  comb: 305 U-turns at 56 um amplitude); on B's other side 30 um are
+  free up to a static cell. So the two nets do not count the same strip
+  in the model. Not looked at for the other six runs.
+
+What M1 decides, and its doubts:
+
+- In the room model all seven failing runs are cases for the search of
+  A, none for the claim of B.
+- **The room model is not the kernel.** "Room is there" means: in the
+  model. That the kernel plans the two combs when the search is set
+  otherwise was shown by a run at 700 um, 16 modes, only (right side,
+  54 um; 1.2). For the other six runs no such run was made.
+- The model does not subtract the meander a net already carries (B:
+  389.91 um), and it does not know the requirements that would be
+  planned after the one looked at. Each net is computed alone: two nets
+  that need the same strip both count it.
+- Why the planner fails at the second net was not measured. The
+  explanation of 1.2 is supposed and was not checked against the
+  counters above.
+
+### 4.2 M5: the linear program on all thirteen
+
+The program: unknowns are the arrival per node, the extra length per
+edge (not negative) and one common arrival of the outputs; per edge the
+arrival at its target equals the arrival at its source plus the
+internal delay of the source, the routed length and the extra length;
+a node without an input arrives at 0; the sum of the extra lengths is
+minimised. No room, no smallest comb, no tolerance. The inputs are the
+node timings of the run's analysis. Solver: `scipy.optimize.linprog`,
+method `highs`; status 0 ("Optimal") on all thirteen.
+
+| circuit | nodes / edges / outputs | least total (program) um | the run um | pinned `meander_inserted_um` | edges with extra length in the program | nets with a comb in the run | nets on which the two differ by more than 0.001 um | largest difference on a net um |
+|---|---|---|---|---|---|---|---|---|
+| `heater_s_mod` | 63 / 81 / 8 | 25112.107 | 25112.107 | 25112.107 | 28 | 25 | 16 | 3606.548 |
+| `cascade_8_compact` | 63 / 81 / 8 | 7834.830 | 7834.830 | 7834.83 | 28 | 25 | 16 | 1144.888 |
+| `cascade_8_diagonal` | 63 / 81 / 8 | 7874.447 | 7874.447 | 7874.447 | 28 | 25 | 16 | 1150.548 |
+| `cascade_8_folded` | 63 / 81 / 8 | 25066.447 | 25066.447 | 25066.447 | 28 | 25 | 16 | 3606.548 |
+| `cascade_8_folded_compact` | 63 / 81 / 8 | 25066.447 | 25066.447 | 25066.447 | 28 | 25 | 16 | 3606.548 |
+| `cascade_12_compact` | 99 / 129 / 12 | 20140.543 | 20140.543 | 20140.543 | 46 | 41 | 26 | 1877.037 |
+| `cascade_12_diagonal` | 99 / 129 / 12 | 20516.182 | 20516.182 | 20516.182 | 46 | 41 | 26 | 1911.186 |
+| `cascade_12_folded` | 99 / 129 / 12 | 74548.182 | 74548.182 | 74548.182 | 46 | 41 | 26 | 6823.186 |
+| `cascade_12_folded_compact` | 99 / 129 / 12 | 74548.182 | 74548.182 | 74548.182 | 46 | 41 | 26 | 6823.186 |
+| `cascade_16_compact` | 135 / 177 / 16 | 38303.448 | 38303.448 | 38303.448 | 64 | 57 | 36 | 2609.186 |
+| `cascade_16_diagonal` | 135 / 177 / 16 | 39243.024 | 39243.024 | 39243.024 | 64 | 57 | 36 | 2671.825 |
+| `cascade_16_folded` | 135 / 177 / 16 | 149763.024 | 149763.024 | 149763.024 | 64 | 57 | 36 | 10039.825 |
+| `cascade_16_folded_compact` | 135 / 177 / 16 | 149763.024 | 149763.024 | 149763.024 | 64 | 57 | 36 | 10039.825 |
+
+- On all thirteen the least total of the program equals the total of
+  the run (booked and drawn), to under 1e-6 um. Every run ends
+  `ok=yes`, `verifier_errors=0`, `plm_over_tolerance=0`. The three of
+  1.3 give the numbers of the first probe again.
+- The distribution over the nets is not the same: the program's
+  solution puts extra length on 28 / 46 / 64 edges, the run draws 25 /
+  41 / 57 combs, and on 16 / 26 / 36 nets the lengths differ. The sum
+  is equal. So several distributions have the least sum [supposed: one
+  solution of the solver was seen].
+- No edge of the program's solution is under 24.83 um.
+
+Doubts:
+
+- **The formulation is this note's.** It assumes that every node with
+  more than one input is a group and that all outputs arrive together
+  (26 / 42 / 58 such nodes, the number of groups of the run). A second,
+  independently derived program was not computed; the agreement of the
+  sums to 1e-6 um is the only cross-check.
+- Whether a distribution with the same sum and fewer combs than 25 /
+  41 / 57 exists was not computed.
+
+### 4.3 M6: U-turns per circuit today
+
+Counted is the field `u_turns` of the kernel's plan (a comb has
+`u_turns` + 1 legs) per comb the final pass puts on a net, taken in
+memory at `_settle_requirements_with_final_plans` of
+`plm/meander_planning.py`, which the probe wrapped at run time. A net
+carries one meander. The same thirteen runs as in 4.2 (the compact
+folds at 800 um, as pinned; `heater_s_mod` in module order).
+
+| circuit | meanders (nets with a comb) | U-turns | most in one meander | mean per meander | left / right | sum over the report entries (all / without mirrored) |
+|---|---|---|---|---|---|---|
+| `heater_s_mod` | 25 | 491 | 117 | 19.6 | 18 / 7 | 788 / 603 |
+| `cascade_8_compact` | 25 | 141 | 37 | 5.6 | 18 / 7 | 226 / 173 |
+| `cascade_8_diagonal` | 25 | 141 | 37 | 5.6 | 18 / 7 | 226 / 173 |
+| `cascade_8_folded` | 25 | 491 | 117 | 19.6 | 18 / 7 | 788 / 603 |
+| `cascade_8_folded_compact` | 25 | 491 | 117 | 19.6 | 17 / 8 | 788 / 603 |
+| `cascade_12_compact` | 41 | 329 | 61 | 8.0 | 30 / 11 | 498 / 385 |
+| `cascade_12_diagonal` | 41 | 335 | 63 | 8.2 | 30 / 11 | 508 / 393 |
+| `cascade_12_folded` | 41 | 1303 | 219 | 31.8 | 30 / 11 | 1962 / 1517 |
+| `cascade_12_folded_compact` | 41 | 1303 | 219 | 31.8 | 29 / 12 | 1962 / 1517 |
+| `cascade_16_compact` | 57 | 601 | 85 | 10.5 | 42 / 15 | 874 / 681 |
+| `cascade_16_diagonal` | 57 | 613 | 87 | 10.8 | 42 / 15 | 892 / 695 |
+| `cascade_16_folded` | 57 | 2473 | 321 | 43.4 | 42 / 15 | 3584 / 2789 |
+| `cascade_16_folded_compact` | 57 | 2473 | 321 | 43.4 | 41 / 16 | 3584 / 2789 |
+
+- Over the thirteen: 11185 U-turns in 517 meanders. The largest comb
+  is on the net from `mmi_b_3` to `mmi_extra_13` (8 modes and
+  `heater_s_mod`), from `mmi_b_5` to `mmi_extra_23` (12 modes) and from
+  `mmi_b_7` to `mmi_extra_33` (16 modes).
+- In every run the inserted length summed over the counted combs equals
+  the report's total of physically inserted length; no comb lacks the
+  field; no split was refused in the final pass.
+
+Doubts:
+
+- **Counting `u_turns` over the report entries counts double.** The
+  report, and with it the meta information of the GDS, has one entry
+  per requirement (28 / 46 / 64), each with the plan of its first drawn
+  edge only, and mirrored entries repeat the plan; 6 / 10 / 14 entries
+  have more than one drawn edge. The last column is that sum and is not
+  the number of U-turns drawn. The yardstick column of 1.4 therefore
+  needs a count per drawn comb, which the report does not give today.
+- Counted in memory at the final pass; the written GDS files were not
+  read back.
+
+### 4.4 M7: time of the room probe on `cascade_16_diagonal`
+
+`cascade_16_diagonal` matches; no requirement fails. So two forms,
+three runs each: "on failure" (the probe as in M1, only requirements
+that did not plan: 0 nets here, what is left is building the occupancy
+from all 177 centre lines, the static cells and the meander boxes), and
+"always" (all 64 requirements with their candidate nets, 101 nets).
+Times taken inside the probe; seconds.
+
+| form, run | nets looked at | building the occupancy | per net | probe in all | the planner alone | the run's routing phase |
+|---|---|---|---|---|---|---|
+| on failure, 1 | 0 | 4.248 | 0.000 | 4.445 | 1.481 | 18.766 |
+| on failure, 2 | 0 | 4.303 | 0.000 | 4.527 | 1.501 | 20.198 |
+| on failure, 3 | 0 | 4.343 | 0.000 | 4.534 | 1.438 | 18.736 |
+| always, 1 | 101 | 3.218 | 870.107 | 873.517 | 1.047 | 12.362 |
+| always, 2 | 101 | 4.267 | 872.448 | 876.890 | 1.469 | 19.778 |
+| always, 3 | 101 | 4.321 | 873.160 | 877.653 | 1.505 | 19.623 |
+
+- Against the pinned `plm_phase_s` of 1.196 s: the probe "on failure"
+  takes 4.4 to 4.5 s, the probe "always" 874 to 878 s (8.6 s per net on
+  average).
+- All six runs end `ok=yes`, 58 groups, `meander_inserted_um=39243.0`;
+  the probe does not change the result.
+
+Doubts:
+
+- **This is a Python probe under load, and no statement on a kernel
+  version.** Its part per net is a dynamic computation per straight
+  that grows faster than linearly with the length of the straight. The
+  time of a room report in the kernel is not measured [supposed: the
+  870 s are the time of this Python computation, not of the task].
+- The first "always" run began alone; every other run shared the
+  machine with two or three probe runs, and its times for routing and
+  planner are about half again as large (19.6 to 20.2 s against 12.4 s;
+  1.44 to 1.51 s against 1.05 s). No run without any load was made.
+
+So M7 does not answer its question. The threshold of section 7 stays,
+and is measured on the kernel's room report when slice R1 exists.
+
+### 4.5 Left open, and of no weight for the choice
+
+Left open by the survey of 2026-12-14, and not needed to choose between
+the alternatives: why the router takes another way for one net in
+netlist order, and which of the 31 swapped pairs of nets triggers it (a
+matter of the routing; B repairs the effect); the run from the GDS
+instead of the module (the same result with the nets as the GDS reader
+names them);
+dates of single sentences of the owner; the published version of the
+paper; the row "250x4300" of its table. The two ways of building record
+0018 have been answered since by record 0020: the stored points stay as
+computed, and the rework books through `with_centerline` either way.
+
+---
+
+## 5. How the rest of note 0010 fits
+
+The rest of the yardstick is held by
+[issue 184](https://github.com/hibenj/TUMPhotonicRouter/issues/184);
+drawing the polygons from the grid points (record 0020) by
+[issue 183](https://github.com/hibenj/TUMPhotonicRouter/issues/183),
+which this rework does not need.
+
+**Before the rework**, in this order:
+
+1. The grid closing (record 0019): booked length on the grid, closing,
+   2 nm. The rework builds on its closing pass.
+2. The `PATH` layer and the length from the path (rest of slice 1a,
+   issue 184 item 1). Without it the file is read from polygon sides,
+   38 nm uncertain on the longest net, and the check cannot hold 2 nm
+   (note 0010, 3.1a).
+3. The check of the written GDS in every matching run (slice 2, issue
+   184 item 2). Reason: record
+   [0014](../adr/0014-a-pinned-result-may-move-when-the-verification-holds.md)
+   lets a result move "wenn unsere verifikation gut ist". The rework
+   moves combs. The check is that verification; it must exist first.
+4. The measured spread in the gate (slice 3, issue 184 item 3).
+5. The nine yardstick cases and their table (slices 4 and 5, issue 184
+   items 4 and 5), with the new quantities of 1.4. Reason: the two
+   known failures are cases eight and nine; each slice of the rework is
+   then a re-pin of a state with its reason (record
+   [0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md)).
+   M3 comes out of this for free.
+
+**With the rework:** the check and the `PATH` layer must take a net
+with several combs (slice R4 below).
+**After:** nothing of note 0010.
+
+If the rework is wanted sooner: R1 (the room report) changes no result
+and can go before steps 2 to 5. R2 and later should not.
+
+---
+
+## 6. Slices
+
+One change per pull request. "The thirteen" are the rows of
+`docs/plm_baseline.json`. The 27 paper cells run with matching off; no
+slice touches their path, and `scripts/results/gate_short.sh` shows it
+in each. "Case 8" and "case 9" are the eighth and ninth yardstick case
+of note 0010 (4.4a, 4.4b); neither is in the tree.
+
+| # | change | verifies | pinned numbers it may move |
+|---|---|---|---|
+| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
+| R1b | **A failed matching ends as an `ok=no` run:** SUMMARY with its matching fields, the report, no traceback. | the forced-failure test; case 9 | none; tests of the SUMMARY text |
+| R2 | **The comb is chosen from the room:** fewest U-turns whose exact amplitude fits, over all straights and both sides. The depth list leaves the binding. Built so that a requirement that plans today keeps its comb unless a deeper one with fewer U-turns fits. | kernel tests; the thirteen: verdict, nets, groups, over-tolerance unchanged, `meander_inserted_um` unchanged to 0.01 um, U-turns not more per net (counted per drawn comb, 4.3); case 8 expected to flip to matched | `gds_length_um` of the thirteen (area by width follows a comb; expected under 1 um); the two spreads (within 2 nm). Shown before and after. Case 8 re-pinned. |
+| R3 | **One ordered pass:** tightest requirement first, contested room last; the selection pass, the final pass and the edge-by-edge retry go. | the thirteen as in R2; a test with two nets that want one gap (the pattern of case 8); the gap of `ARCHITECTURE.md` 2.17 closed | as R2 |
+| R4 | **Several combs on one net:** the record carries a list; the split becomes unequal parts by room; the closing pass, the harness statements on legs, the GDS check and the `PATH` layer take the list; `plm.meander_split` gets a name that says what was taken (issue 40, second comment of 2026-12-08). | a test that forces two combs; the fallback test; the thirteen unchanged (none needs it today) | none expected; a move is shown |
+| R5 | **One interface for "add this length to this net"**, the comb its first strategy, registered in one place. | the test of `PURPOSE.md` goal 5: a stand-in strategy added by one file and one registration | none |
+| R6 | **The claim** (record 0021): the session stays open through the matching; the matching hands a claim to the routing; bounded rounds; a named, counted fallback. | case 9 flips to matched; a forced test; on the thirteen the fallback count is 0, so nothing can move; invariant 4 and its test name the fourth caller | none of the thirteen; case 9 re-pinned |
+| R7 | **Close:** `ARCHITECTURE.md` 2.13 and 2.17, the note marked implemented, the sweep of the compact fold run again. | the sweep | none, unless the pitch is moved (section 7, question 3) |
+
+Not a slice now, and why: an assignment of the delay that takes the
+room into account (the linear program with the room as upper bounds)
+would replace the upstream candidates found by structure. Today's rule
+is at the minimum and found the right nets in case 8; it is built only
+if a yardstick case shows a need that has room elsewhere in the graph
+and not on its candidates.
+
+---
+
+## 7. Open questions
+
+### For the owner
+
+1. **May the matching route nets again when the room is short?**
+   Answered on 2026-12-14: yes, as a claim with bounded rounds, only
+   when a requirement cannot be met (B). Record
+   [0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md)
+   holds the question, the three alternatives and the owner's words.
+   This is the question of the withdrawn decision 13
+   (`docs/adr/EARLIER.md`; issue 40, comment of 2026-12-08: "Whether a
+   reroute is the answer is decided here").
+2. **What counts as "worse" for a matched circuit?** Record 0014 sends
+   a worse result to the owner; for matching, the reading of its author
+   names only crossings and length. Proposed order: the verdict; then
+   `meander_inserted_um`; then the number of U-turns. Room used is
+   shown and not judged. The other option is to leave the reading as it
+   is.
+   Recommended: the proposed order.
+3. **The column pitch of the compact fold.** Record 0013 chose 800 um
+   because 700 failed. After R2 it is expected to match at 700.
+   (a) Keep 800 pinned and hold 700 as the yardstick case.
+   (b) Go back to the smallest pitch that matches plus 40 um, after the
+   sweep.
+   Recommended: (a) until the sweep of R7 is in, then (b) put again
+   with its numbers.
+4. **Which contribution to aim at** (3.4)? Nothing has to be decided
+   before R1. It decides what is measured along the way: for 2 the
+   linear program on every case, for 3 more cases that need a claim.
+   Recommended: 1 and 2 first; they rest on what is nearly built.
+
+### Taken as a default, open to a word
+
+- Groups and targets are derived as today. No target is raised except
+  by today's lift for a need under the smallest comb.
+- The comb is the only shape. Every arc has the bend radius, every leg
+  is axis-parallel.
+- The limit of 80 um on the amplitude stays a setting; within it the
+  amplitude is exact, not from a list.
+- Fewest U-turns is what the search minimises for one net; it is not
+  equalised within a group. The count is a column of the yardstick, not
+  a gate.
+- The room report runs in every matching run if it costs under half of
+  today's `plm_phase_s`; otherwise only on failure. M7 did not settle
+  this (4.4); it is measured on the kernel's report in R1.
+- A claim rips up the net, the holders of its strip and its group
+  partner; three rounds at most; a round that does not lower the unmet
+  count ends the run with a report.
+- A failed matching ends as an `ok=no` run with a report, not as a
+  traceback (R1b).
+- The decisions of the planner stay in the kernel (invariant 8); Python
+  builds the request and books the result.
+- Matching together with planned crossings (earlier decision 10) is not
+  part of this rework.
+- No heater and no component is ever moved by a claim; they are fixed
+  cells of the room.
+- The lookup table and the bend equalisation of ELITE are not built.
+- No line of ELITE's code is taken over; the three ideas are built on
+  the kernel's own planner.
+
+---
+
+## 8. What this note rests on that was not verified
+
+- The room model is the probe's and coarse. Its statements "0 um on
+  this net" and "far more than the need on that net" are safe in size;
+  a number near the need would not be. The smallest ratio of room to
+  request in M1 is 1.40.
+- The explanation of why case 8 fails at its second net is arithmetic
+  on code that was read, matched to counters; the kernel was not
+  traced, and the explanation was not checked against the counters M1
+  reports for that net (4.1).
+- That a changed search alone matches a fold was shown by a run at
+  700 um, 16 modes, only; for the six other failing runs of M1 it rests
+  on the room model.
+- The claim was run on one circuit, with the nets picked by hand.
+- The linear program ran on all thirteen circuits in one formulation,
+  which is this note's (4.2). It did not run on a yardstick case.
+- The U-turns of 4.3 were counted in memory, not in the written files.
+- M7 timed a Python probe under load; what a room report costs in the
+  kernel is not known.
+- The statements marked [measured, survey] were taken as written,
+  except where the case was run again (the two failures) or the code
+  named here was read (`default_meander_box_depths_um`, `at_depth`,
+  `plan_fill_box_multi_bump_footprint`, `routing/api.py`,
+  `routing/detour_pass.py`, `routing/session.py`).
+- `benchmarks/private/` was not read. No ELITE case was routed here.
