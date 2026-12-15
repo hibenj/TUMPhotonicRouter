@@ -1436,7 +1436,12 @@ codes and the verdicts of the two runs and from nothing else, and
 a minute, the end-to-end test of `tests/test_plm_yardstick.py`). That a
 case does not match is its pinned state; a state that changes in either
 direction is a re-pin with its reason. A matched case is compared on the
-quantities of the PLM gate. See
+quantities of the PLM gate. `plm_yardstick_report.py` prints the columns
+that are shown and not judged (bends per net, the U-turns and the box
+area of the drawn combs, read by `run_counting_combs.py` from the plans
+on the records, the reference line from ELITE's committed paths);
+`compact_fold_pitch_sweep.py` gives the smallest column pitch at which
+`cascade_16_folded_compact` matches. See
 [`docs/reproduction/PLM_YARDSTICK.md`](reproduction/PLM_YARDSTICK.md).
 
 Beside them: `scripts/test_baseline.sh` (the failure list of both suites,

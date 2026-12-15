@@ -10,6 +10,9 @@
 # archive directory results/<benchmark>/<config>/<timestamp>/ receives the
 # routed GDS, both verification JSONs, the run log, a status line and the
 # metrics summary from scripts/results/summarize_run.py.
+# ROUTING_ENTRY (default routing_flow.py): the file that is run, as a path
+# from the repository root; scripts/results/run_counting_combs.py is the
+# same run with one more line in its log.
 set -u
 config="$1"; bench="$2"; shift 2
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +26,7 @@ mkdir -p "$wd/build"
 for e in "$R"/* "$R"/.venv; do b="$(basename "$e")"; [ "$b" = build ] && continue; [ "$b" = results ] && continue; ln -s "$e" "$wd/$b"; done
 echo "config=$config benchmark=$bench args=$* start=$(date -Is) commit=$(git -C "$R" rev-parse --short HEAD)" > "$out/run.txt"
 start=$(date +%s)
-(cd "$wd" && PYTHONUNBUFFERED=1 "$R/.venv/bin/python" routing_flow.py "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
+(cd "$wd" && PYTHONUNBUFFERED=1 "$R/.venv/bin/python" "${ROUTING_ENTRY:-routing_flow.py}" "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
 rc=$?; wall=$(( $(date +%s) - start ))
 echo "rc=$rc wall=${wall}s end=$(date -Is)" >> "$out/run.txt"
 cp "$wd"/build/verification/"$bench"_*_verification.json "$out/" 2>/dev/null
