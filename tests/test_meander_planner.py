@@ -1,7 +1,7 @@
 """The meander planner on the Python side, driven through the fake Rust
 backend and `MeanderPlanner` of `tests/fixtures/path_length.py` and, where
-the geometry matters, the real one: the planner context, the request vector
-per requirement, bundle commits, the reports and the search policy."""
+the geometry matters, the real one: the planner context, the request of
+the ordered pass, bundle commits, the reports and the search policy."""
 
 from __future__ import annotations
 
@@ -13,15 +13,14 @@ from photonic_router.plm.meander_planning import (
     MeanderPlanningSpace,
     _axis_aligned_centerline_run_lengths_um,
     _build_planner_context,
-    _CandidateWorkItem,
     _ContextProfile,
     _meander_search_config,
     _meander_search_config_to_debug_dict,
     _MeanderPlannerContext,
     _normalize_minimum_insertable_request,
+    _PassRequest,
 )
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
-from photonic_router.records import fallbacks
 from photonic_router.records.file_grid import grid_length_um
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_records import meander_point_indices, with_meander
@@ -29,6 +28,7 @@ from photonic_router.records.route_types import (
     MeanderCandidateRequest,
     MeanderInsertionConfig,
     RoutedNetRecord,
+    edge_key_info,
 )
 from photonic_router.routing import api as routing_api
 from photonic_router.routing.api import analyze_meander_insertion_for_requirements
@@ -37,11 +37,13 @@ from photonic_router.static_obstacle_builder import load_rust_backend
 from tests.fixtures.path_length import (
     FakePlanner,
     fake_backend,
+    pass_answer,
+    pass_outcome,
     planned_meander,
-    planned_result,
     real_centerline,
     real_route_obj,
     search_config,
+    tried_ways,
 )
 
 #: the database unit of the layouts the router writes, in um
@@ -133,111 +135,8 @@ def test_axis_aligned_centerline_run_lengths_are_sorted_descending():
     ]
 
 
-def test_requirement_request_carries_the_split_fallback_to_rust():
-    """The selection pass sends one vector per requirement: the candidates with
-    their per-edge totals and the requiring edge as the split fallback; Rust
-    answers which branch planned (here the three-chunk split)."""
-    edge = RoutedEdgeKey(
-        net_name="n0",
-        source=PortRef(instance="src", port="o1"),
-        target=PortRef(instance="dst", port="o1"),
-    )
-
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        _candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        plans = [{"inserted_extra_length_um": 40.0, "endpoint_inset_um": 0.0}] * 3
-        return {
-            "status": "planned",
-            "planning_mode": "rust_registered_split_route_runs",
-            "selected_candidate_index": 2,
-            "split_part_count": 3,
-            "plans": plans,
-            "candidate_results": [
-                {"candidate_index": 0, "status": "no_candidate", "reason": "x", "plans": []},
-                {"candidate_index": 1, "status": "no_candidate", "reason": "y", "plans": []},
-                {"candidate_index": 2, "status": "planned", "reason": "", "plans": plans},
-            ],
-        }
-
-    fake_planner = FakePlanner(None, plan_requests=_plan_requests)
-    fallbacks.reset()
-    record = RoutedNetRecord(
-        net_name=edge.net_name,
-        source=edge.source,
-        target=edge.target,
-        route_obj=object(),
-        total_length_um=90.0,
-    )
-    context = _MeanderPlannerContext(
-        planner=cast(Any, fake_planner),
-        by_edge={edge: record},
-        updated={},
-        registered_geometry_index_by_edge={edge: 42},
-        max_bumps_by_edge={edge: 5},
-        base_static_cells=set(),
-        grid_size_um=1.0,
-        bend_radius_um=10.0,
-        dbu_um=DBU_UM,
-    )
-    direct = DelayInsertionCandidate(
-        requirement_edge_key=edge,
-        edge_keys=(edge,),
-        extra_length_um=120.0,
-        reason="direct_edge",
-        affected_requirement_edge_keys=(edge,),
-    )
-
-    outcome = context.plan_requirement_requests_registered(
-        work_items=[
-            _CandidateWorkItem(
-                candidate=direct,
-                affected_edges=(edge,),
-                requests_by_edge={edge: 120.0},
-                credit_extra_length=120.0,
-                existing_physical_extra_length=0.0,
-            )
-        ],
-        split_edge_key=edge,
-        split_requested=120.0,
-        min_insertable_extra_um=30.0,
-        search_config=search_config(),
-        auto_endpoint_inset_um=None,
-    )
-
-    assert fake_planner.calls == [
-        {
-            "candidate_geometry_indices": [[42]],
-            "candidate_requested_extra_lengths_um": [[120.0]],
-            "split_geometry_index": 42,
-            "split_requested_extra_length_um": 120.0,
-            "min_insertable_extra_length_um": 30.0,
-            "max_split_parts": 8,
-            "min_bend_radius_um": None,
-            "min_straight_um": 1.0,
-            "max_meander_height_um": 80.0,
-            "min_segment_length_um": 1.0,
-            "auto_endpoint_inset_um": None,
-            "clearance_radius_cells": 0,
-            "side_policy": "both",
-            "planning_mode": "fill_box_multi_bump",
-        }
-    ]
-    assert outcome.selected_work_index is None
-    assert outcome.split_part_count == 3
-    assert fallbacks.taken() == {"plm.meander_split": 1}
-    assert [planned_edge for planned_edge, *_ in outcome.plans] == [edge, edge, edge]
-    assert outcome.edge_calls == 5  # two failed candidates, three planned chunks
-
-
-def _refusing_context(edge: RoutedEdgeKey) -> _MeanderPlannerContext:
-    """A context whose planner cannot read any request."""
-
-    def _refuse(*_args: object, **_kwargs: object) -> dict[str, object]:
-        raise ValueError("max_meander_height_um must be > 0")
-
+def _context_of(edge: RoutedEdgeKey, planner: FakePlanner) -> _MeanderPlannerContext:
+    """A context with the one net ``edge``, registered as geometry 42."""
     record = RoutedNetRecord(
         net_name=edge.net_name,
         source=edge.source,
@@ -246,7 +145,7 @@ def _refusing_context(edge: RoutedEdgeKey) -> _MeanderPlannerContext:
         total_length_um=90.0,
     )
     return _MeanderPlannerContext(
-        planner=cast(Any, FakePlanner(None, plan_requests=_refuse, plan_final=_refuse)),
+        planner=cast(Any, planner),
         by_edge={edge: record},
         updated={},
         registered_geometry_index_by_edge={edge: 42},
@@ -258,32 +157,58 @@ def _refusing_context(edge: RoutedEdgeKey) -> _MeanderPlannerContext:
     )
 
 
+def _one_requirement(identity: list[str]) -> _PassRequest:
+    """The request of one requirement of 120 um with its own net as its one way."""
+    return _PassRequest(
+        identities=[identity],
+        missing_um=[120.0],
+        credit_slots=[0],
+        own_geometry_indices=[42],
+        ways=[[([42], 120.0, [0])]],
+        credit_slot_missing_um=[120.0],
+        geometry_identities=[[] for _ in range(42)] + [identity],
+    )
+
+
 def test_a_request_the_planner_cannot_read_is_an_error_not_a_missing_candidate():
-    """The planner says "nothing fits" with a status; it raises for a request it cannot read."""
+    """The planner says "nothing fits" with a status; it raises for a request
+    it cannot read, and an answer that is not that of the request is refused."""
     edge = RoutedEdgeKey(
         net_name="n0",
         source=PortRef(instance="src", port="o1"),
         target=PortRef(instance="dst", port="o1"),
     )
-    context = _refusing_context(edge)
+    request = _one_requirement(["n0"])
+    keywords: dict[str, Any] = {
+        "min_insertable_extra_um": 30.0,
+        "search_config": search_config(),
+        "auto_endpoint_inset_um": None,
+    }
 
-    with pytest.raises(RuntimeError, match=r"refused the request for n0 \(120 um, 0 candidate"):
-        context.plan_requirement_requests_registered(
-            work_items=[],
-            split_edge_key=edge,
-            split_requested=120.0,
-            min_insertable_extra_um=30.0,
-            search_config=search_config(),
-            auto_endpoint_inset_um=None,
+    def _refuse(_call: dict[str, object]) -> dict[str, object]:
+        raise ValueError("max_meander_height_um must be > 0")
+
+    with pytest.raises(
+        RuntimeError, match=r"refused the request for 1 requirement\(s\): max_meander"
+    ):
+        _context_of(edge, FakePlanner(None, plan_in_order=_refuse)).plan_in_order(
+            request, **keywords
         )
-    with pytest.raises(RuntimeError, match="refused the final request for n0: max_meander"):
-        context.plan_final_requests_registered(
-            edge_keys=[edge],
-            planner_requests_by_edge={edge: 120.0},
-            min_insertable_extra_um=30.0,
-            search_config=search_config(),
-            auto_endpoint_inset_um=None,
+    with pytest.raises(RuntimeError, match=r"answered 0 requirement\(s\) where 1 were asked"):
+        _context_of(
+            edge, FakePlanner(None, plan_in_order=lambda _call: pass_answer([]))
+        ).plan_in_order(request, **keywords)
+    stray = pass_answer(
+        [pass_outcome("planned", 120.0)], plans=[(7, planned_meander(120.0, (1, 1, 1, 1)))]
+    )
+    with pytest.raises(RuntimeError, match="a plan for geometry 7, which is no registered net"):
+        _context_of(edge, FakePlanner(None, plan_in_order=lambda _call: stray)).plan_in_order(
+            request, **keywords
         )
+    # without a requirement the kernel is not asked
+    idle = FakePlanner(None)
+    assert _context_of(edge, idle).plan_in_order(_PassRequest(), **keywords).outcomes == []
+    assert idle.calls == []
 
 
 def test_meander_planner_commits_bundle_candidate_atomically(monkeypatch):
@@ -296,38 +221,20 @@ def test_meander_planner_commits_bundle_candidate_atomically(monkeypatch):
         y = 10.0 if route_obj.name == "a" else 20.0
         return [(0.0, y), (100.0, y)]
 
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        plans = []
-        for edge_index, requested in enumerate(candidate_requested_extra_lengths_um[0]):
-            offset = 10 if edge_index == 0 else 20
-            plans.append(planned_meander(requested, (offset, offset, offset, offset)))
-        return planned_result(plans, planning_mode="rust_registered_candidate")
-
-    def _plan_final(
-        geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        _min_insertable_extra_length_um: float,
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        plans = []
-        plan_input_indices = []
-        for input_index, (_geometry_index, requested) in enumerate(
-            zip(geometry_indices, requested_extra_lengths_um, strict=False)
-        ):
-            offset = 10 if input_index == 0 else 20
-            plans.append(planned_meander(requested, (offset, offset, offset, offset)))
-            plan_input_indices.append(input_index)
-        return planned_result(
-            plans, planning_mode="rust_registered_sequence", plan_input_indices=plan_input_indices
+    def _plan_in_order(call: dict[str, object]) -> dict[str, object]:
+        ((geometry_indices, extra_um, _slots),) = cast(Any, call["ways"])[0]
+        plans = [planned_meander(extra_um, (offset, offset, offset, offset)) for offset in (10, 20)]
+        outcome = pass_outcome(
+            "planned",
+            extra_um,
+            way_requests=[([extra_um, extra_um], extra_um, 0.0, False)],
+            asked_way_indices=[0],
+            selected_way_index=0,
+            result=tried_ways((plans, "")),
         )
+        return pass_answer([outcome], plans=list(zip(geometry_indices, plans, strict=True)))
 
-    backend = fake_backend(
-        centerline=_centerline, plan_requests=_plan_requests, plan_final=_plan_final
-    )
+    backend = fake_backend(centerline=_centerline, plan_in_order=_plan_in_order)
     monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
 
     requirement_edge = RoutedEdgeKey(
@@ -415,10 +322,23 @@ def test_meander_planner_commits_bundle_candidate_atomically(monkeypatch):
         edge_b: pytest.approx(32.0),
     }
     assert report.profile is not None
-    assert report.profile.planner_calls == 4
-    assert report.profile.final_planner_calls == 2
+    assert report.profile.planner_calls == 2
     assert updated_by_edge[edge_a].meander_auto_plan is not None
     assert updated_by_edge[edge_b].meander_auto_plan is not None
+    # the one call names the requirement, its way over both nets and the credit
+    # slot; the requirement's own net has no routed record
+    (call,) = backend.planners[0].calls
+    assert call["identities"] == [["mmi_to_out", "mmi0", "o0", "out0", "o1"]]
+    assert call["missing_um"] == [32.0]
+    assert call["own_geometry_indices"] == [None]
+    assert call["ways"] == [[([0, 1], 32.0, [0])]]
+    assert call["credit_slots"] == [0] and call["credit_slot_missing_um"] == [32.0]
+    assert call["geometry_identities"] == [
+        ["src_a_to_mmi", "src_a", "o1", "mmi0", "i0"],
+        ["src_b_to_mmi", "src_b", "o1", "mmi0", "i1"],
+    ]
+    assert call["auto_endpoint_inset_um"] == 4.0
+    assert call["min_insertable_extra_length_um"] == report.minimum_insertable_extra_length_um
 
 
 def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch):
@@ -426,35 +346,36 @@ def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch)
         def __init__(self) -> None:
             self.cells = [(1, 1), (2, 2)]
 
-    planned_requests: list[float] = []
-
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(candidate_requested_extra_lengths_um[0][0])
-        planned_requests.append(requested)
-        plan = planned_meander(requested, (10, 10, len(planned_requests), len(planned_requests)))
-        return planned_result([plan], planning_mode="rust_registered_candidate")
-
-    def _plan_final(
-        _geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        _min_insertable_extra_length_um: float,
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(requested_extra_lengths_um[0])
-        planned_requests.append(requested)
-        plan = planned_meander(requested, (10, 10, len(planned_requests), len(planned_requests)))
-        return planned_result(
-            [plan], planning_mode="rust_registered_sequence", plan_input_indices=[0]
+    def _plan_in_order(call: dict[str, object]) -> dict[str, object]:
+        # the net is asked for 100, then for its total of 125: one comb of 125
+        first, total = (
+            planned_meander(100.0, (10, 10, 1, 1)),
+            planned_meander(125.0, (10, 10, 2, 2)),
+        )
+        return pass_answer(
+            [
+                pass_outcome(
+                    "planned",
+                    100.0,
+                    way_requests=[([100.0], 100.0, 0.0, False)],
+                    asked_way_indices=[0],
+                    selected_way_index=0,
+                    result=tried_ways(([first], "")),
+                ),
+                pass_outcome(
+                    "planned",
+                    25.0,
+                    way_requests=[([125.0], 25.0, 100.0, False)],
+                    asked_way_indices=[0],
+                    selected_way_index=0,
+                    result=tried_ways(([total], "")),
+                ),
+            ],
+            plans=[(0, total)],
         )
 
     backend = fake_backend(
-        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
-        plan_requests=_plan_requests,
-        plan_final=_plan_final,
+        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)], plan_in_order=_plan_in_order
     )
     monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
 
@@ -512,9 +433,14 @@ def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch)
     results = report.results
     final_plan = cast(dict[str, object], updated[0].meander_auto_plan)
 
-    # the second requirement asks the physical edge for its new total, 125
-    assert planned_requests == pytest.approx([100.0, 125.0, 125.0])
+    # the second requirement asks the physical edge for its new total, 125;
+    # the net carries one comb of it
+    assert final_plan["selected_grid_rect"] == (10, 10, 2, 2)
+    (call,) = backend.planners[0].calls
+    assert call["ways"] == [[([0], 100.0, [0])], [([0], 25.0, [1])]]
+    assert call["own_geometry_indices"] == [0, None]
     assert results[0].inserted_extra_length_um == pytest.approx(100.0)
+    assert results[0].physical_inserted_extra_length_um == pytest.approx(125.0)
     assert results[1].inserted_extra_length_um == pytest.approx(25.0)
     assert results[1].planner_requested_extra_length_um == pytest.approx(125.0)
     assert results[1].existing_physical_extra_length_um == pytest.approx(100.0)
@@ -522,259 +448,6 @@ def test_meander_planner_combines_reused_physical_edge_requirements(monkeypatch)
     assert results[1].planned_edges == (physical_edge,)
     assert report.realized_extra_by_edge == {physical_edge: pytest.approx(125.0)}
     assert final_plan["requested_extra_length_um"] == pytest.approx(125.0)
-
-
-def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
-    """The kernel answers a split of the final pass with one plan per chunk,
-    all for the same edge (`plan_input_indices` repeats its index). A record
-    draws one meander, so the edge is not planned and the requirement says
-    why. Until 2026-12-02 all three chunks were booked and one was drawn."""
-
-    class _RouteObj:
-        def __init__(self) -> None:
-            self.cells = [(1, 1), (2, 2)]
-
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(candidate_requested_extra_lengths_um[0][0])
-        return planned_result(
-            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
-        )
-
-    def _plan_final(
-        _geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        _min_insertable_extra_length_um: float,
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        chunk = float(requested_extra_lengths_um[0]) / 3.0
-        plans = [planned_meander(chunk, (10 * part, 10 * part, 1, 1)) for part in (1, 2, 3)]
-        return planned_result(
-            plans, planning_mode="rust_registered_split_route_runs", plan_input_indices=[0, 0, 0]
-        )
-
-    backend = fake_backend(
-        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
-        plan_requests=_plan_requests,
-        plan_final=_plan_final,
-    )
-    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
-
-    edge = RoutedEdgeKey(
-        net_name="src_to_gate",
-        source=PortRef(instance="src", port="o1"),
-        target=PortRef(instance="gate", port="i0"),
-    )
-    records = [
-        RoutedNetRecord(
-            net_name=edge.net_name,
-            source=edge.source,
-            target=edge.target,
-            route_obj=_RouteObj(),
-            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
-            total_length_um=100.0,
-        )
-    ]
-
-    fallbacks.reset()
-
-    updated, report = analyze_meander_insertion_for_requirements(
-        records,
-        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0)],
-        config=MeanderInsertionConfig(
-            min_candidate_straight_length_um=2.0,
-            auto_meander_endpoint_inset_um=4.0,
-        ),
-        space=MeanderPlanningSpace(
-            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
-            allow_45_degree_turns=True,
-            bend_radius_cells=4,
-            dbu_um=DBU_UM,
-        ),
-    )
-
-    assert updated[0].meander_auto_plan is None
-    assert report.realized_extra_by_edge == {}
-    assert report.results[0].status == "no_candidate"
-    assert report.results[0].reason == (
-        "the final pass split the edge into 3 meanders; a net can carry one"
-    )
-    assert report.results[0].unmatched_length_um == pytest.approx(120.0)
-    # the requirement was selected and the final pass failed it: its one
-    # candidate is what the final pass asked of the edge
-    assert report.results[0].candidate_requests == (
-        MeanderCandidateRequest(
-            reason="direct_edge",
-            edges=(edge,),
-            requested_total_um=(120.0,),
-            requested_for_requirement_um=120.0,
-            final_pass=True,
-        ),
-    )
-    # nothing of the split result is taken, so the fallback is not counted
-    assert fallbacks.taken() == {}
-
-
-def test_a_split_result_is_counted_when_another_edge_of_it_is_taken(monkeypatch):
-    """The final pass plans two edges one by one: the first only as a split,
-    the second as one meander. The split edge is refused, the other is taken
-    from the same result, and the fallback `plm.meander_split` counts once."""
-
-    class _RouteObj:
-        def __init__(self) -> None:
-            self.cells = [(1, 1), (2, 2)]
-
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(candidate_requested_extra_lengths_um[0][0])
-        return planned_result(
-            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
-        )
-
-    def _plan_final(
-        _geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        _min_insertable_extra_length_um: float,
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        chunk = float(requested_extra_lengths_um[0]) / 3.0
-        plans = [planned_meander(chunk, (10 * part, 10 * part, 1, 1)) for part in (1, 2, 3)]
-        plans.append(planned_meander(float(requested_extra_lengths_um[1]), (60, 60, 1, 1)))
-        return planned_result(
-            plans,
-            planning_mode="rust_registered_split_route_runs",
-            plan_input_indices=[0, 0, 0, 1],
-        )
-
-    backend = fake_backend(
-        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
-        plan_requests=_plan_requests,
-        plan_final=_plan_final,
-    )
-    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
-    edges = [
-        RoutedEdgeKey(
-            net_name=f"src{index}_to_gate{index}",
-            source=PortRef(instance=f"src{index}", port="o1"),
-            target=PortRef(instance=f"gate{index}", port="i0"),
-        )
-        for index in (0, 1)
-    ]
-    records = [
-        RoutedNetRecord(
-            net_name=edge.net_name,
-            source=edge.source,
-            target=edge.target,
-            route_obj=_RouteObj(),
-            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
-            total_length_um=100.0,
-        )
-        for edge in edges
-    ]
-    fallbacks.reset()
-
-    _updated, report = analyze_meander_insertion_for_requirements(
-        records,
-        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0) for edge in edges],
-        config=MeanderInsertionConfig(
-            min_candidate_straight_length_um=2.0,
-            auto_meander_endpoint_inset_um=4.0,
-        ),
-        space=MeanderPlanningSpace(
-            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
-            allow_45_degree_turns=True,
-            bend_radius_cells=4,
-            dbu_um=DBU_UM,
-        ),
-    )
-
-    assert [result.status for result in report.results] == ["no_candidate", "planned"]
-    assert fallbacks.taken() == {"plm.meander_split": 1}
-
-
-def test_a_split_before_a_failing_edge_is_not_counted_as_taken(monkeypatch):
-    """The final pass can split one edge and then fail on the next. The kernel
-    reports the split mode with the status `no_candidate`; nothing is taken,
-    so the fallback `plm.meander_split` is not counted."""
-
-    class _RouteObj:
-        def __init__(self) -> None:
-            self.cells = [(1, 1), (2, 2)]
-
-    def _plan_requests(
-        _candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(candidate_requested_extra_lengths_um[0][0])
-        return planned_result(
-            [planned_meander(requested, (10, 10, 1, 1))], planning_mode="rust_registered_candidate"
-        )
-
-    def _plan_final(
-        _geometry_indices: list[int],
-        _requested_extra_lengths_um: list[float],
-        _min_insertable_extra_length_um: float,
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        return {
-            "status": "no_candidate",
-            "planning_mode": "rust_registered_split_route_runs",
-            "selected_candidate_index": None,
-            "plans": [],
-            "plan_input_indices": [],
-            "candidate_results": [
-                {"candidate_index": 0, "status": "no_candidate", "reason": "the next edge fails"}
-            ],
-        }
-
-    backend = fake_backend(
-        centerline=lambda _route_obj: [(0.0, 10.0), (200.0, 10.0)],
-        plan_requests=_plan_requests,
-        plan_final=_plan_final,
-    )
-    monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
-    edge = RoutedEdgeKey(
-        net_name="src_to_gate",
-        source=PortRef(instance="src", port="o1"),
-        target=PortRef(instance="gate", port="i0"),
-    )
-    records = [
-        RoutedNetRecord(
-            net_name=edge.net_name,
-            source=edge.source,
-            target=edge.target,
-            route_obj=_RouteObj(),
-            corrected_centerline_um=((0.0, 10.0), (200.0, 10.0)),
-            total_length_um=100.0,
-        )
-    ]
-    fallbacks.reset()
-
-    _updated, report = analyze_meander_insertion_for_requirements(
-        records,
-        [MissingLengthRequirement(edge_key=edge, missing_length_um=120.0)],
-        config=MeanderInsertionConfig(
-            min_candidate_straight_length_um=2.0,
-            auto_meander_endpoint_inset_um=4.0,
-        ),
-        space=MeanderPlanningSpace(
-            realization_grid_spec=(300, 300, 1.0, 0.0, 0.0),
-            allow_45_degree_turns=True,
-            bend_radius_cells=4,
-            dbu_um=DBU_UM,
-        ),
-    )
-
-    assert report.results[0].status == "no_candidate"
-    assert report.results[0].reason == "the next edge fails"
-    assert fallbacks.taken() == {}
 
 
 def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
@@ -787,33 +460,23 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
         y = 10.0 if route_obj.name == "a" else 20.0
         return [(0.0, y), (100.0, y)]
 
-    def _plan_requests(
-        candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **_kwargs: object,
-    ) -> dict[str, object]:
-        requested = float(candidate_requested_extra_lengths_um[0][0])
+    def _plan_in_order(call: dict[str, object]) -> dict[str, object]:
+        ((geometry_indices, extra_um, _slots),) = cast(Any, call["ways"])[0]
         # the first edge planned, the second did not: no bundle
-        return {
-            "status": "no_candidate",
-            "planning_mode": "none",
-            "split_part_count": None,
-            "selected_candidate_index": None,
-            "plans": [],
-            "candidate_results": [
-                {
-                    "candidate_index": 0,
-                    "status": "no_candidate",
-                    "reason": f"no exact meander candidate for {requested}",
-                    "failed_edge_index": len(candidate_geometry_indices[0]) - 1,
-                    "plans": [{"inserted_extra_length_um": requested}],
-                }
-            ],
-            "endpoint_inset_um": 4.0,
-            "endpoint_insets_um": [4.0],
-        }
+        result = tried_ways((None, f"no exact meander candidate for {extra_um}"))
+        tried = cast(list[dict[str, object]], result["candidate_results"])[0]
+        tried["failed_edge_index"] = len(geometry_indices) - 1
+        tried["plans"] = [{"inserted_extra_length_um": extra_um}]
+        outcome = pass_outcome(
+            "no_candidate",
+            extra_um,
+            way_requests=[([extra_um, extra_um], extra_um, 0.0, False)],
+            asked_way_indices=[0],
+            result=result,
+        )
+        return pass_answer([outcome], room_geometry_indices=geometry_indices)
 
-    backend = fake_backend(centerline=_centerline, plan_requests=_plan_requests)
+    backend = fake_backend(centerline=_centerline, plan_in_order=_plan_in_order)
     monkeypatch.setattr(routing_api, "load_rust_backend", lambda: backend)
 
     requirement_edge = RoutedEdgeKey(
@@ -889,25 +552,100 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     assert report.profile is not None
     assert report.profile.planner_calls == 2
     assert all(record.meander_auto_plan is None for record in updated)
-    # the kernel was asked once for the room of the nets that may take the
-    # length; the requirement's own net has no routed record
-    assert backend.planners[0].room_requests == [[0, 1]]
+    assert results[0].reason == "no exact meander candidate for 32.0"
+    # the room the pass read is booked with the nets named; the requirement's
+    # own net has no routed record
     assert report.room is not None
     assert [net.edge for net in report.room.nets] == [edge_a, edge_b]
-    # with the planner's own keywords: the height limit, the endpoint inset,
-    # no clearance, both sides, the one mode
-    (keywords,) = backend.planners[0].room_keywords
-    assert keywords[2] == report.room.max_meander_height_um
-    assert keywords[4:] == (4.0, 0, "both", "fill_box_multi_bump")
+    # the pass was asked with the planner's keywords: the height limit, the
+    # endpoint inset, no clearance, both sides, the one mode
+    (call,) = backend.planners[0].calls
+    assert call["max_meander_height_um"] == report.room.max_meander_height_um
+    assert (
+        call["auto_endpoint_inset_um"],
+        call["clearance_radius_cells"],
+        call["side_policy"],
+        call["planning_mode"],
+    ) == (4.0, 0, "both", "fill_box_multi_bump")
     # what was asked of each candidate is kept for the message of a failed
-    # matching: the bundle upstream. The requirement's own net has no routed
-    # record, so the planner was not asked for the split over its runs, and
-    # no way is listed that was not tried.
+    # matching: the bundle upstream, and no way is listed that was not tried
     assert results[0].candidate_requests == (
         MeanderCandidateRequest(
             "common_mode_upstream_bundle", (edge_a, edge_b), (32.0, 32.0), 32.0
         ),
     )
+
+
+def test_a_requirement_whose_candidate_names_a_net_without_a_record_has_no_plan():
+    """Such a requirement is sent to the kernel without ways and ends as
+    `no_candidate`, with the reason that its candidates could not be
+    prepared: an explicit candidate on a net that is not routed, and a
+    requirement on such a net with the candidate the planner gives it."""
+    edge = RoutedEdgeKey(
+        net_name="n0",
+        source=PortRef(instance="src0", port="o1"),
+        target=PortRef(instance="gate0", port="i0"),
+    )
+    absent = RoutedEdgeKey(
+        net_name="absent",
+        source=PortRef(instance="src1", port="o1"),
+        target=PortRef(instance="gate0", port="i1"),
+    )
+    route_obj = real_route_obj(10, 10, 60, 10)
+    record = RoutedNetRecord(
+        net_name=edge.net_name,
+        source=edge.source,
+        target=edge.target,
+        route_obj=route_obj,
+        corrected_centerline_um=real_centerline(route_obj),
+        total_length_um=30.0,
+    )
+    kwargs: dict[str, Any] = {
+        "config": MeanderInsertionConfig(
+            min_candidate_straight_length_um=5.0,
+            max_meander_height_um=40.0,
+            auto_meander_endpoint_inset_um=0.0,
+        ),
+        "space": MeanderPlanningSpace(
+            realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
+            allow_45_degree_turns=True,
+            bend_radius_cells=4,
+            dbu_um=DBU_UM,
+        ),
+    }
+    reason = "Rust registered PLM planner could not prepare candidate inputs"
+
+    # (a) the requirement's net is routed, its candidate names one that is not
+    updated, report = analyze_meander_insertion_for_requirements(
+        [record],
+        [MissingLengthRequirement(edge_key=edge, missing_length_um=32.0)],
+        requirement_delay_candidates={
+            edge: [
+                DelayInsertionCandidate(
+                    requirement_edge_key=edge,
+                    edge_keys=(absent,),
+                    extra_length_um=32.0,
+                    reason="transparent_serial_upstream",
+                )
+            ]
+        },
+        debug_meanders=True,
+        **kwargs,
+    )
+    (entry,) = report.results
+    assert (entry.status, entry.reason) == ("no_candidate", reason)
+    assert entry.unmatched_length_um == pytest.approx(32.0)
+    assert entry.candidate_requests == () and updated == [record]
+
+    # (b) the requirement's own net has no record; the planner's candidate is that net
+    updated, report = analyze_meander_insertion_for_requirements(
+        [record],
+        [MissingLengthRequirement(edge_key=absent, missing_length_um=32.0)],
+        **kwargs,
+    )
+    (entry,) = report.results
+    assert (entry.status, entry.reason) == ("no_candidate", reason)
+    assert updated == [record]
 
 
 def test_main_meander_report_uses_auto_multi_bump_path():
@@ -1004,7 +742,8 @@ def test_meander_report_builds_no_profile_without_debug_meanders():
         [record], [req], debug_meanders=True, **kwargs
     )
     assert debug_report.profile is not None
-    assert debug_report.profile.planner_calls >= 2
+    assert debug_report.profile.planner_calls == 1
+    assert debug_report.profile.pass_order == [edge_key_info(edge)]
     assert debug_report.profile.search_config["endpoint_insets_um"] == [0.0]
     assert len(debug_report.profile.requirement_attempts) == 1
     assert debug_report.to_info_dict()["planner_calls"] == debug_report.profile.planner_calls
@@ -1149,28 +888,40 @@ def test_registered_meander_geometry_requirement_matches_legacy_opened_cells():
         "side_policy": "both",
         "planning_mode": "fill_box_multi_bump",
     }
-    registered_result = planner.plan_requests(
-        [geometry_indices],
-        [[kwargs["requested_extra_length_um"]]],
-        min_bend_radius_um=kwargs["min_bend_radius_um"],
-        min_straight_um=kwargs["min_straight_um"],
-        max_meander_height_um=kwargs["max_meander_height_um"],
-        min_segment_length_um=kwargs["min_segment_length_um"],
-        auto_endpoint_inset_um=kwargs["endpoint_inset_um"],
-        clearance_radius_cells=kwargs["clearance_radius_cells"],
-        side_policy=kwargs["side_policy"],
-        planning_mode=kwargs["planning_mode"],
-    )
+
+    def _in_order() -> dict[str, object]:
+        """The one net asked for the length by the ordered pass."""
+        return planner.plan_in_order(
+            [["n0"]],
+            [kwargs["requested_extra_length_um"]],
+            [0],
+            [geometry_indices[0]],
+            [[(geometry_indices, kwargs["requested_extra_length_um"], [0])]],
+            [kwargs["requested_extra_length_um"]],
+            [["n0"]],
+            min_bend_radius_um=kwargs["min_bend_radius_um"],
+            min_straight_um=kwargs["min_straight_um"],
+            max_meander_height_um=kwargs["max_meander_height_um"],
+            min_segment_length_um=kwargs["min_segment_length_um"],
+            auto_endpoint_inset_um=kwargs["endpoint_inset_um"],
+            clearance_radius_cells=kwargs["clearance_radius_cells"],
+            side_policy=kwargs["side_policy"],
+            planning_mode=kwargs["planning_mode"],
+        )
+
+    registered_result = _in_order()
     legacy = planner.plan_centerline(
         centerline,
         opened_cells=sorted(inflated_route_cells),
         extra_blocked_cells=None,
         **kwargs,
     )
-    assert registered_result["status"] == "planned"
-    registered_plans = cast(list[dict[str, object]], registered_result["plans"])
-    assert len(registered_plans) == 1
-    registered = registered_plans[0]
+    (outcome,) = cast(list[dict[str, object]], registered_result["requirements"])
+    assert outcome["status"] == "planned" and registered_result["order"] == [0]
+    ((geometry_index, registered),) = cast(
+        list[tuple[int, dict[str, object]]], registered_result["plans"]
+    )
+    assert geometry_index == geometry_indices[0]
 
     assert registered["inserted_extra_length_um"] == pytest.approx(
         legacy["inserted_extra_length_um"]
@@ -1178,62 +929,9 @@ def test_registered_meander_geometry_requirement_matches_legacy_opened_cells():
     assert registered["selected_grid_rect"] == legacy["selected_grid_rect"]
     assert registered["bumps"] == legacy["bumps"]
 
-    selected_rect = cast(tuple[int, int, int, int], registered["selected_grid_rect"])
-    planner.reserve_rect(
-        selected_rect[0],
-        selected_rect[1],
-        selected_rect[2],
-        selected_rect[3],
-    )
-    shifted_result = planner.plan_requests(
-        [geometry_indices],
-        [[kwargs["requested_extra_length_um"]]],
-        min_bend_radius_um=kwargs["min_bend_radius_um"],
-        min_straight_um=kwargs["min_straight_um"],
-        max_meander_height_um=kwargs["max_meander_height_um"],
-        min_segment_length_um=kwargs["min_segment_length_um"],
-        auto_endpoint_inset_um=kwargs["endpoint_inset_um"],
-        clearance_radius_cells=kwargs["clearance_radius_cells"],
-        side_policy=kwargs["side_policy"],
-        planning_mode=kwargs["planning_mode"],
-    )
-
-    assert shifted_result["status"] == "planned"
-    shifted_plans = cast(list[dict[str, object]], shifted_result["plans"])
-    shifted = shifted_plans[0]
-    assert shifted["selected_grid_rect"] != selected_rect
-
-    planner.clear_reserved()
-    # one candidate with the same geometry twice: the second plan avoids the
-    # first one's box (the sequence reserves within the candidate)
-    sequence_result = planner.plan_requests(
-        [[geometry_indices[0], geometry_indices[0]]],
-        [
-            [
-                kwargs["requested_extra_length_um"],
-                kwargs["requested_extra_length_um"],
-            ]
-        ],
-        min_bend_radius_um=kwargs["min_bend_radius_um"],
-        min_straight_um=kwargs["min_straight_um"],
-        max_meander_height_um=kwargs["max_meander_height_um"],
-        min_segment_length_um=kwargs["min_segment_length_um"],
-        auto_endpoint_inset_um=kwargs["endpoint_inset_um"],
-        clearance_radius_cells=kwargs["clearance_radius_cells"],
-        side_policy=kwargs["side_policy"],
-        planning_mode=kwargs["planning_mode"],
-    )
-    assert sequence_result["status"] == "planned"
-    assert sequence_result["planning_mode"] == "rust_registered_candidate"
-    sequence_plans = cast(list[dict[str, object]], sequence_result["plans"])
-    assert len(sequence_plans) == 2
-    assert sequence_plans[0]["inserted_extra_length_um"] == pytest.approx(
-        kwargs["requested_extra_length_um"]
-    )
-    assert sequence_plans[1]["inserted_extra_length_um"] == pytest.approx(
-        kwargs["requested_extra_length_um"]
-    )
-    assert sequence_plans[0]["selected_grid_rect"] != sequence_plans[1]["selected_grid_rect"]
+    # the pass reserves nothing in the planner: asked again it answers the same comb
+    ((_, again),) = cast(list[tuple[int, dict[str, object]]], _in_order()["plans"])
+    assert again["selected_grid_rect"] == registered["selected_grid_rect"]
 
 
 def test_meander_insertion_adapts_bump_cap_for_large_matching_request():
@@ -1302,7 +1000,6 @@ def test_meander_insertion_adapts_bump_cap_for_large_matching_request():
     assert entry.plan.get("effective_bend_radius_um") is not None
     assert report.profile is not None
     assert report.profile.planner_elapsed_s >= 0.0
-    assert report.final_planning_mode == "rust_registered_sequence"
 
 
 def test_a_record_without_a_corrected_centerline_is_refused(monkeypatch):
@@ -1342,7 +1039,7 @@ def test_a_record_without_a_corrected_centerline_is_refused(monkeypatch):
         )
 
 
-def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
+def test_a_committed_plan_puts_the_meander_into_the_record_of_the_net():
     class _RouteObj:
         cells = [(1, 1), (2, 2)]
         compressed_waypoints = [(0, 0), (100, 0)]
@@ -1401,15 +1098,8 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         endpoint_inset_um=0.0,
     )
 
-    assert planner.reserved_rects == [(3, 4, 5, 6)]
-    assert not hasattr(context, "reserved_meander_cells")
-    assert not hasattr(context, "pending_reserved_meander_rects")
     assert context.profile is not None
-    assert set(context.profile.commit_profile) == {
-        "blocked_recheck_s",
-        "rust_reserved_rect_update_s",
-        "planned_record_s",
-    }
+    assert set(context.profile.commit_profile) == {"blocked_recheck_s", "planned_record_s"}
     planned = context.updated[committed_edge]
     committed = cast(dict[str, object], planned.meander_auto_plan)
     assert committed["requested_extra_length_um"] == pytest.approx(12.0)
@@ -1437,8 +1127,7 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         ((20.0, 6.0), (20.0, 0.0)),
     ]
 
-    # A second plan for the edge would index the line without the first
-    # meander; neither the context nor a record that carries one takes it.
+    # A record that carries a meander takes no second one.
     again = {
         "record": committed_record,
         "rr": plan,
@@ -1447,8 +1136,6 @@ def test_meander_commit_uses_rust_reserved_rect_without_python_cells():
         "search_config": search_config(),
         "endpoint_inset_um": 0.0,
     }
-    with pytest.raises(RuntimeError, match="second meander plan"):
-        context.commit_planned_edge(selected_edge_key=committed_edge, **again)
     with pytest.raises(ValueError, match="carries a meander already"):
         with_meander(planned, (1, 2), plan["centerline"], DBU_UM)
     assert context.updated[committed_edge] is planned

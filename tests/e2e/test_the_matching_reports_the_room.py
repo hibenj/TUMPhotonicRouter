@@ -87,9 +87,7 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert (
         f"  - group mmi_extra_0 needs 149.92 um more on {NET}; the planner tried 2 ways:"
     ) in message
-    assert (
-        "      on the net itself, as one meander or split over several of its straights:"
-    ) in message
+    assert "      on the net itself:" in message
     assert (
         f"        {NET}, asked for 149.92 um: no comb was accepted beside any of its straights"
     ) in message
@@ -138,14 +136,12 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert len(booked["meander_insertion_report"]["room"]["nets"]) == 45
     (asked,) = booked["candidate_requests"]
     assert asked["edge"]["net_name"] == NET
-    # what the planner's call held: the net as one meander, the net upstream,
-    # and the split over the straights of the net itself
+    # what the planner tried: the net as one meander and the net upstream
     assert [
         (way["reason"], [edge["net_name"] for edge in way["edges"]]) for way in asked["candidates"]
     ] == [
         ("direct_edge", [NET]),
         ("transparent_serial_upstream", [UPSTREAM]),
-        ("split_route_runs", [NET]),
     ]
     assert booked["error"].splitlines() == [line.removeprefix("error: ") for line in message[:-1]]
 
@@ -224,7 +220,7 @@ def test_the_same_circuit_with_the_group_declared_passes_and_writes_what_it_wrot
     # the planner kept what it asked of the candidates of the one requirement ...
     (report,) = reports
     (failed,) = [entry for entry in report.results if entry.status == "no_candidate"]
-    assert failed.edge.net_name == NET and len(failed.candidate_requests) == 3
+    assert failed.edge.net_name == NET and len(failed.candidate_requests) == 2
     assert all(
         entry.candidate_requests == () for entry in report.results if entry.status == "planned"
     )

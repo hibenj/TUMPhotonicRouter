@@ -19,7 +19,6 @@ from typing import Any
 
 import pytest
 from photonic_router.plm.meander_planning import _MeanderSearchConfig
-from photonic_router.plm.meander_room import KernelRoom
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
@@ -124,25 +123,19 @@ class FakeRouter:
 
 
 class FakePlanner:
-    """The `MeanderPlanner` stand-in: registration answers index lists,
-    `reserve_rect` records the rectangles, `room` records the asked
-    geometries and answers that none has a strip, the two planning calls
-    record their arguments and answer from `plan_requests`/`plan_final`."""
+    """The `MeanderPlanner` stand-in: registration answers index lists, and
+    the planning call records its arguments (`calls`) and answers from
+    `plan_in_order`."""
 
     def __init__(
         self,
         router: Any,
         *,
-        plan_requests: Callable[..., dict[str, object]] | None = None,
-        plan_final: Callable[..., dict[str, object]] | None = None,
+        plan_in_order: Callable[..., dict[str, object]] | None = None,
     ) -> None:
         self.router = router
         self.calls: list[dict[str, object]] = []
-        self.reserved_rects: list[tuple[int, int, int, int]] = []
-        self.room_requests: list[list[int]] = []
-        self.room_keywords: list[tuple[object, ...]] = []
-        self._plan_requests = plan_requests
-        self._plan_final = plan_final
+        self._plan_in_order = plan_in_order
 
     def register(
         self,
@@ -165,101 +158,44 @@ class FakePlanner:
     ) -> list[int]:
         return list(range(len(centerlines)))
 
-    def reserve_rect(self, min_x: int, max_x: int, min_y: int, max_y: int) -> int:
-        self.reserved_rects.append((min_x, max_x, min_y, max_y))
-        return (max_x - min_x + 1) * (max_y - min_y + 1)
-
-    def room(
+    def plan_in_order(
         self,
-        geometry_indices: list[int],
-        *,
-        min_bend_radius_um: float | None = None,
-        min_straight_um: float = 0.0,
-        max_meander_height_um: float = 20.0,
-        min_segment_length_um: float = 10.0,
-        auto_endpoint_inset_um: float | None = None,
-        clearance_radius_cells: int = 0,
-        side_policy: str = "both",
-        planning_mode: str = "fill_box_multi_bump",
-    ) -> KernelRoom:
-        """No straight takes a comb: every asked geometry has no strip.
-
-        The keywords are those of the kernel's `MeanderPlanner.room`; the
-        asked geometries go to `room_requests` and the keywords, in the
-        order of the signature, to `room_keywords`.
-        """
-        self.room_requests.append(list(geometry_indices))
-        self.room_keywords.append(
-            (
-                min_bend_radius_um,
-                min_straight_um,
-                max_meander_height_um,
-                min_segment_length_um,
-                auto_endpoint_inset_um,
-                clearance_radius_cells,
-                side_policy,
-                planning_mode,
-            )
-        )
-        return {
-            "narrowest_comb_um": 50.0,
-            "shallowest_comb_depth_um": 21.032,
-            "smallest_comb_extra_um": 24.83,
-            "nets": [
-                {
-                    "geometry_index": index,
-                    "longest_run_um": 0.0,
-                    "one_comb_extra_um": 0.0,
-                    "one_comb_extra_without_height_limit_um": 0.0,
-                    "strips": [],
-                }
-                for index in geometry_indices
-            ],
+        identities: list[list[str]],
+        missing_um: list[float],
+        credit_slots: list[int],
+        own_geometry_indices: list[int | None],
+        ways: list[list[tuple[list[int], float, list[int]]]],
+        credit_slot_missing_um: list[float | None],
+        geometry_identities: list[list[str]],
+        **kwargs: object,
+    ) -> dict[str, object]:
+        call: dict[str, object] = {
+            "identities": identities,
+            "missing_um": missing_um,
+            "credit_slots": credit_slots,
+            "own_geometry_indices": own_geometry_indices,
+            "ways": ways,
+            "credit_slot_missing_um": credit_slot_missing_um,
+            "geometry_identities": geometry_identities,
+            **kwargs,
         }
-
-    def plan_requests(
-        self,
-        candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
-        **kwargs: object,
-    ) -> dict[str, object]:
-        self.calls.append(
-            {
-                "candidate_geometry_indices": candidate_geometry_indices,
-                "candidate_requested_extra_lengths_um": candidate_requested_extra_lengths_um,
-                **kwargs,
-            }
-        )
-        assert self._plan_requests is not None, "the fake planner has no plan_requests answer"
-        return self._plan_requests(
-            candidate_geometry_indices, candidate_requested_extra_lengths_um, **kwargs
-        )
-
-    def plan_final(
-        self,
-        geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        min_insertable_extra_length_um: float,
-        **kwargs: object,
-    ) -> dict[str, object]:
-        assert self._plan_final is not None, "the fake planner has no plan_final answer"
-        return self._plan_final(
-            geometry_indices, requested_extra_lengths_um, min_insertable_extra_length_um, **kwargs
-        )
+        self.calls.append(call)
+        assert self._plan_in_order is not None, "the fake planner has no plan_in_order answer"
+        return self._plan_in_order(call)
 
 
 def fake_backend(
     *,
     centerline: Callable[[Any], Centerline] | None = None,
-    plan_requests: Callable[..., dict[str, object]] | None = None,
-    plan_final: Callable[..., dict[str, object]] | None = None,
+    plan_in_order: Callable[..., dict[str, object]] | None = None,
 ) -> Any:
     """A class standing in for the loaded Rust module: the three config
     constructors record their arguments, `PyPhotonicRouter` builds a
     `FakeRouter` answering `centerline`, `MeanderPlanner` a `FakePlanner`
-    answering `plan_requests`/`plan_final`, and the meander search policy
-    is the real backend's. The routers and planners built are kept on the
-    class (`routers`, `planners`) for the assertions."""
+    answering `plan_in_order` (called with the planner's recorded call),
+    and the meander search policy is the real backend's. The routers and
+    planners built are kept on the class (`routers`, `planners`) for the
+    assertions."""
 
     class _FakeBackend:
         routers: list[FakeRouter] = []
@@ -276,7 +212,7 @@ def fake_backend(
 
         @staticmethod
         def MeanderPlanner(router: Any) -> FakePlanner:
-            planner = FakePlanner(router, plan_requests=plan_requests, plan_final=plan_final)
+            planner = FakePlanner(router, plan_in_order=plan_in_order)
             _FakeBackend.planners.append(planner)
             return planner
 
@@ -310,37 +246,86 @@ def planned_meander(requested: float, grid_rect: tuple[int, int, int, int]) -> d
     }
 
 
-def planned_result(
-    plans: list[dict[str, object]],
-    *,
-    planning_mode: str,
-    plan_input_indices: list[int] | None = None,
-) -> dict[str, object]:
-    """A planned result of the fake planner: candidate 0 planned `plans`
-    (`split_part_count` for the selection pass, `plan_input_indices` for the
-    final pass)."""
-    result: dict[str, object] = {
-        "status": "planned",
-        "planning_mode": planning_mode,
-        "selected_candidate_index": 0,
-        "plans": plans,
+def tried_ways(*ways: tuple[list[dict[str, object]] | None, str]) -> dict[str, object]:
+    """The search's account of the ways of one requirement the fake planner
+    tried: per way its plans (None when it did not plan) and its reason. The
+    first way with plans is the selected one."""
+    selected = next((index for index, (plans, _) in enumerate(ways) if plans is not None), None)
+    return {
+        "status": "no_candidate" if selected is None else "planned",
+        "selected_candidate_index": selected,
+        "plans": [] if selected is None else ways[selected][0],
         "candidate_results": [
             {
-                "candidate_index": 0,
-                "status": "planned",
-                "reason": "",
-                "failed_edge_index": None,
-                "plans": plans,
+                "candidate_index": index,
+                "status": "no_candidate" if plans is None else "planned",
+                "reason": reason,
+                "failed_edge_index": 0 if plans is None else None,
+                "plans": plans or [],
             }
+            for index, (plans, reason) in enumerate(ways)
         ],
         "endpoint_inset_um": 4.0,
         "endpoint_insets_um": [4.0],
     }
-    if plan_input_indices is None:
-        result["split_part_count"] = None
-    else:
-        result["plan_input_indices"] = plan_input_indices
-    return result
+
+
+def pass_outcome(
+    status: str,
+    requested_um: float,
+    *,
+    way_requests: list[tuple[list[float], float, float, bool]] | None = None,
+    asked_way_indices: list[int] | None = None,
+    selected_way_index: int | None = None,
+    result: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """One requirement's outcome in the fake planner's answer to `plan_in_order`.
+
+    A way request is (asked totals um, credit um, most already carried um,
+    already satisfied)."""
+    return {
+        "status": status,
+        "requested_extra_length_um": float(requested_um),
+        "slack_um": 0.0,
+        "way_requests": way_requests or [],
+        "asked_way_indices": asked_way_indices or [],
+        "selected_way_index": selected_way_index,
+        "result": result,
+    }
+
+
+def pass_answer(
+    outcomes: list[dict[str, object]],
+    plans: list[tuple[int, dict[str, object]]] | None = None,
+    *,
+    room_geometry_indices: list[int] | None = None,
+) -> dict[str, object]:
+    """The fake planner's answer to `plan_in_order`: the outcomes in the order
+    given (also the order of the pass), the comb per geometry, and a room in
+    which no asked geometry has a strip (none when none is asked)."""
+    room: dict[str, object] | None = None
+    if room_geometry_indices is not None:
+        room = {
+            "narrowest_comb_um": 50.0,
+            "shallowest_comb_depth_um": 21.032,
+            "smallest_comb_extra_um": 24.83,
+            "nets": [
+                {
+                    "geometry_index": index,
+                    "longest_run_um": 0.0,
+                    "one_comb_extra_um": 0.0,
+                    "one_comb_extra_without_height_limit_um": 0.0,
+                    "strips": [],
+                }
+                for index in room_geometry_indices
+            ],
+        }
+    return {
+        "order": list(range(len(outcomes))),
+        "requirements": outcomes,
+        "plans": plans or [],
+        "room": room,
+    }
 
 
 class FakeLayout:
