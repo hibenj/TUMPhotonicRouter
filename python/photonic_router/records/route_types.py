@@ -1532,8 +1532,8 @@ class MeanderNetRoom:
       length on a net upstream;
     * the room is read before the first comb of the run is planned; a comb
       planned later takes room these numbers still show;
-    * the planner's search tries a fixed list of depths and can miss the
-      comb the number stands for.
+    * the number is that of the strip's longest comb; a shorter length can
+      need a comb of another height than the strip takes.
 
     ``strips`` has one entry per side of every straight that is long enough
     for the narrowest comb; a net without such a straight has none.

@@ -5,7 +5,7 @@ use rustc_hash::FxHashSet;
 use crate::geometry_realization::GeometryGridSpec;
 use crate::meander::geometry::MeanderPlanningMode;
 use crate::meander::search::{
-    cell_count_in_grid_rect, plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix,
+    cell_count_in_grid_rect, plan_auto_analytic_meander_for_centerline_with_prefix,
     AutoMeanderConfig, AutoMeanderPlanningProfile, AutoMeanderSidePolicy,
     AutoRouteAnalyticMeanderPlan, DenseOccupancyPrefix, SparseCellIndex,
 };
@@ -160,14 +160,14 @@ impl RegisteredPlmContext {
 }
 
 /// The timings and counters of `AutoMeanderPlanningProfile`, summed over
-/// depth sweeps. Times are in seconds.
+/// searches. Times are in seconds.
 #[derive(Clone, Default)]
 pub struct MeanderPlanningProfileTotals {
     /// Time of the whole sweeps.
     pub total_s: f64,
     /// Time extracting the straight runs from the centerlines.
     pub run_extraction_s: f64,
-    /// Time computing the meander footprint for each box depth.
+    /// Time computing the footprints of the combs.
     pub footprint_s: f64,
     /// Time finding the free stretches beside the runs.
     pub free_interval_s: f64,
@@ -177,9 +177,10 @@ pub struct MeanderPlanningProfileTotals {
     pub analytic_plan_s: f64,
     /// Time re-checking the box of a candidate that planned.
     pub replacement_check_s: f64,
-    /// Number of box depths tried.
-    pub depth_count: usize,
-    /// Number of (run, side) pairs searched for free stretches.
+    /// Number of combs (numbers of U-turns) tried.
+    pub comb_count: usize,
+    /// Number of strip checks: a comb beside a run on one side, searched
+    /// for free stretches.
     pub run_side_checks: usize,
     /// Number of candidate boxes checked against the occupancy.
     pub box_checks: usize,
@@ -190,7 +191,7 @@ pub struct MeanderPlanningProfileTotals {
 }
 
 impl MeanderPlanningProfileTotals {
-    /// Add the profile of one depth sweep and count it as one plan call.
+    /// Add the profile of one search and count it as one plan call.
     pub fn add(&mut self, profile: &AutoMeanderPlanningProfile) {
         self.total_s += profile.total_s;
         self.run_extraction_s += profile.run_extraction_s;
@@ -199,7 +200,7 @@ impl MeanderPlanningProfileTotals {
         self.box_check_s += profile.box_check_s;
         self.analytic_plan_s += profile.analytic_plan_s;
         self.replacement_check_s += profile.replacement_check_s;
-        self.depth_count += profile.depth_count;
+        self.comb_count += profile.comb_count;
         self.run_side_checks += profile.run_side_checks;
         self.box_checks += profile.box_checks;
         self.analytic_plan_calls += profile.analytic_plan_calls;
@@ -215,7 +216,7 @@ impl MeanderPlanningProfileTotals {
         self.box_check_s += other.box_check_s;
         self.analytic_plan_s += other.analytic_plan_s;
         self.replacement_check_s += other.replacement_check_s;
-        self.depth_count += other.depth_count;
+        self.comb_count += other.comb_count;
         self.run_side_checks += other.run_side_checks;
         self.box_checks += other.box_checks;
         self.analytic_plan_calls += other.analytic_plan_calls;
@@ -223,7 +224,7 @@ impl MeanderPlanningProfileTotals {
     }
 }
 
-/// Timings and counters of the work around the depth sweeps: the registered
+/// Timings and counters of the work around the searches: the registered
 /// planner's bookkeeping and the conversion of its results for Python.
 /// Times are in seconds.
 #[derive(Clone, Default)]
@@ -231,7 +232,7 @@ pub struct MeanderWrapperProfileTotals {
     /// Time between the start of an endpoint-inset attempt and its first
     /// planning step. No work is done there, so it stays near 0.
     pub reserved_snapshot_s: f64,
-    /// Time in the depth sweep calls, the failed ones included.
+    /// Time in the search calls, the failed ones included.
     pub planner_call_s: f64,
     /// Time counting the cells of the selected grid rectangles.
     pub selected_rect_cells_s: f64,
@@ -250,7 +251,7 @@ pub struct MeanderWrapperProfileTotals {
     /// Time building the Python result of the whole call; filled by the
     /// Python binding.
     pub py_result_build_s: f64,
-    /// Number of depth sweep calls set up: one per edge tried.
+    /// Number of search calls set up: one per edge tried.
     pub extra_blocked_prepare_calls: usize,
     /// Number of cells in the selected grid rectangles, summed.
     pub selected_rect_cell_count: usize,
@@ -282,7 +283,7 @@ impl MeanderWrapperProfileTotals {
 
 /// The meander planned for one edge of a candidate.
 pub struct RegisteredRequirementEdgePlan {
-    /// The meander the depth sweep placed on the edge's centerline.
+    /// The meander the search placed on the edge's centerline.
     pub plan: AutoRouteAnalyticMeanderPlan,
     /// The endpoint inset in um the plan was found with.
     pub endpoint_inset_um: f64,
@@ -313,7 +314,7 @@ pub struct RegisteredRequirementCandidateResult {
     /// Free stretches rejected as shorter than the meander is wide, summed
     /// over the planned edges.
     pub rejected_too_short: usize,
-    /// The depth sweep profiles of the planned edges, summed.
+    /// The search profiles of the planned edges, summed.
     pub planner_profile_total: MeanderPlanningProfileTotals,
     /// The bookkeeping profile of this candidate.
     pub wrapper_profile_total: MeanderWrapperProfileTotals,
@@ -344,7 +345,7 @@ pub struct RegisteredRequirementResult {
     /// The candidates tried at the reported endpoint inset, in order;
     /// trying stops at the first one that plans.
     pub candidate_results: Vec<RegisteredRequirementCandidateResult>,
-    /// The depth sweep profiles of those candidates, summed.
+    /// The search profiles of those candidates, summed.
     pub planner_profile_total: MeanderPlanningProfileTotals,
     /// The bookkeeping profiles of those candidates, summed.
     pub wrapper_profile_total: MeanderWrapperProfileTotals,
@@ -354,9 +355,6 @@ pub struct RegisteredRequirementResult {
     pub endpoint_inset_um: f64,
     /// The endpoint insets in um tried, in order.
     pub attempted_endpoint_insets_um: Vec<f64>,
-    /// The box depths in um every depth sweep was given, in the order
-    /// tried.
-    pub box_depths_um: Vec<f64>,
     /// The endpoint insets in um the call was given, in the order to try.
     pub endpoint_insets_um: Vec<f64>,
     /// Whether the caller fixed the endpoint inset instead of leaving the
@@ -408,7 +406,6 @@ fn plan_registered_geometry_sequence_at_endpoint(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_inset_um: f64,
     effective_radius_um: f64,
     min_straight_um: f64,
@@ -464,7 +461,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
             min_straight_um,
             max_bumps: geometry.max_bumps,
             max_meander_height_um,
-            box_depth_um: box_depths_um[0],
+            box_depth_um: max_meander_height_um,
             min_segment_length_um,
             endpoint_inset_um,
             clearance_radius_cells,
@@ -472,7 +469,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
             mode,
         };
         let planner_call_start = Instant::now();
-        let plan = match plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
+        let plan = match plan_auto_analytic_meander_for_centerline_with_prefix(
             &geometry.centerline,
             grid,
             base_prefix,
@@ -482,7 +479,6 @@ fn plan_registered_geometry_sequence_at_endpoint(
             reserved_index,
             candidate_reserved_index_ref,
             &cfg,
-            box_depths_um,
         ) {
             Ok(plan) => {
                 candidate_result.wrapper_profile_total.planner_call_s +=
@@ -565,7 +561,6 @@ pub struct RegisteredRequirementRequestsResult {
 }
 
 fn empty_requirement_result(
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
 ) -> RegisteredRequirementResult {
@@ -576,7 +571,6 @@ fn empty_requirement_result(
         wrapper_profile_total: MeanderWrapperProfileTotals::default(),
         endpoint_inset_um: endpoint_insets_um.first().copied().unwrap_or(0.0),
         attempted_endpoint_insets_um: Vec::new(),
-        box_depths_um: box_depths_um.to_vec(),
         endpoint_insets_um: endpoint_insets_um.to_vec(),
         fixed_endpoint_inset,
     }
@@ -643,7 +637,6 @@ struct RegisteredPlanning<'a> {
     grid: &'a GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &'a [f64],
     endpoint_insets_um: &'a [f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -657,11 +650,7 @@ struct RegisteredPlanning<'a> {
 
 impl RegisteredPlanning<'_> {
     fn empty_result(&self) -> RegisteredRequirementResult {
-        empty_requirement_result(
-            self.box_depths_um,
-            self.endpoint_insets_um,
-            self.fixed_endpoint_inset,
-        )
+        empty_requirement_result(self.endpoint_insets_um, self.fixed_endpoint_inset)
     }
 
     /// `plan_registered_geometry_sequence_at_endpoint` with the shared inputs.
@@ -685,7 +674,6 @@ impl RegisteredPlanning<'_> {
             self.grid,
             self.grid_width,
             self.grid_height,
-            self.box_depths_um,
             endpoint_inset_um,
             self.effective_radius_um,
             self.min_straight_um,
@@ -715,7 +703,6 @@ impl RegisteredPlanning<'_> {
             self.grid,
             self.grid_width,
             self.grid_height,
-            self.box_depths_um,
             self.endpoint_insets_um,
             self.fixed_endpoint_inset,
             self.effective_radius_um,
@@ -749,7 +736,6 @@ impl RegisteredPlanning<'_> {
             self.grid,
             self.grid_width,
             self.grid_height,
-            self.box_depths_um,
             self.endpoint_insets_um,
             self.fixed_endpoint_inset,
             self.effective_radius_um,
@@ -777,16 +763,6 @@ impl RegisteredPlanning<'_> {
         }
         if candidate_count == 0 && !has_split_fallback {
             return Err("candidate list must not be empty".into());
-        }
-        if self.box_depths_um.is_empty() {
-            return Err("box_depths_um must not be empty".into());
-        }
-        if self
-            .box_depths_um
-            .iter()
-            .any(|v| !v.is_finite() || *v <= 0.0)
-        {
-            return Err("box_depths_um values must be finite and > 0".into());
         }
         if self.endpoint_insets_um.is_empty() {
             return Err("endpoint_insets_um must not be empty".into());
@@ -885,7 +861,6 @@ impl RegisteredPlanning<'_> {
                 wrapper_profile_total: call_wrapper_profile,
                 endpoint_inset_um: *endpoint_inset_um,
                 attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-                box_depths_um: self.box_depths_um.to_vec(),
                 endpoint_insets_um: self.endpoint_insets_um.to_vec(),
                 fixed_endpoint_inset: self.fixed_endpoint_inset,
             };
@@ -1041,7 +1016,6 @@ pub fn plan_registered_geometry_requirement_requests(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -1061,7 +1035,6 @@ pub fn plan_registered_geometry_requirement_requests(
         grid,
         grid_width,
         grid_height,
-        box_depths_um,
         endpoint_insets_um,
         fixed_endpoint_inset,
         effective_radius_um,
@@ -1129,7 +1102,6 @@ pub fn plan_registered_geometry_requirement_candidates(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -1162,7 +1134,6 @@ pub fn plan_registered_geometry_requirement_candidates(
         grid,
         grid_width,
         grid_height,
-        box_depths_um,
         endpoint_insets_um,
         fixed_endpoint_inset,
         effective_radius_um,
@@ -1196,7 +1167,6 @@ pub fn plan_registered_geometry_request_sequence(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -1212,12 +1182,6 @@ pub fn plan_registered_geometry_request_sequence(
     }
     if geometry_indices.is_empty() {
         return Err("geometry sequence must not be empty".into());
-    }
-    if box_depths_um.is_empty() {
-        return Err("box_depths_um must not be empty".into());
-    }
-    if box_depths_um.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-        return Err("box_depths_um values must be finite and > 0".into());
     }
     if endpoint_insets_um.is_empty() {
         return Err("endpoint_insets_um must not be empty".into());
@@ -1265,7 +1229,6 @@ pub fn plan_registered_geometry_request_sequence(
             grid,
             grid_width,
             grid_height,
-            box_depths_um,
             *endpoint_inset_um,
             effective_radius_um,
             min_straight_um,
@@ -1286,7 +1249,6 @@ pub fn plan_registered_geometry_request_sequence(
             wrapper_profile_total: call_wrapper_profile,
             endpoint_inset_um: *endpoint_inset_um,
             attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-            box_depths_um: box_depths_um.to_vec(),
             endpoint_insets_um: endpoint_insets_um.to_vec(),
             fixed_endpoint_inset,
         };
@@ -1321,7 +1283,6 @@ pub fn plan_registered_geometry_split_request(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -1340,12 +1301,6 @@ pub fn plan_registered_geometry_split_request(
     }
     if max_parts < 2 {
         return Err("max_parts must be >= 2".into());
-    }
-    if box_depths_um.is_empty() {
-        return Err("box_depths_um must not be empty".into());
-    }
-    if box_depths_um.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-        return Err("box_depths_um values must be finite and > 0".into());
     }
     if endpoint_insets_um.is_empty() {
         return Err("endpoint_insets_um must not be empty".into());
@@ -1406,7 +1361,6 @@ pub fn plan_registered_geometry_split_request(
                 grid,
                 grid_width,
                 grid_height,
-                box_depths_um,
                 *endpoint_inset_um,
                 effective_radius_um,
                 min_straight_um,
@@ -1437,7 +1391,6 @@ pub fn plan_registered_geometry_split_request(
             wrapper_profile_total: call_wrapper_profile,
             endpoint_inset_um: *endpoint_inset_um,
             attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-            box_depths_um: box_depths_um.to_vec(),
             endpoint_insets_um: endpoint_insets_um.to_vec(),
             fixed_endpoint_inset,
         };
@@ -1474,7 +1427,6 @@ pub fn plan_registered_geometry_final_requests(
     grid: &GeometryGridSpec,
     grid_width: i32,
     grid_height: i32,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
     effective_radius_um: f64,
@@ -1494,7 +1446,6 @@ pub fn plan_registered_geometry_final_requests(
         grid,
         grid_width,
         grid_height,
-        box_depths_um,
         endpoint_insets_um,
         fixed_endpoint_inset,
         effective_radius_um,
@@ -1616,11 +1567,10 @@ mod tests {
 
     const GRID_WIDTH: i32 = 30;
     const GRID_HEIGHT: i32 = 30;
-    const DEFAULT_BOX_DEPTHS_UM: &[f64] = &[1.6];
     const DEFAULT_ENDPOINT_INSETS_UM: &[f64] = &[0.0];
     const DEFAULT_EFFECTIVE_RADIUS_UM: f64 = 0.2;
     const DEFAULT_MIN_STRAIGHT_UM: f64 = 0.1;
-    const DEFAULT_MAX_MEANDER_HEIGHT_UM: f64 = 20.0;
+    const DEFAULT_MAX_MEANDER_HEIGHT_UM: f64 = 1.6;
     const DEFAULT_MIN_SEGMENT_LENGTH_UM: f64 = 1.0;
     const DEFAULT_CLEARANCE_RADIUS_CELLS: i32 = 0;
 
@@ -1699,7 +1649,6 @@ mod tests {
     /// defaults; a rejection row below tweaks one of them.
     #[derive(Clone, Copy)]
     struct PlanningArgs {
-        box_depths_um: &'static [f64],
         endpoint_insets_um: &'static [f64],
         min_straight_um: f64,
         max_meander_height_um: f64,
@@ -1708,7 +1657,6 @@ mod tests {
     }
 
     const DEFAULT_ARGS: PlanningArgs = PlanningArgs {
-        box_depths_um: DEFAULT_BOX_DEPTHS_UM,
         endpoint_insets_um: DEFAULT_ENDPOINT_INSETS_UM,
         min_straight_um: DEFAULT_MIN_STRAIGHT_UM,
         max_meander_height_um: DEFAULT_MAX_MEANDER_HEIGHT_UM,
@@ -1733,7 +1681,6 @@ mod tests {
             &fixture.grid,
             fixture.grid_width,
             fixture.grid_height,
-            args.box_depths_um,
             args.endpoint_insets_um,
             false,
             DEFAULT_EFFECTIVE_RADIUS_UM,
@@ -1763,7 +1710,6 @@ mod tests {
             &fixture.grid,
             fixture.grid_width,
             fixture.grid_height,
-            args.box_depths_um,
             args.endpoint_insets_um,
             false,
             DEFAULT_EFFECTIVE_RADIUS_UM,
@@ -1796,7 +1742,6 @@ mod tests {
             &fixture.grid,
             fixture.grid_width,
             fixture.grid_height,
-            args.box_depths_um,
             args.endpoint_insets_um,
             false,
             DEFAULT_EFFECTIVE_RADIUS_UM,
@@ -1843,7 +1788,6 @@ mod tests {
             &fixture.grid,
             fixture.grid_width,
             fixture.grid_height,
-            DEFAULT_BOX_DEPTHS_UM,
             DEFAULT_ENDPOINT_INSETS_UM,
             false,
             DEFAULT_EFFECTIVE_RADIUS_UM,
@@ -1877,38 +1821,6 @@ mod tests {
                 "requirement_candidates_rejects_empty_candidate_list",
                 |f| call_requirement_candidates(f, &[], &[], DEFAULT_ARGS).map(drop),
                 "candidate list must not be empty",
-            ),
-            (
-                "requirement_candidates_rejects_empty_box_depths",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            box_depths_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um must not be empty",
-            ),
-            (
-                "requirement_candidates_rejects_nonpositive_box_depth",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            box_depths_um: &[0.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um values must be finite and > 0",
             ),
             (
                 "requirement_candidates_rejects_empty_endpoint_insets",
@@ -2027,38 +1939,6 @@ mod tests {
                 "geometry sequence must not be empty",
             ),
             (
-                "request_sequence_rejects_empty_box_depths",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            box_depths_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um must not be empty",
-            ),
-            (
-                "request_sequence_rejects_nonpositive_box_depth",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            box_depths_um: &[0.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um values must be finite and > 0",
-            ),
-            (
                 "request_sequence_rejects_empty_endpoint_insets",
                 |f| {
                     call_request_sequence(
@@ -2173,40 +2053,6 @@ mod tests {
                 "split_request_rejects_max_parts_less_than_two",
                 |f| call_split_request(f, 4.0, 1.0, 1, DEFAULT_ARGS).map(drop),
                 "max_parts must be >= 2",
-            ),
-            (
-                "split_request_rejects_empty_box_depths",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            box_depths_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um must not be empty",
-            ),
-            (
-                "split_request_rejects_nonpositive_box_depth",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            box_depths_um: &[0.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "box_depths_um values must be finite and > 0",
             ),
             (
                 "split_request_rejects_empty_endpoint_insets",
@@ -2482,7 +2328,6 @@ mod tests {
             &fixture.grid,
             fixture.grid_width,
             fixture.grid_height,
-            DEFAULT_BOX_DEPTHS_UM,
             DEFAULT_ENDPOINT_INSETS_UM,
             false,
             DEFAULT_EFFECTIVE_RADIUS_UM,

@@ -114,7 +114,6 @@ class MeanderPlanner:
         /,
         centerline: Any,
         requested_extra_length_um: Any,
-        box_depths_um: Any,
         min_bend_radius_um: Any = None,
         min_straight_um: Any = 0.0,
         max_bumps: Any = 8,

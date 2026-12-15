@@ -96,8 +96,7 @@ class MeanderRustBackendLike(Protocol):
         ``min_candidate_straight_length_um``, ``max_meander_height_um`` and
         ``auto_endpoint_inset_um``. `_meander_search_config` reads the keys
         ``min_straight_um``, ``min_segment_um``, ``max_height_um``,
-        ``box_depths_um``, ``endpoint_insets_um`` and ``endpoint_inset_um``
-        from the result.
+        ``endpoint_insets_um`` and ``endpoint_inset_um`` from the result.
         """
         ...
 
@@ -341,7 +340,6 @@ class _MeanderSearchConfig:
     min_straight_um: float
     min_segment_um: float
     max_height_um: float
-    box_depths_um: list[float]
     endpoint_inset_um: float
     endpoint_insets_um: list[float]
 
@@ -1305,7 +1303,7 @@ def _meander_search_config(
     bend_radius_um: float,
     rust_backend: MeanderRustBackendLike | None = None,
 ) -> _MeanderSearchConfig:
-    """The search policy (straights, box depths, endpoint insets) as Rust defines it."""
+    """The search policy (straights, height limit, endpoint insets) as Rust defines it."""
     backend = rust_backend if rust_backend is not None else load_rust_backend()
     if backend is None:
         raise RuntimeError(
@@ -1326,14 +1324,11 @@ def _meander_search_config(
         raw_config.get("max_height_um"),
         float(config.max_meander_height_um),
     )
-    box_depths_um = _float_list_from_mapping_value(
-        raw_config.get("box_depths_um"),
-    )
     endpoint_insets_um = _float_list_from_mapping_value(
         raw_config.get("endpoint_insets_um"),
     )
-    if box_depths_um is None or endpoint_insets_um is None:
-        raise RuntimeError("Rust PLM search config returned malformed candidate lists")
+    if endpoint_insets_um is None:
+        raise RuntimeError("Rust PLM search config returned a malformed list of endpoint insets")
     endpoint_inset_um = as_float(
         raw_config.get("endpoint_inset_um"),
         endpoint_insets_um[0] if endpoint_insets_um else 0.0,
@@ -1342,7 +1337,6 @@ def _meander_search_config(
         min_straight_um=min_straight_um,
         min_segment_um=min_segment_um,
         max_height_um=max_height_um,
-        box_depths_um=box_depths_um,
         endpoint_inset_um=endpoint_inset_um,
         endpoint_insets_um=endpoint_insets_um,
     )
@@ -1355,7 +1349,6 @@ def _meander_search_config_to_debug_dict(
         "min_straight_um": float(search_config.min_straight_um),
         "min_segment_um": float(search_config.min_segment_um),
         "max_height_um": float(search_config.max_height_um),
-        "box_depths_um": [float(value) for value in search_config.box_depths_um],
         "endpoint_inset_um": float(search_config.endpoint_inset_um),
         "endpoint_insets_um": [float(value) for value in search_config.endpoint_insets_um],
         "endpoint_inset_policy": (

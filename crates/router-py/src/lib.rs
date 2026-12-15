@@ -25,7 +25,7 @@ use router_core::meander::geometry::{
 };
 use router_core::meander::search::{
     cells_in_grid_rect as cells_in_grid_rect_rs,
-    plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix as plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix_rs,
+    plan_auto_analytic_meander_for_centerline_with_prefix as plan_auto_analytic_meander_for_centerline_with_prefix_rs,
     AutoMeanderConfig, DenseOccupancyPrefix,
 };
 use router_core::obstacle_map::{pack_xy, unpack_xy, CellKey};
@@ -943,7 +943,7 @@ impl PyPhotonicRouter {
                 .map_err(|err| PyValueError::new_err(err.to_string()))?;
         let base_prefix =
             DenseOccupancyPrefix::from_obstacle_map(&self.inner.obstacle_map, opened_ref);
-        let auto_plan = plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix_rs(
+        let auto_plan = plan_auto_analytic_meander_for_centerline_with_prefix_rs(
             &primitive_centerline,
             &grid,
             &base_prefix,
@@ -953,7 +953,6 @@ impl PyPhotonicRouter {
             None,
             None,
             &auto_cfg,
-            &[auto_cfg.box_depth_um],
         )
         .map_err(|err| PyValueError::new_err(err.to_string()))?;
 

@@ -487,6 +487,22 @@ stage, `flow_optical.py`, calls) continues after the session when
    in the plan's points; a leg ends on the point at which the next arc
    begins).
 
+   Which comb the placement takes for a length on a net (design note
+   0011, slice R2; `CombSearch` in `search.rs`). Every number of U-turns
+   the net is allowed gives the length at one amplitude
+   (`fill_box_multi_bump_footprints` in `geometry.rs`); those within the
+   height limit are tried from the fewest U-turns, which is the deepest
+   comb, to the most, each beside the straights longest first and on the
+   left side before the right, and the first place where the comb plans
+   is taken. So the comb has the fewest U-turns for which a place is
+   found over all straights and both sides, at the exact amplitude the
+   length needs; no list of depths is involved. A side that leaves no
+   stretch for a comb has its free depth read once (`free_depth_um` of
+   `room.rs`, the room report's reading), and a comb deeper than that is
+   not tried there again. The search is run per endpoint inset, the
+   largest first, and the first inset that plans ends it: fewest U-turns
+   holds within one inset.
+
    The room report (`src/meander/room.rs`, `registered_room`; design note
    0011, slice R1) is read before the selection pass, from the routes and
    the fixed obstacles, for every net that may take a requirement's
@@ -511,10 +527,10 @@ stage, `flow_optical.py`, calls) continues after the session when
    cell. Nothing is named for what bounds a comb along the run.
 
    It is not a second model of the occupancy. The free stretches come
-   from `projected_free_interval_segments`, the strip check of the depth
-   sweep, asked at the deepest strip of each row of cells. Every comb the
-   report names is the one `depth_sweep_selects_on_run` selected, which
-   is the sweep's own step for one run and one depth (strip check, box
+   from `projected_free_interval_segments`, the strip check of the
+   search, asked at the deepest strip of each row of cells. Every comb the
+   report names is the one `search_accepts_on_run` selected, which
+   is the search's own step for one run and one comb (strip check, box
    check, analytic plan of the exact length); its length, amplitude and
    U-turns are those of the step's plan. The width of the narrowest comb,
    the smallest amplitude and the number of U-turns a stretch takes are
@@ -539,11 +555,14 @@ stage, `flow_optical.py`, calls) continues after the session when
      net: the length goes to a net upstream.
    * It does not say what is left after the combs of other requirements:
      it is read before any is planned.
-   * It does not say that today's sweep finds the comb: the sweep tries a
-     fixed list of depths
-     (`test_the_planners_depth_list_misses_a_reported_comb_below_the_height_limit`
-     in `tests/test_meander_room.py` holds a case; slice R2 of the note
-     is to close it).
+   * Asked for exactly a reported length on the same occupancy, the
+     search places a comb: the reported one, unless one with fewer
+     U-turns or a place earlier in its order takes the length
+     (`test_the_planner_places_a_reported_comb_below_the_height_limit`
+     in `tests/test_meander_room.py`; before slice R2 the search tried a
+     fixed list of depths and missed that comb). For a shorter length
+     the report does not say so: the comb of that length can need an
+     amplitude the strip does not take.
 
    The report plans nothing and reserves nothing, and no plan reads it.
    Measured 2026-12-15: 0.04 s on `heater_s_mod` and 0.37 s on
@@ -644,19 +663,18 @@ stage, `flow_optical.py`, calls) continues after the session when
    was asked, so a way in which every net reads enough is first, and each
    way ends with what its figures come to: the net that reads less, or
    that every net reads enough and the plan failed all the same. That can
-   be, because the planner tries a fixed list of comb heights and the
-   figure was read before the first meander was planned; the text says so
-   and does not say that there is no room. The list is the kernel's: the
-   height limit, then those of 40, 30, 24, 20, 16, 12, 10, 8, 6, 4, 3 and
-   2 um that are below it (`DEFAULT_MEANDER_DEPTH_CANDIDATES_UM` and
-   `default_meander_box_depths_um` in `crates/router-py/src/meander_py.rs`;
-   no binding hands it to Python, so the text names no number of it). A
+   be, because the figure was read before the first meander was planned
+   and a meander planned since can hold the room, and because the figure
+   is that of the strip's longest comb: a shorter length can need a comb
+   of another height than the strip takes. The text says so and does not
+   say that there is no room. A
    comb whose bound is the
    height limit names the limit and what was read without it (a height
-   and a length), and promises nothing of a raised limit: a limit above a
-   strip's free depth leaves that strip the list's 40 um as its highest try, and on
-   `cascade_16_folded_compact` at pitch 700 each of the four heights read
-   left the run failing (measured 2026-12-15). The closing advice names
+   and a length), and promises nothing of a raised limit: before slice R2
+   of design note 0011, when the planner tried a list of heights, each of
+   the four heights read on `cascade_16_folded_compact` at pitch 700 left
+   the run failing (measured 2026-12-15); with the exact amplitude no
+   run with a raised limit has been made. The closing advice names
    what a user of the tool can change: the placement of the components a
    named net connects, the order of the nets in the circuit, a larger chip
    or pitch, or the declaration of the group as unmatched. The text

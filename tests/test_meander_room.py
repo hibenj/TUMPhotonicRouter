@@ -130,8 +130,8 @@ def test_the_report_holds_the_room_of_the_net_and_names_the_net_beside_it() -> N
 
 
 def test_the_planner_places_the_reported_comb_when_it_lies_at_the_height_limit() -> None:
-    # the comb of the report is 20 um deep, and 20 um is the first depth of
-    # the planner's list: the search finds it
+    # the comb of the report is 20 um deep, the deepest the limit allows:
+    # the first comb the search tries
     records = [_record(OWN, 60), _record(BESIDE, 78)]
     _, report = _matched(records, 5000.0)
     room = _room_of_own(report)
@@ -147,18 +147,21 @@ def test_the_planner_places_the_reported_comb_when_it_lies_at_the_height_limit()
     assert too_long.room == report.room
 
 
-def test_the_planners_depth_list_misses_a_reported_comb_below_the_height_limit() -> None:
-    """The gap slice R2 of design note 0011 closes; this test changes with it.
+def _hemmed_in() -> list[RoutedNetRecord]:
+    """The net ``OWN`` with a net 16 um away on either side: 13.5 um are free."""
+    return [_record(OWN, 60), _record(BESIDE, 76), _record(BELOW, 44)]
+
+
+def test_the_planner_places_a_reported_comb_below_the_height_limit() -> None:
+    """The comb is chosen from the room (design note 0011, slice R2).
 
     A net 16 um away on either side leaves 13.5 um: the report's comb is
-    13.468 um deep, and the kernel's acceptance step takes it. The
-    planner's search tries the depths 20, 16, 12, ... um. At 20 and 16 um
-    it forms the comb of fewest U-turns for the length, which is deeper
-    than 13.468 um and does not fit; at 12 um and below the length needs
-    more U-turns than the straight takes. So the report says one comb adds
-    this length, and today's planner answers that there is no candidate.
+    13.468 um deep, an amplitude between the heights of the list the
+    planner tried before (20, 16, 12, ... um). The planner now takes the
+    amplitude the length needs, so it places the comb the report names,
+    and no comb for a length 0.01 um longer.
     """
-    records = [_record(OWN, 60), _record(BESIDE, 76), _record(BELOW, 44)]
+    records = _hemmed_in()
     _, report = _matched(records, 5000.0)
     room = _room_of_own(report)
     for strip, holder in ((_strip(room, "left"), "beside"), (_strip(room, "right"), "below")):
@@ -167,10 +170,41 @@ def test_the_planners_depth_list_misses_a_reported_comb_below_the_height_limit()
         assert strip.comb.amplitude_um == pytest.approx(13.5 - CLOSING_UM, abs=1e-6)
         assert strip.comb_holders == (holder,)
     assert room.one_comb_extra_um > 0.0
+    reported = _strip(room, "left").comb
+    assert reported is not None
 
     _, asked_for_it = _matched(records, room.one_comb_extra_um)
+    _, too_long = _matched(records, room.one_comb_extra_um + 0.01)
 
-    assert asked_for_it.results[0].status == "no_candidate"
+    (placed,) = asked_for_it.results
+    assert placed.status == "planned"
+    assert asked_for_it.total_inserted_extra_length_um == pytest.approx(room.one_comb_extra_um)
+    assert placed.plan is not None
+    assert placed.plan["side"] == "left"
+    assert placed.plan["u_turns"] == reported.u_turns
+    assert placed.plan["box_depth_um"] == pytest.approx(reported.amplitude_um, abs=1e-6)
+    assert too_long.results[0].status == "no_candidate"
+
+
+def test_the_planner_takes_the_fewest_u_turns_whose_exact_amplitude_fits() -> None:
+    # 100 um under 13.5 um of free depth, arcs of 4 um: 7 U-turns would be
+    # 15.93 um deep and do not fit, 9 are 13.43 um deep and fit. A list of
+    # heights 20, 16, 12 um took 11 U-turns at 11.77 um here.
+    _, report = _matched(_hemmed_in(), 100.0)
+
+    (placed,) = report.results
+    assert placed.status == "planned"
+    assert report.total_inserted_extra_length_um == pytest.approx(100.0)
+    assert placed.plan is not None
+    assert placed.plan["u_turns"] == 9
+    assert placed.plan["box_depth_um"] == pytest.approx(13.434, abs=1e-3)
+    assert placed.plan["box_depth_um"] + CLOSING_UM <= 13.5
+
+    # with the room of the height limit the same length takes 7 U-turns
+    _, free = _matched([_record(OWN, 60)], 100.0)
+    assert free.results[0].plan is not None
+    assert free.results[0].plan["u_turns"] == 7
+    assert free.results[0].plan["box_depth_um"] == pytest.approx(15.934, abs=1e-3)
 
 
 def _kernel_room() -> KernelRoom:

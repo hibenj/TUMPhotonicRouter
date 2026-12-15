@@ -33,7 +33,7 @@ use router_core::meander::room::{
     registered_room, NetRoom, RoomComb, RoomConfig, RoomHolder, StripRoom,
 };
 use router_core::meander::search::{
-    plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix as plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix_rs,
+    plan_auto_analytic_meander_for_centerline_with_prefix as plan_auto_analytic_meander_for_centerline_with_prefix_rs,
     AutoMeanderConfig, AutoMeanderPlanningProfile, AutoMeanderSidePolicy,
 };
 use router_core::obstacle_map::{unpack_xy, CellKey, ObstacleMap};
@@ -101,7 +101,7 @@ pub(crate) fn set_meander_planning_profile_totals_item(
     profile.set_item("box_check_s", totals.box_check_s)?;
     profile.set_item("analytic_plan_s", totals.analytic_plan_s)?;
     profile.set_item("replacement_check_s", totals.replacement_check_s)?;
-    profile.set_item("depth_count", totals.depth_count)?;
+    profile.set_item("comb_count", totals.comb_count)?;
     profile.set_item("run_side_checks", totals.run_side_checks)?;
     profile.set_item("box_checks", totals.box_checks)?;
     profile.set_item("analytic_plan_calls", totals.analytic_plan_calls)?;
@@ -153,7 +153,7 @@ pub(crate) fn auto_meander_planning_profile_to_py_object(
     d.set_item("box_check_s", profile.box_check_s)?;
     d.set_item("analytic_plan_s", profile.analytic_plan_s)?;
     d.set_item("replacement_check_s", profile.replacement_check_s)?;
-    d.set_item("depth_count", profile.depth_count)?;
+    d.set_item("comb_count", profile.comb_count)?;
     d.set_item("run_side_checks", profile.run_side_checks)?;
     d.set_item("box_checks", profile.box_checks)?;
     d.set_item("analytic_plan_calls", profile.analytic_plan_calls)?;
@@ -281,28 +281,16 @@ pub(crate) fn annotate_endpoint_inset_sweep_result(
         .extract::<String>()
 }
 
-pub(crate) const DEFAULT_MEANDER_DEPTH_CANDIDATES_UM: [f64; 12] = [
-    40.0, 30.0, 24.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 4.0, 3.0, 2.0,
-];
-
 pub(crate) const MEANDER_POLICY_DEDUPE_EPS_UM: f64 = 1.0e-9;
 
-pub(crate) fn default_meander_box_depths_um(max_meander_height_um: f64) -> PyResult<Vec<f64>> {
+/// The limit on the amplitude is finite and positive.
+pub(crate) fn check_max_meander_height_um(max_meander_height_um: f64) -> PyResult<()> {
     if !max_meander_height_um.is_finite() || max_meander_height_um <= 0.0 {
         return Err(PyValueError::new_err(
             "max_meander_height_um must be finite and > 0",
         ));
     }
-    let mut depths: Vec<f64> = DEFAULT_MEANDER_DEPTH_CANDIDATES_UM
-        .iter()
-        .copied()
-        .filter(|depth| *depth <= max_meander_height_um + MEANDER_POLICY_DEDUPE_EPS_UM)
-        .collect();
-    let largest_depth = depths.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if depths.is_empty() || max_meander_height_um > largest_depth + MEANDER_POLICY_DEDUPE_EPS_UM {
-        depths.insert(0, max_meander_height_um);
-    }
-    Ok(depths)
+    Ok(())
 }
 
 pub(crate) fn default_endpoint_insets_um(
@@ -359,7 +347,6 @@ pub(crate) fn annotate_auto_meander_search_policy(
     min_straight_um: f64,
     min_segment_length_um: f64,
     max_meander_height_um: f64,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
 ) -> PyResult<()> {
@@ -369,7 +356,6 @@ pub(crate) fn annotate_auto_meander_search_policy(
     } else {
         "adaptive"
     };
-    d.set_item("box_depths_um", box_depths_um)?;
     d.set_item("endpoint_insets_um", endpoint_insets_um)?;
     d.set_item("endpoint_inset_policy", endpoint_inset_policy)?;
 
@@ -378,7 +364,6 @@ pub(crate) fn annotate_auto_meander_search_policy(
         min_straight_um,
         min_segment_length_um,
         max_meander_height_um,
-        box_depths_um,
         endpoint_insets_um,
         fixed_endpoint_inset,
     )?;
@@ -391,7 +376,6 @@ pub(crate) fn auto_meander_search_config_to_py_dict<'py>(
     min_straight_um: f64,
     min_segment_length_um: f64,
     max_meander_height_um: f64,
-    box_depths_um: &[f64],
     endpoint_insets_um: &[f64],
     fixed_endpoint_inset: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -405,7 +389,6 @@ pub(crate) fn auto_meander_search_config_to_py_dict<'py>(
     search_config.set_item("min_straight_um", min_straight_um)?;
     search_config.set_item("min_segment_um", min_segment_length_um)?;
     search_config.set_item("max_height_um", max_meander_height_um)?;
-    search_config.set_item("box_depths_um", box_depths_um)?;
     search_config.set_item("endpoint_inset_um", endpoint_inset_um)?;
     search_config.set_item("endpoint_insets_um", endpoint_insets_um)?;
     search_config.set_item("endpoint_inset_policy", endpoint_inset_policy)?;
@@ -449,7 +432,6 @@ pub(crate) fn registered_requirement_result_to_py_object(
             )?;
             let py_plan_dict = py_plan.bind(py).downcast::<PyDict>()?;
             py_plan_dict.set_item("endpoint_inset_um", edge_plan.endpoint_inset_um)?;
-            py_plan_dict.set_item("box_depths_um", &result.box_depths_um)?;
             py_plan_dict.set_item("endpoint_insets_um", &result.endpoint_insets_um)?;
             let py_plan_conversion_s = py_plan_conversion_start.elapsed().as_secs_f64();
             candidate_wrapper_profile.py_plan_conversion_s += py_plan_conversion_s;
@@ -549,7 +531,6 @@ pub(crate) fn registered_requirement_result_to_py_object(
         min_straight_um,
         min_segment_length_um,
         max_meander_height_um,
-        &result.box_depths_um,
         &result.endpoint_insets_um,
         result.fixed_endpoint_inset,
     )?;
@@ -572,7 +553,7 @@ pub(crate) fn auto_meander_search_config_rs(
     }
     let min_straight_um = min_candidate_straight_length_um.max(0.0);
     let min_segment_length_um = min_candidate_straight_length_um.max(0.5);
-    let box_depths_um = default_meander_box_depths_um(max_meander_height_um)?;
+    check_max_meander_height_um(max_meander_height_um)?;
     let endpoint_insets_um = default_endpoint_insets_um(
         effective_bend_radius_um,
         min_segment_length_um,
@@ -583,7 +564,6 @@ pub(crate) fn auto_meander_search_config_rs(
         min_straight_um,
         min_segment_length_um,
         max_meander_height_um,
-        &box_depths_um,
         &endpoint_insets_um,
         auto_endpoint_inset_um.is_some(),
     )?
@@ -1221,7 +1201,7 @@ impl PyMeanderPlanner {
             .inner
             .effective_bend_radius_um(min_bend_radius_um)
             .map_err(py_err)?;
-        let box_depths_um = default_meander_box_depths_um(max_meander_height_um)?;
+        check_max_meander_height_um(max_meander_height_um)?;
         let endpoint_insets_um = default_endpoint_insets_um(
             effective_radius_um,
             min_segment_length_um,
@@ -1274,7 +1254,6 @@ impl PyMeanderPlanner {
             &grid,
             router.inner.grid.width as i32,
             router.inner.grid.height as i32,
-            &box_depths_um,
             &endpoint_insets_um,
             auto_endpoint_inset_um.is_some(),
             effective_radius_um,
@@ -1414,7 +1393,7 @@ impl PyMeanderPlanner {
             .inner
             .effective_bend_radius_um(min_bend_radius_um)
             .map_err(py_err)?;
-        let box_depths_um = default_meander_box_depths_um(max_meander_height_um)?;
+        check_max_meander_height_um(max_meander_height_um)?;
         let endpoint_insets_um = default_endpoint_insets_um(
             effective_radius_um,
             min_segment_length_um,
@@ -1454,7 +1433,6 @@ impl PyMeanderPlanner {
             &grid,
             router.inner.grid.width as i32,
             router.inner.grid.height as i32,
-            &box_depths_um,
             &endpoint_insets_um,
             auto_endpoint_inset_um.is_some(),
             effective_radius_um,
@@ -1485,10 +1463,12 @@ impl PyMeanderPlanner {
         Ok(py_result)
     }
 
-    /// The depth sweep over one centerline against the router's occupancy
-    /// (its port-open cells unless `opened_cells` is given): the first box
-    /// depth, run and side that take `requested_extra_length_um` exactly.
-    #[pyo3(signature=(centerline,requested_extra_length_um,box_depths_um,min_bend_radius_um=None,min_straight_um=0.0,max_bumps=8,max_meander_height_um=20.0,min_segment_length_um=10.0,endpoint_inset_um=0.0,clearance_radius_cells=0,side_policy="both",opened_cells=None,planning_mode="fill_box_multi_bump",extra_blocked_cells=None))]
+    /// The search over one centerline against the router's occupancy (its
+    /// port-open cells unless `opened_cells` is given): the comb of fewest
+    /// U-turns within `max_meander_height_um` that takes
+    /// `requested_extra_length_um` exactly beside a run, on the first run
+    /// and side that take it.
+    #[pyo3(signature=(centerline,requested_extra_length_um,min_bend_radius_um=None,min_straight_um=0.0,max_bumps=8,max_meander_height_um=20.0,min_segment_length_um=10.0,endpoint_inset_um=0.0,clearance_radius_cells=0,side_policy="both",opened_cells=None,planning_mode="fill_box_multi_bump",extra_blocked_cells=None))]
     #[expect(
         clippy::too_many_arguments,
         reason = "predates the coding standard; the arguments are not yet grouped into a struct"
@@ -1498,7 +1478,6 @@ impl PyMeanderPlanner {
         py: Python<'_>,
         centerline: Vec<(f64, f64)>,
         requested_extra_length_um: f64,
-        box_depths_um: Vec<f64>,
         min_bend_radius_um: Option<f64>,
         min_straight_um: f64,
         max_bumps: usize,
@@ -1514,14 +1493,6 @@ impl PyMeanderPlanner {
         if requested_extra_length_um <= 0.0 {
             return Err(PyValueError::new_err(
                 "requested_extra_length_um must be > 0",
-            ));
-        }
-        if box_depths_um.is_empty() {
-            return Err(PyValueError::new_err("box_depths_um must not be empty"));
-        }
-        if box_depths_um.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-            return Err(PyValueError::new_err(
-                "box_depths_um values must be finite and > 0",
             ));
         }
         if min_straight_um < 0.0 {
@@ -1563,7 +1534,7 @@ impl PyMeanderPlanner {
             min_straight_um,
             max_bumps,
             max_meander_height_um,
-            box_depth_um: box_depths_um[0],
+            box_depth_um: max_meander_height_um,
             min_segment_length_um,
             endpoint_inset_um,
             clearance_radius_cells,
@@ -1597,7 +1568,7 @@ impl PyMeanderPlanner {
             .base_prefix
             .as_ref()
             .expect("meander base prefix should be initialized");
-        let plan = plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix_rs(
+        let plan = plan_auto_analytic_meander_for_centerline_with_prefix_rs(
             &centerline,
             &grid,
             base_prefix,
@@ -1607,7 +1578,6 @@ impl PyMeanderPlanner {
             None,
             None,
             &cfg,
-            &box_depths_um,
         )
         .map_err(|err| PyValueError::new_err(err.to_string()))?;
 

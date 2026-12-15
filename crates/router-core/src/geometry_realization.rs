@@ -12,7 +12,7 @@ use crate::meander::geometry::{MeanderBox, MeanderPlanningMode, MeanderSide};
 #[cfg(test)]
 use crate::meander::search::{
     cells_in_grid_rect, check_meander_box_free_with_prefix, extract_axis_aligned_straight_runs,
-    meander_box_to_grid_rect, plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix,
+    meander_box_to_grid_rect, plan_auto_analytic_meander_for_centerline_with_prefix,
     AutoMeanderConfig, AutoMeanderSidePolicy, DenseOccupancyPrefix,
 };
 use crate::meander::search::{
@@ -3597,7 +3597,7 @@ mod tests {
     }
 
     /// The production planner on a route: its primitive centerline, the dense
-    /// occupancy prefix of the obstacle map, one box depth.
+    /// occupancy prefix of the obstacle map.
     fn plan_auto_for_route(
         route: &RouteResult,
         lib: &PrimitiveLibrary,
@@ -3608,7 +3608,7 @@ mod tests {
     ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
         let centerline = route_to_primitive_centerline(route, lib, grid)?;
         let prefix = DenseOccupancyPrefix::from_obstacle_map(map, opened_cells);
-        plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
+        plan_auto_analytic_meander_for_centerline_with_prefix(
             &centerline,
             grid,
             &prefix,
@@ -3618,7 +3618,6 @@ mod tests {
             None,
             None,
             cfg,
-            &[cfg.box_depth_um],
         )
     }
 

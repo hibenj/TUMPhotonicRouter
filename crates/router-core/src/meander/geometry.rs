@@ -270,6 +270,33 @@ pub fn plan_fill_box_multi_bump_footprint(
     max_bumps: usize,
     max_meander_height_um: f64,
 ) -> Result<AnalyticMeanderFootprint, MeanderPlanningError> {
+    fill_box_multi_bump_footprints(
+        requested_extra_length_um,
+        min_bend_radius_um,
+        min_straight_um,
+        max_bumps,
+        max_meander_height_um,
+    )?
+    .next()
+    .unwrap_or(Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit))
+}
+
+/// Every comb that adds exactly `requested_extra_length_um`: one footprint
+/// per number of U-turns (at most `max_bumps`) whose amplitude falls
+/// between `2 * radius + min_straight_um` and `max_meander_height_um`, the
+/// fewest U-turns first, which is the deepest comb first. An entry is an
+/// error when the amplitude, moved onto a bound it missed by less than
+/// 1e-9 um, no longer gives the length to 1e-6 um. All lengths are in um.
+pub(crate) fn fill_box_multi_bump_footprints(
+    requested_extra_length_um: f64,
+    min_bend_radius_um: f64,
+    min_straight_um: f64,
+    max_bumps: usize,
+    max_meander_height_um: f64,
+) -> Result<
+    impl Iterator<Item = Result<AnalyticMeanderFootprint, MeanderPlanningError>>,
+    MeanderPlanningError,
+> {
     if !requested_extra_length_um.is_finite()
         || !min_bend_radius_um.is_finite()
         || !min_straight_um.is_finite()
@@ -293,21 +320,19 @@ pub fn plan_fill_box_multi_bump_footprint(
     }
 
     let max_visual_bumps = max_bumps.div_ceil(2);
-    for visual_bumps in 1..=max_visual_bumps {
-        let Some(model) = MeanderTurnModel::from_visual_bumps(visual_bumps) else {
-            continue;
-        };
+    Ok((1..=max_visual_bumps).filter_map(move |visual_bumps| {
+        let model = MeanderTurnModel::from_visual_bumps(visual_bumps)?;
         let amplitude =
             (requested_extra_length_um - model.fixed_extra_length_term_um(r)) / model.legs() as f64;
         if amplitude + EPS < min_height || amplitude - EPS > max_meander_height_um {
-            continue;
+            return None;
         }
         let amplitude = amplitude.clamp(min_height, max_meander_height_um);
         let inserted_extra = model.inserted_extra_length_um(r, amplitude);
         if (inserted_extra - requested_extra_length_um).abs() > 1.0e-6 {
-            return Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit);
+            return Some(Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit));
         }
-        return Ok(AnalyticMeanderFootprint {
+        Some(Ok(AnalyticMeanderFootprint {
             insertion_width_um: model.insertion_width_um(r),
             amplitude_um: amplitude,
             inserted_extra_length_um: inserted_extra,
@@ -315,10 +340,8 @@ pub fn plan_fill_box_multi_bump_footprint(
             visual_bumps: model.visual_bumps,
             u_turns: model.u_turns,
             quarter_turns: model.quarter_turns,
-        });
-    }
-
-    Err(MeanderPlanningError::RequestedExtraLengthDoesNotFit)
+        }))
+    }))
 }
 
 /// The smallest whole number of grid cells that covers

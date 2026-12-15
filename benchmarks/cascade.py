@@ -71,6 +71,10 @@ COMPACT_COLUMN_PITCH_UM = 620.0
 # `gc_out_0` and `gc_out_1` (9649.92 um each), and routes clean at 760,
 # 780 and 800 um. 800 um keeps the 40 um over the limit; the 8- and
 # 12-mode folds were not swept again.
+# Since the matching takes a comb at the exact amplitude the room leaves
+# (design note 0011, slice R2, 2026-12-15) the 16-mode fold matches at
+# 700 um; no other pitch was run again, and the pitch stays at 800 um
+# until the sweep is (question 3 of section 7 of that note).
 FOLDED_COMPACT_COLUMN_PITCH_UM = 800.0
 CASCADE_HEATER_DX_UM = 140.0
 CASCADE_SECOND_MMI_DX_UM = 560.0

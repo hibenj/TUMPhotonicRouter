@@ -16,6 +16,7 @@ from photonic_router.plm.meander_planning import (
     _CandidateWorkItem,
     _ContextProfile,
     _meander_search_config,
+    _meander_search_config_to_debug_dict,
     _MeanderPlannerContext,
     _normalize_minimum_insertable_request,
 )
@@ -810,7 +811,6 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
             ],
             "endpoint_inset_um": 4.0,
             "endpoint_insets_um": [4.0],
-            "box_depths_um": [10.0],
         }
 
     backend = fake_backend(centerline=_centerline, plan_requests=_plan_requests)
@@ -1139,7 +1139,6 @@ def test_registered_meander_geometry_requirement_matches_legacy_opened_cells():
 
     kwargs = {
         "requested_extra_length_um": 75.311,
-        "box_depths_um": [40.0, 30.0, 24.0, 20.0],
         "min_bend_radius_um": None,
         "min_straight_um": 2.0,
         "max_bumps": 21,
@@ -1573,11 +1572,14 @@ def test_meander_search_config_uses_one_um_default_internal_straight():
     assert search.min_straight_um == pytest.approx(1.0)
 
 
-def test_meander_search_config_includes_large_user_height():
+def test_meander_search_config_takes_a_large_user_height_and_holds_no_list_of_depths():
     search = _meander_search_config(
         config=MeanderInsertionConfig(max_meander_height_um=1000.0),
         bend_radius_um=8.0,
     )
 
-    assert search.box_depths_um[0] == pytest.approx(1000.0)
-    assert 40.0 in search.box_depths_um
+    assert search.max_height_um == pytest.approx(1000.0)
+    # the planner takes the amplitude from the room within that limit (design
+    # note 0011, slice R2): the policy names no depths to try
+    assert not hasattr(search, "box_depths_um")
+    assert "box_depths_um" not in _meander_search_config_to_debug_dict(search)

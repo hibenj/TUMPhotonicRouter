@@ -1,0 +1,23 @@
+- The path-length matching chooses a meander from the room beside the net
+  (design note 0011, slice R2). For a length on a net it takes the comb
+  with the fewest U-turns that fits beside one of the net's straights,
+  on either side, at the exact amplitude the length needs within the
+  height limit (`--path-length-meander-height-um`). Before, it tried the
+  height limit and then a fixed list of lower heights (40, 30, 24, ...
+  um) and missed a comb whose amplitude lay between two of them.
+  `cascade_16_folded_compact` at a column pitch of 700 um, which failed
+  for that reason, now matches. On the thirteen circuits of
+  `docs/plm_baseline.json` every pinned quantity is what it was; one or
+  two meanders per circuit are deeper and have fewer U-turns (10087
+  U-turns in all where there were 11185), and none has more.
+- The list of depths is gone from the kernel and from the binding:
+  `MeanderPlanner.plan_centerline` no longer takes `box_depths_um`, and
+  the results of `plan_requests`, `plan_final` and
+  `auto_meander_search_config_rs` no longer carry it. The planner's
+  profile counts `comb_count` (numbers of U-turns tried) where it
+  counted `depth_count`.
+- The text of a failed matching no longer says that the planner tries a
+  fixed list of comb heights; it says how the planner chooses, and that
+  a plan can fail beside a strip that read enough because a meander
+  planned earlier holds the room or because the length asked needs a
+  comb of another height than the strip takes.
