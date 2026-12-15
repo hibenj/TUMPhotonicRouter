@@ -11,7 +11,7 @@ from typing import Any, NoReturn, TypedDict, cast
 from photonic_router.gds.debug_artifacts import (
     ensure_dir,
 )
-from photonic_router.logic_checks.reading import overlap_of_instances
+from photonic_router.gds.instance_boxes import overlap_of_instances
 from photonic_router.records import fallbacks
 from photonic_router.records.grid_geometry import (
     compress_centerline,
