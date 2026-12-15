@@ -1622,7 +1622,14 @@ result runs them.
   of the run (`ok=yes`), crossing count and GDS length exact (to 0.01 um),
   zero verifier errors. It prints
   one `ok` row per cell and `all reproduced cells match`, and exits non-zero
-  otherwise. The full 27 cells are `reproduce_paper.sh` (about 2.5 h, into
+  otherwise. It also holds the work and the time of the nine cells
+  (`scripts/results/run_time.py`, the block `run_time` of the pin file):
+  their count of search attempts is the pinned one on every machine, and
+  on the machine of the pin the sum of their routing-loop times is at
+  most 15 % above its pinned value. A sum above the limit is run again, up
+  to three runs, and the smallest counts: work beside the run raises the
+  time (16.5 % between five runs with a full check beside them). The
+  largest peak memory of a cell is printed and not judged. The full 27 cells are `reproduce_paper.sh` (about 2.5 h, into
   `results_paper/`, never `results/`) followed by `compare_results.py
   results_paper docs/routed_results.json`; `--with-bounds` adds
   the placement lower bound (`docs/paper_crossing_bounds.json`) and the
