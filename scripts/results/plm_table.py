@@ -28,7 +28,17 @@ output_matching_diagnostics, path_length_acceptance), `meander_insertion_
 report` (total_inserted_extra_length_um, exact) and `electrical_routing`
 (verification_error_count). A run that failed before the GDS was written
 (PLM acceptance raises, rc != 0) keeps its rc and whatever the log says
-(`Path-length matching failed: ...`); its other cells are empty.
+(`Path-length matching failed: ...`, and the groups and the over-tolerance
+count of its SUMMARY line); its other cells are empty. The report of its
+matching (`<benchmark>_failed_matching.json`) lies in its archive.
+
+The columns `groups | over tol`: `groups` counts the matching groups, not
+the group of the matched outputs. `over tol` has two readings. For a run
+that passed it counts, of those groups, the ones that stay unequal (groups
+declared unmatched). For a run whose matching failed it counts the groups
+the acceptance failed, the outputs among them, so it can be larger than
+`groups` (a failed run with `groups` 58 and `over tol` 1 can have failed
+on the outputs alone).
 
 `--json <path>` writes the cells keyed by benchmark. `--compare <json>`
 compares the root against that stored baseline on the exact quantities (rc,

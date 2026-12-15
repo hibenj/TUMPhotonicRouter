@@ -462,8 +462,9 @@ def path_length_acceptance_summary(
     }
 
 
-def _failed_group_lines(group: Mapping[str, object]) -> list[str]:
-    """The lines of one failed group: its first three failing edges, each with its reason."""
+def _failed_group_lines(group: Mapping[str, object], *, reasons: bool = True) -> list[str]:
+    """The lines of one failed group: its first three failing edges, each with its reason
+    unless `reasons` is off."""
     node_name = str(group.get("node_name", "<unknown>"))
     failures = group.get("failures", [])
     if not isinstance(failures, list):
@@ -482,7 +483,7 @@ def _failed_group_lines(group: Mapping[str, object]) -> list[str]:
             f"status={failure.get('meander_status', 'unknown')}"
         )
         reason = str(failure.get("meander_reason", ""))
-        if reason:
+        if reason and reasons:
             lines.append(f"    reason={reason}")
     return lines
 
@@ -509,8 +510,15 @@ def _realized_bookkeeping_lines(summary: Mapping[str, object]) -> list[str]:
     return lines
 
 
-def format_path_length_acceptance_failure(summary: dict[str, object]) -> str:
-    """Build a compact user-facing PLM failure message."""
+def format_path_length_acceptance_failure(
+    summary: dict[str, object], *, reasons: bool = True
+) -> str:
+    """Build a compact user-facing PLM failure message.
+
+    With `reasons` off the planner's reason per edge is left out: the text
+    of a failed matching gives it after what a user can read
+    (`matching_failure.failed_matching_text`).
+    """
     failed_groups = summary.get("failed_groups", [])
     if not isinstance(failed_groups, list):
         failed_groups = []
@@ -525,7 +533,7 @@ def format_path_length_acceptance_failure(summary: dict[str, object]) -> str:
     ]
     for group in failed_groups[:5]:
         if isinstance(group, dict):
-            lines.extend(_failed_group_lines(group))
+            lines.extend(_failed_group_lines(group, reasons=reasons))
     if len(failed_groups) > 5:
         lines.append(f"  - ... {len(failed_groups) - 5} more failed group(s)")
     lines.extend(_realized_bookkeeping_lines(summary))

@@ -89,6 +89,7 @@ from photonic_router.flow_options import (
     PathLengthMatchingOptions,
     PreplacedCrossingGridOptions,
 )
+from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import RipupRerouteConfig
 from photonic_router.reporting import show_reports
@@ -1018,7 +1019,10 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
 
     A run that finishes and is `ok=no` raises `RunNotInOrderError`; the
     program then ends with exit code 1 and one line on standard error, not
-    with the traceback of an error that is none of the program. A circuit
+    with the traceback of an error that is none of the program. A run
+    whose path-length matching fails its acceptance (`MatchingFailedError`)
+    ends the same way, with the text of the failure: the groups, and what
+    the room report measured for the requirements without a plan. A circuit
     that cannot be read as it was given (`CircuitError`) ends it the same
     way with exit code 2, the code argparse gives a wrong flag (design
     note 0009, section 8). The three entry points (`routing_flow.py`, `python -m photonic_router`,
@@ -1028,6 +1032,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
         entry()
     except RunNotInOrderError as not_in_order:
         sys.stderr.write(f"error: {not_in_order}\n")
+        raise SystemExit(1) from None
+    except MatchingFailedError as not_matched:
+        sys.stderr.write(f"error: {not_matched}\n")
         raise SystemExit(1) from None
     except CircuitError as unreadable:
         sys.stderr.write(f"error: {unreadable}\n")

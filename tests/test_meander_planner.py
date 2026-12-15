@@ -24,7 +24,11 @@ from photonic_router.records import fallbacks
 from photonic_router.records.file_grid import grid_length_um
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_records import meander_point_indices, with_meander
-from photonic_router.records.route_types import MeanderInsertionConfig, RoutedNetRecord
+from photonic_router.records.route_types import (
+    MeanderCandidateRequest,
+    MeanderInsertionConfig,
+    RoutedNetRecord,
+)
 from photonic_router.routing import api as routing_api
 from photonic_router.routing.api import analyze_meander_insertion_for_requirements
 from photonic_router.static_obstacle_builder import load_rust_backend
@@ -399,6 +403,8 @@ def test_meander_planner_commits_bundle_candidate_atomically(monkeypatch):
     }
     results = report.results
     assert results[0].status == "planned"
+    # what was asked of the candidates is kept for a requirement without a plan only
+    assert results[0].candidate_requests == ()
     assert results[0].candidate_reason == "common_mode_upstream_bundle"
     assert results[0].planned_edges == (edge_a, edge_b)
     assert results[0].inserted_extra_length_um == pytest.approx(32.0)
@@ -596,6 +602,17 @@ def test_a_split_of_the_final_pass_is_refused_not_drawn_short(monkeypatch):
         "the final pass split the edge into 3 meanders; a net can carry one"
     )
     assert report.results[0].unmatched_length_um == pytest.approx(120.0)
+    # the requirement was selected and the final pass failed it: its one
+    # candidate is what the final pass asked of the edge
+    assert report.results[0].candidate_requests == (
+        MeanderCandidateRequest(
+            reason="direct_edge",
+            edges=(edge,),
+            requested_total_um=(120.0,),
+            requested_for_requirement_um=120.0,
+            final_pass=True,
+        ),
+    )
     # nothing of the split result is taken, so the fallback is not counted
     assert fallbacks.taken() == {}
 
@@ -882,6 +899,15 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     (keywords,) = backend.planners[0].room_keywords
     assert keywords[2] == report.room.max_meander_height_um
     assert keywords[4:] == (4.0, 0, "both", "fill_box_multi_bump")
+    # what was asked of each candidate is kept for the message of a failed
+    # matching: the bundle upstream. The requirement's own net has no routed
+    # record, so the planner was not asked for the split over its runs, and
+    # no way is listed that was not tried.
+    assert results[0].candidate_requests == (
+        MeanderCandidateRequest(
+            "common_mode_upstream_bundle", (edge_a, edge_b), (32.0, 32.0), 32.0
+        ),
+    )
 
 
 def test_main_meander_report_uses_auto_multi_bump_path():
@@ -929,6 +955,7 @@ def test_main_meander_report_uses_auto_multi_bump_path():
     assert len(results) == 1
     entry = results[0]
     assert entry.status == "planned"
+    assert entry.candidate_requests == ()
     assert entry.plan is not None
     assert entry.plan["planning_mode"] == "fill_box_multi_bump"
     assert int(cast(int, entry.plan["bumps"])) >= 1
