@@ -16,6 +16,12 @@ that was read. The file with the routes added would then not be the
 routed layout, and the caller writes the routed layout itself. The same
 holds for a file whose database unit the routes do not fit on, and for
 an added instance that is an array (no stage makes one today).
+
+The centre-line paths of the nets (`records/centerline_paths.py`) are
+shapes of the routed top cell and go into the file with the polygons, as
+paths with their properties. A file that holds anything on their layer
+already is refused when the run wrote paths: the two could not be told
+apart in the result.
 """
 
 from __future__ import annotations
@@ -25,8 +31,10 @@ from pathlib import Path
 import klayout.db as kdb
 from gdsfactory.component import Component
 
+from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.gds_source import is_copy_of_a_cell_of_a_file
 from photonic_router.gds.gds_write_options import gds_save_options
+from photonic_router.routing_layers import CENTERLINE_LAYER
 
 #: how far the ratio of the two database units may be from a whole number
 _SCALE_TOLERANCE = 1e-9
@@ -40,6 +48,10 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
     one that was read (it cannot be read or has no single top cell any
     more), its database unit is no whole fraction of the routed
     layout's, or the router added an array.
+
+    Raises:
+        CircuitError: the routed layout holds centre-line paths and the
+            file has a shape or a text on their layer, in any cell.
     """
     result = kdb.Layout()
     try:
@@ -52,6 +64,7 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
     top = tops[0]
     routed = routed_layout.kcl.layout
     routed_top = routed_layout.kdb_cell
+    _refuse_a_file_that_draws_on_the_centerline_layer(gds_file, result, routed, routed_top)
     added = [
         instance
         for instance in routed_top.each_inst()
@@ -70,6 +83,26 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
     out_file.parent.mkdir(parents=True, exist_ok=True)
     result.write(str(out_file), gds_save_options())
     return True
+
+
+def _refuse_a_file_that_draws_on_the_centerline_layer(
+    gds_file: Path, result: kdb.Layout, routed: kdb.Layout, routed_top: kdb.Cell
+) -> None:
+    """Raise when the run wrote centre-line paths and the file draws on their layer."""
+    paths_layer = routed.find_layer(*CENTERLINE_LAYER)
+    if paths_layer is None or routed_top.shapes(paths_layer).is_empty():
+        return
+    file_layer = result.find_layer(*CENTERLINE_LAYER)
+    if file_layer is None:
+        return
+    count = sum(cell.shapes(file_layer).size() for cell in result.each_cell())
+    if count:
+        layer, datatype = CENTERLINE_LAYER
+        raise CircuitError(
+            f"{gds_file} holds {count} shape(s) or text(s) on layer {layer}/{datatype}, the "
+            "layer the router writes the centre line of every net on. Route without those "
+            "paths (--centerline-paths false) or move them to another layer."
+        )
 
 
 def _copies_stand_where_the_file_has_its_instances(

@@ -12,12 +12,14 @@ from typing import Any
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
+from photonic_router.circuit_error import CircuitError
 from photonic_router.crossings.crossing_components import (
     place_realized_crossing_components,
 )
 from photonic_router.crossings.crossing_plan_record import (
     write_crossing_debug_artifacts,
 )
+from photonic_router.gds.gds_write_options import centerline_paths_on
 from photonic_router.plm import meander_planning as _meander_impl
 from photonic_router.plm.grid_closing import close_groups_on_the_grid
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
@@ -38,6 +40,7 @@ from photonic_router.plm.path_length_requirements import (
     minimum_four_bend_extra_length_um,
     requirement_to_dict,
 )
+from photonic_router.records.centerline_paths import shape_count_on_layer
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.obstacle_config import (
@@ -465,6 +468,7 @@ def _realize(
             route_width_um=realization.route_width_um,
             route_layer=realization.route_layer,
             realization_grid_spec=debug_artifacts.realization_grid_spec,
+            centerline_paths=centerline_paths_on(realization.centerline_layer),
         ),
     )
     if plan_info is not None:
@@ -481,6 +485,30 @@ def _realize(
             crossing_plan_info=plan_info.to_dict(),
         )
     return debug_artifacts, plan_info
+
+
+def _refuse_shapes_on_the_centerline_layer(
+    unrouted_layout: Component, centerline_layer: tuple[int, int] | None
+) -> None:
+    """End the run when the circuit itself draws on the layer of the centre-line paths.
+
+    The paths of the run would stand beside shapes of the circuit on one
+    layer, and a reader of the file could not tell them apart. Without a
+    layer (None) no path is written and the layout is not looked at.
+
+    Raises:
+        CircuitError: the layout holds a shape on ``centerline_layer``.
+    """
+    if centerline_layer is None:
+        return
+    count = shape_count_on_layer(unrouted_layout, centerline_layer)
+    if count:
+        layer, datatype = centerline_layer
+        raise CircuitError(
+            f"the circuit draws {count} shape(s) on layer {layer}/{datatype}, the layer the "
+            "router writes the centre line of every net on. Route without those paths "
+            "(--centerline-paths false) or move the shapes to another layer."
+        )
 
 
 def route_match_and_realize(
@@ -506,12 +534,17 @@ def route_match_and_realize(
         matching: what path-length matching does; None leaves it off.
         metadata: what the benchmark declares about its circuit, for the
             path-length analysis.
+
+    Raises:
+        CircuitError: `realization.centerline_layer` is set and the layout
+            draws on that layer itself; nothing is routed.
     """
     options = options if options is not None else SessionOptions()
     matching = matching if matching is not None else MatchingOptions()
     metadata = metadata if metadata is not None else CircuitMetadata()
     debug = options.debug
     realization = options.realization
+    _refuse_shapes_on_the_centerline_layer(unrouted_layout, realization.centerline_layer)
     route_obstacle_config = options.obstacle_config
     if debug.debug_dir is None:
         route_obstacle_config = with_bbox_cell_materialization(

@@ -650,8 +650,10 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
 
     Raises:
         CircuitError: path-length matching is on and the tables of a GDS
-            circuit have gaps (`Circuit.missing_for_matching`); nothing
-            is routed.
+            circuit have gaps (`Circuit.missing_for_matching`), and nothing
+            is routed; or the centre-line paths are on and the circuit
+            draws on their layer (`routing.api.route_match_and_realize`),
+            before a net is routed.
     """
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
