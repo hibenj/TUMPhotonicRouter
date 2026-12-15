@@ -221,21 +221,17 @@ class GdsFileView:
         dbu: float,
         ports: Mapping[tuple[str, str], FilePort],
         polygons: list[kdb.Polygon],
-        instances_named_twice: frozenset[str] = frozenset(),
-        paths: FilePaths | None = None,
-        layout: kdb.Layout | None = None,
+        instances_named_twice: frozenset[str],
+        paths: FilePaths | None,
+        layout: kdb.Layout,
     ) -> None:
         #: the layout the view was read from; it keeps `_placed` alive
         self._layout = layout
-        self._placed: dict[str, kdb.Instance] = (
-            {}
-            if layout is None
-            else {
-                name: instance
-                for instance in layout.top_cell().each_inst()
-                if isinstance(name := instance.property(0), str)
-            }
-        )
+        self._placed: dict[str, kdb.Instance] = {
+            name: instance
+            for instance in layout.top_cell().each_inst()
+            if isinstance(name := instance.property(0), str)
+        }
         #: the named instances of the top cell (of a name given twice, the last)
         self.instances = {
             name: FileInstance(instance.cell.name, instance.bbox())
@@ -302,14 +298,12 @@ class GdsFileView:
 
     def layers(self) -> list[tuple[int, int]]:
         """The layers of the file, each as (layer, datatype)."""
-        if self._layout is None:
-            return []
         return [(info.layer, info.datatype) for info in self._layout.layer_infos()]
 
     def shapes_below_top(self, layer: tuple[int, int]) -> kdb.Region:
         """The shapes of the top cell's instances on `layer`, at their place in the top cell."""
-        index = None if self._layout is None else self._layout.find_layer(*layer)
-        if self._layout is None or index is None:
+        index = self._layout.find_layer(*layer)
+        if index is None:
             return kdb.Region()
         shapes = self._layout.top_cell().begin_shapes_rec(index)
         shapes.min_depth = 1
@@ -317,7 +311,7 @@ class GdsFileView:
 
     def instance_shapes(self, name: str, layer: tuple[int, int]) -> kdb.Region:
         """The shapes of the instance `name` on `layer`, at their place in the top cell."""
-        index = None if self._layout is None else self._layout.find_layer(*layer)
+        index = self._layout.find_layer(*layer)
         if index is None or name not in self._placed:
             return kdb.Region()
         instance = self._placed[name]

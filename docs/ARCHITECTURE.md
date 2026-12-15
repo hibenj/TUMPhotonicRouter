@@ -1005,7 +1005,7 @@ tile). `check_connectivity` makes three statements, each finding a
 A file without paths is checked from its polygons alone (`paths=no`).
 Measured on seven routed files (2026-12-15, one run each, without
 reading the circuit): 0.14 s on `benes_4x4_flat` in each crossing mode,
-0.7 s on `cascade_8_compact`, 2.4 s on `benes_16x16_flat` (352 nets, 88
+0.7 s on `cascade_8_compact`, 2.3 s on `benes_16x16_flat` (352 nets, 88
 crossing components), of which the overlaps take 1.7 s.
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages

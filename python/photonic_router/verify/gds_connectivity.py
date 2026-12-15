@@ -81,7 +81,6 @@ THROUGH_OFFSET_DBU = 2
 LEFT_OVER_SHRINK_DBU = 1
 
 FindingKind = Literal[
-    "file_not_read",
     "not_connected",
     "meet_without_crossing",
     "route_on_instance",
@@ -531,14 +530,13 @@ def check_connectivity(
 def check_written_connectivity(
     gds_file: Path | str, nets: Mapping[str, NetEnds], circuit_instances: Collection[str]
 ) -> GdsConnectivityCheck:
-    """Read `gds_file` and check it (`check_connectivity`); an unreadable file is the one finding."""
+    """Read `gds_file` and check it (`check_connectivity`).
+
+    Raises:
+        ValueError: the file cannot be read as a layout, as for the command.
+    """
     started = time.perf_counter()
-    try:
-        view = GdsFileView.read(gds_file)
-    except ValueError as error:
-        return GdsConnectivityCheck(
-            str(gds_file), False, (), {}, (FileFinding("file_not_read", str(error)),)
-        )
+    view = GdsFileView.read(gds_file)
     return check_connectivity(
         view, nets, circuit_instances, gds_file, time.perf_counter() - started
     )
