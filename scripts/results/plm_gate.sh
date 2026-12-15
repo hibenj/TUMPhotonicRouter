@@ -2,7 +2,9 @@
 # The PLM gate: route heater_s_mod and cascade_8_compact
 # into a fresh temporary root (both at once, they are independent runs) and
 # compare GDS length, meander length, group count, groups over tolerance,
-# realized spreads, nets, rc and verifier errors against the stored baseline
+# realized spreads, nets, rc and verifier errors, and of the check of the
+# written file the number of failures, the measure and the two measured
+# spreads (to 1e-6 um), against the stored baseline
 # docs/plm_baseline.json (scripts/results/plm_table.py --compare). Exit 0
 # only when both cells match: the two benchmarks are named to the comparison,
 # so a cell without a run is a mismatch, and a runner that fails fails the

@@ -35,6 +35,10 @@ PLM cell is pinned with crossings on.
 | `plm_groups`, `plm_over_tolerance` | the flow's `SUMMARY` line | exact |
 | `group_spread_um` | max over the matching groups of `realized_arrival_spread_um` (max minus min realized arrival of the group's incoming edges, `path_length_analysis.matching_group_diagnostics`) | 0.01 um |
 | `output_spread_um` | the same for the output-coupler group (`output_matching_diagnostics`) | 0.01 um |
+| `gds_length_errors` | the flow's `SUMMARY` line: the number of failures of the check of the written file (decision 0015; added 2026-12-15, as the three below) | exact |
+| `measure` | `measure=` of the line `gds length check:` of the log: `path` when every length was read from the centre-line paths of the file | exact |
+| `measured_group_spread_um` | `largest_spread_um=` of that line: the largest spread of a matching group on the lengths read from the file | 1e-6 um |
+| `measured_output_spread_um` | `output_spread_um=` of that line: the same for the matched outputs | 1e-6 um |
 | `routing_loop_s`, `plm_phase_s`, `wall_s` | `net routing phase` and `path-length matching phase` lines, run.txt | information only |
 | `gds_length_check_s` | the time of the check of the written file, the last field of the line `gds length check:` (decision 0015; the table prints it as `t_check s`, added 2026-12-15 and not in the capture below) | information only |
 
@@ -129,7 +133,9 @@ reports it as a mismatch against a clean baseline.
 `plm_gate.sh` routes `heater_s_mod` and `cascade_8_compact` into a temporary
 root and compares them by name (`--benchmarks`), so a cell without a run is
 a mismatch; it exits 0 only when both
-cells match (`all PLM cells match`). It is the check for every later phase 6
+cells match (`all PLM cells match`). A compared quantity that an entry of
+the baseline does not hold is a mismatch (`... missing in the baseline`),
+so a baseline written before a quantity was added does not pass. It is the check for every later phase 6
 slice; a slice that changes a pinned quantity on purpose re-runs the full
 baseline and re-pins `docs/plm_baseline.json` in the same commit, with the
 reason in the CHANGELOG.

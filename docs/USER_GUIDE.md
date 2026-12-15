@@ -103,6 +103,8 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 | `failed_attempts` | Searches that failed and that the loop repaired afterwards. A run in which every net is routed can have some. |
 | `verifier_errors`, `verifier_warnings` | What the photonic verification counted on the routed layout. |
 | `plm_groups`, `plm_over_tolerance`, `meander_inserted_um` | Path-length matching: the groups, the groups that stay unequal, and the length inserted. |
+| `gds_length_errors` | What the check of the written layout of a run with path-length matching found not to hold (section 5): a net without a length, a length that is not the booked one, a group or the outputs over the tolerance, a drawing that is not its path. `0` when the file holds. A group you declare unmatched is not counted here; `plm_over_tolerance` counts it. |
+| `plm_measured_spread_um` | The largest difference between the paths of one group, or between the matched outputs, measured in the written layout, in micrometres to six decimals (0.001000 is one nanometre). Groups you declare unmatched are left out. Measured from the polygon sides (`--centerline-paths false`) it is shown and not judged. |
 | `electrical_heaters`, `electrical_pads`, `electrical_failed_wires`, `electrical_ok` | Heater wiring. |
 | `total_s` | The run time in seconds. |
 

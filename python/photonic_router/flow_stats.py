@@ -90,6 +90,11 @@ class RoutingFlowStats:
     #: (`verify.gds_length_check`, decision 0015); empty when the file
     #: holds, None when the check did not run (no matching, or no file)
     gds_length_failures: tuple[str, ...] | None = None
+    #: the largest spread of arrivals measured in the written GDS, in um,
+    #: over the matching groups that are held to the tolerance and the
+    #: matched outputs (a group declared unmatched is left out); None when
+    #: the check did not run or measured no such group
+    gds_measured_spread_um: float | None = None
     route_attempt_records: list[dict[str, object]] = field(default_factory=list)
     step_times_s: dict[str, float] = field(default_factory=dict)
 
@@ -163,6 +168,7 @@ class RoutingFlowStats:
             "gds_length_failures": (
                 None if self.gds_length_failures is None else list(self.gds_length_failures)
             ),
+            "gds_measured_spread_um": self.gds_measured_spread_um,
             "route_attempt_records": list(self.route_attempt_records),
             "step_times_s": dict(self.step_times_s),
         }
@@ -317,7 +323,10 @@ def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
 
     Every value a reader or an agent needs to judge a run without parsing the
     stage output: nets and route failures, the photonic verifier's counts,
-    path-length matching, the inserted meander length, the electrical step's
+    path-length matching, the inserted meander length, what the check of the
+    written GDS found (`gds_length_errors`, the number of its failures, and
+    `plm_measured_spread_um`, the largest spread measured in the file, to
+    1e-6 um as in the line `gds length check:`), the electrical step's
     counts and verdict, and the wall time. A field the run did not produce
     prints as `-` (a stage skipped), never as a guessed zero.
     """
@@ -345,6 +354,11 @@ def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
         ("plm_groups", cell(stats.path_length_groups)),
         ("plm_over_tolerance", cell(stats.path_length_groups_over_tolerance)),
         ("meander_inserted_um", cell(stats.meander_inserted_um, 1)),
+        (
+            "gds_length_errors",
+            cell(None if stats.gds_length_failures is None else len(stats.gds_length_failures)),
+        ),
+        ("plm_measured_spread_um", cell(stats.gds_measured_spread_um, 6)),
         ("electrical_heaters", cell(stats.electrical_terminal_groups)),
         ("electrical_pads", cell(stats.electrical_pad_assignments)),
         ("electrical_failed_wires", cell(stats.electrical_failed_detailed_routes)),
