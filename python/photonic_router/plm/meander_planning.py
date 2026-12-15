@@ -1,19 +1,18 @@
 """Meander planning for path-length matching: the Python side of the PLM stage.
 
-Who decides what: Python turns the timing requirements into
-request vectors, Rust decides every plan. For each requirement the selection
-pass sends one call to the registered Rust planner with the candidate bundles
-(shared upstream bundle, recursive upstream, direct edge, in that order; one
-requested extra length per edge, the edge's new total where it already carries
-a planned meander) and the same-edge split fallback; Rust returns the first
-bundle that plans as one sequence, or the split, or nothing. The final pass
-sends every physical edge with its total as one vector; Rust tries the whole
-sequence, then each edge direct, then split, and reports the plans that are
-committed to the records: a committed record holds the centerline with the
-meander in it and the length of that line (``_planned_record``). Before the
-selection pass the kernel is asked once for the room of every net that may
-take length (``_MeanderPlannerContext.room_of``); the answer is booked in
-the report and plans nothing. The timers,
+Who decides what: Python turns the timing requirements into one request,
+Rust decides every plan. The request names every requirement with its ways
+(the delay-insertion candidates: shared upstream bundle, recursive upstream,
+direct edge, in that order; per way its nets, the most it adds and the
+requirement edges it serves). One call to the registered Rust planner
+(``_MeanderPlannerContext.plan_in_order``) plans them in one ordered pass:
+the room of every net that may take length is read first, the requirement
+with the least slack is taken first, each planned comb is reserved for
+those after it, and a net that is asked again is planned for its total.
+The combs the nets carry when the pass ends are committed to the records:
+a committed record holds the centerline with the meander in it and the
+length of that line (``_planned_record``). The room the pass read is booked
+in the report. The timers,
 counters and per-candidate attempts are built only under ``--debug-meanders``
 (``MeanderPlanningProfile``); the report the flow and the acceptance
 diagnostics read is ``MeanderInsertionReport``.
@@ -25,19 +24,17 @@ import importlib
 import itertools
 import math
 import time
-from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, NamedTuple, Protocol, cast
+from typing import Any, NamedTuple, Protocol, TypedDict, cast
 
 from photonic_router.plm.meander_room import KernelRoom, room_report_from_kernel
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
-from photonic_router.records import fallbacks
+from photonic_router.plm.path_length_requirements import edge_identity
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_records import meander_point_indices, with_meander
 from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MIN_STRAIGHT_UM,
-    SPLIT_OVER_RUNS,
     MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionConfig,
@@ -47,6 +44,7 @@ from photonic_router.records.route_types import (
     RoutedNetRecord,
     as_float,
     as_int,
+    edge_key_info,
     edge_key_to_dict,
 )
 
@@ -54,8 +52,6 @@ _sob = importlib.import_module("photonic_router.static_obstacle_builder")
 load_rust_backend = _sob.load_rust_backend
 
 EXACT_MEANDER_EPS_UM = 1.0e-6
-#: the most same-edge chunks the split fallback tries (selection and final pass)
-MAX_SPLIT_PARTS = 8
 GridCell = tuple[int, int]
 
 
@@ -140,9 +136,8 @@ class MeanderPlannerLike(Protocol):
     """Structural type for the PyO3 `MeanderPlanner` (`crates/router-py/src/meander_py.rs`),
     the registration state and planning calls of one router.
 
-    The two planning methods are the request-vector form of the selection
-    pass and the final pass (`plan_registered_geometry_requirement_requests`
-    and `plan_registered_geometry_final_requests` in `src/meander/plan.rs`).
+    The planning method is the ordered pass
+    (`plan_registered_requirements_in_order` in `src/meander/plan.rs`).
     """
 
     def register(
@@ -181,71 +176,41 @@ class MeanderPlannerLike(Protocol):
         """
         ...
 
-    def reserve_rect(self, min_x: int, max_x: int, min_y: int, max_y: int) -> int:
-        """Reserve a planned meander's rectangle, in grid cells, for the following plans.
-
-        Returns the number of newly reserved cells.
-        """
-        ...
-
     def profile(self) -> dict[str, int | float]:
         """Return the timers and counts of the last `register` call (empty before one)."""
         ...
 
-    def room(self, geometry_indices: list[int], **kwargs: Any) -> KernelRoom:
-        """Read the room of the registered geometries; nothing is planned or reserved.
-
-        Per geometry: per straight and side the free depth beside it, one
-        comb the planner's acceptance step takes there and who holds the
-        cells that bound them (`registered_room` in
-        `src/meander/room.rs`). The keywords are those of `plan_requests`.
-        """
-        ...
-
-    def plan_requests(
+    def plan_in_order(
         self,
-        candidate_geometry_indices: list[list[int]],
-        candidate_requested_extra_lengths_um: list[list[float]],
+        identities: list[list[str]],
+        missing_um: list[float],
+        credit_slots: list[int],
+        own_geometry_indices: list[int | None],
+        ways: list[list[tuple[list[int], float, list[int]]]],
+        credit_slot_missing_um: list[float | None],
+        geometry_identities: list[list[str]],
         **kwargs: Any,
     ) -> dict[str, object]:
-        """Plan one path-length requirement from its candidate bundles.
+        """Plan every path-length requirement in one ordered pass.
 
-        ``candidate_geometry_indices[i]`` is the i-th bundle of registered
-        geometries and ``candidate_requested_extra_lengths_um[i]`` its
-        requested extra length per edge, in um. The bundles are tried in
-        order and the first that plans as one sequence wins; when none
-        plans and the keyword ``split_geometry_index`` is given, that
-        geometry is tried as same-edge chunks of
-        ``split_requested_extra_length_um``. The result's ``status`` is
-        ``"planned"`` on success.
+        The first five lists hold one entry per requirement: what names
+        its net, the length it misses (um), its credit slot, the registered
+        geometry of its own net and its ways, each
+        ``(geometry indices, extra length um, credit slots)``.
+        ``credit_slot_missing_um`` is what each slot misses in all and
+        ``geometry_identities`` names the net of each registered geometry.
+        The answer holds ``order``, ``requirements`` (one outcome per
+        requirement, in the order given), ``plans`` (the comb of each net,
+        with its geometry index) and ``room``, the kernel's room report of
+        the nets that may take length (`registered_room` in
+        `src/meander/room.rs`), or None.
         """
         ...
-
-    def plan_final(
-        self,
-        geometry_indices: list[int],
-        requested_extra_lengths_um: list[float],
-        min_insertable_extra_length_um: float,
-        **kwargs: Any,
-    ) -> dict[str, object]:
-        """Plan every physical edge's total extra length (um) in one call.
-
-        Rust tries the whole sequence, then each edge direct, then the
-        same-edge split. The result's ``status`` is ``"planned"`` on
-        success, ``planning_mode`` names the branch that planned, and
-        ``plan_input_indices`` gives, for each of ``plans``, the position
-        of its edge in ``geometry_indices``.
-        """
-        ...
-
-
-#: (edge, record, the Rust plan dict, max_bumps)
-PlannedEdgeInsertion = tuple[RoutedEdgeKey, RoutedNetRecord, dict[str, object], int]
 
 
 @dataclass
 class _CandidateWorkItem:
-    """One delay-insertion candidate of a requirement, as a planner request."""
+    """One delay-insertion candidate of a requirement, with what the pass asked of it."""
 
     candidate: DelayInsertionCandidate
     affected_edges: tuple[RoutedEdgeKey, ...]
@@ -262,7 +227,7 @@ class _CandidateWorkItem:
 class _CandidateStatus:
     """What the planner said about one candidate of a requirement (debug profile only)."""
 
-    #: the reason of the work item's candidate, or `split_route_runs` for the split
+    #: the reason of the work item's candidate
     candidate_reason: str
     status: str
     reason: str
@@ -271,23 +236,51 @@ class _CandidateStatus:
 
 @dataclass
 class _RequirementPlanOutcome:
-    """What Rust decided for one requirement's request vector."""
+    """What Rust decided for one requirement (debug profile only)."""
 
-    #: the index into the work items Rust planned, or None
+    #: the index into the work items of the candidate Rust planned, or None
     selected_work_index: int | None
-    #: the planned same-edge split, when the candidates failed and it planned
-    split_part_count: int | None
-    plans: list[PlannedEdgeInsertion]
     reason: str
-    elapsed_s: float
     #: the plans Rust evaluated: one per edge of every tried candidate up to
-    #: the failing edge (the old ``planner_calls`` count)
+    #: the failing edge
     edge_calls: int
     candidate_statuses: list[_CandidateStatus] = field(default_factory=list)
-    #: of an outcome without a plan: the work items that were in the call
-    #: (their indices), and whether the call asked for the split as well
-    asked_work_indices: tuple[int, ...] = ()
-    split_asked: bool = False
+    #: the requirement's slack before the first comb (um)
+    slack_um: float = 0.0
+
+
+class _KernelOutcome(TypedDict):
+    """What the ordered pass answers for one requirement."""
+
+    #: `nothing_asked`, `below_minimum`, `planned` or `no_candidate`
+    status: str
+    #: what the requirement still asked at its turn (um)
+    requested_extra_length_um: float
+    #: its slack before the first comb (um)
+    slack_um: float
+    #: per way: the total asked of each net, the credit, the most a net
+    #: carried already (um) and whether nothing was left to ask
+    way_requests: list[tuple[list[float], float, float, bool]]
+    #: the ways that were in the planning, by index
+    asked_way_indices: list[int]
+    #: the way that planned, or None
+    selected_way_index: int | None
+    #: the search's account of the ways tried, or None when none was asked
+    result: Mapping[str, object] | None
+
+
+@dataclass(frozen=True)
+class _PassAnswer:
+    """The kernel's answer to the ordered pass, its nets named."""
+
+    #: the requirements by index, in the order the pass took them
+    order: list[int]
+    #: one outcome per requirement, in the order they were given
+    outcomes: list[_KernelOutcome]
+    #: the comb each net carries when the pass ends
+    plans: list[tuple[RoutedEdgeKey, dict[str, object]]]
+    #: the room the pass read; None when no net was asked
+    room: MeanderRoomReport | None
 
 
 @dataclass(frozen=True)
@@ -308,31 +301,6 @@ class MeanderPlanningSpace:
     route_occupancy_radius_cells: int | None = None
     meander_box_clearance_radius_cells: int = 0
     route_clearance_radius_cells: int | None = None
-
-
-@dataclass
-class _SelectedMeanderRequirement:
-    entry: MeanderEdgeReport
-    virtual_entries: list[MeanderEdgeReport]
-    edge_key: RoutedEdgeKey
-    affected_edges: tuple[RoutedEdgeKey, ...]
-    physical_edges: tuple[RoutedEdgeKey, ...]
-    credit_extra_length: float
-
-
-@dataclass
-class _FinalMeanderPlanningResult:
-    updated_records: list[RoutedNetRecord]
-    total_inserted: float
-    total_physical_inserted: float
-    #: Realized extra length per physical edge (the edge the meander was
-    #: drawn on, which is the requiring edge or a delay-insertion candidate
-    #: upstream of it): what the bookkeeping must report per net.
-    realized_extra_by_edge: dict[RoutedEdgeKey, float]
-    planning_mode: str
-    planner_calls: int
-    planner_elapsed_s: float
-    final_context: _MeanderPlannerContext
 
 
 @dataclass(frozen=True)
@@ -387,16 +355,6 @@ def _float_list_from_mapping_value(value: object) -> list[float] | None:
     return values
 
 
-def _merged_numeric_profiles(
-    *profiles: Mapping[str, float],
-) -> dict[str, float]:
-    merged: dict[str, float] = {}
-    for profile in profiles:
-        for key, value in profile.items():
-            merged[key] = merged.get(key, 0.0) + float(value)
-    return merged
-
-
 def _planner_kwargs(
     *,
     search_config: _MeanderSearchConfig,
@@ -421,7 +379,7 @@ def _candidate_statuses(
     work_items: Sequence[_CandidateWorkItem],
     candidate_work_indices: Sequence[int],
 ) -> list[_CandidateStatus]:
-    """The planner's verdict per candidate; an index beyond the candidates is the split."""
+    """The planner's verdict per candidate that was in the planning."""
     raw_candidate_results = result.get("candidate_results", [])
     if not isinstance(raw_candidate_results, list):
         return []
@@ -430,13 +388,11 @@ def _candidate_statuses(
         if not isinstance(raw_candidate, Mapping):
             continue
         rust_index = as_int(raw_candidate.get("candidate_index"), -1)
+        if not 0 <= rust_index < len(candidate_work_indices):
+            continue
         statuses.append(
             _CandidateStatus(
-                candidate_reason=(
-                    work_items[candidate_work_indices[rust_index]].candidate.reason
-                    if 0 <= rust_index < len(candidate_work_indices)
-                    else SPLIT_OVER_RUNS
-                ),
+                candidate_reason=work_items[candidate_work_indices[rust_index]].candidate.reason,
                 status=str(raw_candidate.get("status", "")),
                 reason=str(raw_candidate.get("reason", "")),
                 failed_edge_index=raw_candidate.get("failed_edge_index"),
@@ -453,12 +409,6 @@ def _first_failure_reason(result: Mapping[str, object], default: str) -> str:
             if isinstance(raw_candidate, Mapping) and str(raw_candidate.get("reason", "")):
                 return str(raw_candidate["reason"])
     return str(result.get("reason", "")) or default
-
-
-def _count_planning_mode(planning_mode: str) -> None:
-    """Count the same-edge split, the one mode of the planner that is a fallback."""
-    if planning_mode == "rust_registered_split_route_runs":
-        fallbacks.take("plm.meander_split")
 
 
 def _candidate_edge_calls(result: Mapping[str, object]) -> int:
@@ -498,29 +448,39 @@ class _MeanderPlannerContext:
     #: the net of each registered route, by the index `register` gave it
     edge_by_route_index: dict[int, RoutedEdgeKey] = field(default_factory=dict)
 
-    def room_of(
+    def plan_in_order(
         self,
-        edges: list[RoutedEdgeKey],
+        request: _PassRequest,
         *,
+        min_insertable_extra_um: float,
         search_config: _MeanderSearchConfig,
         auto_endpoint_inset_um: float | None,
-    ) -> MeanderRoomReport | None:
-        """The kernel's room report of the registered nets among ``edges``.
+    ) -> _PassAnswer:
+        """One Rust call plans every requirement of ``request`` in one ordered pass.
 
-        One kernel call reads the occupancy as it stands; nothing is
-        planned or reserved. None when none of the nets is registered.
+        The kernel reads the room, orders the requirements, plans and
+        reserves; nothing is committed here. Without a requirement the
+        kernel is not asked.
 
         Raises:
-            RuntimeError: the kernel refused the request.
-            ValueError: the kernel's answer is not that of the request.
+            RuntimeError: the kernel refused the request (it answers
+                "nothing fits" with a status, and raises only for a request
+                it cannot read), or its answer is not that of the request.
+            ValueError: the room of the answer names a holder the report
+                cannot name.
         """
-        asked = [edge for edge in edges if edge in self.registered_geometry_index_by_edge]
-        if not asked:
-            return None
-        geometry_indices = [self.registered_geometry_index_by_edge[edge] for edge in asked]
+        if not request.identities:
+            return _PassAnswer(order=[], outcomes=[], plans=[], room=None)
         try:
-            raw = self.planner.room(
-                geometry_indices,
+            raw = self.planner.plan_in_order(
+                request.identities,
+                request.missing_um,
+                request.credit_slots,
+                request.own_geometry_indices,
+                request.ways,
+                request.credit_slot_missing_um,
+                request.geometry_identities,
+                min_insertable_extra_length_um=float(min_insertable_extra_um),
                 **_planner_kwargs(
                     search_config=search_config,
                     auto_endpoint_inset_um=auto_endpoint_inset_um,
@@ -529,14 +489,49 @@ class _MeanderPlannerContext:
             )
         except (RuntimeError, TypeError, ValueError) as exc:
             raise RuntimeError(
-                f"the meander planner refused the room request for {len(asked)} net(s): {exc}"
+                f"the meander planner refused the request for {len(request.identities)} "
+                f"requirement(s): {exc}"
             ) from exc
-        return room_report_from_kernel(
-            raw,
-            edges=asked,
-            geometry_indices=geometry_indices,
-            edge_by_route_index=self.edge_by_route_index,
-            max_meander_height_um=search_config.max_height_um,
+        outcomes = cast(list[_KernelOutcome], raw.get("requirements", []))
+        if len(outcomes) != len(request.identities):
+            raise RuntimeError(
+                f"the meander planner answered {len(outcomes)} requirement(s) where "
+                f"{len(request.identities)} were asked"
+            )
+        edge_by_geometry_index = {
+            index: edge for edge, index in self.registered_geometry_index_by_edge.items()
+        }
+        plans: list[tuple[RoutedEdgeKey, dict[str, object]]] = []
+        for geometry_index, plan in cast(list[tuple[int, dict[str, object]]], raw.get("plans", [])):
+            edge = edge_by_geometry_index.get(int(geometry_index))
+            if edge is None:
+                raise RuntimeError(
+                    f"the meander planner answered a plan for geometry {geometry_index}, "
+                    "which is no registered net"
+                )
+            plans.append((edge, plan))
+        raw_room = cast("KernelRoom | None", raw.get("room"))
+        room: MeanderRoomReport | None = None
+        if raw_room is not None:
+            geometry_indices = [int(net["geometry_index"]) for net in raw_room["nets"]]
+            unknown = [index for index in geometry_indices if index not in edge_by_geometry_index]
+            if unknown:
+                raise RuntimeError(
+                    f"the meander planner answered the room of geometry {unknown[0]}, "
+                    "which is no registered net"
+                )
+            room = room_report_from_kernel(
+                raw_room,
+                edges=[edge_by_geometry_index[index] for index in geometry_indices],
+                geometry_indices=geometry_indices,
+                edge_by_route_index=self.edge_by_route_index,
+                max_meander_height_um=search_config.max_height_um,
+            )
+        return _PassAnswer(
+            order=[as_int(index, -1) for index in cast(list[object], raw.get("order", []))],
+            outcomes=outcomes,
+            plans=plans,
+            room=room,
         )
 
     def max_bumps_for_edge(
@@ -554,287 +549,6 @@ class _MeanderPlannerContext:
             self.max_bumps_by_edge[edge_key] = max_bumps
         return max_bumps
 
-    def _registered_candidate_inputs(
-        self, work_items: list[_CandidateWorkItem]
-    ) -> tuple[list[int], list[list[int]], list[list[float]]] | None:
-        """The planner inputs of the work items that still need length.
-
-        Three parallel lists, one entry per such work item: its index in
-        ``work_items``, the registered geometry index of each of its edges
-        and the length requested on each edge (0.0 for an edge without a
-        request). None when an edge has no routed record or no registered
-        geometry; the work items before it have been looked at by then.
-        """
-        work_indices: list[int] = []
-        geometry_indices_by_item: list[list[int]] = []
-        requests_by_item: list[list[float]] = []
-        for work_index, work_item in enumerate(work_items):
-            if work_item.already_satisfied:
-                continue
-            geometry_indices: list[int] = []
-            requests: list[float] = []
-            for candidate_edge_key in work_item.candidate.edge_keys:
-                record = self.by_edge.get(candidate_edge_key)
-                geometry_index = self.registered_geometry_index_by_edge.get(candidate_edge_key)
-                if record is None or geometry_index is None:
-                    return None
-                self.max_bumps_for_edge(candidate_edge_key, record)
-                geometry_indices.append(geometry_index)
-                requests.append(float(work_item.requests_by_edge.get(candidate_edge_key, 0.0)))
-            work_indices.append(work_index)
-            geometry_indices_by_item.append(geometry_indices)
-            requests_by_item.append(requests)
-        return work_indices, geometry_indices_by_item, requests_by_item
-
-    def plan_requirement_requests_registered(
-        self,
-        *,
-        work_items: list[_CandidateWorkItem],
-        split_edge_key: RoutedEdgeKey,
-        split_requested: float,
-        min_insertable_extra_um: float,
-        search_config: _MeanderSearchConfig,
-        auto_endpoint_inset_um: float | None,
-    ) -> _RequirementPlanOutcome:
-        """One Rust call decides the requirement: a candidate, the split, or nothing.
-
-        The vector carries the work items that still need length (one
-        request per edge); the split fallback is the requiring edge itself.
-        A candidate whose edge is not registered (no routed record, no
-        geometry) takes the candidates out of the call, as the batch did
-        before; the split is still tried.
-        """
-        inputs = self._registered_candidate_inputs(work_items)
-        prepared = inputs is not None
-        candidate_work_indices, candidate_geometry_indices, candidate_requests = (
-            inputs if inputs is not None else ([], [], [])
-        )
-
-        split_geometry_index = (
-            self.registered_geometry_index_by_edge.get(split_edge_key)
-            if split_edge_key in self.by_edge and split_requested > 0.0
-            else None
-        )
-        if not candidate_geometry_indices and split_geometry_index is None:
-            return _RequirementPlanOutcome(
-                selected_work_index=None,
-                split_part_count=None,
-                plans=[],
-                reason=(
-                    "no exact meander candidate found "
-                    f"(|inserted-requested| <= {EXACT_MEANDER_EPS_UM} um)"
-                    if prepared
-                    else "Rust registered PLM planner could not prepare candidate inputs"
-                ),
-                elapsed_s=0.0,
-                edge_calls=0,
-            )
-
-        t_plan_start = time.perf_counter()
-        try:
-            result = cast(
-                dict[str, object],
-                self.planner.plan_requests(
-                    candidate_geometry_indices,
-                    candidate_requests,
-                    split_geometry_index=split_geometry_index,
-                    split_requested_extra_length_um=(
-                        None if split_geometry_index is None else float(split_requested)
-                    ),
-                    min_insertable_extra_length_um=float(min_insertable_extra_um),
-                    max_split_parts=MAX_SPLIT_PARTS,
-                    **_planner_kwargs(
-                        search_config=search_config,
-                        auto_endpoint_inset_um=auto_endpoint_inset_um,
-                        clearance_radius_cells=self.meander_box_clearance_radius_cells,
-                    ),
-                ),
-            )
-        except (RuntimeError, TypeError, ValueError) as exc:
-            # the planner answers "nothing fits" with a status; it raises only
-            # for a request it cannot read
-            raise RuntimeError(
-                f"the meander planner refused the request for {split_edge_key.net_name} "
-                f"({split_requested:.6g} um, {len(candidate_geometry_indices)} candidate(s)): {exc}"
-            ) from exc
-        elapsed_s = time.perf_counter() - t_plan_start
-        if self.profile is not None:
-            self.profile.add_rust_profiles(result)
-
-        candidate_statuses = (
-            _candidate_statuses(result, work_items, candidate_work_indices)
-            if self.profile is not None
-            else []
-        )
-
-        edge_calls = _candidate_edge_calls(result)
-        if result.get("status") != "planned":
-            return _RequirementPlanOutcome(
-                selected_work_index=None,
-                split_part_count=None,
-                plans=[],
-                reason=_first_failure_reason(
-                    result,
-                    "no exact meander candidate found "
-                    f"(|inserted-requested| <= {EXACT_MEANDER_EPS_UM} um)",
-                ),
-                elapsed_s=elapsed_s,
-                edge_calls=edge_calls,
-                candidate_statuses=candidate_statuses,
-                asked_work_indices=tuple(candidate_work_indices),
-                split_asked=split_geometry_index is not None,
-            )
-
-        raw_plans = cast(list[dict[str, object]], result.get("plans", []))
-        planning_mode = str(result.get("planning_mode", ""))
-        _count_planning_mode(planning_mode)
-        if planning_mode == "rust_registered_split_route_runs":
-            record = self.by_edge[split_edge_key]
-            max_bumps = self.max_bumps_for_edge(split_edge_key, record)
-            return _RequirementPlanOutcome(
-                selected_work_index=None,
-                split_part_count=as_int(result.get("split_part_count"), len(raw_plans)),
-                plans=[(split_edge_key, record, rr, max_bumps) for rr in raw_plans],
-                reason="",
-                elapsed_s=elapsed_s,
-                edge_calls=edge_calls,
-                candidate_statuses=candidate_statuses,
-            )
-        selected_rust_index = as_int(result.get("selected_candidate_index"), -1)
-        if not (0 <= selected_rust_index < len(candidate_work_indices)):
-            return _RequirementPlanOutcome(
-                selected_work_index=None,
-                split_part_count=None,
-                plans=[],
-                reason="Rust registered PLM planner selected an unknown candidate",
-                elapsed_s=elapsed_s,
-                edge_calls=edge_calls,
-                candidate_statuses=candidate_statuses,
-                asked_work_indices=tuple(candidate_work_indices),
-                split_asked=split_geometry_index is not None,
-            )
-        selected_work_index = candidate_work_indices[selected_rust_index]
-        candidate_edge_keys = work_items[selected_work_index].candidate.edge_keys
-        if len(raw_plans) != len(candidate_edge_keys):
-            return _RequirementPlanOutcome(
-                selected_work_index=None,
-                split_part_count=None,
-                plans=[],
-                reason="Rust registered PLM planner returned wrong plan count",
-                elapsed_s=elapsed_s,
-                edge_calls=edge_calls,
-                candidate_statuses=candidate_statuses,
-                asked_work_indices=tuple(candidate_work_indices),
-                split_asked=split_geometry_index is not None,
-            )
-        plans: list[PlannedEdgeInsertion] = []
-        for candidate_edge_key, rr in zip(candidate_edge_keys, raw_plans, strict=True):
-            record = self.by_edge[candidate_edge_key]
-            plans.append(
-                (
-                    candidate_edge_key,
-                    record,
-                    rr,
-                    self.max_bumps_for_edge(candidate_edge_key, record),
-                )
-            )
-        return _RequirementPlanOutcome(
-            selected_work_index=selected_work_index,
-            split_part_count=None,
-            plans=plans,
-            reason="",
-            elapsed_s=elapsed_s,
-            edge_calls=edge_calls,
-            candidate_statuses=candidate_statuses,
-        )
-
-    def plan_final_requests_registered(
-        self,
-        *,
-        edge_keys: list[RoutedEdgeKey],
-        planner_requests_by_edge: Mapping[RoutedEdgeKey, float],
-        min_insertable_extra_um: float,
-        search_config: _MeanderSearchConfig,
-        auto_endpoint_inset_um: float | None,
-    ) -> tuple[list[PlannedEdgeInsertion], str, float, int, str] | None:
-        """Plan every physical edge's total in one Rust call.
-
-        Rust tries all edges as one sequence, then each edge direct, then
-        split, and stops at the first edge nothing plans. Returns the plans,
-        the failure reason (empty when planned), the elapsed time, the edge
-        calls and Rust's planning mode; None when an edge is not registered.
-        """
-        if not edge_keys:
-            return ([], "", 0.0, 0, "none")
-
-        geometry_indices: list[int] = []
-        requested_lengths: list[float] = []
-        for edge_key in edge_keys:
-            record = self.by_edge.get(edge_key)
-            geometry_index = self.registered_geometry_index_by_edge.get(edge_key)
-            if record is None or geometry_index is None:
-                return None
-            self.max_bumps_for_edge(edge_key, record)
-            geometry_indices.append(int(geometry_index))
-            requested_lengths.append(float(planner_requests_by_edge.get(edge_key, 0.0)))
-
-        t_plan_start = time.perf_counter()
-        try:
-            result = cast(
-                dict[str, object],
-                self.planner.plan_final(
-                    geometry_indices,
-                    requested_lengths,
-                    min_insertable_extra_um,
-                    max_split_parts=MAX_SPLIT_PARTS,
-                    **_planner_kwargs(
-                        search_config=search_config,
-                        auto_endpoint_inset_um=auto_endpoint_inset_um,
-                        clearance_radius_cells=self.meander_box_clearance_radius_cells,
-                    ),
-                ),
-            )
-        except (RuntimeError, TypeError, ValueError) as exc:
-            names = ", ".join(edge_key.net_name for edge_key in edge_keys)
-            raise RuntimeError(
-                f"the meander planner refused the final request for {names}: {exc}"
-            ) from exc
-        elapsed_s = time.perf_counter() - t_plan_start
-        if self.profile is not None:
-            self.profile.add_rust_profiles(result)
-        planning_mode = str(result.get("planning_mode", "rust_registered_final_requests"))
-        edge_calls = _candidate_edge_calls(result)
-        if result.get("status") != "planned":
-            return (
-                [],
-                _first_failure_reason(result, "no exact final aggregate meander candidate found"),
-                elapsed_s,
-                edge_calls,
-                planning_mode,
-            )
-        raw_plans = cast(list[dict[str, object]], result.get("plans", []))
-        plan_input_indices = [
-            as_int(index, -1) for index in cast(list[object], result.get("plan_input_indices", []))
-        ]
-        if len(raw_plans) != len(plan_input_indices) or any(
-            not (0 <= index < len(edge_keys)) for index in plan_input_indices
-        ):
-            return (
-                [],
-                "final aggregate planner returned mismatched plan indices",
-                elapsed_s,
-                edge_calls,
-                planning_mode,
-            )
-        # The fallback is counted by the caller, where a plan of this result
-        # is taken: a split before an edge that then fails produces none.
-        plans: list[PlannedEdgeInsertion] = []
-        for raw_plan, input_index in zip(raw_plans, plan_input_indices, strict=True):
-            edge_key = edge_keys[input_index]
-            record = self.by_edge[edge_key]
-            plans.append((edge_key, record, raw_plan, self.max_bumps_for_edge(edge_key, record)))
-        return (plans, "", elapsed_s, max(len(edge_keys), len(plans)), planning_mode)
-
     def commit_planned_edge(
         self,
         *,
@@ -846,7 +560,7 @@ class _MeanderPlannerContext:
         search_config: _MeanderSearchConfig,
         endpoint_inset_um: float,
     ) -> None:
-        """Reserve the plan's box in the router and record the planned meander."""
+        """Record the planned meander: the record of the net takes the line with it."""
         t_commit_start = time.perf_counter()
         parsed_grid_rect = _parse_grid_rect(rr.get("selected_grid_rect"))
         if parsed_grid_rect is None:
@@ -866,20 +580,7 @@ class _MeanderPlannerContext:
             )
         if blocked:
             return
-        min_x, max_x, min_y, max_y = parsed_grid_rect
-        t_rust_reserved_start = time.perf_counter()
-        self.planner.reserve_rect(min_x, max_x, min_y, max_y)
-        if self.profile is not None:
-            self.profile.add_commit_time(
-                "rust_reserved_rect_update_s", time.perf_counter() - t_rust_reserved_start
-            )
         t_record_start = time.perf_counter()
-        if self.updated.get(selected_edge_key) is not self.by_edge.get(selected_edge_key):
-            # The plan's run indexes the line this context registered, which
-            # is the line of `record`, not of the record already planned.
-            raise RuntimeError(
-                f"net {record.net_name!r} was given a second meander plan in one pass"
-            )
         self.updated[selected_edge_key] = _planned_record(
             spliced=_spliced_meander(record, rr, self.dbu_um),
             requested=requested,
@@ -1556,213 +1257,6 @@ def _axis_aligned_centerline_run_lengths_um(
     return lengths
 
 
-@dataclass(frozen=True)
-class _MeanderSelection:
-    """What the selection pass hands the final pass: the requirements it chose
-    and, per physical edge in planning order, the total extra length to insert."""
-
-    requirements: list[_SelectedMeanderRequirement]
-    physical_edge_order: list[RoutedEdgeKey]
-    physical_planned_extra_by_edge: Mapping[RoutedEdgeKey, float]
-
-
-def _settle_requirements_with_final_plans(
-    selected_requirements: list[_SelectedMeanderRequirement],
-    final_plan_by_edge: Mapping[RoutedEdgeKey, list[PlannedEdgeInsertion]],
-    final_failure_by_edge: Mapping[RoutedEdgeKey, str],
-    final_edge_requests: Mapping[RoutedEdgeKey, float],
-) -> float:
-    """Write the final plans into the report entry of every requirement; the length inserted.
-
-    A requirement whose physical edges did not all plan becomes
-    ``no_candidate`` with its credit unmatched, and carries as its one
-    candidate request what the final pass asked of those edges
-    (`final_edge_requests`, the total per edge), marked ``final_pass``:
-    the selection pass had chosen that candidate. The returned total
-    counts a planned requirement's credit once per affected edge.
-    """
-    total_inserted = 0.0
-    for selected in selected_requirements:
-        entry = selected.entry
-        missing_final_edges = [
-            edge_key for edge_key in selected.physical_edges if edge_key not in final_plan_by_edge
-        ]
-        if missing_final_edges:
-            entry.status = "no_candidate"
-            entry.reason = final_failure_by_edge.get(
-                missing_final_edges[0],
-                "final aggregate physical meander planning failed",
-            )
-            entry.inserted_extra_length_um = 0.0
-            entry.physical_inserted_extra_length_um = 0.0
-            entry.unmatched_length_um = selected.credit_extra_length
-            entry.planned_edges = ()
-            entry.plan = None
-            entry.candidate_requests = (
-                MeanderCandidateRequest(
-                    reason=entry.candidate_reason or "final_pass",
-                    edges=tuple(selected.physical_edges),
-                    requested_total_um=tuple(
-                        float(final_edge_requests.get(edge_key, selected.credit_extra_length))
-                        for edge_key in selected.physical_edges
-                    ),
-                    requested_for_requirement_um=float(selected.credit_extra_length),
-                    final_pass=True,
-                ),
-            )
-        else:
-            final_plans = [
-                final_plan
-                for edge_key in selected.physical_edges
-                for final_plan in final_plan_by_edge[edge_key]
-            ]
-            entry.physical_inserted_extra_length_um = sum(
-                as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
-                for _, _, rr, _ in final_plans
-            )
-            entry.plan = final_plans[0][2]
-            entry.planned_edges = tuple(edge_key for edge_key, *_ in final_plans)
-            total_inserted += selected.credit_extra_length * len(selected.affected_edges)
-        for virtual_entry in selected.virtual_entries:
-            _mirror_entry(entry, virtual_entry)
-    return total_inserted
-
-
-def _plan_and_commit_final_physical_meanders(
-    *,
-    rust_backend: MeanderRustBackendLike,
-    routed_net_records: list[RoutedNetRecord],
-    space: MeanderPlanningSpace,
-    config: MeanderInsertionConfig,
-    search_config: _MeanderSearchConfig,
-    selection: _MeanderSelection,
-    debug_meanders: bool,
-) -> _FinalMeanderPlanningResult:
-    """The final pass: every physical edge's total in one Rust call, committed.
-
-    A fresh context (the selection pass reserved nothing), one vector with
-    every edge that carries a planned total; Rust decides sequence, direct
-    or split per edge. A requirement whose physical edges did not all plan
-    is reported ``no_candidate`` with its credit unmatched.
-    """
-    selected_requirements = selection.requirements
-    physical_edge_order = selection.physical_edge_order
-    physical_planned_extra_by_edge = selection.physical_planned_extra_by_edge
-    min_insertable_extra_um = _minimum_four_bend_extra_length_um(
-        grid_size_um=float(space.realization_grid_spec[2]),
-        bend_radius_cells=int(space.bend_radius_cells),
-        min_straight_um=search_config.min_straight_um,
-    )
-    final_context = _build_planner_context(
-        rust_backend=rust_backend,
-        routed_net_records=routed_net_records,
-        space=space,
-        debug_meanders=debug_meanders,
-    )
-    final_plan_by_edge: dict[RoutedEdgeKey, list[PlannedEdgeInsertion]] = {}
-    final_failure_by_edge: dict[RoutedEdgeKey, str] = {}
-    final_planning_mode = "none"
-    final_planner_calls = 0
-    final_planner_elapsed_s = 0.0
-
-    final_edge_keys = [
-        edge_key
-        for edge_key in physical_edge_order
-        if physical_planned_extra_by_edge.get(edge_key, 0.0) > EXACT_MEANDER_EPS_UM
-    ]
-    final_edge_requests = {
-        edge_key: float(physical_planned_extra_by_edge[edge_key]) for edge_key in final_edge_keys
-    }
-
-    final_attempt = final_context.plan_final_requests_registered(
-        edge_keys=final_edge_keys,
-        planner_requests_by_edge=final_edge_requests,
-        min_insertable_extra_um=min_insertable_extra_um,
-        search_config=search_config,
-        auto_endpoint_inset_um=config.auto_meander_endpoint_inset_um,
-    )
-    if final_attempt is not None:
-        commit_plans, failure_reason, final_planner_elapsed_s, final_planner_calls, mode = (
-            final_attempt
-        )
-        final_planning_mode = mode
-        if commit_plans:
-            chunks_by_edge = Counter(edge_key for edge_key, *_ in commit_plans)
-            for selected_edge_key, record, rr, max_bumps in commit_plans:
-                if chunks_by_edge[selected_edge_key] > 1:
-                    # A record draws one meander. Until 2026-12-02 every chunk
-                    # of a split was booked and only the last one drawn: the
-                    # layout was short of the booked length without a word.
-                    final_failure_by_edge[selected_edge_key] = (
-                        f"the final pass split the edge into "
-                        f"{chunks_by_edge[selected_edge_key]} meanders; a net can carry one"
-                    )
-                    continue
-                requested = final_edge_requests.get(
-                    selected_edge_key,
-                    as_float(rr.get("inserted_extra_length_um", 0.0), 0.0),
-                )
-                final_plan_by_edge.setdefault(selected_edge_key, []).append(
-                    (selected_edge_key, record, rr, max_bumps)
-                )
-                final_context.commit_planned_edge(
-                    selected_edge_key=selected_edge_key,
-                    record=record,
-                    rr=rr,
-                    requested=as_float(rr.get("inserted_extra_length_um", requested), requested),
-                    max_bumps=max_bumps,
-                    search_config=search_config,
-                    endpoint_inset_um=as_float(
-                        rr.get("endpoint_inset_um", search_config.endpoint_inset_um),
-                        search_config.endpoint_inset_um,
-                    ),
-                )
-        elif final_edge_keys:
-            final_failure_by_edge[final_edge_keys[0]] = (
-                failure_reason or "no exact final aggregate meander candidate found"
-            )
-    elif final_edge_keys:
-        final_failure_by_edge[final_edge_keys[0]] = (
-            "Rust registered PLM planner could not prepare final aggregate input"
-        )
-
-    if final_plan_by_edge:
-        # Counted when a plan of the final pass is taken. A split edge is
-        # refused above; the other edges of the same result are taken, and
-        # they come from the pass that plans edge by edge.
-        _count_planning_mode(final_planning_mode)
-
-    total_inserted = _settle_requirements_with_final_plans(
-        selected_requirements, final_plan_by_edge, final_failure_by_edge, final_edge_requests
-    )
-
-    total_physical_inserted = sum(
-        as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
-        for final_plans in final_plan_by_edge.values()
-        for _, _, rr, _ in final_plans
-    )
-    realized_extra_by_edge: dict[RoutedEdgeKey, float] = {}
-    for edge_key, final_plans in final_plan_by_edge.items():
-        realized = sum(
-            as_float(rr.get("inserted_extra_length_um", 0.0), 0.0) for _, _, rr, _ in final_plans
-        )
-        if realized > EXACT_MEANDER_EPS_UM:
-            realized_extra_by_edge[edge_key] = realized
-    return _FinalMeanderPlanningResult(
-        updated_records=[
-            final_context.updated.get(_record_edge_key(record), record)
-            for record in routed_net_records
-        ],
-        total_inserted=total_inserted,
-        total_physical_inserted=total_physical_inserted,
-        realized_extra_by_edge=realized_extra_by_edge,
-        planning_mode=final_planning_mode,
-        planner_calls=final_planner_calls,
-        planner_elapsed_s=final_planner_elapsed_s,
-        final_context=final_context,
-    )
-
-
 def _mirror_entry(entry: MeanderEdgeReport, virtual_entry: MeanderEdgeReport) -> None:
     """A requirement satisfied through another's candidate reports that result."""
     virtual_entry.status = entry.status
@@ -1778,228 +1272,133 @@ def _mirror_entry(entry: MeanderEdgeReport, virtual_entry: MeanderEdgeReport) ->
     virtual_entry.candidate_requests = entry.candidate_requests
 
 
-class _Choice(NamedTuple):
-    """What the planner chose for one requirement."""
-
-    candidate: DelayInsertionCandidate
-    #: the extra length the requirement is credited (um)
-    credit: float
-    #: the requirement edges the choice satisfies
-    affected_edges: tuple[RoutedEdgeKey, ...]
-    #: the extra length the candidate's edges already carried (um)
-    existing_physical_extra: float
-
-
 @dataclass
-class _SelectionPass:
-    """The selection pass: per requirement, in order, the planner decides how it is met.
+class _PassRequest:
+    """The requirements as the kernel's ordered pass takes them (`plan_in_order`).
 
-    A requirement is credited with what earlier requirements already
-    inserted on its edge. The pass keeps what the final pass needs: the
-    chosen requirements and, per physical edge in planning order, the
-    total extra length to insert.
+    One entry per requirement in each of the first five lists. A credit
+    slot stands for a requirement edge: the kernel keeps there what the
+    combs planned so far serve of it.
     """
 
-    context: _MeanderPlannerContext
-    config: MeanderInsertionConfig
-    search_config: _MeanderSearchConfig
-    #: the least extra length a meander can add (um): four 90-degree bends
-    min_insertable_extra_um: float
-    #: per requirement edge, the length it misses (um)
-    requirement_missing_by_edge: Mapping[RoutedEdgeKey, float]
-    requirement_delay_candidates: Mapping[RoutedEdgeKey, Iterable[DelayInsertionCandidate]] | None
-    #: None without ``debug_meanders``
-    profile: MeanderPlanningProfile | None
-    results: list[MeanderEdgeReport] = field(default_factory=list)
-    #: the requests below the least insertable length, summed (um)
-    total_disregarded: float = 0.0
-    #: per requirement edge, what the requirements so far are credited (um)
-    credited_by_requirement_edge: dict[RoutedEdgeKey, float] = field(default_factory=dict)
-    physical_planned_extra_by_edge: dict[RoutedEdgeKey, float] = field(default_factory=dict)
-    physical_edge_order: list[RoutedEdgeKey] = field(default_factory=list)
-    selected_requirements: list[_SelectedMeanderRequirement] = field(default_factory=list)
+    identities: list[list[str]] = field(default_factory=list)
+    missing_um: list[float] = field(default_factory=list)
+    credit_slots: list[int] = field(default_factory=list)
+    own_geometry_indices: list[int | None] = field(default_factory=list)
+    #: per requirement its ways: (geometry indices, extra length um, credit slots)
+    ways: list[list[tuple[list[int], float, list[int]]]] = field(default_factory=list)
+    #: per credit slot what its edge misses in all (um); None for an edge without a requirement
+    credit_slot_missing_um: list[float | None] = field(default_factory=list)
+    #: per registered geometry what names its net
+    geometry_identities: list[list[str]] = field(default_factory=list)
+    #: per requirement its candidates, in the order of its ways when it has ways
+    candidates: list[list[DelayInsertionCandidate]] = field(default_factory=list)
+    #: per requirement: a candidate names a net that is not registered, and no way was sent
+    unprepared: list[bool] = field(default_factory=list)
 
-    def select(self, req: MissingLengthRequirement) -> None:
-        """Decide one requirement and report it in `results`."""
-        edge_key = req.edge_key
-        requested = _normalize_minimum_insertable_request(
-            max(
-                0.0,
-                float(req.missing_length_um) - self.credited_by_requirement_edge.get(edge_key, 0.0),
-            ),
-            minimum_insertable_extra_um=self.min_insertable_extra_um,
-        )
-        if requested <= EXACT_MEANDER_EPS_UM:
-            return
-        entry = MeanderEdgeReport(
-            edge=edge_key,
-            requested_extra_length_um=requested,
-            status="no_candidate",
-            reason="no_matching_routed_record",
-            unmatched_length_um=requested,
-        )
-        self.results.append(entry)
-        if requested < self.min_insertable_extra_um:
-            self.total_disregarded += requested
-            entry.status = "below_minimum_bump"
-            entry.reason = (
-                "requested extra length is below the four-90-degree-bend "
-                f"minimum ({self.min_insertable_extra_um:.6g} um)"
-            )
-            entry.unmatched_length_um = 0.0
-            return
-        work_items = self._work_items(req, requested)
-        outcome = self.context.plan_requirement_requests_registered(
-            work_items=work_items,
-            split_edge_key=edge_key,
-            split_requested=requested,
-            min_insertable_extra_um=self.min_insertable_extra_um,
-            search_config=self.search_config,
-            auto_endpoint_inset_um=self.config.auto_meander_endpoint_inset_um,
-        )
-        if self.profile is not None:
-            self.profile.planner_calls += outcome.edge_calls
-            self.profile.planner_elapsed_s += outcome.elapsed_s
-            _record_requirement_attempt(
-                self.profile,
-                edge_key=edge_key,
-                requested=requested,
-                work_items=work_items,
-                outcome=outcome,
-            )
-        choice = _choice_of(outcome, work_items, edge_key, requested)
-        if choice is None:
-            entry.status = "no_candidate"
-            entry.reason = outcome.reason
-            entry.candidate_requests = _candidate_requests(work_items, edge_key, requested, outcome)
-            return
-        self._commit(entry, requested, choice, outcome)
 
-    def _work_items(
-        self, req: MissingLengthRequirement, requested: float
-    ) -> list[_CandidateWorkItem]:
-        """The request vector: one work item per candidate, each edge asked
-        for its new total (the credit plus what it already carries)."""
-        work_items: list[_CandidateWorkItem] = []
-        for candidate in _candidates_for_requirement(
-            req,
-            requirement_delay_candidates=self.requirement_delay_candidates,
-        ):
-            affected_edges = candidate.affected_requirement_edge_keys or (req.edge_key,)
-            remaining_for_affected = [
-                max(
-                    0.0,
-                    self.requirement_missing_by_edge.get(affected_edge, requested)
-                    - self.credited_by_requirement_edge.get(affected_edge, 0.0),
+def _pass_request(
+    requirements: list[MissingLengthRequirement],
+    requirement_delay_candidates: Mapping[RoutedEdgeKey, Iterable[DelayInsertionCandidate]] | None,
+    context: _MeanderPlannerContext,
+) -> _PassRequest:
+    """Build the request of the ordered pass: the requirements, their ways and the credit slots.
+
+    A way is a delay-insertion candidate: its nets, the most it adds and
+    the requirement edges it serves. A requirement of which one candidate
+    names a net without a routed record or a registered geometry is sent
+    without ways, as the candidates were taken out of the call before.
+    """
+    request = _PassRequest()
+    missing_by_edge = _requirement_missing_by_edge(requirements)
+    slot_by_edge: dict[RoutedEdgeKey, int] = {}
+
+    def slot_of(edge: RoutedEdgeKey) -> int:
+        if edge not in slot_by_edge:
+            slot_by_edge[edge] = len(request.credit_slot_missing_um)
+            request.credit_slot_missing_um.append(missing_by_edge.get(edge))
+        return slot_by_edge[edge]
+
+    geometry_index_by_edge = context.registered_geometry_index_by_edge
+    geometry_count = max(geometry_index_by_edge.values(), default=-1) + 1
+    request.geometry_identities = [[] for _ in range(geometry_count)]
+    for edge, geometry_index in geometry_index_by_edge.items():
+        request.geometry_identities[geometry_index] = list(edge_identity(edge))
+
+    for req in requirements:
+        edge = req.edge_key
+        candidates = (
+            _candidates_for_requirement(
+                req, requirement_delay_candidates=requirement_delay_candidates
+            )
+            if float(req.missing_length_um) > EXACT_MEANDER_EPS_UM
+            else []
+        )
+        registered = all(
+            candidate_edge in context.by_edge and candidate_edge in geometry_index_by_edge
+            for candidate in candidates
+            for candidate_edge in candidate.edge_keys
+        )
+        ways: list[tuple[list[int], float, list[int]]] = []
+        if registered:
+            for candidate in candidates:
+                for candidate_edge in candidate.edge_keys:
+                    context.max_bumps_for_edge(candidate_edge, context.by_edge[candidate_edge])
+                ways.append(
+                    (
+                        [geometry_index_by_edge[e] for e in candidate.edge_keys],
+                        float(candidate.extra_length_um),
+                        [slot_of(e) for e in candidate.affected_requirement_edge_keys or (edge,)],
+                    )
                 )
-                for affected_edge in affected_edges
-            ]
-            if not remaining_for_affected:
-                continue
-            candidate_requested = _normalize_minimum_insertable_request(
-                min(float(candidate.extra_length_um), min(remaining_for_affected)),
-                minimum_insertable_extra_um=self.min_insertable_extra_um,
-            )
-            existing_physical_extra = max(
-                (
-                    self.physical_planned_extra_by_edge.get(candidate_edge, 0.0)
-                    for candidate_edge in candidate.edge_keys
+        request.identities.append(list(edge_identity(edge)))
+        request.missing_um.append(float(req.missing_length_um))
+        request.credit_slots.append(slot_of(edge))
+        request.own_geometry_indices.append(
+            geometry_index_by_edge.get(edge) if edge in context.by_edge else None
+        )
+        request.ways.append(ways)
+        request.candidates.append(candidates)
+        request.unprepared.append(bool(candidates) and not registered)
+    return request
+
+
+def _work_items_of(
+    candidates: list[DelayInsertionCandidate],
+    edge_key: RoutedEdgeKey,
+    way_requests: Sequence[tuple[Sequence[float], float, float, bool]],
+) -> list[_CandidateWorkItem]:
+    """What the pass asked of each candidate of a requirement at its turn."""
+    work_items: list[_CandidateWorkItem] = []
+    for candidate, (asked_totals, credit, existing, already_satisfied) in zip(
+        candidates, way_requests, strict=True
+    ):
+        work_items.append(
+            _CandidateWorkItem(
+                candidate=candidate,
+                affected_edges=tuple(candidate.affected_requirement_edge_keys or (edge_key,)),
+                requests_by_edge=dict(
+                    zip(candidate.edge_keys, (float(total) for total in asked_totals), strict=True)
                 ),
-                default=0.0,
-            )
-            already_satisfied = candidate_requested <= EXACT_MEANDER_EPS_UM
-            work_items.append(
-                _CandidateWorkItem(
-                    candidate=candidate,
-                    affected_edges=tuple(affected_edges),
-                    requests_by_edge={
-                        candidate_edge: candidate_requested
-                        + self.physical_planned_extra_by_edge.get(candidate_edge, 0.0)
-                        for candidate_edge in candidate.edge_keys
-                    },
-                    credit_extra_length=0.0 if already_satisfied else candidate_requested,
-                    existing_physical_extra_length=existing_physical_extra,
-                    already_satisfied=already_satisfied,
-                )
-            )
-        return work_items
-
-    def _commit(
-        self,
-        entry: MeanderEdgeReport,
-        requested: float,
-        choice: _Choice,
-        outcome: _RequirementPlanOutcome,
-    ) -> None:
-        """Report the planned requirement and credit the edges its choice satisfies."""
-        edge_key = entry.edge
-        physical_total_by_edge: dict[RoutedEdgeKey, float] = {}
-        for planned_edge, _record, rr, _max_bumps in outcome.plans:
-            physical_total_by_edge[planned_edge] = physical_total_by_edge.get(
-                planned_edge, 0.0
-            ) + as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
-        entry.status = "planned"
-        entry.reason = ""
-        # what was asked of the candidates is kept for a requirement without a plan only
-        entry.candidate_requests = ()
-        entry.inserted_extra_length_um = choice.credit
-        entry.physical_inserted_extra_length_um = sum(physical_total_by_edge.values())
-        entry.unmatched_length_um = 0.0
-        entry.candidate_reason = choice.candidate.reason
-        entry.planned_edges = tuple(planned_edge for planned_edge, *_ in outcome.plans)
-        entry.planner_requested_extra_length_um = max(
-            physical_total_by_edge.values(), default=choice.credit
-        )
-        entry.existing_physical_extra_length_um = choice.existing_physical_extra
-        entry.plan = outcome.plans[0][2]
-        for affected_edge in choice.affected_edges:
-            self.credited_by_requirement_edge[affected_edge] = (
-                self.credited_by_requirement_edge.get(affected_edge, 0.0) + choice.credit
-            )
-        for planned_edge, physical_total in physical_total_by_edge.items():
-            self.physical_planned_extra_by_edge[planned_edge] = physical_total
-            if planned_edge not in self.physical_edge_order:
-                self.physical_edge_order.append(planned_edge)
-        virtual_entries: list[MeanderEdgeReport] = []
-        for affected_edge in choice.affected_edges:
-            if affected_edge == edge_key:
-                continue
-            virtual_entry = MeanderEdgeReport(
-                edge=affected_edge,
-                requested_extra_length_um=requested,
-                status=entry.status,
-                satisfied_by_requirement_edge=edge_key,
-            )
-            _mirror_entry(entry, virtual_entry)
-            self.results.append(virtual_entry)
-            virtual_entries.append(virtual_entry)
-        self.selected_requirements.append(
-            _SelectedMeanderRequirement(
-                entry=entry,
-                virtual_entries=virtual_entries,
-                edge_key=edge_key,
-                affected_edges=choice.affected_edges,
-                physical_edges=tuple(physical_total_by_edge.keys()),
-                credit_extra_length=choice.credit,
+                credit_extra_length=float(credit),
+                existing_physical_extra_length=float(existing),
+                already_satisfied=bool(already_satisfied),
             )
         )
+    return work_items
 
 
 def _candidate_requests(
     work_items: list[_CandidateWorkItem],
-    edge_key: RoutedEdgeKey,
-    requested: float,
-    outcome: _RequirementPlanOutcome,
+    asked_work_indices: Sequence[int],
 ) -> tuple[MeanderCandidateRequest, ...]:
     """What the planner was asked for a requirement it could not place.
 
-    One entry per candidate that was in the planner's call, with the total
-    asked of each of its nets, and after them the split over the runs of
-    the requirement's own net (`SPLIT_OVER_RUNS`) when the call asked for
-    it. A candidate that was not in the call, and a split that was not
-    asked for, is no entry: the list holds what was tried, nothing else.
+    One entry per candidate that was in the planning, with the total asked
+    of each of its nets. A candidate that was not in it is no entry: the
+    list holds what was tried, nothing else.
     """
-    requests = [
+    return tuple(
         MeanderCandidateRequest(
             reason=work_items[work_index].candidate.reason,
             edges=tuple(work_items[work_index].candidate.edge_keys),
@@ -2009,69 +1408,171 @@ def _candidate_requests(
             ),
             requested_for_requirement_um=float(work_items[work_index].credit_extra_length),
         )
-        for work_index in outcome.asked_work_indices
-    ]
-    if outcome.split_asked:
-        requests.append(
-            MeanderCandidateRequest(
-                reason=SPLIT_OVER_RUNS,
-                edges=(edge_key,),
-                requested_total_um=(requested,),
-                requested_for_requirement_um=requested,
-            )
-        )
-    return tuple(requests)
-
-
-def _room_edges(
-    requirements: list[MissingLengthRequirement],
-    requirement_delay_candidates: Mapping[RoutedEdgeKey, Iterable[DelayInsertionCandidate]] | None,
-) -> list[RoutedEdgeKey]:
-    """The nets that may take a requirement's length, each once, in the order of the requirements.
-
-    Per requirement its own net and the nets of its candidates.
-    """
-    edges: dict[RoutedEdgeKey, None] = {}
-    for req in requirements:
-        if float(req.missing_length_um) <= EXACT_MEANDER_EPS_UM:
-            continue
-        edges[req.edge_key] = None
-        for candidate in _candidates_for_requirement(
-            req, requirement_delay_candidates=requirement_delay_candidates
-        ):
-            edges.update(dict.fromkeys(candidate.edge_keys))
-    return list(edges)
-
-
-def _choice_of(
-    outcome: _RequirementPlanOutcome,
-    work_items: list[_CandidateWorkItem],
-    edge_key: RoutedEdgeKey,
-    requested: float,
-) -> _Choice | None:
-    """The planner's choice: the split of the edge's own route, a candidate, or None."""
-    if outcome.split_part_count is not None:
-        return _Choice(
-            candidate=DelayInsertionCandidate(
-                requirement_edge_key=edge_key,
-                edge_keys=(edge_key,),
-                extra_length_um=requested,
-                reason=SPLIT_OVER_RUNS,
-                affected_requirement_edge_keys=(edge_key,),
-            ),
-            credit=requested,
-            affected_edges=(edge_key,),
-            existing_physical_extra=0.0,
-        )
-    if outcome.selected_work_index is None:
-        return None
-    selected_item = work_items[outcome.selected_work_index]
-    return _Choice(
-        candidate=selected_item.candidate,
-        credit=selected_item.credit_extra_length,
-        affected_edges=selected_item.affected_edges,
-        existing_physical_extra=selected_item.existing_physical_extra_length,
+        for work_index in asked_work_indices
     )
+
+
+@dataclass
+class _Booking:
+    """The answer of the ordered pass, booked: the report entries and the totals.
+
+    The entries stand in the order of the requirements as they were handed
+    over, not in the order the pass took them.
+    """
+
+    context: _MeanderPlannerContext
+    #: the least extra length a meander can add (um): four 90-degree bends
+    min_insertable_extra_um: float
+    #: the comb each net carries when the pass ends
+    final_plan_by_edge: dict[RoutedEdgeKey, dict[str, object]]
+    #: None without ``debug_meanders``
+    profile: MeanderPlanningProfile | None
+    results: list[MeanderEdgeReport] = field(default_factory=list)
+    #: the requests below the least insertable length, summed (um)
+    total_disregarded: float = 0.0
+    #: a planned requirement's credit, once per requirement edge it serves, summed (um)
+    total_inserted: float = 0.0
+    #: per net that carries a comb, in the order of the entries, what the comb adds (um)
+    realized_extra_by_edge: dict[RoutedEdgeKey, float] = field(default_factory=dict)
+
+    def book(
+        self,
+        req: MissingLengthRequirement,
+        candidates: list[DelayInsertionCandidate],
+        unprepared: bool,
+        outcome: _KernelOutcome,
+    ) -> None:
+        """Report one requirement from the kernel's outcome of it."""
+        status = outcome["status"]
+        if status == "nothing_asked":
+            return
+        edge_key = req.edge_key
+        requested = as_float(outcome["requested_extra_length_um"], 0.0)
+        entry = MeanderEdgeReport(
+            edge=edge_key,
+            requested_extra_length_um=requested,
+            status="no_candidate",
+            reason="no_matching_routed_record",
+            unmatched_length_um=requested,
+        )
+        self.results.append(entry)
+        if status == "below_minimum":
+            self.total_disregarded += requested
+            entry.status = "below_minimum_bump"
+            entry.reason = (
+                "requested extra length is below the four-90-degree-bend "
+                f"minimum ({self.min_insertable_extra_um:.6g} um)"
+            )
+            entry.unmatched_length_um = 0.0
+            return
+        if unprepared:
+            # a candidate names a net without a routed record: no way was sent
+            entry.reason = "Rust registered PLM planner could not prepare candidate inputs"
+            return
+        work_items = _work_items_of(candidates, edge_key, outcome["way_requests"])
+        asked = [int(index) for index in outcome["asked_way_indices"]]
+        result = outcome["result"]
+        selected = outcome["selected_way_index"]
+        planned = status == "planned" and selected is not None
+        if self.profile is not None:
+            self._profile_attempt(
+                edge_key, requested, work_items, asked, outcome, selected if planned else None
+            )
+        if not planned:
+            no_candidate = f"no exact meander candidate found (|inserted-requested| <= {EXACT_MEANDER_EPS_UM} um)"
+            if isinstance(result, Mapping):
+                entry.reason = _first_failure_reason(result, no_candidate)
+            else:
+                entry.reason = no_candidate
+            entry.candidate_requests = _candidate_requests(work_items, asked)
+            return
+        self._book_planned(entry, work_items[as_int(selected, -1)], result)
+
+    def _book_planned(
+        self,
+        entry: MeanderEdgeReport,
+        item: _CandidateWorkItem,
+        result: object,
+    ) -> None:
+        """Report a planned requirement: its credit, and the combs its nets carry in the end."""
+        planned_edges = tuple(item.candidate.edge_keys)
+        final_plans = [self.final_plan_by_edge[planned_edge] for planned_edge in planned_edges]
+        # what the nets took at the requirement's turn; a net asked again later carries more
+        taken_at_its_turn = [
+            as_float(plan.get("inserted_extra_length_um"), 0.0)
+            for plan in (
+                cast(list[Mapping[str, object]], result.get("plans", []))
+                if isinstance(result, Mapping)
+                else []
+            )
+        ]
+        entry.status = "planned"
+        entry.reason = ""
+        entry.inserted_extra_length_um = item.credit_extra_length
+        entry.physical_inserted_extra_length_um = sum(
+            as_float(plan.get("inserted_extra_length_um", 0.0), 0.0) for plan in final_plans
+        )
+        entry.unmatched_length_um = 0.0
+        entry.candidate_reason = item.candidate.reason
+        entry.planned_edges = planned_edges
+        entry.planner_requested_extra_length_um = max(
+            taken_at_its_turn, default=item.credit_extra_length
+        )
+        entry.existing_physical_extra_length_um = item.existing_physical_extra_length
+        entry.plan = final_plans[0]
+        self.total_inserted += item.credit_extra_length * len(item.affected_edges)
+        for planned_edge, plan in zip(planned_edges, final_plans, strict=True):
+            realized = as_float(plan.get("inserted_extra_length_um", 0.0), 0.0)
+            if realized > EXACT_MEANDER_EPS_UM:
+                self.realized_extra_by_edge.setdefault(planned_edge, realized)
+        for affected_edge in item.affected_edges:
+            if affected_edge == entry.edge:
+                continue
+            virtual_entry = MeanderEdgeReport(
+                edge=affected_edge,
+                requested_extra_length_um=entry.requested_extra_length_um,
+                status=entry.status,
+                satisfied_by_requirement_edge=entry.edge,
+            )
+            _mirror_entry(entry, virtual_entry)
+            self.results.append(virtual_entry)
+
+    def _profile_attempt(
+        self,
+        edge_key: RoutedEdgeKey,
+        requested: float,
+        work_items: list[_CandidateWorkItem],
+        asked: list[int],
+        outcome: _KernelOutcome,
+        selected: object,
+    ) -> None:
+        """The debug record of one requirement, and the kernel's profiles of it."""
+        assert self.profile is not None
+        result = outcome["result"]
+        edge_calls = 0
+        statuses: list[_CandidateStatus] = []
+        reason = ""
+        if isinstance(result, Mapping):
+            if self.context.profile is not None:
+                self.context.profile.add_rust_profiles(result)
+            edge_calls = _candidate_edge_calls(result)
+            statuses = _candidate_statuses(result, work_items, asked)
+            if selected is None:
+                reason = _first_failure_reason(result, "")
+        self.profile.planner_calls += edge_calls
+        _record_requirement_attempt(
+            self.profile,
+            edge_key=edge_key,
+            requested=requested,
+            work_items=work_items,
+            outcome=_RequirementPlanOutcome(
+                selected_work_index=None if selected is None else as_int(selected, -1),
+                reason=reason,
+                edge_calls=edge_calls,
+                candidate_statuses=statuses,
+                slack_um=float(outcome["slack_um"]),
+            ),
+        )
 
 
 def analyze_meander_insertion_for_requirements(
@@ -2089,13 +1590,13 @@ def analyze_meander_insertion_for_requirements(
 ) -> tuple[list[RoutedNetRecord], MeanderInsertionReport]:
     """Plan the meanders that satisfy the path-length requirements.
 
-    Selection pass: for each requirement (in order, each credited with what
-    earlier requirements already inserted on its edge) one Rust call decides
-    among its candidates and the same-edge split (`_SelectionPass`). Final
-    pass: one Rust call plans every physical edge's total and the plans are
-    committed to the records. With ``debug_meanders`` the report carries a
-    ``MeanderPlanningProfile``; without it no timer, counter or attempt list
-    is built.
+    One kernel call plans every requirement in one ordered pass
+    (`_MeanderPlannerContext.plan_in_order`): the tightest first, each comb
+    reserved for those after it. The combs the nets carry when the pass
+    ends are committed to the records, and the report is booked in the
+    order of ``requirements``. With ``debug_meanders`` the report carries a
+    ``MeanderPlanningProfile``; without it no timer, counter or attempt
+    list is built.
     """
     rust_backend = load_rust_backend()
     if rust_backend is None:
@@ -2120,73 +1621,71 @@ def analyze_meander_insertion_for_requirements(
         bend_radius_cells=int(space.bend_radius_cells),
         min_straight_um=search_config.min_straight_um,
     )
-    normalized_requested_values = [
-        _normalize_minimum_insertable_request(
-            float(req.missing_length_um),
-            minimum_insertable_extra_um=min_insertable_extra_um,
-        )
-        for req in requirements
-    ]
     total_requested = sum(
         requested
-        for requested in normalized_requested_values
+        for requested in (
+            _normalize_minimum_insertable_request(
+                float(req.missing_length_um),
+                minimum_insertable_extra_um=min_insertable_extra_um,
+            )
+            for req in requirements
+        )
         if requested >= min_insertable_extra_um
     )
-    selection = _SelectionPass(
-        context=context,
-        config=config,
-        search_config=search_config,
+    profile = MeanderPlanningProfile() if debug_meanders else None
+    request = _pass_request(requirements, requirement_delay_candidates, context)
+    t_plan_start = time.perf_counter()
+    answer = context.plan_in_order(
+        request,
         min_insertable_extra_um=min_insertable_extra_um,
-        requirement_missing_by_edge=_requirement_missing_by_edge(requirements),
-        requirement_delay_candidates=requirement_delay_candidates,
-        profile=MeanderPlanningProfile() if debug_meanders else None,
-    )
-    t_room_start = time.perf_counter()
-    room = context.room_of(
-        _room_edges(requirements, requirement_delay_candidates),
         search_config=search_config,
         auto_endpoint_inset_um=config.auto_meander_endpoint_inset_um,
     )
-    if selection.profile is not None:
-        selection.profile.room_elapsed_s = time.perf_counter() - t_room_start
-    for req in requirements:
-        selection.select(req)
-
-    final_result = _plan_and_commit_final_physical_meanders(
-        rust_backend=rust_backend,
-        routed_net_records=routed_net_records,
-        space=space,
-        config=config,
-        search_config=search_config,
-        selection=_MeanderSelection(
-            requirements=selection.selected_requirements,
-            physical_edge_order=selection.physical_edge_order,
-            physical_planned_extra_by_edge=selection.physical_planned_extra_by_edge,
-        ),
-        debug_meanders=debug_meanders,
-    )
-    profile = selection.profile
     if profile is not None:
-        _fill_run_profile(
-            profile,
-            selection_profile=context.profile,
-            final_result=final_result,
+        profile.planner_elapsed_s = time.perf_counter() - t_plan_start
+        profile.pass_order = [edge_key_info(requirements[index].edge_key) for index in answer.order]
+
+    booking = _Booking(
+        context=context,
+        min_insertable_extra_um=min_insertable_extra_um,
+        final_plan_by_edge=dict(answer.plans),
+        profile=profile,
+    )
+    for req, candidates, unprepared, outcome in zip(
+        requirements, request.candidates, request.unprepared, answer.outcomes, strict=True
+    ):
+        booking.book(req, candidates, unprepared, outcome)
+    for edge_key, plan in answer.plans:
+        record = context.by_edge[edge_key]
+        inserted = as_float(plan.get("inserted_extra_length_um", 0.0), 0.0)
+        context.commit_planned_edge(
+            selected_edge_key=edge_key,
+            record=record,
+            rr=plan,
+            requested=inserted,
+            max_bumps=context.max_bumps_for_edge(edge_key, record),
             search_config=search_config,
+            endpoint_inset_um=as_float(
+                plan.get("endpoint_inset_um", search_config.endpoint_inset_um),
+                search_config.endpoint_inset_um,
+            ),
         )
+    if profile is not None:
+        _fill_run_profile(profile, context_profile=context.profile, search_config=search_config)
+    total_physical_inserted = sum(booking.realized_extra_by_edge.values())
     return (
-        final_result.updated_records,
+        [context.updated.get(_record_edge_key(record), record) for record in routed_net_records],
         MeanderInsertionReport(
-            results=selection.results,
+            results=booking.results,
             total_requested_extra_length_um=float(total_requested),
-            total_inserted_extra_length_um=float(final_result.total_inserted),
-            total_physical_inserted_extra_length_um=float(final_result.total_physical_inserted),
-            total_disregarded_extra_length_um=float(selection.total_disregarded),
-            unmatched_length_um=float(max(0.0, total_requested - final_result.total_inserted)),
-            realized_extra_by_edge=final_result.realized_extra_by_edge,
+            total_inserted_extra_length_um=float(booking.total_inserted),
+            total_physical_inserted_extra_length_um=float(total_physical_inserted),
+            total_disregarded_extra_length_um=float(booking.total_disregarded),
+            unmatched_length_um=float(max(0.0, total_requested - booking.total_inserted)),
+            realized_extra_by_edge=booking.realized_extra_by_edge,
             minimum_insertable_extra_length_um=float(min_insertable_extra_um),
-            final_planning_mode=final_result.planning_mode,
             profile=profile,
-            room=room,
+            room=answer.room,
         ),
     )
 
@@ -2194,32 +1693,18 @@ def analyze_meander_insertion_for_requirements(
 def _fill_run_profile(
     profile: MeanderPlanningProfile,
     *,
-    selection_profile: _ContextProfile | None,
-    final_result: _FinalMeanderPlanningResult,
+    context_profile: _ContextProfile | None,
     search_config: _MeanderSearchConfig,
 ) -> None:
-    """The run's timers: the two contexts' setup and Rust splits, the final pass, the commits."""
-    final_profile = final_result.final_context.profile
-    profile.planner_calls += final_result.planner_calls
-    profile.planner_elapsed_s += final_result.planner_elapsed_s
-    profile.final_planner_calls = final_result.planner_calls
-    profile.final_planner_elapsed_s = final_result.planner_elapsed_s
+    """The run's timers: the context's setup, the kernel's splits, the commits."""
     profile.search_config = _meander_search_config_to_debug_dict(search_config)
-    if final_profile is None or selection_profile is None:
+    if context_profile is None:
         return
-    profile.commit_elapsed_s = final_profile.commit_elapsed_s
-    profile.setup_profile = _merged_numeric_profiles(
-        selection_profile.setup_profile, final_profile.setup_profile
-    )
-    profile.selection_setup_profile = selection_profile.setup_profile
-    profile.final_setup_profile = final_profile.setup_profile
-    profile.commit_profile = final_profile.commit_profile
-    profile.rust_planner_profile = _merged_numeric_profiles(
-        selection_profile.rust_planner_profile, final_profile.rust_planner_profile
-    )
-    profile.rust_wrapper_profile = _merged_numeric_profiles(
-        selection_profile.rust_wrapper_profile, final_profile.rust_wrapper_profile
-    )
+    profile.commit_elapsed_s = context_profile.commit_elapsed_s
+    profile.setup_profile = dict(context_profile.setup_profile)
+    profile.commit_profile = context_profile.commit_profile
+    profile.rust_planner_profile = dict(context_profile.rust_planner_profile)
+    profile.rust_wrapper_profile = dict(context_profile.rust_wrapper_profile)
 
 
 def _record_requirement_attempt(
@@ -2230,7 +1715,7 @@ def _record_requirement_attempt(
     work_items: list[_CandidateWorkItem],
     outcome: _RequirementPlanOutcome,
 ) -> None:
-    """The debug record of one requirement: its request vector and what Rust decided."""
+    """The debug record of one requirement: what was asked of its candidates and what Rust decided."""
     status_by_reason = {status.candidate_reason: status for status in outcome.candidate_statuses}
     candidates: list[dict[str, object]] = []
     for work_index, work_item in enumerate(work_items):
@@ -2265,49 +1750,23 @@ def _record_requirement_attempt(
             edge_calls=0,
             elapsed_s=0.0,
         )
-    split_tried = outcome.split_part_count is not None or any(
-        status.candidate_reason == SPLIT_OVER_RUNS for status in outcome.candidate_statuses
-    )
-    if split_tried:
-        split_status = "planned" if outcome.split_part_count is not None else "no_candidate"
-        candidates.append(
-            {
-                "candidate_reason": SPLIT_OVER_RUNS,
-                "edges": [edge_key_to_dict(edge_key)],
-                "requested_extra_lengths_um": [float(requested)],
-                "split_part_count": outcome.split_part_count,
-                "status": split_status,
-                "reason": outcome.reason if split_status == "no_candidate" else "",
-            }
-        )
-        _record_candidate_profile(
-            profile.candidate_profile,
-            reason=SPLIT_OVER_RUNS,
-            status=split_status,
-            edge_count=outcome.split_part_count or 1,
-            edge_calls=0,
-            elapsed_s=0.0,
-        )
-    if outcome.split_part_count is not None:
-        selected_reason: str | None = SPLIT_OVER_RUNS
-    elif outcome.selected_work_index is not None:
-        selected_reason = work_items[outcome.selected_work_index].candidate.reason
+    if outcome.selected_work_index is not None:
+        selected_reason: str | None = work_items[outcome.selected_work_index].candidate.reason
     else:
         selected_reason = None
-    # the call's cost goes to the candidate that planned (or, failing all, the last tried)
+    # the plans go to the candidate that planned (or, failing all, the last tried)
     charged_reason = selected_reason
     if charged_reason is None and candidates:
         charged_reason = str(candidates[-1]["candidate_reason"])
     if charged_reason is not None and charged_reason in profile.candidate_profile:
         charged = profile.candidate_profile[charged_reason]
         charged["edge_calls"] = as_int(charged.get("edge_calls"), 0) + outcome.edge_calls
-        charged["elapsed_s"] = as_float(charged.get("elapsed_s"), 0.0) + outcome.elapsed_s
     profile.requirement_attempts.append(
         {
             "edge": edge_key_to_dict(edge_key),
             "requested_extra_length_um": float(requested),
+            "slack_um": float(outcome.slack_um),
             "planner_edge_calls": int(outcome.edge_calls),
-            "planning_elapsed_s": float(outcome.elapsed_s),
             "selected_candidate_reason": selected_reason,
             "reason": outcome.reason,
             "candidates": candidates,

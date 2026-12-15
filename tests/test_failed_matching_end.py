@@ -148,7 +148,6 @@ def test_the_run_counts_its_groups_and_writes_the_report_before_it_ends(
                     "edges": [own],
                     "requested_total_um": [149.92],
                     "requested_for_requirement_um": 149.92,
-                    "final_pass": False,
                 }
             ],
         }

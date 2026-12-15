@@ -107,7 +107,6 @@ class GridSpec:
 
 class MeanderPlanner:
     def __init__(self, router: Any) -> None: ...
-    def clear_reserved(self, /) -> Any: ...
     def open_cell_count(self, /, index: Any) -> Any: ...
     def plan_centerline(
         self,
@@ -126,31 +125,17 @@ class MeanderPlanner:
         planning_mode: Any = "fill_box_multi_bump",
         extra_blocked_cells: Any = None,
     ) -> Any: ...
-    def plan_final(
+    def plan_in_order(
         self,
         /,
-        geometry_indices: Any,
-        requested_extra_lengths_um: Any,
-        min_insertable_extra_length_um: Any,
-        max_split_parts: Any = 8,
-        min_bend_radius_um: Any = None,
-        min_straight_um: Any = 0.0,
-        max_meander_height_um: Any = 20.0,
-        min_segment_length_um: Any = 10.0,
-        auto_endpoint_inset_um: Any = None,
-        clearance_radius_cells: Any = 0,
-        side_policy: Any = "both",
-        planning_mode: Any = "fill_box_multi_bump",
-    ) -> Any: ...
-    def plan_requests(
-        self,
-        /,
-        candidate_geometry_indices: Any,
-        candidate_requested_extra_lengths_um: Any,
-        split_geometry_index: Any = None,
-        split_requested_extra_length_um: Any = None,
+        identities: Any,
+        missing_um: Any,
+        credit_slots: Any,
+        own_geometry_indices: Any,
+        ways: Any,
+        credit_slot_missing_um: Any,
+        geometry_identities: Any,
         min_insertable_extra_length_um: Any = 0.0,
-        max_split_parts: Any = 8,
         min_bend_radius_um: Any = None,
         min_straight_um: Any = 0.0,
         max_meander_height_um: Any = 20.0,
@@ -172,20 +157,6 @@ class MeanderPlanner:
     ) -> Any: ...
     def register_geometries(
         self, /, centerlines: Any, registered_opened_cell_indices: Any, max_bumps_by_edge: Any
-    ) -> Any: ...
-    def reserve_rect(self, /, min_x: Any, max_x: Any, min_y: Any, max_y: Any) -> Any: ...
-    def room(
-        self,
-        /,
-        geometry_indices: Any,
-        min_bend_radius_um: Any = None,
-        min_straight_um: Any = 0.0,
-        max_meander_height_um: Any = 20.0,
-        min_segment_length_um: Any = 10.0,
-        auto_endpoint_inset_um: Any = None,
-        clearance_radius_cells: Any = 0,
-        side_policy: Any = "both",
-        planning_mode: Any = "fill_box_multi_bump",
     ) -> Any: ...
 
 class PrimitiveLibraryConfig:
