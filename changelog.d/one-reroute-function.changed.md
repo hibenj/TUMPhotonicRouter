@@ -8,4 +8,7 @@
   front of the port on `multiportmmi_8x8`) and the verification, which
   compared the record with that anchor, reported nothing. No pinned run
   reroutes such a net (the detour pass is off by default, no paper cell
-  takes the crossing repair), and no routed result moves.
+  takes the crossing repair), and no routed result moves. Not changed,
+  and now written down: a rerouted net that has a crossing is not
+  corrected at its endpoints, and such a run ends as not in order
+  (`ARCHITECTURE.md` 2.10).

@@ -443,11 +443,25 @@ set is routed again in one negotiated batch, shortest first, up to three
 passes while the set shrinks (SUMMARY `detours=`). The reroute itself is
 `routing/reroute.py::rip_up_and_reroute`, which the crossing repair of
 phase 8 calls too: the nets are ripped up, routed in the order given
-against everything else committed and recorded as the first routing
-records a net, with the endpoint correction and, for a net that ends at
+against everything else committed and recorded; a net without a crossing
+gets the endpoint correction of the first routing and, when it ends at
 a target fan-out anchor, the anchor's stub. A batch that does not route
 every net leaves them ripped up; the detour pass then raises, the
 crossing repair reports a failed attempt.
+
+A rerouted net that has a crossing is not corrected at its endpoints:
+the function calls the two passes for nets without a crossing, and the
+crossing-aware pass runs in the first routing only. Measured on
+`multiportmmi_8x8` with one net named to the detour pass: `n_93` (no
+fan-out stub) is left without a centre line and the run ends with
+"reached realization without a corrected centerline"; `n_31` (a source
+fan-out stub) keeps the search's line, which ends 2.368 um from its
+port, and the verification reports `target_port_not_connected`. Either
+way the run ends as not in order, with no layout that reads as good. It
+was so before the two passes shared the function (the same input at the
+commit before fails the same way) and is a limit that is not built yet.
+No pinned run reaches it: the detour pass is off by default and no paper
+cell takes the crossing repair.
 
 **Why this way.** The endpoint correction exists because no port of the
 nine gate cells lies on the axis of a cell centre, so a route is either
@@ -1613,7 +1627,7 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 22, 9,520 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 22, 9,590 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 9, 5,350 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (200, the rule that names the nets a requirement without room would have routed again), `matching_failure.py` (580, the error of a failed matching with the claim it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
@@ -2010,8 +2024,10 @@ the sources can decide and runs with the fast tests.
    `run_negotiated_batch`; `routing/dispatch.py::native_route_jobs` is the
    one place that packs the kernel's jobs. A pass that routes nets again
    calls one function for it, `routing/reroute.py::rip_up_and_reroute`:
-   the rip-up, the batch, the record of each new route, its endpoint
-   correction and the stub of a target fan-out anchor. *Checked by*
+   the rip-up, the batch, the record of each new route, the endpoint
+   correction of a net without a crossing and the stub of a target
+   fan-out anchor (a rerouted net with a crossing is not corrected,
+   2.10). *Checked by*
    `tests/test_architecture_invariants.py`: the bindings call
    `run_negotiated_batch` in one place, two modules call the binding (the
    first routing and that function), each packs with `native_route_jobs`,
