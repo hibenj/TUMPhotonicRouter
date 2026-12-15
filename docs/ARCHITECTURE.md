@@ -959,7 +959,11 @@ written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
 1 with one line on standard error (`cli.run_as_program`). A circuit that
 cannot be read as it was given (`circuits.CircuitError`) ends there with
-exit code 2 and one line. A run that ends by another error keeps that
+exit code 2 and one line. A net that finds no route while one of its
+ports faces the chip edge without room to turn
+(`routing.dispatch.NoRoomAtChipEdgeError`) ends there with exit code 1
+and its message, which names the port, the edge and the switch that adds
+room. A run that ends by another error keeps that
 error. A caller of `route_benchmark` from
 Python gets the same: the error in place of a returned layout, with the
 layout as its `routed_layout`.
