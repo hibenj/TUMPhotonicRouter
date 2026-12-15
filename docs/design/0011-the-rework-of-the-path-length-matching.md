@@ -86,7 +86,7 @@ What fails, and why:
 | `heater_s_mod`, nets in the order of the netlist (the order a GDS gives) | `RuntimeError`, residual 149.92 um on `heater_post_1,o2 -> mmi_extra_0,o1`, `no_candidate` [measured, survey: three runs in that order on `main`, six on the tree of pull request 176; once more by the room probe on `main`] | **No room where the net runs.** The net has one straight of 120 um. Two other routed nets run 20 and 22 um beside it (centre lines), one on each side: its own group partner above, an unrelated net below. No fixed obstacle is involved [measured, probe; the survey gives the centre lines 21.25 um above and 20.63 um below, 17.5 and 16.5 um to their kept-free bands, and no static cell in the strip]. The comb needs a strip 90 um long and 46.1 um deep. The upstream candidate net is 115 um long with straights of 32, 19 and 32 um; the narrowest comb is 50 um wide. Room model: 0 um of extra length possible on either net. |
 | `cascade_16_folded_compact` at a column pitch of 700 to 750 um | fails; two nets into `gc_out_0` and `gc_out_1` need 9649.92 um each [measured, record 0013; again by the room probe at 700 and in M1 at 650, 700 and 750] | **Room is there; the search does not find it.** See 1.2. |
 | `cascade_12_folded_compact` at a column pitch of 610 to 640 um | fails; two nets into `gc_out_0` and `gc_out_1` need 6364.79 um each [measured, M1] | The same picture in the room model (4.1). No run with a changed search was made. |
-| the seven cases after ELITE | not known: no case is in the tree [read] | not measured |
+| the seven cases after ELITE | two are matched, three are routed and not matched, two are not routed, with matching off as well [measured 2026-12-15, 4.6] | per case in 4.6: on the three, the search misses room that is there or the net as routed has too little; the two fail in the routing |
 | any failure of the matching | until 2026-12-15 a traceback, and the SUMMARY line showed `-` in every matching field [measured, survey: one run of `heater_s_mod` in netlist order]. Since slice R1b: exit code 1 with the text of the failure, the SUMMARY line with `ok=no`, `plm_groups` and `plm_over_tolerance`, and the report of the matching written to `build/verification/` [measured, R1b: the same case, and `cascade_16_folded_compact` at 700 um] | the acceptance raised before the layout was drawn and nothing took the error up; it still ends the run there, and no layout is written |
 | every matched run | the verdict rests on booked lengths; the written file is not read back [read, `PURPOSE.md` section 2] | the rest of note 0010 is not built ([issue 184](https://github.com/hibenj/TUMPhotonicRouter/issues/184)) |
 
@@ -493,7 +493,7 @@ this note and may change with M2.
 |---|---|---|---|---|
 | M1 | The room report as a probe (no change of behaviour) on `cascade_16_folded_compact` at 650, 700, 750 um and on the 8- and 12-mode folds at their failing pitches | per failing requirement: what its best candidate could take, against the need | Whether A alone reaches these. If room is short at some pitch, that pitch is a case for the claim of B, not for the search. | done in the room model (4.1); by a run with a changed search at 700 um only |
 | M2 | The claim of 1.2 with the nets chosen by rule (the net, the holders of its strip, its partner), on `heater_s_mod` in netlist order and on one other order of its nets | `ok`, rounds needed, nets rerouted | Whether B's rule is enough, or whether a claim needs more (a reserved box, more nets). | not done; once by hand (1.2) |
-| M3 | The seven cases after ELITE, as they are today (slice 4 of note 0010) | state of each; for a failing one, the room report | The priority of "several combs on one net" (ODL6: six nets in 100 x 150 um), and whether any case fails where neither A nor B helps. That would open C. | not done; no case is in the tree |
+| M3 | The seven cases after ELITE, as they are today (slice 4 of note 0010) | state of each; for a failing one, the room report | The priority of "several combs on one net" (ODL6: six nets in 100 x 150 um), and whether any case fails where neither A nor B helps. That would open C. | done for the states and the room of each failing case (4.6); nothing after a change of the planner |
 | M4 | `scripts/private_circuits_check.py` with matching on (`benchmarks/private/` was not read for this note) | circuits that end `no_candidate` today, and after A | How pressing each part is on the circuits that count. | not done |
 | M5 | The linear program of 1.3 on the other ten circuits | least total against `meander_inserted_um` | Confirms that inserted length is not a goal of this rework. | done on all thirteen (4.2) |
 | M6 | U-turns per circuit today | the sum | The base for "fewer U-turns". | done (4.3) |
@@ -852,6 +852,80 @@ paper; the row "250x4300" of its table. The two ways of building record
 0018 have been answered since by record 0020: the stored points stay as
 computed, and the rework books through `with_centerline` either way.
 
+### 4.6 M3: the seven cases after ELITE, and the two known failures as cases
+
+**How it was measured.** 2026-12-15, worktree at `98903444` (`main` with
+pull request 193) with the nine cases of slice 4 of note 0010 on top (they
+came into the tree with pull request 195); the kernel as built for that tree. The states: one run per case
+through `scripts/results/plm_yardstick.sh` (the command line of a case
+with its own `.toml`; a second run with `--path-length-matching false`
+when the first is not `ok=yes`), nine at once on one workstation,
+`BROWSER=/bin/true`, no `--debug-svgs`; the comparison ran twice more with
+the same states. The state is read from exit code and `ok` only. The
+room numbers: one further run per case by a probe outside the repository
+that keeps the `MeanderInsertionReport` of the failing run (its `room`,
+pull request 192) in the process; no file of the tree was changed for it.
+The routing messages are read from the log of the first run. The
+records of these runs lie outside the repository and are not kept.
+
+"One comb" below is the largest extra length the room report gives for
+one comb on the net as routed, within the height limit of 80 um; the
+smallest comb adds 24.83 um and is 21.03 um deep. [measured] marks what a
+run printed; [supposed] what is concluded from it and was not run.
+
+| case | state | from the run [measured] |
+|---|---|---|
+| `elite_opa4` | routed, not matched | 1 of 3 requirements unmet. `net_1` needs 160.0 um; one comb 142.8 um (212.8 without the height limit). Its two straights (64 and 66 um) have free strips of 115 and 55, and 35 and 35 um, held by `net_0` and `net_2`; the combs they admit add 142.8, 92.8, 52.8, 52.8 um |
+| `elite_opa9` | routed, not matched | 4 of 8 unmet, 1048.6 of 1857.2 um. `net_2`: 168.6 needed, one comb 158.3. `net_3`: 280.0 against 158.3 (a second straight admits 52.8). `net_4`: 320.0 against 263.8. `net_6`: 280.0 against 316.6. Every strip is 35 um deep (15 um on some) and held by the two bus neighbours. The run also took the counted fallback `plm.meander_split` |
+| `elite_opa16` | not routed | fails at `net_8`, the ninth of 16: "Negotiated repair did not converge for net 9 within 10 rounds; 9 net(s) still unrouted". The same with matching off, without the obstacles, with a pin stub of 1 um, and with a clearance of 0.5 and 1.5 um (one run each) |
+| `elite_odl6` | routed, not matched | 5 requirements. The run reports 220.0 um requested, of which 100.0 um are inserted (1 planned, on `net_4`) and 120.0 um unmatched (`net_2`, `net_3`, 60.0 um each); beside them it reports 40.0 um disregarded as `below_minimum_bump` (`net_0`, `net_1`, 20.0 um each), which the 220.0 um do not hold. Each of the four nets has one straight of 100 um with 15.0 um free on either side, held by its neighbours; no comb fits (room 0) |
+| `elite_bba8a` | matched | 6 requirements planned, 1840.0 um, 26 U-turns, outputs within 0.233 nm in the file |
+| `elite_bba8b` | not routed | fails at `net_2`, the third of 8: "No route found". The same with matching off and under the four variations of `elite_opa16` |
+| `elite_bba14` | matched | 12 requirements planned, 6720.0 um, 96 U-turns, outputs within 0.466 nm |
+| `cascade_16_folded_compact_700` | routed, not matched | 2 of 64 unmet, 19299.8 of 149763.0 um: the two nets into the outputs need 9649.9 um each, one comb 571.3 and 1142.6 um (906.9 and 1829.7 without the limit); upstream `mmi_extra_1_o3_to_mmi_extra_26_o1` has 19710.5 um of room. As 1.2 |
+| `heater_s_mod_netlist_order` | routed, not matched | 1 of 28 unmet: `heater_post_1_to_mmi_extra_0_lower_in` needs 149.92 um; room 0: 17.53 um free on the left (held by `mmi_b_0_lower_to_mmi_extra_0_upper_in`), 16.47 um on the right (held by `mmi_b_1_lower_to_mmi_extra_2_lower_in`). As 1.2 |
+
+**What it says for the alternatives.** A net of a case after ELITE runs
+from pin to pin and has no upstream net: a requirement can only be met on
+its own net.
+
+- **Failures of the search, for A** [supposed, from the room numbers]:
+  `net_6` of `elite_opa9` (room over need in one comb, and the search
+  does not find it); `net_1` of `elite_opa4`, if several combs on one
+  net are built (142.8 + 52.8 um on two straights against 160.0 um; one
+  comb suffices only above the height limit); the eighth case (as 1.2).
+  That a requested length is met exactly by the combs the room admits was
+  not run.
+- **Room is short on the net as routed, for the claim of B at the
+  earliest** [measured that it is short; supposed that a claim helps]:
+  `net_2`, `net_3` and `net_4` of `elite_opa9` (need over the sum the
+  report gives: 168.6 against 158.3; 280.0 against 158.3 + 52.8; 320.0
+  against 263.8) and the ninth case. On `elite_opa9` the holders are the
+  bus neighbours, which carry requirements themselves; whether three
+  rounds of claims settle there was not run.
+- **`elite_odl6` is the case section 4 asks about.** "Several combs on
+  one net" does not help it: no strip admits one comb, so none admits
+  two. A claim would have to widen a bus of six nets in a box of 100 by
+  150 um from 15 um to at least 21.03 um beside a straight, on two nets.
+  And two requirements of 20 um are under the smallest comb of 24.83 um:
+  neither A nor B draws them; today they are disregarded and the run
+  fails on the other two. ELITE meets this case by routing the length.
+  [supposed] This is the one case where neither
+  A nor B is seen to help, and so the one that speaks for C or for a way
+  to take a short length in the routing; it is one small case.
+- **`elite_opa16` and `elite_bba8b` say nothing on the matching.** They
+  fail in the routing, with matching off as well. They are a finding on
+  the routing of dense buses between facing pin rows, outside this note;
+  as yardstick cases they stay pinned `not routed`.
+- **Priority of "several combs on one net"** [supposed]: it decides one
+  requirement of nine cases (`net_1` of `elite_opa4`), and is not what
+  `elite_odl6` lacks.
+
+**Not measured.** Any of the above after a change of the planner; M2 and
+M4; a second run of the room probe; the cases under the `discover` and
+`tiles` configurations beyond the logic harness, where the states are the
+same.
+
 ---
 
 ## 5. How the rest of note 0010 fits
@@ -898,7 +972,8 @@ One change per pull request. "The thirteen" are the rows of
 `docs/plm_baseline.json`. The 27 paper cells run with matching off; no
 slice touches their path, and `scripts/results/gate_short.sh` shows it
 in each. "Case 8" and "case 9" are the eighth and ninth yardstick case
-of note 0010 (4.4a, 4.4b); neither is in the tree.
+of note 0010 (4.4a, 4.4b); both are in the tree since pull request 195,
+with their states pinned in `docs/plm_yardstick.json`.
 
 | # | change | verifies | pinned numbers it may move |
 |---|---|---|---|
