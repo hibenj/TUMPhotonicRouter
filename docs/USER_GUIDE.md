@@ -485,6 +485,33 @@ or layer is refused.
 The details, and the optional attributes path-length matching reads, are
 in `ARCHITECTURE.md` section 8.2.
 
+### 7.3 From Python
+
+```python
+import photonic_router
+
+photonic_router.show_reports()  # optional: the reports and the SUMMARY line on the console
+layout = photonic_router.route_file("mine.py")
+```
+
+`route_file(path, config=None, options=None)` routes the Python file or
+the GDS at `path` and writes `build/routed_<name>.gds` under the current
+directory, as the command line does. It returns the routed layout, a
+gdsfactory `Component`; a run that returns is `ok=yes`. `config` is a
+`photonic_router.RoutingConfig` and `options` a
+`photonic_router.FlowOptions`; left out, both are the defaults of the
+command line, and `FlowOptions.from_names(enable_path_length_matching=True)`
+sets single options. A `.toml` beside the file is not read: it holds
+flags of the command line.
+
+It raises `photonic_router.CircuitError` when the file is not there or is
+not a circuit, and `photonic_router.RunNotInOrderError` when the run
+finished and is `ok=no`; the GDS is written then, and the error carries
+the layout as `routed_layout`. A circuit already read is routed by
+`route_circuit(read_circuit(path), config, options)`, which names its
+outputs after `options.loading.benchmark_name` and raises no
+`RunNotInOrderError`.
+
 ## 8. When a net does not route
 
 The run ends with `No route found for <net>: <instance,port> ->
