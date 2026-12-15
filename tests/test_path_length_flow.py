@@ -36,6 +36,7 @@ from tests.fixtures.path_length import (
     meander_report,
     schematic_from_links,
 )
+from tests.fixtures.sessions import session_stand_in
 from tests.fixtures.synthetic_layouts import (
     path_length_schematic,
 )
@@ -85,11 +86,12 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
     ]
     routed_layout = Component(name="lifted_pipeline")
     captured: dict[str, object] = {}
+    events: list[str] = []
 
     monkeypatch.setattr(
         routing_api,
-        "route_nets_rust",
-        lambda *args, **kwargs: (
+        "RouteNetsRustSession",
+        session_stand_in(
             routed_layout,
             RustRouteDebugArtifacts(
                 obstacle_svg=None,
@@ -98,6 +100,7 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
                 realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
                 realization_bend_radius_cells=4,
             ),
+            events,
         ),
     )
 
@@ -122,6 +125,7 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
         assert required_by_edge[long_edge] == pytest.approx(25.0)
         captured["planner_requirements"] = requirements
         captured["planning_space"] = _kwargs["space"]
+        events.append("matching")
         # a matched record holds its meander: its length is the routed
         # length and the extra length
         updated = [
@@ -187,8 +191,9 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
     monkeypatch.setattr(
         routing_api,
         "realize_routed_net_records",
-        lambda _layout, routed_net_records, **_kwargs: captured.update(
-            realized_records=routed_net_records
+        lambda _layout, routed_net_records, **_kwargs: (
+            events.append("realization"),
+            captured.update(realized_records=routed_net_records),
         ),
     )
 
@@ -208,6 +213,8 @@ def test_route_match_and_realize_plans_lifted_sub_bump_group(monkeypatch):
         ),
     )
 
+    # The session is open while the lengths are matched and closed before a route is drawn.
+    assert events == ["run", "matching", "close", "realization"]
     analysis_info = cast(dict[str, object], result.path_length_analysis_info)
     requirements_info = cast(list[dict[str, object]], result.meander_requirements_info)
     diagnostics = cast(
@@ -293,11 +300,12 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
     ]
     captured: dict[str, object] = {"realized": False}
     planned: list[MeanderInsertionReport] = []
+    events: list[str] = []
 
     monkeypatch.setattr(
         routing_api,
-        "route_nets_rust",
-        lambda *args, **kwargs: (
+        "RouteNetsRustSession",
+        session_stand_in(
             Component(name="failed_lifted_pipeline"),
             RustRouteDebugArtifacts(
                 obstacle_svg=None,
@@ -306,6 +314,7 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
                 realization_grid_spec=(200, 200, 1.0, 0.0, 0.0),
                 realization_bend_radius_cells=4,
             ),
+            events,
         ),
     )
 
@@ -397,6 +406,8 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
             ),
         )
 
+    # A matching that fails closes the session too.
+    assert events == ["run", "close"]
     failure = exc_info.value
     lines = str(failure).splitlines()
     assert "gc0_to_mmi_in1" in str(failure)

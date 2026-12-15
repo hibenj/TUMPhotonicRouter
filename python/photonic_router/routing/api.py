@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
@@ -79,10 +80,7 @@ from photonic_router.routing.router_setup import (  # noqa: F401
     configure_router_and_grid,
     dense_obstacle_cell_cap,
 )
-from photonic_router.routing.session import (
-    RouteNetsRustSession,
-    route_nets_rust,
-)
+from photonic_router.routing.session import RouteNetsRustSession
 from photonic_router.static_obstacle_builder import (
     build_static_obstacle_map,
     load_rust_backend,
@@ -531,6 +529,58 @@ def _refuse_shapes_on_the_centerline_layer(
         )
 
 
+def _run_the_session(
+    session: RouteNetsRustSession,
+    options: SessionOptions,
+    pipeline_timings_s: dict[str, float],
+    t_route_nets_start: float,
+) -> tuple[Component, RustRouteDebugArtifacts]:
+    """Route the nets of a session; the layout and the artifacts of the routing.
+
+    The time of the routing, counted from `t_route_nets_start` (taken
+    before the session was built, as before the session had a life of its
+    own), and of its phases goes into `pipeline_timings_s`. With checked
+    endpoint correction on, the artifacts carry the port alignment
+    diagnostics of the records.
+    """
+    debug = options.debug
+    routed_layout, debug_artifacts = session.run()
+    pipeline_timings_s["route_nets"] = time.perf_counter() - t_route_nets_start
+    route_nets_timings = getattr(debug_artifacts, "route_nets_timings_s", {})
+    if isinstance(route_nets_timings, dict):
+        for name, elapsed_s in route_nets_timings.items():
+            try:
+                pipeline_timings_s[f"route_nets.{name}"] = float(elapsed_s)
+            except (TypeError, ValueError):
+                continue
+    if debug.debug_timing and debug.verbose_route_diagnostics:
+        _LOGGER.info(
+            "      - Optical net routing phase "
+            f"(obstacle map + A* + repairs): {pipeline_timings_s['route_nets']:.4f} s"
+        )
+
+    if options.realization.enable_checked_endpoint_correction:
+        t_endpoint_correction_start = time.perf_counter()
+        # Endpoint correction is part of the live routing phase above, where the
+        # router still owns the committed dynamic obstacle map. Do not run a
+        # second correction pass here: the realization-only router built for
+        # debug artifacts has no committed nets and cannot safely validate bump
+        # candidates against neighboring routes.
+        if debug_artifacts.realization_grid_spec is None:
+            raise RuntimeError("Missing realization grid spec from routing phase.")
+        debug_artifacts = replace(
+            debug_artifacts,
+            port_alignment_diagnostics=build_port_alignment_diagnostics(
+                debug_artifacts.routed_net_records,
+                realization_grid_spec=debug_artifacts.realization_grid_spec,
+            ),
+        )
+        pipeline_timings_s["route_endpoint_correction"] = (
+            time.perf_counter() - t_endpoint_correction_start
+        )
+    return routed_layout, debug_artifacts
+
+
 def route_match_and_realize(
     unrouted_layout: Component,
     schematic: Schematic,
@@ -541,10 +591,12 @@ def route_match_and_realize(
 ) -> RouteRustPipelineResult:
     """Route the nets, match the path lengths when asked to, and realize.
 
-    The three steps are: the routing session (`route_nets_rust`, with the
-    realization deferred), the path-length analysis and the meander
-    insertion when `matching.enable_path_length_matching` is set, and the
-    realization of the routes into polygons.
+    The three steps are: the routing session (`RouteNetsRustSession.run`,
+    with the realization deferred), the path-length analysis and the
+    meander insertion when `matching.enable_path_length_matching` is set,
+    and the realization of the routes into polygons. The session is open
+    from the first step to the end of the second and closed before the
+    third.
 
     Args:
         unrouted_layout: the component with placed instances and no routes.
@@ -573,8 +625,9 @@ def route_match_and_realize(
             populate_obstacle_map=False,
         )
 
+    pipeline_timings_s: dict[str, float] = {}
     t_route_nets_start = time.perf_counter()
-    routed_layout, debug_artifacts = route_nets_rust(
+    session = RouteNetsRustSession(
         unrouted_layout,
         schematic,
         replace(
@@ -583,58 +636,32 @@ def route_match_and_realize(
             realization=replace(realization, defer_realization=True),
         ),
     )
-    pipeline_timings_s: dict[str, float] = {
-        "route_nets": time.perf_counter() - t_route_nets_start,
-    }
-    route_nets_timings = getattr(debug_artifacts, "route_nets_timings_s", {})
-    if isinstance(route_nets_timings, dict):
-        for name, elapsed_s in route_nets_timings.items():
-            try:
-                pipeline_timings_s[f"route_nets.{name}"] = float(elapsed_s)
-            except (TypeError, ValueError):
-                continue
-    if debug.debug_timing and debug.verbose_route_diagnostics:
-        _LOGGER.info(
-            "      - Optical net routing phase "
-            f"(obstacle map + A* + repairs): {pipeline_timings_s['route_nets']:.4f} s"
+    # The session stays open through the matching and is closed before the
+    # routes are drawn, also when the routing or the matching raises: the
+    # kernel still holds every committed route while the lengths are matched.
+    with closing(session):
+        routed_layout, debug_artifacts = _run_the_session(
+            session, options, pipeline_timings_s, t_route_nets_start
         )
-
-    if realization.enable_checked_endpoint_correction:
-        t_endpoint_correction_start = time.perf_counter()
-        # Endpoint correction is part of the live routing phase above, where the
-        # router still owns the committed dynamic obstacle map. Do not run a
-        # second correction pass here: the realization-only router built for
-        # debug artifacts has no committed nets and cannot safely validate bump
-        # candidates against neighboring routes.
-        if debug_artifacts.realization_grid_spec is None:
-            raise RuntimeError("Missing realization grid spec from routing phase.")
-        debug_artifacts = replace(
-            debug_artifacts,
-            port_alignment_diagnostics=build_port_alignment_diagnostics(
-                debug_artifacts.routed_net_records,
-                realization_grid_spec=debug_artifacts.realization_grid_spec,
-            ),
-        )
-        pipeline_timings_s["route_endpoint_correction"] = (
-            time.perf_counter() - t_endpoint_correction_start
-        )
-    matching_result: _Matching | None = None
-    records_for_realization = debug_artifacts.routed_net_records
-    if matching.enable_path_length_matching:
-        matching_result = _match_path_lengths(
-            unrouted_layout,
-            schematic,
-            debug_artifacts,
-            options,
-            matching=matching,
-            metadata=metadata,
-            pipeline_timings_s=pipeline_timings_s,
-        )
-        records_for_realization = matching_result.records
-        # The artifacts are what the photonic verification reads. Until
-        # 2026-12-02 they kept the records from before the matching, so the
-        # meanders were drawn and never verified.
-        debug_artifacts = replace(debug_artifacts, routed_net_records=list(records_for_realization))
+        matching_result: _Matching | None = None
+        records_for_realization = debug_artifacts.routed_net_records
+        if matching.enable_path_length_matching:
+            matching_result = _match_path_lengths(
+                unrouted_layout,
+                schematic,
+                debug_artifacts,
+                options,
+                matching=matching,
+                metadata=metadata,
+                pipeline_timings_s=pipeline_timings_s,
+            )
+            records_for_realization = matching_result.records
+            # The artifacts are what the photonic verification reads. Until
+            # 2026-12-02 they kept the records from before the matching, so the
+            # meanders were drawn and never verified.
+            debug_artifacts = replace(
+                debug_artifacts, routed_net_records=list(records_for_realization)
+            )
 
     t_realization_start = time.perf_counter()
     debug_artifacts, plan_info = _realize(

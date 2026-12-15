@@ -509,6 +509,17 @@ its own when it is added to the layout. Phase 9 draws the records itself only wh
 the session is called directly without the deferral. `session.run` returns
 the routed layout and the debug artifacts.
 
+A session that ran is open: it keeps its state, and with it the kernel's
+router with every committed route, until `RouteNetsRustSession.close`.
+`route_nets_rust` closes its session before it returns.
+`route_match_and_realize` keeps its session open through the path-length
+matching (2.13) and closes it before `api._realize` draws, also when the
+routing or the matching raises; nothing reads the open session yet (the
+claim of [decision 0021](adr/0021-the-matching-may-claim-room-back-from-the-routing.md)
+will). Its cost is memory while the lengths are matched: the peak of
+`cascade_16_diagonal` went from 799 MB to 861 MB (one run each). A run
+without matching closes the session right after the routing.
+
 Beside its polygon every record gets its centre line as a GDS `PATH`
 (`records/centerline_paths.py`, decision 0018), when
 `RealizationOptions.centerline_layer` names a layer; the flow names
@@ -555,8 +566,8 @@ kernel and moves pinned lengths; it is put off as a step of its own
 ### 2.13 Path-length matching (PLM)
 
 `routing/api.py::route_match_and_realize` (the boundary the flow's optical
-stage, `flow_optical.py`, calls) continues after the session when
-`--path-length-matching true`:
+stage, `flow_optical.py`, calls) continues after the session's `run`, with
+the session still open (2.12), when `--path-length-matching true`:
 
 1. `plm/path_length_graph.py` builds the directed graph of the schematic,
    oriented along the light from the benchmark's `input` nodes

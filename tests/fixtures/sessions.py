@@ -314,6 +314,29 @@ def pipeline_for_test(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> Pipe
     return Pipeline(monkeypatch, **overrides)
 
 
+def session_stand_in(layout: Any, artifacts: Any, events: list[str] | None = None) -> type:
+    """A class to put in place of `RouteNetsRustSession` in `routing.api`.
+
+    Its `run` routes nothing and returns `layout` and `artifacts`; `events`
+    receives "run" and "close" as they are called, so a test can say what
+    happened between the two.
+    """
+    log = events if events is not None else []
+
+    class SessionStandIn:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def run(self) -> tuple[Any, Any]:
+            log.append("run")
+            return layout, artifacts
+
+        def close(self) -> None:
+            log.append("close")
+
+    return SessionStandIn
+
+
 def route_electrical_benchmark_result(benchmark_name: str) -> ElectricalRoutingResult:
     """Route ``benchmark_name`` through the full electrical pipeline with a
     default `ElectricalRoutingConfig`.

@@ -1,5 +1,5 @@
-"""The routing session shell: construction, `prepare`, the nine-phase `run`
-and the module-level `route_nets_rust` entry point.
+"""The routing session shell: construction, `prepare`, the nine-phase `run`,
+`close`, and the module-level `route_nets_rust` entry point.
 
 The phase bodies and their helpers live in the sibling stage modules as
 module-level functions. The session validates the options
@@ -7,6 +7,11 @@ module-level functions. The session validates the options
 `settings.SessionSettings`), runs phases 1 and 2, builds the shared record
 (`state.SessionState`) from their products and calls the remaining phases;
 `products.py` holds what each phase returns.
+
+A session that ran is open: it holds its state, and with it the kernel's
+router with every committed route, until `close`. `route_nets_rust` opens
+and closes one in a single call; `api.route_match_and_realize` keeps its
+session open through the path-length matching.
 """
 
 from __future__ import annotations
@@ -46,7 +51,7 @@ load_rust_backend = _sob.load_rust_backend
 
 
 class RouteNetsRustSession:
-    """One routing run: the settings, the state the phases share, and `run`."""
+    """One routing run: the settings, the state the phases share, `run` and `close`."""
 
     def __init__(
         self,
@@ -74,6 +79,27 @@ class RouteNetsRustSession:
             )
 
         self._rust_backend = rust_backend
+        self._state: SessionState | None = None
+
+    @property
+    def state(self) -> SessionState:
+        """The state of the run, with the kernel's router and every committed route.
+
+        Raises `RuntimeError` before `run` and after `close`.
+        """
+        if self._state is None:
+            raise RuntimeError(
+                "the routing session is not open: its state exists from `run` until `close`"
+            )
+        return self._state
+
+    def close(self) -> None:
+        """Let go of the state of the run; a session that is not open stays as it is.
+
+        What `run` returned (the layout, the artifacts with the records)
+        does not depend on the state and stays valid.
+        """
+        self._state = None
 
     def prepare(self) -> SessionState:
         """Run phases 1 and 2 and return the state the later phases share.
@@ -110,9 +136,12 @@ class RouteNetsRustSession:
         Phases 1 and 2 return the products the state is built from
         (`prepare`); each later phase takes the run's frozen inputs and its
         state, and the value a phase returns is the input of a later one
-        (`products.py` names the types).
+        (`products.py` names the types). The session is open from the
+        end of phase 2 on and keeps its state when `run` returns or
+        raises; `close` lets go of it.
         """
         settings, state = self.settings, self.prepare()
+        self._state = state
         jobs = route_jobs_stage.build_route_jobs_and_fanout_clustering(
             settings, state, settings.schematic.netlist.routes
         )
@@ -157,4 +186,7 @@ def route_nets_rust(
     is set, adds one polygon per routed net to a copy of the layout.
     """
     session = RouteNetsRustSession(unrouted_layout, schematic, options)
-    return session.run()
+    try:
+        return session.run()
+    finally:
+        session.close()
