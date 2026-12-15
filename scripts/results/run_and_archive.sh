@@ -31,7 +31,7 @@ echo "config=$config benchmark=$bench args=$* start=$(date -Is) commit=$(git -C 
 start=$(date +%s)
 # the peak memory of the run, where /usr/bin/time is there to measure it
 measure=(); [ -x /usr/bin/time ] && measure=(/usr/bin/time -f "%M" -o "$out/peak_rss_kb")
-(cd "$wd" && PYTHONUNBUFFERED=1 "${measure[@]}" "$R/.venv/bin/python" "${ROUTING_ENTRY:-routing_flow.py}" "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
+(cd "$wd" && PYTHONUNBUFFERED=1 ${measure[@]+"${measure[@]}"} "$R/.venv/bin/python" "${ROUTING_ENTRY:-routing_flow.py}" "$bench" "$@" > "$out/run.log" 2>&1 < /dev/null)
 rc=$?; wall=$(( $(date +%s) - start ))
 peak="$(tail -1 "$out/peak_rss_kb" 2>/dev/null)"; rm -f "$out/peak_rss_kb"
 echo "rc=$rc wall=${wall}s${peak:+ peak_rss_kb=$peak} end=$(date -Is)" >> "$out/run.txt"

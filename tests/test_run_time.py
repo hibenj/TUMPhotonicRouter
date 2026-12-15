@@ -6,7 +6,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "results" / "run_time.py"
@@ -103,3 +108,64 @@ def test_the_pin_names_the_benchmarks_of_the_short_gate() -> None:
 
     assert f"--benchmarks {','.join(pin['benchmarks'])}" in gate
     assert pin["limit_part"] == 0.15 and pin["cells"] == 3 * len(pin["benchmarks"])
+
+
+_RUNNER = """#!/bin/bash
+# stands for reproduce_paper.sh: nine archives with the pinned results and the next time
+n=$(cat "$COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$COUNT"
+seconds=$(echo "$TIMES" | cut -d, -f$((n + 1)))
+for b in benes_4x4_flat benes_8x8_flat multiportmmi_8x8; do for c in discover guided tiles; do
+  out="$RESULTS_ROOT/$b/$c/20260101-000000"; mkdir -p "$out"
+  echo "rc=0 wall=1s" > "$out/run.txt"
+  "$PY" - "$PINS" "$b" "$c" "$seconds" > "$out/metrics.json" <<'P'
+import json, sys
+cell = json.load(open(sys.argv[1]))["cells"][sys.argv[2]][sys.argv[3]]
+print(json.dumps({"ok": "yes", "photonic_error_count": 0, "search_attempts": 1,
+                  "crossing_count": cell["crossing_count"], "gds_length_um": cell["gds_length_um"],
+                  "routing_loop_s": float(sys.argv[4])}))
+P
+done; done
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("seconds_per_cell", "code", "runs"),
+    [("1", 0, 1), ("2,1", 0, 2), ("2,2,2", 1, 3)],
+    ids=["within", "second run within", "three runs above"],
+)
+def test_the_gate_runs_the_cells_again_and_ends_with_the_verdict(
+    seconds_per_cell: str, code: int, runs: int, tmp_path: Path
+) -> None:
+    """The loop of `gate_short.sh` with a runner that writes archives of a given time."""
+    results = tmp_path / "scripts" / "results"
+    results.mkdir(parents=True)
+    for name in ("gate_short.sh", "compare_results.py", "run_time.py", "table.py"):
+        shutil.copy(REPO / "scripts" / "results" / name, results / name)
+    (results / "reproduce_paper.sh").write_text(_RUNNER)
+    (results / "reproduce_paper.sh").chmod(0o755)
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    pins = json.loads((REPO / "docs" / "routed_results.json").read_text())
+    pins["run_time"].update(machine=_script().machine(), routing_loop_s=9.0, search_attempts=9)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "routed_results.json").write_text(json.dumps(pins))
+
+    ended = subprocess.run(
+        [str(results / "gate_short.sh")],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+            "COUNT": str(tmp_path / "count"),
+            "TIMES": seconds_per_cell,
+            "PY": sys.executable,
+            "PINS": str(tmp_path / "docs" / "routed_results.json"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ended.returncode == code, ended.stdout + ended.stderr
+    assert (tmp_path / "count").read_text().strip() == str(runs)
+    assert ("ABOVE THE LIMIT in every run (18.0, 18.0, 18.0 s)" in ended.stdout) is (code == 1)

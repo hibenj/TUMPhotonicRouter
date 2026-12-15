@@ -26,7 +26,7 @@ for attempt in 1 2 3; do
     if [ $rc = 0 ]; then
       last=(); [ $attempt = 3 ] && last=(--last)
       said="$("$R/.venv/bin/python" "$R/scripts/results/run_time.py" "$root" "$pins" \
-        ${sums:+--earlier "$sums"} "${last[@]}")"
+        ${sums:+--earlier "$sums"} ${last[@]+"${last[@]}"})"
       rc=$?
       echo "$said" | grep -v '^sum_s='
       sums="${sums:+$sums,}$(echo "$said" | sed -n 's/^sum_s=//p')"
