@@ -1593,6 +1593,11 @@ class MeanderRoomReport:
         }
 
 
+#: the reason of the way that is no candidate: the length split over several
+#: runs of the requirement's own net, which the planner tries after the candidates
+SPLIT_OVER_RUNS = "split_route_runs"
+
+
 class MeanderCandidateRequestInfo(TypedDict):
     """`MeanderCandidateRequest` as the report of a failed matching writes it; lengths in um."""
 
@@ -1613,8 +1618,9 @@ class MeanderCandidateRequest:
     net of the candidate (it can be less than the requirement misses),
     plus what the net already carries from earlier requirements.
     ``reason`` names the rule the candidate comes from
-    (`DelayInsertionCandidate.reason`), ``split_route_runs`` for the split
-    over the runs of the requirement's own net. ``final_pass`` marks the
+    (`DelayInsertionCandidate.reason`), `SPLIT_OVER_RUNS` for the split
+    over the runs of the requirement's own net. An entry is something the
+    planner's call held; nothing is listed that was not tried. ``final_pass`` marks the
     one candidate the selection pass had chosen and the final pass, which
     plans the whole length of each net, did not place.
     """

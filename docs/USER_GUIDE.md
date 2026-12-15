@@ -180,7 +180,7 @@ height limit).
 error: Path-length matching failed: 1 edge(s) in 1 group(s) retain physical residual ...
   ...
   - group mmi_extra_0 needs 149.92 um more on HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN; the planner tried 2 ways:
-      on the net itself:
+      on the net itself, as one meander or split over several of its straights:
         HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN, asked for 149.92 um: no comb was accepted beside any of its straights
           straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep is free, the smallest comb needs 21.032 um; held by net MMI_B_0_LOWER_TO_MMI_EXTRA_0_UPPER_IN
           ...
@@ -210,9 +210,9 @@ A higher height limit (`--path-length-meander-height-um`) is not among
 them. Where the limit is the bound, the message says how high a meander
 would be without it and how much it would add; setting the limit to that
 height is not sufficient and can make other groups fail, because the
-router tries the limit and then 40 um and lower heights, and a limit
-above the free depth of a strip leaves that strip 40 um as its highest
-try. The whole report of the matching is in
+router tries the limit and then a fixed list of lower heights, and a
+limit above the free depth of a strip leaves that strip the highest of
+the lower ones as its best try. The whole report of the matching is in
 `build/verification/<benchmark>_failed_matching.json`; a later run with
 path-length matching removes it when it starts.
 

@@ -21,12 +21,19 @@ from photonic_router.records.route_types import (
     MeanderStripRoom,
 )
 
+#: the names the report gives a holder that is no net; whoever reads a
+#: holder (`plm/matching_failure.py`) compares with these
+FIXED_OBSTACLE_HOLDER = "fixed obstacle"
+PLANNED_MEANDER_HOLDER = "planned meander"
+GRID_EDGE_HOLDER = "grid edge"
+HEIGHT_LIMIT_HOLDER = "height limit"
+
 #: the holder kinds of the kernel that are no route, and their names in the report
-_HOLDER_NAMES = {
-    "fixed_obstacle": "fixed obstacle",
-    "reserved_comb": "planned meander",
-    "grid_edge": "grid edge",
-    "height_limit": "height limit",
+HOLDER_NAME_OF_KIND = {
+    "fixed_obstacle": FIXED_OBSTACLE_HOLDER,
+    "reserved_comb": PLANNED_MEANDER_HOLDER,
+    "grid_edge": GRID_EDGE_HOLDER,
+    "height_limit": HEIGHT_LIMIT_HOLDER,
 }
 
 #: a holder as the kernel gives it: (kind, registered route index or None)
@@ -93,8 +100,8 @@ def _holder_names(
                     "which is no registered route"
                 )
             names.append(edge.net_name)
-        elif kind in _HOLDER_NAMES:
-            names.append(_HOLDER_NAMES[kind])
+        elif kind in HOLDER_NAME_OF_KIND:
+            names.append(HOLDER_NAME_OF_KIND[kind])
         else:
             raise ValueError(f"the kernel's room names a holder of the unknown kind {kind!r}")
     return tuple(names)

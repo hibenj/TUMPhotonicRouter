@@ -900,12 +900,13 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     assert keywords[2] == report.room.max_meander_height_um
     assert keywords[4:] == (4.0, 0, "both", "fill_box_multi_bump")
     # what was asked of each candidate is kept for the message of a failed
-    # matching: the bundle upstream, then the split over the net's own runs
+    # matching: the bundle upstream. The requirement's own net has no routed
+    # record, so the planner was not asked for the split over its runs, and
+    # no way is listed that was not tried.
     assert results[0].candidate_requests == (
         MeanderCandidateRequest(
             "common_mode_upstream_bundle", (edge_a, edge_b), (32.0, 32.0), 32.0
         ),
-        MeanderCandidateRequest("split_route_runs", (requirement_edge,), (32.0,), 32.0),
     )
 
 

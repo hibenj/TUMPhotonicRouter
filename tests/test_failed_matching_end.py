@@ -23,6 +23,7 @@ from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_plm import failed_matching_report_file, forget_failed_matching_report
 from photonic_router.flow_stats import RoutingFlowStats, parts_not_in_order
 from photonic_router.plm.matching_failure import MatchingFailedError
+from photonic_router.records import fallbacks
 from photonic_router.records.route_types import MeanderCandidateRequest, MeanderEdgeReport
 
 from tests.fixtures.circuits import circuit_of
@@ -106,6 +107,8 @@ def test_the_run_counts_its_groups_and_writes_the_report_before_it_ends(
         routing_flow.route_circuit(circuit_of(None), RoutingConfig(), _options(stats))
 
     assert raised.value is failure
+    # the report was made the first way
+    assert "plm.failure_not_reported" not in fallbacks.taken()
     # the groups as a matching that passed counts them, and the one the acceptance failed
     assert (stats.path_length_groups, stats.path_length_groups_over_tolerance) == (3, 1)
     # no meander was drawn: the length inserted stays unset
@@ -350,6 +353,7 @@ def test_an_error_of_the_reporting_does_not_take_the_place_of_the_failure(
     spoil(failure.analysis_info)  # type: ignore[operator]
     _fails_with(monkeypatch, failure)
     caplog.set_level(logging.INFO)
+    fallbacks.reset()
 
     with pytest.raises(MatchingFailedError) as raised:
         routing_flow.route_benchmark(RoutingConfig(), _options(RoutingFlowStats()))
@@ -364,6 +368,9 @@ def test_an_error_of_the_reporting_does_not_take_the_place_of_the_failure(
     ]
     assert warning.levelno == logging.WARNING
     assert warning.exc_info is not None and type(warning.exc_info[1]).__name__ == error
+    # going on without the report is a second way, and it is counted by its name
+    assert fallbacks.taken() == {"plm.failure_not_reported": 1}
+    fallbacks.reset()
     said = [line.strip() for line in caplog.messages]
     assert "- gds length check: not run (the run ended before a GDS was written)" in said
     summary = next(

@@ -6,22 +6,35 @@ the pipeline, and then a test takes it (`docs/adr/0005-unused-paths-and-dead-cod
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from photonic_router import flow as routing_flow
+from photonic_router.config import RoutingConfig
 from photonic_router.electrical import (
     ElectricalRoutingConfig,
     bundle_detail_router,
     route_electrical_heaters,
 )
 from photonic_router.electrical.river_routing import ChannelRoutingResult
+from photonic_router.flow_options import FlowOptions
+from photonic_router.plm.matching_failure import MatchingFailedError, failed_matching_text
 from photonic_router.records import fallbacks
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.records.route_types import RouteTimingBucket
+from photonic_router.records.route_types import (
+    MeanderCandidateRequest,
+    MeanderEdgeReport,
+    MeanderRoomReport,
+    RouteTimingBucket,
+    edge_key_info,
+)
 from photonic_router.routing import dispatch, verify_repair
 from photonic_router.static_obstacle_builder import load_rust_backend
 
+from tests.fixtures.circuits import circuit_of
+from tests.fixtures.path_length import edge_key, meander_report
 from tests.fixtures.sessions import pipeline_for_test
 from tests.fixtures.synthetic_layouts import multi_heater_schematic
 
@@ -208,3 +221,76 @@ def test_a_repair_round_that_rips_up_nothing_is_not_counted(
 
     assert fallbacks.taken() == {}
     assert verified.illegal_realized_crossings == made_up
+
+
+def test_a_failed_matching_keeps_its_text_when_the_room_cannot_be_put_into_words() -> None:
+    """A candidate with two nets and one asked length cannot be worded; the
+    text of the failure holds one line in place of the room."""
+    own = edge_key("own", "src0,o1", "gate0,i0")
+    other = edge_key("other", "src1,o1", "src0,i0")
+    report = meander_report(
+        [
+            MeanderEdgeReport(
+                edge=own,
+                requested_extra_length_um=30.0,
+                status="no_candidate",
+                unmatched_length_um=30.0,
+                candidate_requests=(
+                    MeanderCandidateRequest("direct_edge", (own, other), (30.0,), 30.0),
+                ),
+            )
+        ]
+    )
+    report.room = MeanderRoomReport(
+        narrowest_comb_um=50.0,
+        shallowest_comb_depth_um=21.032,
+        smallest_comb_extra_um=24.8298,
+        max_meander_height_um=80.0,
+        nets=(),
+    )
+    fallbacks.reset()
+
+    text = failed_matching_text(
+        "Path-length matching failed: x",
+        ["gate0"],
+        report,
+        {"failed_groups": [{"node_name": "gate0", "failures": [{"edge": edge_key_info(own)}]}]},
+    )
+
+    assert fallbacks.taken() == {"plm.failure_room_not_worded": 1}
+    assert text.splitlines()[:2] == [
+        "Path-length matching failed: x",
+        "  Undeclared group(s): gate0.",
+    ]
+    fallbacks.reset()
+
+
+def test_a_failed_matching_ends_the_run_when_its_report_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run ends by the failure of the matching, not by the error of its report."""
+    monkeypatch.chdir(tmp_path)
+    failure = MatchingFailedError(
+        "Path-length matching failed: x", analysis_info={}, meander_report=meander_report([])
+    )
+
+    def fails(*_arguments: object) -> None:
+        raise failure
+
+    def no_report(**_arguments: object) -> None:
+        raise TypeError("the report of this test cannot be written")
+
+    monkeypatch.setattr(routing_flow, "_route_circuit", fails)
+    monkeypatch.setattr(routing_flow, "report_failed_path_length_matching", no_report)
+    fallbacks.reset()
+
+    with pytest.raises(MatchingFailedError) as raised:
+        routing_flow.route_circuit(
+            circuit_of(None),
+            RoutingConfig(),
+            FlowOptions.from_names(benchmark_name="X", enable_path_length_matching=True),
+        )
+
+    assert raised.value is failure
+    assert fallbacks.taken() == {"plm.failure_not_reported": 1}
+    fallbacks.reset()

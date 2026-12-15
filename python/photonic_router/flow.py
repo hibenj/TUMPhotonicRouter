@@ -688,7 +688,8 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
         # what the matching found is reported and written beside the other
         # reports. The program ends with exit code 1 and the text of the
         # error (`cli.run_as_program`). An error of the reporting itself is
-        # a warning: the run ends by the failure of the matching.
+        # a warning, the named second way `plm.failure_not_reported`: the
+        # run ends by the failure of the matching.
         try:
             report_failed_path_length_matching(
                 benchmark_name=options.loading.benchmark_name,
@@ -697,6 +698,7 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
                 stats=options.stats.stats,
             )
         except Exception:
+            fallbacks.take("plm.failure_not_reported")
             _LOGGER.warning("the failed path-length matching was not reported", exc_info=True)
         report_gds_not_checked(ENDED_BEFORE_THE_GDS)
         raise

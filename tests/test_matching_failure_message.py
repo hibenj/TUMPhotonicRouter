@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from photonic_router.plm import matching_failure, meander_room
 from photonic_router.plm.matching_failure import (
     MAX_REQUIREMENTS_IN_MESSAGE,
     MAX_STRIPS_PER_NET,
@@ -18,8 +19,10 @@ from photonic_router.plm.matching_failure import (
     reason_lines_of_failed_requirements,
     room_lines_of_failed_requirements,
 )
+from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
+    SPLIT_OVER_RUNS,
     MeanderCandidateRequest,
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -172,11 +175,13 @@ def test_the_head_says_what_the_figure_is_and_the_end_what_a_user_can_change() -
     )
     assert "for ONE comb beside one straight" in lines[0]
     assert "several combs on a net add more" in lines[0]
-    # why a plan can fail where a comb was read: the planner's list of heights
+    # why a plan can fail where a comb was read: the planner's list of heights.
+    # The list is the kernel's; the text does not copy its numbers.
     assert lines[0].endswith(
-        "The planner tries a fixed list of comb heights (the height limit, then those of 40, "
-        "30, 24, 20 um and lower that are within it), so it can miss a comb that was read here."
+        "The planner tries the height limit and then a fixed list of lower comb heights, so "
+        "it can miss a comb that was read here."
     )
+    assert "40" not in lines[0]
     assert lines[1].startswith(
         "  The smallest comb adds 24.8298 um, replaces 50 um of straight and needs a strip "
         "21.032 um deep; the height limit is 80 um. Points are (x, y) in um"
@@ -211,6 +216,13 @@ def test_what_holds_a_strip_and_is_no_net_is_named_in_words_a_user_has() -> None
     assert lines[5].endswith("; held by a meander planned before, the edge of the routing area")
     assert lines[6].endswith("; held by a component or a kept-free area, net beside")
     assert "fixed obstacle" not in "\n".join(lines)
+
+
+def test_every_holder_the_room_report_can_name_has_its_words() -> None:
+    """The names are written once, where the report gets them; a kind the
+    kernel gains there needs its words here, or it would read as a net."""
+    assert set(matching_failure._HOLDER_WORDS) == set(meander_room.HOLDER_NAME_OF_KIND.values())
+    assert meander_room.HOLDER_NAME_OF_KIND["height_limit"] == meander_room.HEIGHT_LIMIT_HOLDER
 
 
 def test_the_height_limit_as_the_bound_says_what_was_read_and_promises_nothing() -> None:
@@ -560,11 +572,66 @@ def test_only_the_requirements_of_the_named_groups_without_a_plan_are_described(
     assert (
         room_lines_of_failed_requirements(_report(None, _failed(OWN, _direct(OWN))), GROUPS) == []
     )
-    # a requirement the planner recorded no candidate for is described on its own net
-    lines = room_lines_of_failed_requirements(_report(room, _failed(OWN), declared), GROUPS)
-    assert lines[2] == "  - group gate0 needs 149.92 um more on own; the planner tried 1 way:"
-    assert lines[3] == "      on the net itself:"
-    assert "upstream" not in "\n".join(lines)
+    assert "upstream" not in "\n".join(
+        room_lines_of_failed_requirements(
+            _report(room, _failed(OWN, _direct(OWN)), declared), GROUPS
+        )
+    )
+
+
+def test_a_requirement_without_a_recorded_way_is_not_given_one() -> None:
+    """The planner records what its call held. Where it recorded nothing (the
+    net has no routed record, or the report was not made by the planner),
+    the net is described and no way is presented as tried."""
+    room = _room(_net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))))
+
+    lines = room_lines_of_failed_requirements(_report(room, _failed(OWN)), GROUPS)
+
+    assert lines[2:-1] == [
+        (
+            "  - group gate0 needs 149.92 um more on own; no way the planner tried is "
+            "recorded for it. Read on the net itself:"
+        ),
+        "        own: no comb was accepted beside any of its straights",
+        (
+            "          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep "
+            "is free, the smallest comb needs 21.032 um; held by net partner"
+        ),
+    ]
+    text = "\n".join(lines[2:-1])
+    assert "tried 1 way" not in text and "this way" not in text and "asked" not in text
+    # a net the room report does not hold says so
+    other = edge_key("other", "src4,o1", "gate0,i2")
+    lines = room_lines_of_failed_requirements(_report(room, _failed(other)), {"other": "gate0"})
+    assert lines[3] == "        other: the room report has no entry for it"
+
+
+def test_the_split_over_the_straights_of_the_net_is_one_way_with_the_net_as_one_meander() -> None:
+    """The planner asks for the length as one meander on the net and, after
+    the candidates, split over several of its straights: one net, one way."""
+    room = _room(
+        _net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))),
+        _net(UPSTREAM, longest_um=32.493),
+    )
+    split = MeanderCandidateRequest(SPLIT_OVER_RUNS, (OWN,), (149.92,), 149.92)
+
+    lines = room_lines_of_failed_requirements(
+        _report(room, _failed(OWN, _direct(OWN), _upstream(UPSTREAM), split)), GROUPS
+    )
+
+    assert lines[2] == "  - group gate0 needs 149.92 um more on own; the planner tried 2 ways:"
+    assert [line for line in lines if line.startswith("      on ")] == [
+        "      on the net itself, as one meander or split over several of its straights:",
+        "      on a net upstream:",
+    ]
+    # the split alone, for a requirement whose net is no candidate of its own
+    lines = room_lines_of_failed_requirements(
+        _report(room, _failed(OWN, _upstream(UPSTREAM), split)), GROUPS
+    )
+    assert [line for line in lines if line.startswith("      on ")] == [
+        "      on the net itself, split over several of its straights:",
+        "      on a net upstream:",
+    ]
 
 
 def test_the_candidates_of_a_requirement_stay_out_of_the_meta_info() -> None:
@@ -614,7 +681,6 @@ def test_the_error_carries_what_the_matching_found_and_ends_with_what_the_run_ad
 
 def test_the_groups_of_the_failed_nets_are_read_from_the_acceptance() -> None:
     acceptance: AcceptanceInfo = {
-        "passed": False,
         "failed_groups": [
             {"node_name": "gate0", "failures": [{"edge": edge_key_info(OWN)}]},
             {"node_name": "declared", "failures": [{"edge": edge_key_info(UPSTREAM)}]},
@@ -639,7 +705,6 @@ def _acceptance_of_own(
     reason: str = "no legal candidate (strip_grid_rect=Some(..))",
 ) -> AcceptanceInfo:
     return {
-        "passed": False,
         "failed_groups": [
             {
                 "node_name": "gate0",
@@ -656,10 +721,14 @@ def _acceptance_of_own(
 def test_the_text_opens_with_what_a_user_reads_and_ends_with_the_reason_of_the_planner() -> None:
     room = _room(_net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))))
     report = _report(room, _failed(OWN, _direct(OWN)))
+    fallbacks.reset()
 
     lines = failed_matching_text(
         "Path-length matching failed: x", ["gate0"], report, _acceptance_of_own()
     ).splitlines()
+
+    # the first way: no second one is taken
+    assert fallbacks.taken() == {}
 
     assert lines[:3] == [
         "Path-length matching failed: x",
@@ -707,6 +776,7 @@ def test_an_error_in_the_wording_of_the_room_does_not_take_the_place_of_the_fail
     with pytest.raises(ValueError, match="zip"):
         room_lines_of_failed_requirements(report, GROUPS)
     caplog.set_level(logging.WARNING)
+    fallbacks.reset()
 
     text = failed_matching_text(
         "Path-length matching failed: x", ["gate0"], report, _acceptance_of_own()
@@ -723,3 +793,6 @@ def test_an_error_in_the_wording_of_the_room_does_not_take_the_place_of_the_fail
     (warning,) = caplog.records
     assert warning.levelno == logging.WARNING
     assert warning.exc_info is not None and isinstance(warning.exc_info[1], ValueError)
+    # the line in place of the room is a second way, and it is counted by its name
+    assert fallbacks.taken() == {"plm.failure_room_not_worded": 1}
+    fallbacks.reset()

@@ -31,7 +31,9 @@
   with path-length matching removes it when it starts, and
   `scripts/results/run_and_archive.sh` archives it. The GDS meta info of
   a run that passes is what it was. An error while the failure is
-  reported is a warning and does not take the place of the failure. The
+  reported or its room put into words is a warning and does not take the
+  place of the failure; the two second ways are named and counted
+  (`plm.failure_not_reported`, `plm.failure_room_not_worded`). The
   error is `MatchingFailedError`, a `RuntimeError` as before.
 - `scripts/benchmark_photonic.py --continue-on-failure` puts the first
   line of a failed benchmark's error into its table of failed
