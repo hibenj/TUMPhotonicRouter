@@ -100,10 +100,12 @@ had no run behind it: the input in LiDAR's format existed
 (`benchmarks/multiportmmi_128x128/multiportmmi_128x128.yml` in LiDAR's
 tree, from LiDAR's own generator with a die of 52000 by 25600 um), and no
 script called it. `scripts/results/lidar_12h_adept128.sh` runs it twice,
-one run after the other and alone on the machine, with the command and the
-rules of the 12 h runs of September: a cap of 12 h, and a run is stopped at
-once when less than 2 GB of memory are available (read every 10 s). The
-machine has 30.8 GB.
+one run after the other and alone on the machine, with the command, the cap
+of 12 h and the threshold of the 12 h runs of September: a run is stopped
+when less than 2 GB of memory are available. It reads the memory every 10 s
+where `lidar_12h_adept64.sh` reads it every 60 s, stops the process group
+of the run where that script stops the largest LiDAR process, and keeps a
+trace per archive. The machine has 30.8 GB.
 
 | archive under `results/multiportmmi_128x128/` | crossing price | ended | after | resident size of LiDAR at the stop | routing iterations |
 | --- | --- | --- | ---: | ---: | ---: |

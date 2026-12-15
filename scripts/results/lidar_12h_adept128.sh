@@ -3,9 +3,12 @@
 # the machine, one run after the other (run 2026-12-15):
 #   1. the matched crossing price (comp_LiDAR_x200, label lidar_p300_12h),
 #   2. LiDAR's default price 0 (comp_LiDAR, label lidar_p0_12h).
-# The command and the memory rule are those of lidar_12h_adept64.sh: below
-# 2 GB MemAvailable the run is stopped at once and marked OOM. The memory is
-# read every 10 s, and the trace keeps the resident size of the LiDAR process.
+# The command and the threshold of the memory rule are those of
+# lidar_12h_adept64.sh: below 2 GB MemAvailable the run is stopped and marked
+# OOM. Three things differ from that script: the memory is read every 10 s
+# (there every 60 s), the stop goes to the process group of this run (there
+# to the largest picroute process), and each archive keeps its own trace
+# (watchdog.trace, with the resident size of the LiDAR process) and its PID.
 # LIDAR_ROOT is LiDAR's src/picroute, LIDAR_PYTHON the interpreter of its
 # environment. `touch results/lidar_12h_adept128.STOP` skips the second run.
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$R" || exit 1
