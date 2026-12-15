@@ -3,13 +3,15 @@
 # scripts/results/plm_yardstick.sh into a fresh temporary root (all at
 # once, they are independent runs) and compare each with
 # docs/plm_yardstick.json (scripts/results/plm_yardstick_table.py
-# --compare): its state, exit code, verdict and net count, and for a
-# matched case every quantity scripts/results/plm_table.py compares.
+# --compare): its state, what the state is read from (exit code, verdict,
+# `plm_groups` and `plm_over_tolerance` of the SUMMARY line), its net
+# count, and for a matched case every quantity scripts/results/plm_table.py
+# compares. One run per case.
 # Exit 0 when every case is as pinned. That a case does not route or does
 # not match is its pinned state and no failure (decision 0017); a state
 # that differs from the pin, in either direction, is one, and is answered
 # by a re-pin with its reason. Run from anywhere; needs the built kernel.
-# About half a minute on the workstation.
+# About a quarter of a minute on the workstation.
 #   GATE_KEEP=1  keeps the temporary root and prints its path.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

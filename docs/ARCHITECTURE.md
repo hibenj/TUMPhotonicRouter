@@ -1534,17 +1534,22 @@ seven circuits after ELITE's cases (`benchmarks/elite.py` builds them
 from ELITE's `path.yml`, vendored unchanged under `benchmarks/data/elite/`
 with its BSD 3-Clause licence), `cascade_16_folded_compact_700` and
 `heater_s_mod_netlist_order`. `scripts/results/plm_yardstick.sh` routes
-them, each a second time with `--path-length-matching false` when its run
-is not `ok=yes`; `plm_yardstick_table.py` reads the state from the exit
-codes and the verdicts of the two runs and from nothing else, and
-`--compare` holds it against the pin (`plm_yardstick_gate.sh`, about half
-a minute, the end-to-end test of `tests/test_plm_yardstick.py`). That a
+them, each once; `plm_yardstick_table.py` reads the state from that one
+run, its exit code and three fields of its SUMMARY line (`ok=yes` with
+exit code 0 is matched; `ok=no` is routed and not matched when
+`plm_groups` and `plm_over_tolerance` are filled, as a failed matching
+fills them (2.13), and not routed when both are `-`), and
+`--compare` holds it against the pin (`plm_yardstick_gate.sh`, about a
+quarter of a minute, the end-to-end test of `tests/test_plm_yardstick.py`). That a
 case does not match is its pinned state; a state that changes in either
 direction is a re-pin with its reason. A matched case is compared on the
 quantities of the PLM gate. `plm_yardstick_report.py` prints the columns
 that are shown and not judged (bends per net, the U-turns and the box
 area of the drawn combs, read by `run_counting_combs.py` from the plans
-on the records, the reference line from ELITE's committed paths);
+on the records, the reference line from ELITE's committed paths) and,
+for whichever case is routed and not matched, why: the nets over the
+tolerance with their need and the room of one comb, read from the
+`<case>_failed_matching.json` its run archived;
 `compact_fold_pitch_sweep.py` gives the smallest column pitch at which
 `cascade_16_folded_compact` matches. See
 [`docs/reproduction/PLM_YARDSTICK.md`](reproduction/PLM_YARDSTICK.md).
