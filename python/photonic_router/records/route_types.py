@@ -1593,11 +1593,6 @@ class MeanderRoomReport:
         }
 
 
-#: the reason of the way that is no candidate: the length split over several
-#: runs of the requirement's own net, which the planner tries after the candidates
-SPLIT_OVER_RUNS = "split_route_runs"
-
-
 class MeanderCandidateRequestInfo(TypedDict):
     """`MeanderCandidateRequest` as the report of a failed matching writes it; lengths in um."""
 
@@ -1605,7 +1600,6 @@ class MeanderCandidateRequestInfo(TypedDict):
     edges: list[EdgeKeyInfo]
     requested_total_um: list[float]
     requested_for_requirement_um: float
-    final_pass: bool
 
 
 @dataclass(frozen=True)
@@ -1618,18 +1612,14 @@ class MeanderCandidateRequest:
     net of the candidate (it can be less than the requirement misses),
     plus what the net already carries from earlier requirements.
     ``reason`` names the rule the candidate comes from
-    (`DelayInsertionCandidate.reason`), `SPLIT_OVER_RUNS` for the split
-    over the runs of the requirement's own net. An entry is something the
-    planner's call held; nothing is listed that was not tried. ``final_pass`` marks the
-    one candidate the selection pass had chosen and the final pass, which
-    plans the whole length of each net, did not place.
+    (`DelayInsertionCandidate.reason`). An entry is something the planner
+    tried; nothing is listed that was not.
     """
 
     reason: str
     edges: tuple[RoutedEdgeKey, ...]
     requested_total_um: tuple[float, ...]
     requested_for_requirement_um: float
-    final_pass: bool = False
 
     def to_info_dict(self) -> MeanderCandidateRequestInfo:
         """The candidate as a dict for the report of a failed matching."""
@@ -1638,7 +1628,6 @@ class MeanderCandidateRequest:
             "edges": [edge_key_info(edge) for edge in self.edges],
             "requested_total_um": [float(value) for value in self.requested_total_um],
             "requested_for_requirement_um": float(self.requested_for_requirement_um),
-            "final_pass": bool(self.final_pass),
         }
 
 
@@ -1720,21 +1709,17 @@ class MeanderPlanningProfile:
 
     planner_calls: int = 0
     planner_elapsed_s: float = 0.0
-    final_planner_calls: int = 0
-    final_planner_elapsed_s: float = 0.0
     commit_elapsed_s: float = 0.0
-    #: seconds the kernel's room report took
-    room_elapsed_s: float = 0.0
     setup_profile: dict[str, float] = field(default_factory=dict)
-    selection_setup_profile: dict[str, float] = field(default_factory=dict)
-    final_setup_profile: dict[str, float] = field(default_factory=dict)
     commit_profile: dict[str, float] = field(default_factory=dict)
     rust_planner_profile: dict[str, float] = field(default_factory=dict)
     rust_wrapper_profile: dict[str, float] = field(default_factory=dict)
     #: per candidate reason: attempts, planned, no_candidate, edge calls, elapsed
     candidate_profile: dict[str, dict[str, object]] = field(default_factory=dict)
-    #: per requirement: the request vector Rust saw and the outcome per candidate
+    #: per requirement: what was asked of its candidates and the outcome per candidate
     requirement_attempts: list[dict[str, object]] = field(default_factory=list)
+    #: the requirement edges in the order the pass took them
+    pass_order: list[EdgeKeyInfo] = field(default_factory=list)
     search_config: dict[str, object] = field(default_factory=dict)
 
     def to_info_dict(self) -> dict[str, object]:
@@ -1742,18 +1727,14 @@ class MeanderPlanningProfile:
         return {
             "planner_calls": int(self.planner_calls),
             "planner_elapsed_s": float(self.planner_elapsed_s),
-            "final_planner_calls": int(self.final_planner_calls),
-            "final_planner_elapsed_s": float(self.final_planner_elapsed_s),
             "commit_elapsed_s": float(self.commit_elapsed_s),
-            "room_elapsed_s": float(self.room_elapsed_s),
             "setup_profile": dict(self.setup_profile),
-            "selection_setup_profile": dict(self.selection_setup_profile),
-            "final_setup_profile": dict(self.final_setup_profile),
             "commit_profile": dict(self.commit_profile),
             "rust_planner_profile": dict(self.rust_planner_profile),
             "rust_wrapper_profile": dict(self.rust_wrapper_profile),
             "candidate_profile": dict(self.candidate_profile),
             "requirement_attempts": list(self.requirement_attempts),
+            "pass_order": list(self.pass_order),
             "search_config": dict(self.search_config),
         }
 
@@ -1781,7 +1762,6 @@ class MeanderInsertionReport:
     unmatched_length_um: float
     realized_extra_by_edge: dict[RoutedEdgeKey, float]
     minimum_insertable_extra_length_um: float
-    final_planning_mode: str = "none"
     profile: MeanderPlanningProfile | None = None
     room: MeanderRoomReport | None = None
 
@@ -1814,7 +1794,6 @@ class MeanderInsertionReport:
             "total_disregarded_extra_length_um": float(self.total_disregarded_extra_length_um),
             "unmatched_length_um": float(self.unmatched_length_um),
             "minimum_insertable_extra_length_um": float(self.minimum_insertable_extra_length_um),
-            "final_planning_mode": self.final_planning_mode,
         }
         if self.room is not None:
             info["room"] = self.room.to_info_dict()

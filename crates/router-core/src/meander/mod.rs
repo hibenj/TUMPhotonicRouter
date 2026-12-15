@@ -8,10 +8,9 @@
 //!   cell indices that answer "is this box free", and the search that
 //!   picks the comb of fewest U-turns with a run and a side that take it.
 //! * `plan` -- the registered planner the Python path-length-matching
-//!   stage drives: routes and their geometries registered once, then the
-//!   requirement requests (candidate bundles, the same-edge split) and the
-//!   final sequence planned against the shared reserved cells.
-//!
+//!   stage drives: routes and their geometries registered once, then
+//!   every requirement planned in one ordered pass, the tightest first,
+//!   each comb reserved for those after it.
 //! * `room` -- the room report: per straight run of a registered route
 //!   and per side, the free depth, the longest comb the planner's own
 //!   checks take there, and who holds the rest.
