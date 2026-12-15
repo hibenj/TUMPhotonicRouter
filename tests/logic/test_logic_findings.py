@@ -28,7 +28,15 @@ PIN = json.loads(
 KNOWN_ERRORS: dict[tuple[str, str, str], str] = {
     ("permutation_synthetic", "discover", "routing.net_not_routed"): (
         "the standard router does not converge on the random permutation within 10 "
-        "rounds; the design is made for guided and tiles, which route it"
+        "rounds; the design is made for guided and tiles"
+    ),
+    ("permutation_synthetic", "guided", "flow.run_failed"): (
+        "the route of n_0 cuts 1.2 um2 off a back corner of the bar tgt_2, outside "
+        "every port window; the verifier refuses it since it reports an overlap "
+        "above 0.01 um2 (2.0 um2 before). Issue 187"
+    ),
+    ("permutation_synthetic", "tiles", "flow.run_failed"): (
+        "as in guided: routes cut 1.2 um2 off back corners of bars. Issue 187"
     ),
 }
 

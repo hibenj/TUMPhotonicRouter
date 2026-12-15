@@ -24,7 +24,7 @@ from photonic_router.routing.stage_observer import observe_stages
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
 
 #: half the side of the planted obstacle; the meander strip is 0.5 um wide,
-#: so the overlap is above the verifier's 2 um2 threshold
+#: so the overlap is far above the verifier's threshold of 0.01 um2
 OBSTACLE_HALF_SIDE_UM = 3.0
 #: the verifier exempts what lies this close to a port
 PORT_EXEMPTION_UM = 25.0

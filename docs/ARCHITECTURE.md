@@ -576,6 +576,36 @@ an R-tree: a meandered line is tens of thousands of points. What
 of this is measured on geometry and what is read from the router's own
 data is listed in `PURPOSE.md` section 2.
 
+The check of waveguide-obstacle overlaps knows whose shape a route lies
+on. The owners are the top-level instances of the layout without routes,
+by name. A shape drawn in the top cell is no port's: it has no owner, or,
+in a circuit read from a GDS, the instance `shapes_of_the_top_cell` that
+the reader makes of such shapes (`circuits/gds_source.py`) and that has
+no port. A route may cover a shape
+of an obstacle layer in a legal crossing region, and inside the window
+around one of its two ports where the shape belongs to the instance of
+that port: the waveguide the route continues, the heater it leaves from
+under. The window is a square around the port centre; its half side is
+the larger of the route width and the grid size on the route layer and
+`port_obstacle_exemption_radius_um` (25 um) on every other obstacle
+layer. A shape of another instance inside the window is not legal (a
+waveguide 2 um in front of a port, issue 179; metal drawn in the top
+cell over a component and reaching past its port), and neither is anything
+inside the window of a port whose instance name the layout does not hold.
+What a route covers beyond that on one layer is a
+`waveguide_obstacle_overlap` when it is more than
+`min_obstacle_overlap_area_um2`, 0.01 um2: on 23 public circuits in their
+default configuration, 2,761 nets, no route needed any such area (measured
+on `main` at b4511b92 on 2026-12-14), the smallest wrong clip found by
+hand was 0.125 um2, and the margin is for slivers of polygon rounding. The
+threshold holds for all a route covers of one layer together. The check
+measures overlap, not distance: a route that passes a foreign shape
+without touching it is not an issue of this check. The issue's details name the instances
+touched (`obstacle_instances`), the layer, the area and the box. Run on a
+routed layout alone (`unrouted_layout` not given), the check reads the
+owners from the routed layout and leaves out the route layer, which holds
+the routes themselves.
+
 `verify/gds_lengths.py` measures the length of every net in a written
 GDS, from the file and the circuit's nets alone (design note
 [0010](design/0010-a-yardstick-for-path-length-matching.md), sections
