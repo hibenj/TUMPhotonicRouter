@@ -126,8 +126,12 @@ scripts/results/plm_gate.sh                      # the short gate, about 10 s
 run (`PLM_TIMEOUT_S`), log `reproduce.txt`, and `touch results_plm/STOP`
 skips the runs not yet started. A failed run (PLM acceptance raises before
 the GDS is written) keeps its rc and the `Path-length matching failed: ...`
-line in the table's note column; its other cells stay empty, and the compare
-reports it as a mismatch against a clean baseline.
+line in the table's note column; its groups and its over-tolerance count are
+those of its SUMMARY line (there the count is of the groups the acceptance
+failed, the matched outputs among them, and can be larger than the number
+of groups), its other cells stay empty, and the compare
+reports it as a mismatch against a clean baseline. Its archive holds the
+report of the matching (`<benchmark>_failed_matching.json`) beside the log.
 
 `plm_gate.sh` routes `heater_s_mod` and `cascade_8_compact` into a temporary
 root and compares them by name (`--benchmarks`), so a cell without a run is
