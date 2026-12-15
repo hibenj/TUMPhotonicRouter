@@ -131,6 +131,16 @@ A layout that fails the photonic verification is not written, unless the setting
 `write_gds_on_photonic_verification_failure` is set
 (`ARCHITECTURE.md` section 2.14).
 
+The verification also measures how close each route passes the waveguide
+shapes of a component it does not connect to. The smallest distance of the
+run, with its net and instance, is in the `metrics` of
+`build/verification/<benchmark>_photonic_verification.json`
+(`smallest_foreign_distance_um`). A route closer than
+`--waveguide-clearance-um` prints a line `WARNING: Waveguide for <net> (<port> -> <port>)
+passes instance <instance> at <distance> um, below waveguide_clearance_um=<number>.`
+on standard error and counts in `verifier_warnings`; `ok` and the exit code
+do not change by it. At the default of 0.0 there is no such warning.
+
 ## 4. The three configurations
 
 The router handles the crossings of waveguides in one of three ways.

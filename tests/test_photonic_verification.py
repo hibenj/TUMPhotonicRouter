@@ -1349,6 +1349,7 @@ def _verify_one_route_on(
     *,
     read_the_routed_layout: bool = False,
     crossings: LegalCrossings | None = None,
+    checks: VerificationChecks | None = None,
 ):
     """Verify one straight route of net n1 from `src,o1` at (0, 0) to `dst,o2` at (40, 0).
 
@@ -1385,6 +1386,7 @@ def _verify_one_route_on(
             realization_grid_spec=(40, 20, 2.0, -10.0, -10.0),
         ),
         crossings=crossings,
+        checks=checks,
     )
 
 
@@ -1537,6 +1539,45 @@ def test_a_foreign_shape_inside_a_legal_crossing_region_is_legal(monkeypatch):
     assert _obstacle_overlaps(crossed) == [((1, 0), ["wall"], 0.25)]
     assert at_a_crossing.success is True
     assert _obstacle_overlaps(half_at_a_crossing) == [((1, 0), ["wall"], 0.125)]
+
+
+_CLEARANCE_OF_3_UM = VerificationChecks(waveguide_clearance_um=3.0)
+
+
+def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch):
+    # 0.2 um beside the route, which reaches to y = 0.25: no overlap at all
+    strip = [("wall", (1, 0), (10.0, 0.45, 30.0, 0.95))]
+
+    at_zero = _verify_one_route_on(monkeypatch, strip)
+    at_three = _verify_one_route_on(monkeypatch, strip, checks=_CLEARANCE_OF_3_UM)
+
+    assert at_zero.issues == ()
+    assert at_zero.metrics["smallest_foreign_distance_um"] == pytest.approx(0.2)
+    assert at_zero.metrics["smallest_foreign_distance_instance"] == "wall"
+    (warning,) = at_three.issues
+    assert (warning.code, warning.severity) == ("waveguide_foreign_distance", "warning")
+    assert warning.message == (
+        "Waveguide for n1 (src,o1 -> dst,o2) passes instance wall at 0.200 um, "
+        "below waveguide_clearance_um=3."
+    )
+    assert at_three.success is True
+    assert at_three.metrics["foreign_distance_shortfall_count"] == 1
+
+
+def test_the_routes_own_instances_and_a_legal_crossing_are_not_measured(monkeypatch):
+    own = _verify_one_route_on(
+        monkeypatch, [("src", (1, 0), (10.0, 0.45, 30.0, 0.95))], checks=_CLEARANCE_OF_3_UM
+    )
+    crossed = _verify_one_route_on(
+        monkeypatch,
+        [("wall", (1, 0), (20.0, -5.0, 20.5, 5.0))],
+        crossings=LegalCrossings(overlap_polygons_um=[_box_polygon_um(19.0, -1.0, 21.0, 1.0)]),
+        checks=_CLEARANCE_OF_3_UM,
+    )
+
+    for result in (own, crossed):
+        assert result.issues == ()
+        assert result.metrics["smallest_foreign_distance_um"] is None
 
 
 def test_instances_that_share_a_name_share_what_is_legal(monkeypatch):
