@@ -559,13 +559,11 @@ stage, `flow_optical.py`, calls) continues after the session when
    needs how much, per matching group and, with `--path-length-match-outputs
    true`, at the outputs) and the delay-insertion candidates upstream of a
    requiring edge, found by structure.
-3. `plm/meander_planning.py` turns that into request vectors for one
+3. `plm/meander_planning.py` turns that into one request for one
    `MeanderPlanner` (`crates/router-py/src/meander_py.rs`): `register` /
-   `register_geometries` once per pass, `room` once before the first
-   requirement, `plan_requests` per requirement,
-   `plan_final` once, `reserve_rect` per committed plan. Rust
-   (`src/meander/plan.rs`) decides every plan: which candidate bundle, the
-   per-edge direct plan, or the same-edge split; `src/meander/geometry.rs` is
+   `register_geometries` once, `plan_in_order` once. Rust (`src/meander/plan.rs`,
+   `plan_registered_requirements_in_order`) decides every plan in one
+   ordered pass (below); `src/meander/geometry.rs` is
    the analytic comb, `src/meander/search.rs` the obstacle-aware placement.
    The box the placement checks free, reports as `selected_box` and
    reserves (`selected_grid_rect`) is as long as the comb is wide and
@@ -594,8 +592,36 @@ stage, `flow_optical.py`, calls) continues after the session when
    largest first, and the first inset that plans ends it: fewest U-turns
    holds within one inset.
 
+   The one ordered pass (design note 0011, slice R3). The request names
+   every requirement with its ways: the delay-insertion candidates, each
+   with its nets, the most it adds and the requirement edges it serves.
+   The pass reads the room report once, before its first comb. The slack
+   of a requirement is, for its best way, the least over the way's nets
+   of what one comb adds to the net less what the way asks of it; a
+   requirement no way of which has room for one comb has a negative
+   slack. The requirements are taken by slack, the least first, then the
+   larger need, then what names the net (`edge_identity`), and by their
+   place in the list only when all that is equal. A requirement goes
+   through the endpoint insets from the largest on and asks its ways in
+   their order at each; the first way that plans ends it, so a later way
+   at an earlier inset is taken before the first way at a later inset; the nets of a way are planned
+   by their margin, the least first. A planned comb is reserved for
+   everything after it. A place whose strip the room report shows as
+   held by a net that still waits for a comb (a net in a way of a
+   requirement not yet taken, or a later net of the same way) is tried
+   after the other places of the same number of U-turns; it is still
+   taken before a comb with more U-turns. A net that is asked again (a way that serves
+   several requirements is credited to each; a net upstream of several
+   requirements adds up) is planned for its total with its own comb left
+   out, and carries the new comb when the way plans; so a net carries one
+   comb, of the total, placed where the total fits. What is not planned
+   ends as `no_candidate`: there is no second pass, no retry edge by edge
+   and no split of a length over several straights of a net. Python
+   commits the combs the nets carry when the pass ends and books the
+   report in the order the requirements were handed over.
+
    The room report (`src/meander/room.rs`, `registered_room`; design note
-   0011, slice R1) is read before the selection pass, from the routes and
+   0011, slice R1) is read by the pass, from the routes and
    the fixed obstacles, for every net that may take a requirement's
    length: the requirement's own net and the nets of its candidates. Per
    straight run that is long enough for the narrowest comb and per side
@@ -745,11 +771,8 @@ stage, `flow_optical.py`, calls) continues after the session when
    straight, and who holds it: a net by its name, anything else in words
    ("a component or a kept-free area"; the kernel gives the kind, not the
    component; the names of the kinds are written once, in
-   `plm/meander_room.py`). A way is one the planner's call held: a
-   candidate that was in the call, and the split of the length over
-   several runs of the requirement's own net (`SPLIT_OVER_RUNS`) when the
-   call asked for it, which the text gives as one way with the net as one
-   meander. For a requirement without a recorded way the net itself is
+   `plm/meander_room.py`). A way is one the planner tried: a
+   candidate that was asked at the requirement's turn. For a requirement without a recorded way the net itself is
    described and no way is named. The ways stand by how close one comb per net comes to what
    was asked, so a way in which every net reads enough is first, and each
    way ends with what its figures come to: the net that reads less, or
@@ -781,8 +804,7 @@ stage, `flow_optical.py`, calls) continues after the session when
    every stable configuration runs crossings off, and the flow warns when
    both are requested.
 
-The timers and per-candidate attempts (`MeanderPlanningProfile`; the room
-report's time is its `room_elapsed_s`) exist only
+The timers and per-candidate attempts (`MeanderPlanningProfile`) exist only
 under `--debug-meanders`; no SUMMARY token or acceptance decision depends on
 that flag.
 
@@ -1166,12 +1188,12 @@ way; a case that is in neither column is a defect
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
-| 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on: `No route found`, with the diagnostics and the failed log written first |
+| 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on: `No route found`, with the diagnostics and the failed log written first; when a port of that net faces the chip edge with fewer cells in front of it than the bend radius plus two, the error is `NoRoomAtChipEdgeError`: the same message plus the port, the edge, the room and the `--chip-add-*-um` switch, exit code 1 without a traceback |
 | 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build; for the centre-line paths (`records/centerline_paths.py`): a route width that is no whole number of database units, a record whose line is one point on the grid, a path layer equal to the route layer, and, before anything is routed, a circuit that draws on the layer of the paths itself (`routing/api.py`, `CircuitError`) |
-| path-length matching (2.13) | `matching.py` | `plm.meander_split`: the extra length over several runs of one edge; for a matching that failed its acceptance, `plm.failure_room_not_worded`: the text of the failure with one line in place of the room, when the room cannot be put into words, and `plm.failure_not_reported`: the run ends by the failure without the rest of its report, when the reporting raises an error (2.16) | a residual over the tolerance in a group the benchmark did not declare unmatched (`MatchingFailedError`, before the layout is drawn: the run writes its report of the matching and no GDS, 2.16); in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
+| path-length matching (2.13) | `matching.py` | for a matching that failed its acceptance, `plm.failure_room_not_worded`: the text of the failure with one line in place of the room, when the room cannot be put into words, and `plm.failure_not_reported`: the run ends by the failure without the rest of its report, when the reporting raises an error (2.16) | a residual over the tolerance in a group the benchmark did not declare unmatched (`MatchingFailedError`, before the layout is drawn: the run writes its report of the matching and no GDS, 2.16); in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
 | check of the written GDS (2.14; only with path-length matching and a written file) | none: the check is the statement | `verify.lengths_from_polygon_sides`: a file without centre-line paths is measured from the sides of its polygons, each net to 5 nm + 5 ppm, the spreads of the groups reported and not judged | nothing here: a net that is not measured, a length off its record, a group over the tolerance that is not declared unmatched, a drawing that is not its path and a file that cannot be read are failures of the check, and the run ends `ok=no` (next row) |
@@ -1194,14 +1216,6 @@ Known gaps, as of 2026-12-01:
   list of crossed partners go on with the grid waypoints or with nothing,
   where the commit before them already needed the same centerline). No
   required cell and no private circuit reaches them.
-* A split in the final meander pass cannot be drawn. The kernel plans it
-  (one plan per chunk for the same edge), but a net's record carries one
-  meander; `plm/meander_planning.py` refuses such an edge and its
-  requirement ends as `no_candidate`, which fails the run unless the group
-  is declared unmatched. `plm.meander_split` is counted when a plan of
-  such a result is taken, which is a plan of another edge of the same
-  pass; a result of which nothing is taken is not counted. Drawing several
-  meanders on one net is open.
 * Five fallbacks are taken by no benchmark and by a test each
   (`tests/test_fallbacks_taken.py`): the full-grid search, the full-grid
   pad wire and phase 8's repair, which stays a step of the pipeline
@@ -1210,19 +1224,13 @@ Known gaps, as of 2026-12-01:
   `plm.failure_not_reported`). Those two keep an error of the reporting
   from taking the place of the failure; no input of the flow is known
   that reaches them.
-* When the final sequence does not plan, the edges are tried one by one,
-  each as one meander and then as a same-edge split. The result is taken
-  only when an edge needed the split (`plm.meander_split`). Until
-  2026-12-08 a fourth fallback, `plm.meander_per_edge`, also took the
-  result when every edge planned alone as one meander. Nothing took it: a
-  random search of 120,000 requests (two or three edges, random static
-  cells, one to three endpoint insets, 2026-12-01) found no such case, and
-  the split planned 22,000 of them. The owner decided on 2026-12-08 that
-  it is removed ([decision 0008](adr/0008-the-meander-fallback-nothing-took.md)). The case is not proven impossible (the sequence plans all
-  edges at one endpoint inset, an edge alone picks its own); a request
-  that reaches it ends as `no_candidate` with the reason "the meander
-  sequence did not plan and no edge needed a split".
-
+* The matching has no fallback of its own since the one ordered pass
+  (2.13): the retry edge by edge and the same-edge split went with the
+  final pass they followed, and with them the key of the split
+  and the reason "the meander sequence did not plan and no edge needed a
+  split". A fourth fallback, `plm.meander_per_edge`, was removed on
+  2026-12-08 ([decision 0008](adr/0008-the-meander-fallback-nothing-took.md)).
+  Several combs on one net are open (design note 0011, slice R4).
 
 ## 3. The data model
 
@@ -1288,10 +1296,10 @@ reports them. The planning side's `CrossingEvent` (`crossings/crossing_plan.py`)
 is a different record: a planned pair of edges, its band (`source_depth`,
 `target_depth`: the two wall-column indices), level and order.
 
-**Meander plans.** A requirement's request vector (candidate bundles in
-order, one requested extra length per edge, the requiring edge as the split
-fallback) goes to `MeanderPlanner.plan_requests`; the answer names which
-candidate planned, or the split, or nothing, with the analytic comb
+**Meander plans.** The requirements with their ways (candidate bundles in
+order, each with its nets and the most it adds) go to
+`MeanderPlanner.plan_in_order`; the answer names per requirement which
+way planned, or none, and per net the comb it carries, with the analytic comb
 geometry per edge (`src/meander/geometry.rs`: boxes, U-turn count, exact
 inserted length, footprint and the legs of the comb as point indices). The report side is `MeanderEdgeReport`
 (edge, requested, credited and physical inserted length, planned edges,
@@ -1549,7 +1557,7 @@ re-exports the public names; it contains no logic.
 | `engine/endpoint_correction.rs` | 1,060 | the checked grid-to-port correction pass |
 | `engine/diagnostics.rs` | 250 | trace records and batch timers |
 | `engine/negotiation/` | 4,120 | the loop (`loop_.rs`, 1,200 with its tests) and its rules: `budget.rs`, `crossing_free.rs`, `ripup.rs`, `queue.rs`, `attempt.rs`, `probe.rs`, `braid.rs` (930), `trace.rs` |
-| `meander/` | 6,620 | `geometry.rs` (1,150, analytic comb and its legs), `search.rs` (1,850, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision), `room.rs` (1,380 with its tests, the room report: free depth, one accepted comb and holders per strip); `mod.rs` re-exports |
+| `meander/` | 6,980 | `geometry.rs` (1,240 with its tests, analytic comb and its legs), `search.rs` (2,500 with its tests, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (1,830 with its tests, the registered PLM planner: the one ordered pass and every plan decision), `room.rs` (1,370 with its tests, the room report: free depth, one accepted comb and holders per strip); `mod.rs` re-exports |
 
 Test fixtures live in `search/test_support.rs` and `engine/test_support.rs`
 (`#[cfg(test)]`); production code does not use them.
@@ -1565,7 +1573,7 @@ The PyO3 surface, built by maturin into `photonic_router._rust`
 | `lib.rs` | 1,140 | `PyPhotonicRouter { inner: Router }` and its `#[pymethods]` (about forty methods), the `#[pymodule]`, `py_err` (`RouterError` to Python) |
 | `types.rs` | 940 | the `#[pyclass]` configuration, job and result types (`RouterConfig`, `AStarConfig`, `GridSpec`, `State`, `RouteJob`, `RouteResult`, ...) and their conversion into the core's structs |
 | `convert.rs` | 590 | conversions in both directions (route results, timing dictionaries, `native_jobs_from_py`) |
-| `meander_py.rs` | 1,460 | `MeanderPlanner` (`register`, `register_geometries`, `reserve_rect`, `clear_reserved`, `open_cell_count`, `profile`, `plan_requests`, `plan_final`, `plan_centerline`) and `auto_meander_search_config_rs` |
+| `meander_py.rs` | 1,500 | `MeanderPlanner` (`register`, `register_geometries`, `open_cell_count`, `profile`, `plan_in_order`, `plan_centerline`) and `auto_meander_search_config_rs` |
 | `static_obstacle.rs` | 200 | `build_static_obstacle_map_rs`, `PyStaticCellSet` |
 | `tests.rs` | 240 | binding tests that read a Python result (need `PYO3_PYTHON`) |
 
@@ -1605,7 +1613,7 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 8, 5,700 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,320), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (600, the error of a failed matching, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
+| `plm/` | 8, 5,120 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,770), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (570, the error of a failed matching, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
 | `records/` | 13, 4,410 | `route_types.py` (1,850, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |

@@ -292,9 +292,7 @@ def _report_meander_profile(profile: MeanderPlanningProfile) -> None:
     _LOGGER.info(
         "        Meander overhead profile: "
         f"planner={profile.planner_elapsed_s:.4f}s "
-        f"({profile.planner_calls} edge plans, "
-        f"final pass {profile.final_planner_elapsed_s:.4f}s / "
-        f"{profile.final_planner_calls} edge plans), "
+        f"({profile.planner_calls} edge plans), "
         f"commit={profile.commit_elapsed_s:.4f}s"
     )
     _print_split("Meander setup profile", profile.setup_profile)
