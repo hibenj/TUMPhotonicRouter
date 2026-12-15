@@ -4,7 +4,7 @@ The thirteen circuits of [`PLM.md`](PLM.md) have to route and match. The
 nine cases here do not: they are what the rework of the matching
 ([issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40), design
 note [0011](../design/0011-the-rework-of-the-path-length-matching.md)) is
-measured on, and several of them do not work today. Each has a pinned
+measured on, and six of them do not work today. Each has a pinned
 *state*, and a state that changes, in either direction, is a re-pin with
 its reason (decision
 [0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md)).
@@ -38,7 +38,7 @@ the section "Beside ELITE".
 
 No case is in `scripts/results/plm_baseline.sh`, in the PLM gate or in
 `REQUIRED_CELLS` of `scripts/logic_check.py`. As public benchmark modules
-they are in `tests/baselines/logic_findings.json`, and the seven that do
+they are in `tests/baselines/logic_findings.json`, and the six that do
 not work are named in `KNOWN_ERRORS` of
 `tests/logic/test_logic_findings.py` with issue 40.
 
@@ -108,24 +108,36 @@ Pinned on 2026-12-15:
 | elite_opa9 | routed and not matched | 1 | no | 9 | -- | -- | 0 | 1 | -- | -- | -- | -- | -- | -- | 4 |
 | elite_opa16 | not routed | 1 | no | 16 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 12 |
 | elite_odl6 | routed and not matched | 1 | no | 6 | -- | -- | 0 | 1 | -- | -- | -- | -- | -- | -- | 4 |
-| elite_bba8a | matched | 0 | yes | 8 | 7565.714 | 1840.000 | 0 | 0 | 0 | path | -- | 0.000233 | 0.1 | 0.0 | 4 |
-| elite_bba8b | not routed | 1 | no | 8 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 7 |
+| elite_bba8a | matched | 0 | yes | 8 | 7565.714 | 1840.000 | 0 | 0 | 0 | path | -- | 0.000233 | 0.1 | 0.0 | 3 |
+| elite_bba8b | not routed | 1 | no | 8 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 5 |
 | elite_bba14 | matched | 0 | yes | 14 | 19960.147 | 6720.000 | 0 | 0 | 0 | path | -- | 0.000466 | 0.1 | 0.1 | 4 |
-| cascade_16_folded_compact_700 | routed and not matched | 1 | no | 177 | -- | -- | 58 | 1 | -- | -- | -- | -- | -- | -- | 14 |
-| heater_s_mod_netlist_order | routed and not matched | 1 | no | 81 | -- | -- | 26 | 1 | -- | -- | -- | -- | -- | -- | 7 |
+| cascade_16_folded_compact_700 | matched | 0 | yes | 177 | 287526.194 | 149763.036 | 58 | 0 | 0 | path | 0.000994 | 0.001356 | 6.5 | 1.9 | 25 |
+| heater_s_mod_netlist_order | routed and not matched | 1 | no | 81 | -- | -- | 26 | 1 | -- | -- | -- | -- | -- | -- | 5 |
 
 The states in words: two of the seven cases after ELITE match
 (`elite_bba8a`, `elite_bba14`), three route and do not match
 (`elite_opa4`, `elite_opa9`, `elite_odl6`), two do not route
-(`elite_opa16`, `elite_bba8b`). Cases 8 and 9 route and do not match, as
-decision 0013 and design note 0011 record.
+(`elite_opa16`, `elite_bba8b`). Case 9 routes and does not match, as
+design note 0011 records.
+
+Re-pin of 2026-12-15, case 8: `routed and not matched` became `matched`
+(`rc` 1 to 0, `ok` no to yes, `plm_over_tolerance` 1 to 0; 58 groups,
+149763.036 um of meander on 57 nets, 2255 U-turns). The reason is slice
+R2 of design note 0011: the planner takes the comb with the fewest
+U-turns whose exact height fits beside a straight, where it tried the
+height limit and a fixed list of lower heights and found no comb for the
+two nets into `gc_out_0` and `gc_out_1` (decision 0013). The other eight
+cases are in the state and at the compared numbers they had. On
+`elite_opa9` nothing that is pinned here moved; its run plans five of
+its eight requirements where it planned four (the net 6 of the case, 280 um,
+now has its comb), and three stay unmet.
 
 ## Why a case is not matched
 
 **This section is generated**: it is the third table of
 `scripts/results/plm_yardstick_report.py <results_root>`, pasted as
 printed, from fresh runs of the nine cases on 2026-12-15 (one run each,
-the tree of the pin). It is shown for the reader. No pin and no test
+the tree of the re-pin of case 8). It is shown for the reader. No pin and no test
 reads it, and the state of a case comes from its exit code and its
 SUMMARY line alone. Regenerate it when a state changes or the matching
 changes what it reports:
@@ -156,9 +168,9 @@ or `height limit`. A status `below_minimum_bump` is a need under the
 smallest comb, which the matching disregards. For a case that is not
 routed the last line of its log is shown as it is.
 
-Routed and not matched: per net that keeps a residual over the tolerance, from the report of the matching in the archive. The room is what the room report measured before the first meander was planned, per net for ONE comb beside one straight. It is not all a net can take: several combs on a net add more, and a meander planned earlier in the run can have taken the room. The planner tries the height limit and then a fixed list of lower comb heights, so it can miss a comb that was read here. The report has no upper bound.
+Routed and not matched: per net that keeps a residual over the tolerance, from the report of the matching in the archive. The room is what the room report measured before the first meander was planned, per net for ONE comb beside one straight. It is not all a net can take: several combs on a net add more, and a meander planned earlier in the run can have taken the room. The planner takes the comb with the fewest U-turns at the exact height the length asked needs, and that can be a comb of another height than the one read here. The report has no upper bound.
 
-The smallest comb adds 24.83 um, replaces 50.00 um of straight and needs a strip 21.03 um deep; the height limit is 80.00 um (elite_opa4, elite_opa9, elite_odl6, cascade_16_folded_compact_700, heater_s_mod_netlist_order).
+The smallest comb adds 24.83 um, replaces 50.00 um of straight and needs a strip 21.03 um deep; the height limit is 80.00 um (elite_opa4, elite_opa9, elite_odl6, heater_s_mod_netlist_order).
 
 | case | group | net | needs um | planner's status | one comb adds at least um | the same without the height limit um | who holds the room (per side of a straight) | ways on other nets the planner tried: asked um, one comb at least um |
 |---|---|---|---|---|---|---|---|---|
@@ -166,13 +178,10 @@ The smallest comb adds 24.83 um, replaces 50.00 um of straight and needs a strip
 | elite_opa9 | output_arrivals | net_2 | 168.59 | no_candidate | 158.30 | 158.30 | left of the straight of 158.00 um: one comb of 158.30 um (5 U-turns of 34.97 um), bounded by net_3; right of the straight of 158.00 um: one comb of 158.30 um (5 U-turns of 34.97 um), bounded by net_1; 2 more strip(s) | none |
 | elite_opa9 | output_arrivals | net_3 | 280.00 | no_candidate | 158.30 | 158.30 | left of the straight of 146.00 um: one comb of 158.30 um (5 U-turns of 34.97 um), bounded by net_4; right of the straight of 146.00 um: one comb of 158.30 um (5 U-turns of 34.97 um), bounded by net_2; 2 more strip(s) | none |
 | elite_opa9 | output_arrivals | net_4 | 320.00 | no_candidate | 263.83 | 263.83 | left of the straight of 250.00 um: one comb of 263.83 um (9 U-turns of 34.97 um), bounded by net_5; right of the straight of 250.00 um: one comb of 158.30 um (5 U-turns of 34.97 um), bounded by net_3 | none |
-| elite_opa9 | output_arrivals | net_6 | 280.00 | no_candidate | 316.59 | 316.59 | left of the straight of 290.00 um: one comb of 316.59 um (11 U-turns of 34.97 um), bounded by net_7; right of the straight of 290.00 um: one comb of 316.59 um (11 U-turns of 34.97 um), bounded by net_5 | none |
 | elite_odl6 | output_arrivals | net_0 | 20.00 | below_minimum_bump | 0.00 | 0.00 | left of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_1; right of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_5 | none |
 | elite_odl6 | output_arrivals | net_1 | 20.00 | below_minimum_bump | 0.00 | 0.00 | left of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_2; right of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_0 | none |
 | elite_odl6 | output_arrivals | net_2 | 60.00 | no_candidate | 0.00 | 0.00 | left of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_3; right of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_1 | none |
 | elite_odl6 | output_arrivals | net_3 | 60.00 | no_candidate | 0.00 | 0.00 | left of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_4; right of the straight of 100.00 um: no comb, 15.00 um deep is free, held by net_2 | none |
-| cascade_16_folded_compact_700 | output_arrivals | mmi_extra_34_o3_to_gc_out_0_o1 | 9649.92 | no_candidate | 571.32 | 906.85 | right of the straight of 192.96 um: one comb of 571.32 um (7 U-turns of 80.00 um), bounded by height limit; left of the straight of 192.01 um: one comb of 409.71 um (5 U-turns of 76.87 um), bounded by fixed obstacle; 2 more strip(s) | mmi_extra_26_o3_to_heater_extra_21_o1 (asked 9649.92, one comb 0.00) and mmi_extra_26_o4_to_mmi_extra_34_o1 (asked 9688.67, one comb 1571.13); mmi_extra_1_o3_to_mmi_extra_26_o1 (asked 9649.92, one comb 19710.51) and heater_extra_13_o2_to_mmi_extra_26_o2 (asked 9649.92, one comb 0.00); mmi_extra_1_o3_to_mmi_extra_26_o1 (asked 9649.92, one comb 19710.51) and heater_post_0_o2_to_heater_extra_13_o1 (asked 10039.83, one comb 14643.90); mmi_extra_1_o3_to_mmi_extra_26_o1 (asked 9649.92, one comb 19710.51) and mmi_b_0_o3_to_heater_post_0_o1 (asked 9649.92, one comb 0.00); heater_extra_21_o2_to_mmi_extra_34_o2 (asked 9649.92, one comb 0.00) and mmi_extra_26_o4_to_mmi_extra_34_o1 (asked 9688.67, one comb 1571.13) |
-| cascade_16_folded_compact_700 | output_arrivals | mmi_extra_34_o4_to_gc_out_1_o1 | 9649.92 | no_candidate | 1142.64 | 1829.69 | right of the straight of 354.96 um: one comb of 1142.64 um (15 U-turns of 80.00 um), bounded by height limit; left of the straight of 354.96 um: one comb of 806.56 um (15 U-turns of 58.99 um), bounded by mmi_extra_34_o3_to_gc_out_0_o1 | as for mmi_extra_34_o3_to_gc_out_0_o1 |
 | heater_s_mod_netlist_order | mmi_extra_0 | heater_post_1_to_mmi_extra_0_lower_in | 149.92 | no_candidate | 0.00 | 0.00 | left of the straight of 120.00 um: no comb, 17.53 um deep is free, held by mmi_b_0_lower_to_mmi_extra_0_upper_in; right of the straight of 120.00 um: no comb, 16.47 um deep is free, held by mmi_b_1_lower_to_mmi_extra_2_lower_in | mmi_b_1_upper_to_heater_post_1 (asked 149.92, one comb 0.00) |
 
 Not routed: the last line of the log of the run, as it is (nothing is read from it).
@@ -235,8 +244,8 @@ A case that is not matched has no written file and no drawn comb; its
 cells are empty. What its run says instead is the third table of the
 report, the section "Why a case is not matched" above.
 
-Capture of 2026-12-15 (the tree of the pin; nine cases at once on the
-workstation, one run each):
+Capture of 2026-12-15 (the tree of the re-pin of case 8; four cases at
+once on the workstation, one run each):
 
 | case | state | nets | arrival of the outputs um | longest net before matching um | meander um | total length in the file um | bends per net | U-turns: all combs / most in one / nets with a comb | comb boxes um2 | measured spread nm: groups / outputs | file errors | t_loop s | t_plm s | wall s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -244,11 +253,11 @@ workstation, one run each):
 | elite_opa9 | routed and not matched | 9 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 4 |
 | elite_opa16 | not routed | 16 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 12 |
 | elite_odl6 | routed and not matched | 6 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 4 |
-| elite_bba8a | matched | 8 | 945.707 | 945.707 | 1840.000 | 7565.660 | 1 to 17 | 26 / 7 / 6 | 46449 | -- / 0.233 | 0 | 0.1 | 0.0 | 4 |
-| elite_bba8b | not routed | 8 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 7 |
+| elite_bba8a | matched | 8 | 945.707 | 945.707 | 1840.000 | 7565.660 | 1 to 17 | 26 / 7 / 6 | 46449 | -- / 0.233 | 0 | 0.1 | 0.0 | 3 |
+| elite_bba8b | not routed | 8 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 5 |
 | elite_bba14 | matched | 14 | 1425.707 | 1425.707 | 6720.000 | 19959.906 | 1 to 29 | 96 / 13 / 12 | 161098 | -- / 0.466 | 0 | 0.1 | 0.1 | 4 |
-| cascade_16_folded_compact_700 | routed and not matched | 177 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 14 |
-| heater_s_mod_netlist_order | routed and not matched | 81 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 7 |
+| cascade_16_folded_compact_700 | matched | 177 | 19055.029 | 7017.330 | 149763.036 | 287522.500 | 2 to 432 | 2255 / 213 / 57 | 3422521 | 0.994 / 1.356 | 0 | 6.5 | 1.9 | 25 |
+| heater_s_mod_netlist_order | routed and not matched | 81 | -- | -- | -- | -- | -- | -- | -- | -- / -- | -- | -- | -- | 5 |
 
 ### Beside ELITE
 
@@ -287,6 +296,10 @@ radius.
 of 10 um (each run a process that sets
 `benchmarks.cascade.FOLDED_COMPACT_COLUMN_PITCH_UM` before the module is
 imported) and writes the smallest pitch that matches into the root, where
-the report reads it. Sweep of 2026-12-15, one run per pitch: 700 to 750 um
-do not match, 760 to 800 um match. The number is 760 um, as in decision
-0013; design note 0011 holds the rework to 700 um or less.
+the report reads it. Sweep of 2026-12-15 before slice R2 of design note
+0011, one run per pitch: 700 to 750 um do not match, 760 to 800 um
+match; the number was 760 um, as in decision 0013. With the comb chosen
+from the room 700 um matches (case 8 above), so the number is 700 um or
+less. The sweep has not been run again, and no pitch under 700 um has
+been run with this planner; design note 0011 runs it again in its slice
+R7.

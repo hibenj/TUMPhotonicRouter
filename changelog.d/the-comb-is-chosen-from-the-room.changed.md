@@ -6,7 +6,10 @@
   height limit and then a fixed list of lower heights (40, 30, 24, ...
   um) and missed a comb whose amplitude lay between two of them.
   `cascade_16_folded_compact` at a column pitch of 700 um, which failed
-  for that reason, now matches. On the thirteen circuits of
+  for that reason, now matches, and the yardstick case
+  `cascade_16_folded_compact_700` is re-pinned as matched
+  (`docs/plm_yardstick.json`, `tests/baselines/logic_findings.json`).
+  On the thirteen circuits of
   `docs/plm_baseline.json` one or two meanders per circuit are deeper
   and have fewer U-turns (10087 U-turns in all where there were 11185),
   and none has more. The verdict, the nets, the groups and the inserted

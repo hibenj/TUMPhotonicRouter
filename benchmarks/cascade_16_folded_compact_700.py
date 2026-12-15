@@ -3,14 +3,18 @@
 The eighth case of the yardstick for path-length matching (design note
 0010, section 4.4a; decision 0017). It is `cascade_16_folded_compact`
 with the column pitch the circuit had before decision 0013 moved it to
-800 um, and it routes with the `.toml` of that circuit. Since the MMIs
-carry their physical length the matching finds no meander here for the
-two nets into `gc_out_0` and `gc_out_1`; decision 0013 records the sweep
-(fails from 700 to 750 um, clean from 760 um).
+800 um, and it routes with the `.toml` of that circuit. With the MMIs at
+their physical length the matching found no meander here for the two
+nets into `gc_out_0` and `gc_out_1` while it tried a fixed list of comb
+heights; decision 0013 records the sweep of that time (fails from 700 to
+750 um, clean from 760 um). Since the comb is chosen from the room
+(design note 0011, slice R2) the case matches: 58 groups, 57 nets with a
+meander.
 
-Its state is pinned in `docs/plm_yardstick.json` and is no verdict on a
-change: a case of the yardstick does not have to route (it is in neither
-`REQUIRED_CELLS` nor `plm_baseline.sh`), and a change of its state is a
+Its state is pinned in `docs/plm_yardstick.json` (matched since
+2026-12-15) and is no verdict on a change: a case of the yardstick does
+not have to route (it is in neither `REQUIRED_CELLS` nor
+`plm_baseline.sh`), and a change of its state, in either direction, is a
 re-pin with its reason.
 """
 

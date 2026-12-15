@@ -504,6 +504,14 @@ this note)*. Unlike the seven it is this repository's own circuit with
 components and internal delays, and it is the one case known to fail
 for the reason issue 40 names: no room is made for a meander.
 
+*Since 2026-12-15 its pinned state is "matched".* Slice R2 of design
+note 0011 chooses the comb from the room (fewest U-turns whose exact
+height fits), and with it the two nets get their 9649.92 um: 58 groups,
+149763.036 um of meander on 57 nets. The failure was the fixed list of
+comb heights the planner tried, not missing room. The case stays in the
+yardstick under its name, now as one that has to stay matched or be
+re-pinned with a reason.
+
 ### 4.5 Other published sources, for later
 
 | source | what it would give | state |
@@ -734,13 +742,13 @@ the comparison run twice more:
 | case | state | what the run gives |
 |---|---|---|
 | `elite_opa4` | routed and not matched | one of three requirements unmet: 160 um needed, one comb adds at least 142.8 um under the height limit |
-| `elite_opa9` | routed and not matched | four of eight unmet (169 to 320 um) |
+| `elite_opa9` | routed and not matched | four of eight unmet (169 to 320 um); three of eight since slice R2 of note 0011 (`net_6`, 280 um, is planned) |
 | `elite_opa16` | not routed | the routing ends by an error (with matching off as well, while the second run existed) |
 | `elite_odl6` | routed and not matched | two of five unmet (60 um each), two of 20 um under the smallest comb; 15 um free beside every straight |
 | `elite_bba8a` | matched | 1840.0 um of meander on six nets, outputs within 0.233 nm in the file |
 | `elite_bba8b` | not routed | as `elite_opa16` |
 | `elite_bba14` | matched | 6720.0 um on twelve nets, outputs within 0.466 nm |
-| `cascade_16_folded_compact_700` | routed and not matched | as decision 0013: two nets, 9649.92 um each |
+| `cascade_16_folded_compact_700` | routed and not matched; matched since slice R2 of note 0011 (re-pinned 2026-12-15) | as decision 0013: two nets, 9649.92 um each; since R2 every requirement is planned |
 | `heater_s_mod_netlist_order` | routed and not matched | as 4.4b: one net, 149.92 um |
 
 Where the build differs from sections 4 and 8, or settles what they
