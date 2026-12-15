@@ -973,6 +973,41 @@ not through a scratch component: that round trip was 12 s of 26 s on
 Benes 64x64 with the tile router (measured 2026-09-25, quoted from the
 comment at `_realized_record_region` in `verify/photonic_verification.py`).
 
+**The check of the circuit in the written file** (`verify/gds_connectivity.py`).
+A command, not yet a part of a run:
+`python -m photonic_router connectivity <circuit> <gds file>`
+(`report_connectivity`; exit 0, 1 for a finding, 2 for a file or circuit
+that cannot be read; last line `CONNECTIVITY ...`). It takes of the
+circuit the two ports of each net and the instance names, and everything
+else from the file through the same `GdsFileView`; a named instance the
+circuit does not name is an *added instance* (a crossing component, a
+tile). `check_connectivity` makes three statements, each finding a
+`FileFinding` of `GdsConnectivityCheck`:
+
+- **Connectivity** (`not_connected`): from a net's first port one merged
+  route polygon after the other is one strip between two port places,
+  and the walk passes an added instance from a port to the port straight
+  across (opposite heading to 0.5 degree, at most 2 nm off the line)
+  until it ends at the net's second port. In a file with paths the
+  polygons of the walk are the net's paths widened, less the way through
+  the added instances, to 2 nm; this covers the nets whose drawing the
+  length check leaves unchecked.
+- **Crossings** (`meet_without_crossing`): one merged polygon that ends
+  at ports of two nets, or, in a file with paths, an area two widened
+  paths cover that is not inside an added instance both run through. A
+  crossing is known by its ports that pair up straight across, not by a
+  name.
+- **Overlaps** (`route_on_instance`, `route_shape_of_no_net`): a route
+  on a shape of an instance, on any layer but the centre-line layer,
+  that owns none of the net's ports and that the net does not run
+  through; and a merged route polygon that belongs to no net.
+
+A file without paths is checked from its polygons alone (`paths=no`).
+Measured on seven routed files (2026-12-15, one run each, without
+reading the circuit): 0.14 s on `benes_4x4_flat` in each crossing mode,
+0.7 s on `cascade_8_compact`, 2.4 s on `benes_16x16_flat` (352 nets, 88
+crossing components), of which the overlaps take 1.7 s.
+
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
 With `--electrical-routing true` (off by default; the files of thirteen

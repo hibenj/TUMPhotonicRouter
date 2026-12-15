@@ -1,0 +1,574 @@
+"""The circuit read from a written GDS file: connectivity, crossings, overlaps.
+
+Nothing here reads a record of the router. The file is read as a
+`GdsFileView`; the caller says which two ports each net joins and which
+instances the circuit names (`check_connectivity`, on a file that was
+read; `check_written_connectivity` reads it; `report_connectivity` is
+the command `python -m photonic_router connectivity <circuit> <gds file>`).
+
+Terms. *At a port*: the mid-point of a polygon edge, or an end of a path,
+within `CAP_TOLERANCE_DBU` per axis. *Added instance*: a named instance
+of the top cell that the circuit does not name (a crossing component, a
+crossing tile). *Straight across*: the port of the same instance with
+the opposite heading (to `THROUGH_ANGLE_TOLERANCE_DEG`) on the line
+through the port, off it by at most `THROUGH_OFFSET_DBU`. *Left over*: an
+area that is not empty after a shrink by `LEFT_OVER_SHRINK_DBU` on every
+side.
+
+**(a) Connectivity** (`not_connected`). From a net's first port: exactly
+one merged route polygon has a cap there; it is one strip and ends at
+exactly two port places; the other is the net's second port (done) or a
+port of an added instance, from whose port straight across the walk goes
+on. In a file with paths also: the polygons of the walk XOR the net's
+paths widened to their width, less the strips between each pair of ports
+the net runs through, leave nothing over.
+
+**(b) Crossings** (`meet_without_crossing`). Two nets may meet only in an
+added instance, each through a pair of ports straight across. Findings:
+a merged polygon that ends at ports of two nets (the polygons of two
+nets that touch merge), and, in a file with paths, an area covered by
+two widened paths that is left over and not inside an added instance
+both nets run through. An added instance with ports that carries fewer
+than two nets is a note.
+
+**(c) Overlaps** (`route_on_instance`, `route_shape_of_no_net`). The
+route polygons AND the shapes of the top cell's instances, on every
+layer of the file but the centre-line layer, left over: a finding for
+the net of the polygon and the instance, unless the instance owns a port
+of the net or the net runs through it. A merged route polygon that no
+walk reached and that ends at no port of a net (whose own finding would
+name it) is a route shape of no net.
+
+A file without paths is checked from its polygons alone; the two
+comparisons with the paths are then not made (`paths=no`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import time
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+import klayout.db as kdb
+
+from photonic_router.crossings.preplaced_crossing_grids import (
+    FROM_GRID_SUFFIX,
+    TO_GRID_SUFFIX,
+    VIA_GRID_SUFFIX,
+)
+from photonic_router.routing_layers import CENTERLINE_LAYER
+from photonic_router.verify.gds_lengths import (
+    CAP_TOLERANCE_DBU,
+    GdsFileView,
+    NetEnds,
+    NetPath,
+    net_ends_of_schematic,
+)
+
+#: how far the heading of the port straight across may be from the opposite heading
+THROUGH_ANGLE_TOLERANCE_DEG = 0.5
+#: how far the port straight across may lie off the line through the port,
+#: in database units (ports at 45 degrees are rounded each on its own)
+THROUGH_OFFSET_DBU = 2
+#: by how many database units an area is shrunk on every side before it
+#: counts: what is left over is 2 units wide or more
+LEFT_OVER_SHRINK_DBU = 1
+
+FindingKind = Literal[
+    "file_not_read",
+    "not_connected",
+    "meet_without_crossing",
+    "route_on_instance",
+    "route_shape_of_no_net",
+]
+
+_Port = tuple[str, str]
+_PIECE_SUFFIX = re.compile(
+    f"({re.escape(TO_GRID_SUFFIX)}|{re.escape(FROM_GRID_SUFFIX)}|{re.escape(VIA_GRID_SUFFIX)}\\d+)$"
+)
+
+
+@dataclass(frozen=True)
+class FileFinding:
+    """One thing the file does not hold of the circuit."""
+
+    kind: FindingKind
+    text: str
+    nets: tuple[str, ...] = ()
+    instances: tuple[str, ...] = ()
+    at_um: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
+class NetInFile:
+    """One net as the walk over the route polygons found it."""
+
+    net: str
+    connected: bool
+    #: the added instances the net runs through, in the order of the walk
+    through: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class GdsConnectivityCheck:
+    """The result of `check_connectivity` for one file."""
+
+    gds_file: str
+    #: False for a file without paths: the comparisons with the paths were not made
+    has_paths: bool
+    nets: tuple[NetInFile, ...]
+    #: per added instance with ports, the nets that run through it
+    crossings: Mapping[str, tuple[str, ...]]
+    findings: tuple[FileFinding, ...]
+    notes: tuple[str, ...] = ()
+    #: wall time of the parts in seconds
+    times_s: Mapping[str, float] = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        """Whether the file holds the circuit."""
+        return not self.findings
+
+    def summary(self) -> dict[str, float | int | str | bool]:
+        """The counts of the log line as values."""
+        return {
+            "passed": self.passed,
+            "gds_file": self.gds_file,
+            "nets": len(self.nets),
+            "connected": sum(1 for net in self.nets if net.connected),
+            "crossings": sum(1 for nets in self.crossings.values() if len(nets) >= 2),
+            "nets_through_a_crossing": sum(1 for net in self.nets if net.through),
+            "finding_count": len(self.findings),
+            "paths": self.has_paths,
+            "gds_connectivity_check_s": float(sum(self.times_s.values())),
+        }
+
+    def counts(self) -> str:
+        """`passed=... nets=... connected=...` and the other counts, on one line."""
+        values = self.summary()
+        fields = (
+            ("passed", "yes" if self.passed else "no"),
+            *((key, str(values[key])) for key in ("nets", "connected", "crossings")),
+            ("nets_through_a_crossing", str(values["nets_through_a_crossing"])),
+            ("findings", str(len(self.findings))),
+            ("paths", "yes" if self.has_paths else "no"),
+            ("gds_connectivity_check_s", f"{values['gds_connectivity_check_s']:.2f}"),
+        )
+        return " ".join(f"{key}={value}" for key, value in fields)
+
+    def log_line(self) -> str:
+        """The one line of a run's log."""
+        return f"gds connectivity check: {self.counts()}"
+
+    def report_json(self) -> str:
+        """The report as JSON text, under `connectivity`: `summary`, `findings`, `notes`,
+        `times_s`, `nets` and `crossings`."""
+        return json.dumps(
+            {
+                "connectivity": {
+                    "summary": self.summary(),
+                    "findings": [
+                        {
+                            "kind": finding.kind,
+                            "nets": list(finding.nets),
+                            "instances": list(finding.instances),
+                            "at_um": finding.at_um,
+                            "text": finding.text,
+                        }
+                        for finding in self.findings
+                    ],
+                    "notes": list(self.notes),
+                    "times_s": dict(self.times_s),
+                    "nets": [
+                        {"net": net.net, "connected": net.connected, "through": list(net.through)}
+                        for net in self.nets
+                    ],
+                    "crossings": {name: list(nets) for name, nets in self.crossings.items()},
+                }
+            },
+            indent=2,
+            sort_keys=True,
+        )
+
+
+@dataclass(frozen=True)
+class _Step:
+    """One polygon of a net's walk, from the port it was entered at to the port it ends at."""
+
+    polygon: int
+    entered: _Port
+    left: _Port
+
+
+def _at(port: _Port) -> str:
+    return f"{port[0]},{port[1]}"
+
+
+def _um(view: GdsFileView, x_dbu: float, y_dbu: float) -> tuple[float, float]:
+    return (round(x_dbu * view.dbu, 3), round(y_dbu * view.dbu, 3))
+
+
+def _straight_across(view: GdsFileView, port: _Port) -> _Port | None:
+    """The nearest port of the same instance straight across from `port` (module docstring)."""
+    here = view.ports[port]
+    ux, uy = math.cos(math.radians(here.angle_deg)), math.sin(math.radians(here.angle_deg))
+    found: list[tuple[float, _Port]] = []
+    for other, there in view.ports.items():
+        if other[0] != port[0] or other == port:
+            continue
+        turned = abs((there.angle_deg - here.angle_deg) % 360.0 - 180.0)
+        dx, dy = there.x_dbu - here.x_dbu, there.y_dbu - here.y_dbu
+        behind, beside = -(dx * ux + dy * uy), abs(dx * uy - dy * ux)
+        if turned <= THROUGH_ANGLE_TOLERANCE_DEG and behind > 0 and beside <= THROUGH_OFFSET_DBU:
+            found.append((behind, other))
+    return min(found)[1] if found else None
+
+
+def _polygon_from(
+    view: GdsFileView, net: str, port: _Port, net_of_polygon: dict[int, str]
+) -> tuple[int, list[_Port]] | str:
+    """The one strip that ends at `port` and the ports at its other end, or why there is none."""
+    caps = view.caps_at(*port)
+    if len(caps) != 1:
+        return f"{len(caps)} route polygons end at port {_at(port)}, expected one"
+    index, here = caps[0].polygon, view.ports[port]
+    places: dict[tuple[int, int], list[_Port]] = {}
+    for key in view.ports_of_polygon[index]:
+        there = view.ports[key]
+        if max(abs(there.x_dbu - here.x_dbu), abs(there.y_dbu - here.y_dbu)) > CAP_TOLERANCE_DBU:
+            places.setdefault((there.x_dbu, there.y_dbu), []).append(key)
+    if len(places) != 1:
+        return f"the polygon at port {_at(port)} ends at {len(places) + 1} port(s), expected two"
+    _, reason = view.strip_length(view.polygons[index], caps[0].length_dbu, caps[0].length_dbu)
+    if reason:
+        return f"the polygon at port {_at(port)} is not one strip: {reason}"
+    if net_of_polygon.setdefault(index, net) != net:
+        return f"its polygon at port {_at(port)} is also the polygon of {net_of_polygon[index]}"
+    return index, next(iter(places.values()))
+
+
+def _walk(
+    view: GdsFileView,
+    net: str,
+    ends: NetEnds,
+    added: Collection[str],
+    net_of_polygon: dict[int, str],
+) -> list[_Step] | str:
+    """Rule (a) on the polygons: the steps from the first port to the second, or why not."""
+    for end in ends:
+        if end not in view.ports:
+            return f"the file has no port {_at(end)}"
+        if len(view.caps_at(*end)) != 1:
+            return f"{len(view.caps_at(*end))} route polygons end at port {_at(end)}, expected one"
+    steps: list[_Step] = []
+    port, stop = ends
+    for _ in range(len(view.polygons) + 1):
+        found = _polygon_from(view, net, port, net_of_polygon)
+        if isinstance(found, str):
+            return found
+        index, others = found
+        if stop in others:
+            return [*steps, _Step(index, port, stop)]
+        via = next((key for key in others if key[0] in added), None)
+        if via is None:
+            return (
+                f"the polygon from {_at(port)} ends at {_at(others[0])}, which is no port of "
+                "the net and no port of an added instance"
+            )
+        across = _straight_across(view, via)
+        if across is None:
+            return f"{_at(via)} has no port straight across"
+        steps.append(_Step(index, port, via))
+        port = across
+    return "the walk over its polygons does not end"
+
+
+def _lines(view: GdsFileView, net: str, ends: NetEnds) -> list[NetPath] | str:
+    """The paths of `net`, whole or in the pieces through a crossing grid, or why none is usable."""
+    if net in view.paths:
+        length = view.net_length(net, ends)
+        return [view.paths[net]] if length.measured else length.reason
+    pieces = view.grid_pieces(net, ends)
+    if not pieces:
+        return "the file has no path of the net"
+    unusable = next((piece.reason for piece in pieces if piece.ends is None), "")
+    return unusable or [view.paths[piece.name] for piece in pieces]
+
+
+def _widened(path: NetPath) -> kdb.Polygon:
+    return kdb.Path([kdb.Point(x, y) for x, y in path.points], path.width_dbu).polygon()
+
+
+def _drawing_differs(view: GdsFileView, net: str, ends: NetEnds, steps: list[_Step]) -> str:
+    """Rule (a) on the paths: why the polygons of the walk are not the paths; empty when they are."""
+    lines = _lines(view, net, ends)
+    if isinstance(lines, str):
+        return f"path: {lines}"
+    drawn, lined, through = kdb.Region(), kdb.Region(), kdb.Region()
+    for path in lines:
+        lined.insert(_widened(path))
+    for step, after in zip(steps, [*steps[1:], None], strict=True):
+        drawn.insert(view.polygons[step.polygon])
+        if after is not None:
+            a, b = view.ports[step.left], view.ports[after.entered]
+            between = [kdb.Point(a.x_dbu, a.y_dbu), kdb.Point(b.x_dbu, b.y_dbu)]
+            through.insert(kdb.Path(between, lines[0].width_dbu).polygon())
+    left = (drawn ^ (lined - through)).sized(-LEFT_OVER_SHRINK_DBU)
+    if left.is_empty():
+        return ""
+    box = left.bbox()
+    return (
+        "its polygons are not its paths widened, less the way through its added instances: "
+        f"{left.area() * view.dbu * view.dbu:.4f} um2 in {left.count()} place(s) within "
+        f"{_um(view, box.left, box.bottom)} to {_um(view, box.right, box.top)} um"
+    )
+
+
+def _polygons_of_two_nets(view: GdsFileView, nets: Mapping[str, NetEnds]) -> list[FileFinding]:
+    """Rule (b) on the polygons: a merged polygon that ends at ports of two nets."""
+    net_of_port = {end: name for name, ends in nets.items() for end in ends}
+    findings = []
+    for index, ports in sorted(view.ports_of_polygon.items()):
+        carried = sorted({net_of_port[port] for port in ports if port in net_of_port})
+        if len(carried) > 1:
+            centre = view.polygons[index].bbox().center()
+            findings.append(
+                FileFinding(
+                    "meet_without_crossing",
+                    f"one route polygon ends at ports of {' and '.join(carried)}: the nets "
+                    "touch outside an added instance",
+                    tuple(carried),
+                    at_um=_um(view, centre.x, centre.y),
+                )
+            )
+    return findings
+
+
+def _paths_that_meet(
+    view: GdsFileView, through: Mapping[str, tuple[str, ...]]
+) -> list[FileFinding]:
+    """Rule (b) on the paths: an area two widened paths cover outside an instance both run through."""
+    widened = {name: _widened(path) for name, path in view.paths.items() if not path.reason}
+    strips = kdb.Region()
+    for polygon in widened.values():
+        strips.insert(polygon)
+    findings = []
+    for piece in strips.merged(False, 2).sized(-LEFT_OVER_SHRINK_DBU).each():
+        box, area = piece.bbox(), kdb.Region(piece)
+        meeting = sorted(
+            {
+                _PIECE_SUFFIX.sub("", name)
+                for name, polygon in widened.items()
+                if polygon.bbox().touches(box) and not (kdb.Region(polygon) & area).is_empty()
+            }
+        )
+        if len(meeting) == 2 and any(
+            instance.box.contains(box.center())
+            and all(name in through.get(net, ()) for net in meeting)
+            for name, instance in view.instances.items()
+        ):
+            continue
+        at_um = _um(view, box.center().x, box.center().y)
+        findings.append(
+            FileFinding(
+                "meet_without_crossing",
+                f"the paths of {' and '.join(meeting)} meet at {at_um} um and no added "
+                "instance stands there that both run through",
+                tuple(meeting),
+                at_um=at_um,
+            )
+        )
+    return findings
+
+
+def _routes_on_instances(
+    view: GdsFileView,
+    nets: Mapping[str, NetEnds],
+    through: Mapping[str, tuple[str, ...]],
+    net_of_polygon: Mapping[int, str],
+) -> list[FileFinding]:
+    """Rule (c): a route on the shapes of an instance that owns none of its ports and that
+    it does not run through. One finding per net and instance, with the layers and the area."""
+    routes = kdb.Region()
+    for polygon in view.polygons:
+        routes.insert(polygon)
+    # per (net or "", instance or ""): the first place, the layers, the area in dbu2
+    hits: dict[tuple[str, str], tuple[kdb.Point, list[str], list[int]]] = {}
+    for layer in view.layers():
+        if layer == tuple(CENTERLINE_LAYER):
+            continue
+        for piece in (routes & view.shapes_below_top(layer)).sized(-LEFT_OVER_SHRINK_DBU).each():
+            box, near = piece.bbox(), kdb.Region(piece.sized(LEFT_OVER_SHRINK_DBU + 1))
+            touched = {
+                name
+                for name, instance in view.instances.items()
+                if instance.box.touches(box)
+                and not (view.instance_shapes(name, layer) & near).is_empty()
+            }
+            for index, polygon in enumerate(view.polygons):
+                if not polygon.bbox().touches(box) or (kdb.Region(polygon) & near).is_empty():
+                    continue
+                net = net_of_polygon.get(index, "")
+                own = {end[0] for end in nets.get(net, ())} | set(through.get(net, ()))
+                for foreign in sorted(touched - own) if touched else [""]:
+                    _, layers, areas = hits.setdefault((net, foreign), (box.center(), [], []))
+                    layers.append(f"{layer[0]}/{layer[1]}")
+                    areas.append(piece.area())
+    return [
+        FileFinding(
+            "route_on_instance",
+            f"{net or 'a route shape of no net'} lies on "
+            f"{instance or 'an instance without a name'} on layer(s) "
+            f"{', '.join(dict.fromkeys(layers))}, first at {_um(view, at.x, at.y)} um "
+            f"({sum(areas) * view.dbu * view.dbu:.4f} um2 after the shrink)",
+            (net,) if net else (),
+            (instance,) if instance else (),
+            _um(view, at.x, at.y),
+        )
+        for (net, instance), (at, layers, areas) in hits.items()
+    ]
+
+
+def _route_shapes_of_no_net(
+    view: GdsFileView, nets: Mapping[str, NetEnds], net_of_polygon: Mapping[int, str]
+) -> list[FileFinding]:
+    """Rule (c): the merged route polygons no walk reached and that end at no port of a net."""
+    of_a_net = {end for ends in nets.values() for end in ends}
+    findings = []
+    for index, polygon in enumerate(view.polygons):
+        if index in net_of_polygon or of_a_net & set(view.ports_of_polygon.get(index, ())):
+            continue
+        box = polygon.bbox()
+        findings.append(
+            FileFinding(
+                "route_shape_of_no_net",
+                f"a polygon of the route layer within {_um(view, box.left, box.bottom)} to "
+                f"{_um(view, box.right, box.top)} um belongs to no net",
+                at_um=_um(view, box.center().x, box.center().y),
+            )
+        )
+    return findings
+
+
+def check_connectivity(
+    view: GdsFileView,
+    nets: Mapping[str, NetEnds],
+    circuit_instances: Collection[str],
+    gds_file: Path | str = "",
+    read_s: float = 0.0,
+) -> GdsConnectivityCheck:
+    """Rules (a) to (c) of the module docstring on a file that was read.
+
+    `nets` are the nets of the circuit, each with its two ports;
+    `circuit_instances` the instance names of the circuit: every other
+    named instance of the file is an added one. `read_s` is the time the
+    read took, for `times_s`.
+    """
+    times_s = {"read": read_s}
+    started = time.perf_counter()
+
+    def timed(part: str) -> None:
+        nonlocal started
+        times_s[part] = time.perf_counter() - started
+        started = time.perf_counter()
+
+    added = set(view.instances) - set(circuit_instances)
+    net_of_polygon: dict[int, str] = {}
+    walks = {
+        name: _walk(view, name, ends, added, net_of_polygon) for name, ends in sorted(nets.items())
+    }
+    timed("walk")
+    problems = {name: walk for name, walk in walks.items() if isinstance(walk, str)}
+    if view.has_paths:
+        for name, walk in walks.items():
+            if not isinstance(walk, str) and (
+                reason := _drawing_differs(view, name, nets[name], walk)
+            ):
+                problems[name] = reason
+    timed("drawings")
+    findings = [
+        FileFinding("not_connected", f"{name}: {reason}", (name,))
+        for name, reason in sorted(problems.items())
+    ]
+    through = {
+        name: tuple(step.left[0] for step in walk[:-1])
+        for name, walk in walks.items()
+        if not isinstance(walk, str)
+    }
+    crossings = {
+        name: tuple(net for net, instances in through.items() if name in instances)
+        for name in sorted(added)
+        if any(port[0] == name for port in view.ports)
+    }
+    findings += _polygons_of_two_nets(view, nets)
+    if view.has_paths:
+        findings += _paths_that_meet(view, through)
+    timed("crossings")
+    findings += _routes_on_instances(view, nets, through, net_of_polygon)
+    findings += _route_shapes_of_no_net(view, nets, net_of_polygon)
+    timed("overlaps")
+    return GdsConnectivityCheck(
+        str(gds_file),
+        view.has_paths,
+        tuple(NetInFile(name, name not in problems, through.get(name, ())) for name in walks),
+        crossings,
+        tuple(findings),
+        tuple(
+            f"the added instance {name} carries {len(of_instance)} net(s)"
+            for name, of_instance in crossings.items()
+            if len(of_instance) < 2
+        ),
+        times_s,
+    )
+
+
+def check_written_connectivity(
+    gds_file: Path | str, nets: Mapping[str, NetEnds], circuit_instances: Collection[str]
+) -> GdsConnectivityCheck:
+    """Read `gds_file` and check it (`check_connectivity`); an unreadable file is the one finding."""
+    started = time.perf_counter()
+    try:
+        view = GdsFileView.read(gds_file)
+    except ValueError as error:
+        return GdsConnectivityCheck(
+            str(gds_file), False, (), {}, (FileFinding("file_not_read", str(error)),)
+        )
+    return check_connectivity(
+        view, nets, circuit_instances, gds_file, time.perf_counter() - started
+    )
+
+
+def report_connectivity(circuit: str, gds_file: Path) -> int:
+    """Print what `gds_file` does not hold of `circuit` (the command `connectivity`).
+
+    One line per finding and per note, and a last line `CONNECTIVITY ...`
+    with the counts. Returns 0 when there is no finding and 1 otherwise.
+
+    Raises:
+        ValueError: the file cannot be read as a layout, or a net cannot be named.
+    """
+    # imported here: reading a circuit loads every circuit source
+    from photonic_router.circuits import read_circuit
+
+    started = time.perf_counter()
+    view = GdsFileView.read(gds_file)
+    read_s = time.perf_counter() - started
+    schematic = read_circuit(circuit).schematic
+    check = check_connectivity(
+        view,
+        net_ends_of_schematic(schematic),
+        set(schematic.netlist.instances),
+        gds_file,
+        read_s,
+    )
+    lines = [f"FINDING {finding.kind}: {finding.text}" for finding in check.findings]
+    lines += [f"NOTE {note}" for note in check.notes]
+    lines.append(f"CONNECTIVITY file={gds_file} {check.counts()} notes={len(check.notes)}")
+    sys.stdout.write("\n".join(lines) + "\n")
+    return 0 if check.passed else 1

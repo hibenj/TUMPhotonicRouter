@@ -16,18 +16,13 @@ import contextlib
 import io
 import itertools
 import math
-from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
 import klayout.db as kdb
 import pytest
 from photonic_router.gds.gds_write_options import GDS_MAX_VERTEX_COUNT
-from photonic_router.records.centerline_paths import (
-    NET_NAME_PROPERTY,
-    PIECE_NUMBER_PROPERTY,
-    path_pieces,
-)
+from photonic_router.records.centerline_paths import path_pieces
 from photonic_router.routing_layers import CENTERLINE_LAYER
 from photonic_router.verify.gds_lengths import (
     GdsFileView,
@@ -35,71 +30,17 @@ from photonic_router.verify.gds_lengths import (
     report_net_lengths,
 )
 
-WIDTH_DBU = 500
+from tests.fixtures.written_gds import WIDTH_DBU
+from tests.fixtures.written_gds import PathOfFile as _Path
+from tests.fixtures.written_gds import write_gds as _write
+
 ENDS = (("a", "o1"), ("b", "o1"))
-
-
-@dataclass(frozen=True)
-class _Path:
-    """One path of the centre-line layer: a piece of the line of `name`."""
-
-    name: str | None
-    points: list[tuple[int, int]]
-    number: int | None = 0
-    width: int = WIDTH_DBU
 
 
 def _line(name: str, points: list[tuple[int, int]], max_point_count: int) -> list[_Path]:
     """The line of `name` cut as the writer cuts it, the last piece first."""
     pieces = path_pieces(points, max_point_count)
     return [_Path(name, piece, number) for number, piece in enumerate(pieces)][::-1]
-
-
-def _write(
-    path: Path,
-    strips: list[list[tuple[int, int]]],
-    pins: dict[str, tuple[int, int]],
-    *,
-    pieces: list[kdb.Polygon] | None = None,
-    more_pins: list[tuple[str, tuple[int, int]]] | None = None,
-    paths: list[_Path] | None = None,
-) -> Path:
-    """A file with one pin instance per entry of `pins` and one strip per centre line (dbu).
-
-    `paths` go on the centre-line layer, each with the properties it names.
-    """
-    layout = kdb.Layout()
-    layout.dbu = 0.001
-    top = layout.create_cell("top")
-    pin = layout.create_cell("pin")
-    pin.add_meta_info(
-        kdb.LayoutMetaInfo(
-            "kfactory:ports:0",
-            {"name": "o1", "port_type": "optical", "trans": kdb.Trans(0, 0)},
-            None,
-            True,
-        )
-    )
-    for name, (x, y) in [*pins.items(), *(more_pins or [])]:
-        instance = top.insert(kdb.CellInstArray(pin.cell_index(), kdb.Trans(x, y)))
-        instance.set_property(0, name)
-    layer = layout.layer(1, 0)
-    for points in strips:
-        top.shapes(layer).insert(
-            kdb.Path([kdb.Point(x, y) for x, y in points], WIDTH_DBU).polygon()
-        )
-    for piece in pieces or []:
-        top.shapes(layer).insert(piece)
-    for line in paths or []:
-        properties = {NET_NAME_PROPERTY: line.name, PIECE_NUMBER_PROPERTY: line.number}
-        top.shapes(layout.layer(*CENTERLINE_LAYER)).insert(
-            kdb.PathWithProperties(
-                kdb.Path([kdb.Point(x, y) for x, y in line.points], line.width),
-                {key: value for key, value in properties.items() if value is not None},
-            )
-        )
-    layout.write(str(path))
-    return path
 
 
 def _length_um(points: list[tuple[int, int]]) -> float:

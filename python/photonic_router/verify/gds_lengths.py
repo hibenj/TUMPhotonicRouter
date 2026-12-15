@@ -120,6 +120,18 @@ class FilePort:
 
     x_dbu: int
     y_dbu: int
+    #: the heading of the port in the top cell, in degrees from 0 to 360
+    angle_deg: float = 0.0
+
+
+@dataclass(frozen=True)
+class FileInstance:
+    """A named instance of the top cell."""
+
+    #: the name of its cell
+    cell: str
+    #: its bounding box in the top cell, in database units
+    box: kdb.Box
 
 
 @dataclass(frozen=True)
@@ -202,7 +214,7 @@ class FilePaths:
 
 
 class GdsFileView:
-    """What a length check reads of a written file: ports, route polygons and paths."""
+    """What a check reads of a written file: ports, instances, route polygons and paths."""
 
     def __init__(
         self,
@@ -211,7 +223,24 @@ class GdsFileView:
         polygons: list[kdb.Polygon],
         instances_named_twice: frozenset[str] = frozenset(),
         paths: FilePaths | None = None,
+        layout: kdb.Layout | None = None,
     ) -> None:
+        #: the layout the view was read from; it keeps `_placed` alive
+        self._layout = layout
+        self._placed: dict[str, kdb.Instance] = (
+            {}
+            if layout is None
+            else {
+                name: instance
+                for instance in layout.top_cell().each_inst()
+                if isinstance(name := instance.property(0), str)
+            }
+        )
+        #: the named instances of the top cell (of a name given twice, the last)
+        self.instances = {
+            name: FileInstance(instance.cell.name, instance.bbox())
+            for name, instance in self._placed.items()
+        }
         self.dbu = dbu
         self.ports = dict(ports)
         self.polygons = polygons
@@ -223,10 +252,11 @@ class GdsFileView:
         self.paths = dict(paths.by_name)
         self.shapes_of_no_net = paths.shapes_of_no_net
         self._caps = _caps_at_ports(polygons, self.ports)
-        self._ports_of_polygon: dict[int, list[tuple[str, str]]] = {}
+        #: per polygon (index into `polygons`) the ports it has a cap at
+        self.ports_of_polygon: dict[int, list[tuple[str, str]]] = {}
         for key, caps in self._caps.items():
             for cap in caps:
-                self._ports_of_polygon.setdefault(cap.polygon, []).append(key)
+                self.ports_of_polygon.setdefault(cap.polygon, []).append(key)
         self._ports_by_place: dict[tuple[int, int], list[tuple[str, str]]] = {}
         for key, port in self.ports.items():
             self._ports_by_place.setdefault((port.x_dbu, port.y_dbu), []).append(key)
@@ -259,7 +289,7 @@ class GdsFileView:
         ports, named_twice = _instance_ports(top)
         paths_index = layout.find_layer(*centerline_layer)
         paths = FilePaths({}) if paths_index is None else _read_paths(top.shapes(paths_index))
-        return cls(float(layout.dbu), ports, list(region.each()), named_twice, paths)
+        return cls(float(layout.dbu), ports, list(region.each()), named_twice, paths, layout)
 
     @property
     def has_paths(self) -> bool:
@@ -269,6 +299,29 @@ class GdsFileView:
         without one from the polygon sides.
         """
         return bool(self.paths)
+
+    def layers(self) -> list[tuple[int, int]]:
+        """The layers of the file, each as (layer, datatype)."""
+        if self._layout is None:
+            return []
+        return [(info.layer, info.datatype) for info in self._layout.layer_infos()]
+
+    def shapes_below_top(self, layer: tuple[int, int]) -> kdb.Region:
+        """The shapes of the top cell's instances on `layer`, at their place in the top cell."""
+        index = None if self._layout is None else self._layout.find_layer(*layer)
+        if self._layout is None or index is None:
+            return kdb.Region()
+        shapes = self._layout.top_cell().begin_shapes_rec(index)
+        shapes.min_depth = 1
+        return kdb.Region(shapes)
+
+    def instance_shapes(self, name: str, layer: tuple[int, int]) -> kdb.Region:
+        """The shapes of the instance `name` on `layer`, at their place in the top cell."""
+        index = None if self._layout is None else self._layout.find_layer(*layer)
+        if index is None or name not in self._placed:
+            return kdb.Region()
+        instance = self._placed[name]
+        return kdb.Region(instance.cell.begin_shapes_rec(index)).transformed(instance.cplx_trans)
 
     def caps_at(self, instance: str, port: str) -> list[_Cap]:
         """The caps that lie at a port (one for a net that is drawn to it)."""
@@ -470,7 +523,7 @@ class GdsFileView:
         for cap in (first[0], second[0]):
             others = {
                 instance
-                for instance, _port in self._ports_of_polygon[cap.polygon]
+                for instance, _port in self.ports_of_polygon[cap.polygon]
                 if instance not in of_the_net
             }
             if not others:
@@ -483,11 +536,11 @@ class GdsFileView:
         caps = self._caps_of_one_polygon(ends)
         if isinstance(caps, str):
             return None, caps
-        return self._strip_length(
+        return self.strip_length(
             self.polygons[caps[0].polygon], caps[0].length_dbu, caps[1].length_dbu
         )
 
-    def _strip_length(
+    def strip_length(
         self, polygon: kdb.Polygon, cap_dbu: float, other_cap_dbu: float
     ) -> tuple[float | None, str]:
         """The length in um of a polygon with the two caps, or why it is not one strip."""
@@ -657,8 +710,10 @@ def _instance_ports(top: kdb.Cell) -> tuple[dict[tuple[str, str], FilePort], fro
                 in_cell = kdb.ICplxTrans(value["dcplx_trans"], top.layout().dbu)
             else:
                 continue
-            at = (placed * in_cell).disp
-            ports[(name, str(value["name"]))] = FilePort(x_dbu=int(at.x), y_dbu=int(at.y))
+            in_top = placed * in_cell
+            ports[(name, str(value["name"]))] = FilePort(
+                int(in_top.disp.x), int(in_top.disp.y), in_top.angle % 360.0
+            )
     return ports, named_twice
 
 
