@@ -341,11 +341,16 @@ def test_describe_circuit_prints_the_report_alone_and_routes_nothing(
     assert not (tmp_path / "build").exists()
 
 
-def test_describe_circuit_checks_the_command_line_as_a_run_does(tmp_path: Path) -> None:
+def test_describe_circuit_checks_the_command_line_as_a_run_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     gds_file = _as_gds("benes_4x4", tmp_path)
 
-    with pytest.raises(SystemExit, match="error: "):
+    with pytest.raises(SystemExit) as ended:
         cli.main([str(gds_file), "--describe-circuit", "true", "--set", "no.such_setting=1"])
+
+    assert ended.value.code == 2
+    assert capsys.readouterr().err.startswith("error: ")
 
 
 def test_describe_circuit_is_refused_in_the_flags_of_a_toml(tmp_path: Path) -> None:

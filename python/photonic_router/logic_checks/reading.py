@@ -44,6 +44,7 @@ import math
 from collections import Counter
 from typing import Any
 
+from photonic_router.gds.instance_boxes import box_of, shared_area
 from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 
 TOLERANCE_UM = 1e-3
@@ -115,7 +116,7 @@ def check_layout(schematic: Any, layout: Any) -> list[Finding]:
         findings.append(Finding("reading.layout_instances_differ", ERROR, "layout", difference))
 
     # an instance without ports (the frame of a GDS circuit) is no component: it may lie over others
-    boxes = {name: _box(instance) for name, instance in placed.items() if list(instance.ports)}
+    boxes = {name: box_of(instance) for name, instance in placed.items() if list(instance.ports)}
     findings.extend(_overlaps(boxes))
 
     ports = {
@@ -200,26 +201,14 @@ def _overlaps(boxes: dict[str, tuple[float, float, float, float]]) -> list[Findi
     for index, name in enumerate(names):
         left, bottom, right, top = boxes[name]
         for other in names[index + 1 :]:
-            other_left, other_bottom, other_right, other_top = boxes[other]
-            if other_left >= right - TOLERANCE_UM:
+            if boxes[other][0] >= right - TOLERANCE_UM:
                 break
-            width = min(right, other_right) - max(left, other_left)
-            height = min(top, other_top) - max(bottom, other_bottom)
-            if width > TOLERANCE_UM and height > TOLERANCE_UM:
+            shared = shared_area((left, bottom, right, top), boxes[other])
+            if shared is not None:
                 findings.append(
-                    Finding(
-                        "reading.instances_overlap",
-                        NOTE,
-                        f"{name} / {other}",
-                        f"{width:.3f} x {height:.3f} um",
-                    )
+                    Finding("reading.instances_overlap", NOTE, f"{name} / {other}", shared)
                 )
     return findings
-
-
-def _box(instance: Any) -> tuple[float, float, float, float]:
-    box = instance.dbbox()
-    return (float(box.left), float(box.bottom), float(box.right), float(box.top))
 
 
 def _layer(port: Any) -> tuple[int, int] | None:

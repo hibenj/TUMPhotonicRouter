@@ -61,6 +61,8 @@ def _register_windows_rust_dll_directories() -> None:
 _register_windows_rust_dll_directories()
 
 from photonic_router.benchmark_extractor import ExtractedBenchmark, Port, extract_benchmark
+from photonic_router.circuits import CircuitError, read_circuit
+from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_demand import (
     Band,
     CrossingDemand,
@@ -75,6 +77,8 @@ from photonic_router.crossings.crossing_plan import (
     build_crossing_plan,
 )
 from photonic_router.crossings.routing_regions import Column
+from photonic_router.flow import RunNotInOrderError, route_circuit, route_file
+from photonic_router.flow_options import FlowOptions
 from photonic_router.plm.path_length_graph import (
     DelayInsertionCandidate,
     GraphEdge,
@@ -90,6 +94,7 @@ from photonic_router.plm.path_length_graph import (
     list_edges_requiring_meander,
 )
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
+from photonic_router.reporting import show_reports
 from photonic_router.routing_layers import (
     HEATER_METAL_OBSTACLE_LAYERS,
     HEATER_OPTICAL_PORT_ACCESS_RULES,
@@ -110,6 +115,7 @@ __all__ = [
     "HEATER_OPTICAL_PORT_ACCESS_RULES",
     "OPTICAL_OBSTACLE_LAYERS",
     "Band",
+    "CircuitError",
     "Column",
     "ComponentPortAccessRule",
     "CrossingDemand",
@@ -118,6 +124,7 @@ __all__ = [
     "CrossingStagePlan",
     "DelayInsertionCandidate",
     "ExtractedBenchmark",
+    "FlowOptions",
     "GraphEdge",
     "GraphNode",
     "GridSpec",
@@ -132,6 +139,8 @@ __all__ = [
     "PortDirection",
     "PortRef",
     "RoutedEdgeKey",
+    "RoutingConfig",
+    "RunNotInOrderError",
     "StaticObstacleMapConfig",
     "StaticObstacleMapData",
     "annotate_edge_lengths",
@@ -143,4 +152,8 @@ __all__ = [
     "find_component_port_access_rule",
     "get_routing_obstacle_layers",
     "list_edges_requiring_meander",
+    "read_circuit",
+    "route_circuit",
+    "route_file",
+    "show_reports",
 ]
