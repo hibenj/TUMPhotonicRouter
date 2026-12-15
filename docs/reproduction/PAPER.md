@@ -93,6 +93,74 @@ LiDAR rows (`lidar_p300`, `lidar_p300_12h`, `lidar_p0*` archives) come from
 the reference router via `scripts/results/lidar_12h*.sh` and the bridge in
 `scripts/lidar_bridge/`; they are not reproduced by the script below.
 
+### LiDAR on ADEPT 128x128 (run 2026-12-15)
+
+The table has no LiDAR entry for ADEPT 128x128. Until 2026-12-15 that cell
+had no run behind it: the input in LiDAR's format existed
+(`benchmarks/multiportmmi_128x128/multiportmmi_128x128.yml` in LiDAR's
+tree, from LiDAR's own generator with a die of 52000 by 25600 um), and no
+script called it. `scripts/results/lidar_12h_adept128.sh` runs it twice,
+one run after the other and alone on the machine, with the command, the cap
+of 12 h and the threshold of the 12 h runs of September: a run is stopped
+when less than 2 GB of memory are available. It reads the memory every 10 s
+where `lidar_12h_adept64.sh` reads it every 60 s, stops the process group
+of the run where that script stops the largest LiDAR process, and keeps a
+trace per archive. The machine has 30.8 GB.
+
+| archive under `results/multiportmmi_128x128/` | crossing price | ended | after | resident size of LiDAR at the stop | routing iterations |
+| --- | --- | --- | ---: | ---: | ---: |
+| `lidar_p300_12h/20261215-143515` | matched (`comp_LiDAR_x200`) | stopped by the memory rule | 125 s | 26.7 GB (1.3 GB available) | 0 |
+| `lidar_p0_12h/20261215-143720` | 0 (`comp_LiDAR`) | stopped by the memory rule | 125 s | 26.9 GB (1.0 GB available) | 0 |
+
+Both runs end before routing starts, and the crossing price makes no
+difference. The last line of either log is "reading benchmark takes 7
+seconds"; the line "initialize bitmap takes ..." that follows it in every
+run that got further is not reached. In between LiDAR builds its map of
+the die for the design-rule check (`drc/bitmap.py`, class `Bitmap`): one
+Python object per grid cell. At a grid of 2 um the die of ADEPT 128x128
+has 26000 x 12800 = 332.8 million cells, four times those of ADEPT 64x64
+(83.2 million), where this step took 37 s in the 12 h run of 2026-09-18
+and the whole run stayed within the machine's memory. The trace of either
+run shows the resident size growing by about 0.2 GB per second from the
+start to the stop.
+
+What was measured and what was not: measured are the two stops, the sizes
+and the last log line. That the memory goes into the map is read from
+LiDAR's code and from the step the log stops in, not from a profile. How
+much the map would need in all is not known, because the rule stopped the
+run; by the rate of the 64x64 run about 84 % of the cells were made at the
+stop, which would put the whole map at about 32 GB [estimated]. A machine
+with more memory would get further, and these runs say nothing on the time
+LiDAR would then need. So the statement these runs carry is "exceeds the
+memory of a 30.8 GB machine before routing starts", not "times out".
+
+LiDAR was the fork `hibenj/LiDAR` at `1eeeb11` under Python 3.12.3. The
+archives hold the log, the memory trace (`watchdog.trace`), the marker
+`OOM` and the one-line result `run.txt`.
+
+### The empty cells of the baseline and of contribution 1
+
+The table has no entry for the baseline and for contribution 1 on Benes
+64x64, Benes 128x128 and ADEPT 128x128. What stands behind these cells
+(noted 2026-12-15 from the work record of September 2026):
+
+| benchmark | baseline | contribution 1 |
+| --- | --- | --- |
+| Benes 64x64 | did not converge: at a limit of 4 h the run stood at route 671 of 768 (2026-09-13); on the engine of 2026-09-15 it was stopped by hand after 2 h 40 min, in the second round of the repair | did not converge: failed in the repair after 64 min (2026-09-13); on the engine of 2026-09-15 it ran into the limit of 4 h, with the second round of the repair reached after 2 h 18 min |
+| Benes 128x128 | not run | not run |
+| ADEPT 128x128 | not run | not run |
+
+These runs were not made to completion and are no measurement of a time:
+on Benes 64x64 both configurations hung in the repair of the routing, the
+rounds in which nets are ripped up and routed again, and were ended by the
+limit or by hand. They were made on the engine as it was on those days and
+on the switch-level netlist (`benes_64x64`), not on the engine `8ddde83`
+and the flat netlist of the table's Benes rows, and they were not repeated
+there. No archive of them lies under `results/`. The two cells at 128x128
+were left without a run after Benes 64x64 did not converge; for ADEPT,
+where both configurations complete 64x64, that is an assumption and not a
+result.
+
 ## Reproduction
 
 ```
