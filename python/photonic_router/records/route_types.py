@@ -1569,3 +1569,8 @@ class RouteRustPipelineResult:
     meander_insertion_report_info: dict[str, object] | None = None
     pipeline_timings_s: dict[str, float] = field(default_factory=dict)
     meander_insertion_report: MeanderInsertionReport | None = None
+    #: what the matching handed on (`routing.products.MatchedLengths`: the
+    #: graph along the light, the declared unmatched groups, the scope of
+    #: the outputs); None when the run does not match lengths. The check of
+    #: the written GDS reads it (`flow_gds_check`).
+    matched: object | None = None

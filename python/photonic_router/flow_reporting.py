@@ -540,8 +540,10 @@ def write_or_show_routed_layout(
     routed_layout: Component,
     show_klayout: bool,
     circuit_file: Path | None = None,
-) -> None:
+) -> Path | None:
     """Show the final layout in KLayout or write the benchmark GDS.
+
+    Returns the file that was written, None when the layout was shown.
 
     A circuit read from a GDS is written as that file with the routes
     added (`circuits/gds_result.py`), so that the cells of the file stand
@@ -554,13 +556,13 @@ def write_or_show_routed_layout(
             routed_layout.show()
         except (OSError, RuntimeError, ValueError) as e:
             _LOGGER.info(f"      - Warning: failed to open layout in KLayout: {e}")
-        return
+        return None
 
     _LOGGER.info("      - Write GDS...")
     out_file = Path(f"build/routed_{benchmark_name}.gds")
     if circuit_file is not None and circuit_file.suffix == ".gds":
         if write_file_with_routes(circuit_file, routed_layout, out_file):
-            return
+            return out_file
         fallbacks.take("output.flat_copies")
         _LOGGER.warning(
             f"{circuit_file}: the file could not be written with the routes added (the "
@@ -570,6 +572,7 @@ def write_or_show_routed_layout(
             "copies of the cells in place of the cells of the file"
         )
     routed_layout.write_gds(out_file, save_options=gds_save_options())
+    return out_file
 
 
 def _format_debug_route_indices(indices: set[int]) -> str:

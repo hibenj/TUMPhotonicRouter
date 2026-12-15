@@ -86,6 +86,10 @@ class RoutingFlowStats:
     path_length_groups: int | None = None
     path_length_groups_over_tolerance: int | None = None
     meander_inserted_um: float | None = None
+    #: what the check of the written GDS found not to hold, one line each
+    #: (`verify.gds_length_check`, decision 0015); empty when the file
+    #: holds, None when the check did not run (no matching, or no file)
+    gds_length_failures: tuple[str, ...] | None = None
     route_attempt_records: list[dict[str, object]] = field(default_factory=list)
     step_times_s: dict[str, float] = field(default_factory=dict)
 
@@ -156,6 +160,9 @@ class RoutingFlowStats:
             "path_length_groups": self.path_length_groups,
             "path_length_groups_over_tolerance": self.path_length_groups_over_tolerance,
             "meander_inserted_um": self.meander_inserted_um,
+            "gds_length_failures": (
+                None if self.gds_length_failures is None else list(self.gds_length_failures)
+            ),
             "route_attempt_records": list(self.route_attempt_records),
             "step_times_s": dict(self.step_times_s),
         }
@@ -259,12 +266,19 @@ def populate_route_stats(
     stats.route_attempt_records = route_attempt_records
 
 
+#: how many failures of the check of the written GDS the verdict names in full
+_NAMED_GDS_LENGTH_FAILURES = 3
+
+
 def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
     """What keeps a run from being in order, one phrase per part; empty when it is.
 
     Decision record 0006 and `docs/design/0001-the-verdict-of-a-run.md`. A
     group of paths the benchmark declares as left unmatched does not enter:
     such a run passed the acceptance, and `plm_over_tolerance` shows it.
+    The path-length matching is in order when it finished, which includes
+    its acceptance on the booked lengths, and when the check of the
+    written GDS found nothing that does not hold (decision record 0015).
     """
     parts: list[str] = []
     if stats.run_failed:
@@ -279,6 +293,15 @@ def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
         parts.append(f"the photonic verification counted {stats.verification_error_count} error(s)")
     if stats.path_length_matching_requested and stats.path_length_groups is None:
         parts.append("path-length matching was asked for and did not finish")
+    if stats.gds_length_failures:
+        # The matching is in order when the booked acceptance passed and the
+        # written file holds it (decision 0015); no part of its own.
+        named = "; ".join(stats.gds_length_failures[:_NAMED_GDS_LENGTH_FAILURES])
+        more = len(stats.gds_length_failures) - _NAMED_GDS_LENGTH_FAILURES
+        parts.append(
+            "the written GDS does not hold the lengths of the path-length matching: "
+            + (named if more <= 0 else f"{named}; and {more} more")
+        )
     if stats.electrical_routing_requested and stats.electrical_verification_success is not True:
         parts.append("electrical routing was asked for and its verification did not pass")
     return parts

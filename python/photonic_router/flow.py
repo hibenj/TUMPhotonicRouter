@@ -9,7 +9,8 @@ the load:
 2. Optionally place topology-derived crossing grids (the tile router)
 3. Route the optical nets with the Rust router backend
 4. Verify, report path-length matching, optionally route heater metal
-5. Write (or show) the routed layout
+5. Write (or show) the routed layout; a run with path-length matching reads
+   the written file back and checks it (`flow_gds_check`)
 
 Both take the two objects the flow is configured with and nothing else: the
 `RoutingConfig` (the router's own settings) and the `FlowOptions`
@@ -42,6 +43,11 @@ from photonic_router.flow_config import (
     resolve_legacy_display_options,
 )
 from photonic_router.flow_electrical import run_electrical_routing_step
+from photonic_router.flow_gds_check import (
+    ENDED_BEFORE_THE_GDS,
+    check_written_gds,
+    report_gds_not_checked,
+)
 from photonic_router.flow_optical import (
     OpticalRoutingStageResult,
     OpticalStageInputs,
@@ -657,14 +663,31 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
     """
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
-    if not options.debug.verify_stages:
-        return _route_circuit(circuit, config, options)
-    with verify_stages():
-        return _route_circuit(circuit, config, options)
+    reached_the_write: list[bool] = []
+    try:
+        if not options.debug.verify_stages:
+            return _route_circuit(circuit, config, options, reached_the_write)
+        with verify_stages():
+            return _route_circuit(circuit, config, options, reached_the_write)
+    except Exception:
+        if options.path_length.enable_path_length_matching and not reached_the_write:
+            # no GDS was written (a failed photonic verification, a group
+            # that is not matched, a net without a route): nothing to check.
+            # An error after the write, the check's own included, is not this.
+            report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+        raise
 
 
-def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions) -> Component:
+def _route_circuit(
+    circuit: Circuit,
+    config: RoutingConfig,
+    options: FlowOptions,
+    reached_the_write: list[bool],
+) -> Component:
     """The stages of `route_circuit`.
+
+    `reached_the_write` gets one entry when the layout was written or shown,
+    so that the caller can tell an error before the write from one after it.
 
     Keep the body below as the stage outline; detailed behavior belongs in the
     stage modules and the small helpers above.
@@ -816,13 +839,24 @@ def _route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions
         )
 
     t_write_start = time.perf_counter()
-    write_or_show_routed_layout(
+    gds_file = write_or_show_routed_layout(
         benchmark_name=benchmark_name,
         routed_layout=routed_layout,
         show_klayout=show_klayout,
         circuit_file=options.loading.circuit_file,
     )
+    reached_the_write.append(True)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
+    # A run with matching reads the file it wrote back and checks it
+    # (decision 0015); what does not hold enters the verdict of the run.
+    check_written_gds(
+        run=run,
+        schematic=schematic,
+        route_result=route_result,
+        routed_layout=routed_layout,
+        gds_file=gds_file,
+        paths_written=options.output.write_centerline_paths,
+    )
 
     return routed_layout
