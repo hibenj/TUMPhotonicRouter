@@ -55,3 +55,13 @@ def test_every_routing_config_field_is_listed_with_its_path():
     assert "`--preplaced-crossing-grids`" in document
     missing = sorted(name for name in setting_paths() if f"`{name}`" not in document)
     assert missing == []
+
+
+def test_the_switches_that_trace_and_debug_are_listed_apart_from_the_settings():
+    generator = _load_generator()
+    settings, _, diagnostics = generator.render().partition("\n## Diagnostics -- ")
+
+    for group in ("`router.diagnostics`", "`diagnostics`", "`debug`"):
+        assert f"### {group} -- " in diagnostics
+        assert f"### {group} -- " not in settings
+    assert "### `router.negotiation` -- " in settings

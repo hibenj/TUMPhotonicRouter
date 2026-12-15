@@ -37,6 +37,8 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 `ElectricalRoutingConfig` is no part of `RoutingConfig` and has no paths, so its
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
+The switches a run is traced and debugged with are the last part of this
+document, apart from the settings.
 
 Totals: 71 `RoutingConfig` fields, 53 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
 
@@ -82,40 +84,6 @@ Mirrors Rust `SearchOverrides`. `None` means "no override" for every field, not 
 | `max_dense_states` | `int \| None` | `None` | `router.search.max_dense_states` | -- |
 | `long_straight_congestion_weight` | `float \| None` | `None` | `router.search.long_straight_congestion_weight` | -- |
 | `engine` | `str` | `'astar'` | `router.search.engine` | which Rust `NetSearch` engine routes a single net -- `"astar"` (default) or `"grid-dijkstra"`. Unlike the three above this one is never "unset"; the Rust binding rejects any other value. |
-
-### `router.diagnostics` -- `KernelDiagnostics`
-
-Mirrors Rust `KernelDiagnostics`. Every field is off/unset by default, except `trace_crossing_candidate_max` (120, matching the kernel's own fallback).
-
-| field | type | default | path | description |
-| --- | --- | --- | --- | --- |
-| `native_progress` | `bool` | `False` | `router.diagnostics.native_progress` | -- |
-| `native_repair_diag` | `bool` | `False` | `router.diagnostics.native_repair_diag` | -- |
-| `search_failure_diag` | `bool` | `False` | `router.diagnostics.search_failure_diag` | -- |
-| `search_failure_map` | `tuple[int, ...] \| None` | `None` | `router.diagnostics.search_failure_map` | -- |
-| `chain_diag` | `bool` | `False` | `router.diagnostics.chain_diag` | -- |
-| `hot_loop_timing` | `bool` | `False` | `router.diagnostics.hot_loop_timing` | -- |
-| `window_reachability_diag` | `bool` | `False` | `router.diagnostics.window_reachability_diag` | -- |
-| `move_diag` | `bool` | `False` | `router.diagnostics.move_diag` | -- |
-| `move_diag_cell` | `tuple[int, int] \| None` | `None` | `router.diagnostics.move_diag_cell` | -- |
-| `pop_diag_below_y` | `int \| None` | `None` | `router.diagnostics.pop_diag_below_y` | -- |
-| `probe_cells` | `tuple[tuple[int, int], ...]` | `()` | `router.diagnostics.probe_cells` | -- |
-| `trace_crossing` | `bool` | `False` | `router.diagnostics.trace_crossing` | -- |
-| `trace_crossing_net` | `int \| None` | `None` | `router.diagnostics.trace_crossing_net` | -- |
-| `trace_crossing_candidates` | `bool` | `False` | `router.diagnostics.trace_crossing_candidates` | -- |
-| `trace_crossing_candidate_max` | `int` | `120` | `router.diagnostics.trace_crossing_candidate_max` | -- |
-| `trace_crossing_level1` | `bool` | `False` | `router.diagnostics.trace_crossing_level1` | -- |
-| `trace_crossing_pending` | `bool` | `False` | `router.diagnostics.trace_crossing_pending` | -- |
-| `trace_crossing_pending_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_pending_threshold` | -- |
-| `trace_crossing_perp_reject_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_perp_reject_threshold` | -- |
-| `trace_partner_net` | `int \| None` | `None` | `router.diagnostics.trace_partner_net` | -- |
-| `trace_plain_route_net` | `int \| None` | `None` | `router.diagnostics.trace_plain_route_net` | -- |
-| `trace_endpoint_bump_nets` | `tuple[str, ...] \| str \| None` | `None` | `router.diagnostics.trace_endpoint_bump_nets` | `None` (no trace), `config.ALL_NETS` ("*", every net), or a tuple of net-id strings -- see `NetNameTrace` above. |
-| `trace_endpoint_correction_net` | `int \| None` | `None` | `router.diagnostics.trace_endpoint_correction_net` | -- |
-| `crossing_mismatch_dump` | `bool` | `False` | `router.diagnostics.crossing_mismatch_dump` | -- |
-| `crossing_mismatch_dump_net` | `int \| None` | `None` | `router.diagnostics.crossing_mismatch_dump_net` | -- |
-| `crossing_mismatch_fatal` | `bool` | `False` | `router.diagnostics.crossing_mismatch_fatal` | -- |
-| `analysis_crossing_partner_counters` | `bool` | `False` | `router.diagnostics.analysis_crossing_partner_counters` | -- |
 
 ### `crossing_plan` -- `CrossingPlanConfig`
 
@@ -166,21 +134,6 @@ The tuning of the single-net search that the package sets (`python/photonic_rout
 | `long_straight_exempt_dense_fanout` | `bool \| None` | `None` | `search.long_straight_exempt_dense_fanout` | Unset, the flow sets it to True when the pre-placed crossing grids are enabled; where it is read, only True counts. |
 | `routing_window_max_expansions` | `int \| None` | `None` | `search.routing_window_max_expansions` | Not negative. Unset: the kernel's default, which since 2026-11-05 is 0, the first window only. The paper's ladder is 3 (with the fallback below switched on); the ablation variant `paper_ladder` sets both. |
 | `routing_window_fallback_full_grid` | `bool \| None` | `None` | `search.routing_window_fallback_full_grid` | Unset: the kernel's default, off since 2026-11-05. On restores the paper's full-grid fallback after the ladder. |
-
-### `diagnostics` -- `FlowDiagnostics`
-
-The diagnostics of the package (`python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`).
-
-| field | type | default | path | description |
-| --- | --- | --- | --- | --- |
-| `debug_execution_limit` | `int \| None` | `None` | `diagnostics.debug_execution_limit` | At least 1. |
-| `debug_route_first_instance` | `str` | `''` | `diagnostics.debug_route_first_instance` | -- |
-| `debug_route_first_nets` | `tuple[int, ...]` | `()` | `diagnostics.debug_route_first_nets` | Net ids, in the order given; empty by default. |
-| `trace_endpoint_correction_nets` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_endpoint_correction_nets` | Net names; empty by default. |
-| `trace_fanout_stubs` | `bool` | `False` | `diagnostics.trace_fanout_stubs` | -- |
-| `trace_grid` | `bool` | `False` | `diagnostics.trace_grid` | -- |
-| `trace_runway_instance` | `str \| None` | `None` | `diagnostics.trace_runway_instance` | The name of the instance whose runways are traced. |
-| `trace_terminal_bump_distance_checks` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_terminal_bump_distance_checks` | Net names, `"*"` for every net; empty by default. |
 
 ## `FlowOptions` -- the flow-level choices
 
@@ -282,23 +235,6 @@ No fields of its own.
 | `enable_electrical_routing` | `bool` | `False` | `--electrical-routing` | -- |
 | `electrical_config` | `ElectricalRoutingConfig \| None` | `None` | `--electrical-pad-side`, `--electrical-grid-pitch-um`, `--electrical-obstacle-clearance-um`, `--electrical-wire-width-um`, `--electrical-bus-width-um`, `--electrical-terminal-contact-width-um`, `--electrical-pad-pitch-um` | -- |
 
-### `debug` -- `DebugArtifactOptions`
-
-Debug artifacts and verbosity: SVGs, timings, per-net prints. `show_debug_svgs` and `show_static_obstacles_svg` are the legacy aliases `resolve_legacy_display_options` folds into `debug_svgs`.
-
-| field | type | default | command line | description |
-| --- | --- | --- | --- | --- |
-| `debug_svgs` | `DebugSvgSelector` | `False` | `--debug-svgs` | -- |
-| `show_debug_svgs` | `DebugSvgSelector \| None` | `None` | -- | -- |
-| `show_static_obstacles_svg` | `bool \| None` | `None` | -- | -- |
-| `open_debug_svgs` | `bool` | `False` | `--open-debug-svgs` | also open the written obstacle, route and electrical SVGs in the browser; without it they are only written |
-| `debug_timing` | `bool` | `False` | `--debug-timing` | -- |
-| `debug_stop_after_route_index` | `int \| None` | `None` | `--debug-stop-after-route` | -- |
-| `debug_meanders` | `bool` | `False` | `--debug-meanders` | -- |
-| `verbose_routes` | `bool` | `False` | `--verbose-routes` | -- |
-| `collect_attempt_diagnostics` | `bool` | `False` | `--attempt-diagnostics` | -- |
-| `verify_stages` | `bool` | `False` | `--verify-stages` | check what every stage hands on (`logic_checks.stages.verify_stages`); an error ends the run |
-
 ### `output` -- `OutputOptions`
 
 `write_or_show_routed_layout`: where the routed layout goes, and what it holds beside the routes. `show_routed` and `show_unrouted` are the legacy aliases `resolve_legacy_display_options` folds into `show_klayout`.
@@ -368,3 +304,73 @@ Configuration for the first electrical common-bus routing milestone. ``pad_side`
 | `clearance_metric` | `Literal['manhattan', 'chebyshev']` | `'chebyshev'` | -- | Distance metric (`manhattan` or `chebyshev`, default) the obstacle map uses for clearance inflation. |
 
 `validate()` requires every width, length, pitch and depth field positive (`wire_width_um`, `bondpad_width_um`, `bondpad_length_um`, `common_bus_bondpad_width_um`, `common_bus_bondpad_length_um`, `pad_pitch_um` itself at least `bondpad_width_um + bondpad_spacing_um`, `pad_access_depth_um`, `routing_grid_pitch_um`, `terminal_contact_width_um`, `bus_width_um`); `obstacle_clearance_um` positive as well (metal that touches an obstacle is a short; the verifier rejects touching); every other offset, margin, clearance, slot count and spacing field non-negative (`bondpad_spacing_um`, `pad_offset_um`, `pad_empty_slots_between_assignments`, `pad_extra_slots_left`, `pad_extra_slots_right`, `terminal_open_radius_um`, `layout_margin_um`, `bus_offset_um`, `common_bus_median_bias_weight`, `common_bus_local_pair_y_tolerance_um`, `common_bus_local_pair_max_gap_um`, `individual_route_spacing_um`); and each of `pad_side`, `common_bus_pad_position`, `common_bus_routing_strategy`, `common_bus_terminal_selection`, `obstacle_mode` and `clearance_metric` one of its listed `Literal` choices.
+
+## Diagnostics -- the switches a run is traced and debugged with
+
+The 45 fields of these groups are for finding a fault: most print a trace, write a file beside the result or draw a picture and change no route. Some change the result of a run: `debug_route_first_instance` and `debug_route_first_nets` change the order of the nets, `debug_execution_limit` and `debug_stop_after_route_index` stop a run early, `crossing_mismatch_fatal` and `verify_stages` end it on a finding. All are off by default. They are set like the settings above and are listed apart from them. Two switches of this kind are fields of a group of settings and stay there: `crossing_grid.trace_column_grid` and `write_gds_on_photonic_verification_failure`.
+
+### `router.diagnostics` -- `KernelDiagnostics`
+
+Mirrors Rust `KernelDiagnostics`. Every field is off/unset by default, except `trace_crossing_candidate_max` (120, matching the kernel's own fallback).
+
+| field | type | default | path | description |
+| --- | --- | --- | --- | --- |
+| `native_progress` | `bool` | `False` | `router.diagnostics.native_progress` | -- |
+| `native_repair_diag` | `bool` | `False` | `router.diagnostics.native_repair_diag` | -- |
+| `search_failure_diag` | `bool` | `False` | `router.diagnostics.search_failure_diag` | -- |
+| `search_failure_map` | `tuple[int, ...] \| None` | `None` | `router.diagnostics.search_failure_map` | -- |
+| `chain_diag` | `bool` | `False` | `router.diagnostics.chain_diag` | -- |
+| `hot_loop_timing` | `bool` | `False` | `router.diagnostics.hot_loop_timing` | -- |
+| `window_reachability_diag` | `bool` | `False` | `router.diagnostics.window_reachability_diag` | -- |
+| `move_diag` | `bool` | `False` | `router.diagnostics.move_diag` | -- |
+| `move_diag_cell` | `tuple[int, int] \| None` | `None` | `router.diagnostics.move_diag_cell` | -- |
+| `pop_diag_below_y` | `int \| None` | `None` | `router.diagnostics.pop_diag_below_y` | -- |
+| `probe_cells` | `tuple[tuple[int, int], ...]` | `()` | `router.diagnostics.probe_cells` | -- |
+| `trace_crossing` | `bool` | `False` | `router.diagnostics.trace_crossing` | -- |
+| `trace_crossing_net` | `int \| None` | `None` | `router.diagnostics.trace_crossing_net` | -- |
+| `trace_crossing_candidates` | `bool` | `False` | `router.diagnostics.trace_crossing_candidates` | -- |
+| `trace_crossing_candidate_max` | `int` | `120` | `router.diagnostics.trace_crossing_candidate_max` | -- |
+| `trace_crossing_level1` | `bool` | `False` | `router.diagnostics.trace_crossing_level1` | -- |
+| `trace_crossing_pending` | `bool` | `False` | `router.diagnostics.trace_crossing_pending` | -- |
+| `trace_crossing_pending_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_pending_threshold` | -- |
+| `trace_crossing_perp_reject_threshold` | `int \| None` | `None` | `router.diagnostics.trace_crossing_perp_reject_threshold` | -- |
+| `trace_partner_net` | `int \| None` | `None` | `router.diagnostics.trace_partner_net` | -- |
+| `trace_plain_route_net` | `int \| None` | `None` | `router.diagnostics.trace_plain_route_net` | -- |
+| `trace_endpoint_bump_nets` | `tuple[str, ...] \| str \| None` | `None` | `router.diagnostics.trace_endpoint_bump_nets` | `None` (no trace), `config.ALL_NETS` ("*", every net), or a tuple of net-id strings -- see `NetNameTrace` above. |
+| `trace_endpoint_correction_net` | `int \| None` | `None` | `router.diagnostics.trace_endpoint_correction_net` | -- |
+| `crossing_mismatch_dump` | `bool` | `False` | `router.diagnostics.crossing_mismatch_dump` | -- |
+| `crossing_mismatch_dump_net` | `int \| None` | `None` | `router.diagnostics.crossing_mismatch_dump_net` | -- |
+| `crossing_mismatch_fatal` | `bool` | `False` | `router.diagnostics.crossing_mismatch_fatal` | -- |
+| `analysis_crossing_partner_counters` | `bool` | `False` | `router.diagnostics.analysis_crossing_partner_counters` | -- |
+
+### `diagnostics` -- `FlowDiagnostics`
+
+The diagnostics of the package (`python/photonic_router/routing/` and `python/photonic_router/verify/endpoint_correction.py`).
+
+| field | type | default | path | description |
+| --- | --- | --- | --- | --- |
+| `debug_execution_limit` | `int \| None` | `None` | `diagnostics.debug_execution_limit` | At least 1. |
+| `debug_route_first_instance` | `str` | `''` | `diagnostics.debug_route_first_instance` | -- |
+| `debug_route_first_nets` | `tuple[int, ...]` | `()` | `diagnostics.debug_route_first_nets` | Net ids, in the order given; empty by default. |
+| `trace_endpoint_correction_nets` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_endpoint_correction_nets` | Net names; empty by default. |
+| `trace_fanout_stubs` | `bool` | `False` | `diagnostics.trace_fanout_stubs` | -- |
+| `trace_grid` | `bool` | `False` | `diagnostics.trace_grid` | -- |
+| `trace_runway_instance` | `str \| None` | `None` | `diagnostics.trace_runway_instance` | The name of the instance whose runways are traced. |
+| `trace_terminal_bump_distance_checks` | `frozenset[str]` | `frozenset()` | `diagnostics.trace_terminal_bump_distance_checks` | Net names, `"*"` for every net; empty by default. |
+
+### `debug` -- `DebugArtifactOptions`
+
+Debug artifacts and verbosity: SVGs, timings, per-net prints. `show_debug_svgs` and `show_static_obstacles_svg` are the legacy aliases `resolve_legacy_display_options` folds into `debug_svgs`.
+
+| field | type | default | command line | description |
+| --- | --- | --- | --- | --- |
+| `debug_svgs` | `DebugSvgSelector` | `False` | `--debug-svgs` | -- |
+| `show_debug_svgs` | `DebugSvgSelector \| None` | `None` | -- | -- |
+| `show_static_obstacles_svg` | `bool \| None` | `None` | -- | -- |
+| `open_debug_svgs` | `bool` | `False` | `--open-debug-svgs` | also open the written obstacle, route and electrical SVGs in the browser; without it they are only written |
+| `debug_timing` | `bool` | `False` | `--debug-timing` | -- |
+| `debug_stop_after_route_index` | `int \| None` | `None` | `--debug-stop-after-route` | -- |
+| `debug_meanders` | `bool` | `False` | `--debug-meanders` | -- |
+| `verbose_routes` | `bool` | `False` | `--verbose-routes` | -- |
+| `collect_attempt_diagnostics` | `bool` | `False` | `--attempt-diagnostics` | -- |
+| `verify_stages` | `bool` | `False` | `--verify-stages` | check what every stage hands on (`logic_checks.stages.verify_stages`); an error ends the run |
