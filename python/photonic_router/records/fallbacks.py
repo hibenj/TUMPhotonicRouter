@@ -38,6 +38,16 @@ FALLBACKS: dict[str, str] = {
     "plm.meander_split": (
         "no single meander fitted and the extra length was split over several runs of the same edge"
     ),
+    "plm.failure_room_not_worded": (
+        "an error was raised while the text of a failed path-length matching put the room "
+        "report into words, and the text holds one line in place of the room; the run ends "
+        "by the failure of the matching"
+    ),
+    "plm.failure_not_reported": (
+        "an error was raised while a failed path-length matching was reported (its groups "
+        "counted, its report file written); the error is logged as a warning, the rest of "
+        "the report is left out, and the run ends by the failure of the matching"
+    ),
     "output.flat_copies": (
         "the GDS of a GDS circuit could not be written as the file with the routes added, "
         "and the routed layout with its flat copies of the cells is written"

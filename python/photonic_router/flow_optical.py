@@ -27,6 +27,7 @@ from photonic_router.flow_reporting import (
     report_partial_debug_artifacts,
     route_attempt_as_dict,
 )
+from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_types import (
     RouteRustPipelineResult,
     RouteSearchSummary,
@@ -197,8 +198,12 @@ def run_photonic_routing_stage(
             matching=config.matching,
             metadata=metadata,
         )
-    except Exception:
-        _LOGGER.info("      \u2717 Routing failed.")
+    except Exception as error:
+        if isinstance(error, MatchingFailedError):
+            # the nets are routed; the acceptance of the matching ended the run
+            _LOGGER.info("      \u2717 Path-length matching failed; the layout is not drawn.")
+        else:
+            _LOGGER.info("      \u2717 Routing failed.")
         report_partial_debug_artifacts(
             benchmark_name,
             debug_svgs_enabled=config.debug_svgs_enabled,
