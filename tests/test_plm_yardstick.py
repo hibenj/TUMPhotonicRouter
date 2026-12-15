@@ -65,6 +65,9 @@ def test_no_state_is_given_where_the_run_does_not_say_it() -> None:
     assert yardstick.state_of({"rc": 124, "ok": None}) is None  # ended without a SUMMARY line
     # a run that printed `ok=yes` and ended with another exit code is not in order
     assert yardstick.state_of(_MATCHED | {"rc": 1}) is None
+    # and so is one that printed `ok=no` and ended with 0
+    assert yardstick.state_of(_NOT_MATCHED | {"rc": 0}) is None
+    assert yardstick.state_of(_NOT_ROUTED | {"rc": 0}) is None
     # one of the two counts alone is neither a failed matching nor a failed routing
     assert yardstick.state_of(_NOT_MATCHED | {"plm_over_tolerance": None}) is None
     assert yardstick.state_of(_NOT_ROUTED | {"plm_over_tolerance": 1}) is None

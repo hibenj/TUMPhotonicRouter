@@ -47,7 +47,7 @@ one() { # <case>
   say "plm $1 | $out"
   # the newest archive of the case must hold a log written after `before`
   latest=$(ls -d "$RESULTS_ROOT/$1/plm"/*/ 2>/dev/null | tail -1)
-  if [ ! "${latest}run.log" -nt "$before" ]; then
+  if [ -z "$latest" ] || [ ! "${latest}run.log" -nt "$before" ]; then
     say "plm $1 | NO LOG OF THIS RUN in the archive; a table of this root would show an older run of the case or none"
     not_archived=1
   fi

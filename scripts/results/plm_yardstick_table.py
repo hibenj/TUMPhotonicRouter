@@ -24,8 +24,8 @@ nothing else:
   a matching to count.
 
 Any other run gives no state: one that has not ended, one without a
-SUMMARY line, one with `ok=yes` and another exit code, one with only one
-of the two fields filled. No text of an error is read. What the reading
+SUMMARY line, one with `ok=yes` and another exit code or `ok=no` and the
+exit code 0, one with only one of the two fields filled. No text of an error is read. What the reading
 does not tell apart: a run whose matching passed and that is `ok=no` for
 another reason (an error of the verifier, a failure of the check of the
 file) also reads `routed and not matched`, with `plm_over_tolerance` 0;
@@ -89,15 +89,15 @@ def state_of(run: dict) -> str | None:
     """The state of a case from its one run, given by the cells of `plm_table.cells`.
 
     Read are `rc`, `ok` and the two `MATCHING_KEYS`. None when the run
-    does not say it: it has not ended or printed no verdict, it printed
-    `ok=yes` and ended with another exit code, or it filled only one of
-    the two fields.
+    does not say it: it has not ended or printed no verdict, its exit
+    code and its `ok` disagree (`ok=yes` with a code that is not 0,
+    `ok=no` with 0), or it filled only one of the two fields.
     """
     if run.get("rc") is None:
         return None
     if run.get("ok") == "yes":
         return MATCHED if run["rc"] == 0 else None
-    if run.get("ok") != "no":
+    if run.get("ok") != "no" or run["rc"] == 0:
         return None
     filled = [run.get(key) is not None for key in MATCHING_KEYS]
     if all(filled):

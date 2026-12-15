@@ -64,8 +64,8 @@ acceptance failed, the outputs among them (so `0` and `1` on a case whose
 only group is the outputs). A run whose routing fails ends before there
 is a matching to count and prints `-` in both. Any other run has no state
 and is not as pinned: one that has not ended or has no SUMMARY line, one
-with `ok=yes` and another exit code, one with only one of the two fields
-filled. No text of an error is read.
+with `ok=yes` and another exit code or `ok=no` and the exit code 0, one
+with only one of the two fields filled. No text of an error is read.
 
 Until the failed matching ended this way (design note 0011, slice R1b)
 the two kinds of failure printed the same SUMMARY line, and every case
