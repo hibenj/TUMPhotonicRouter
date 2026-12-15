@@ -232,8 +232,8 @@ pub struct RegisteredOpenSets {
     /// The size of each set of `open_cells`.
     pub open_counts: Vec<usize>,
     /// The cells more than one route holds, each with the index of every
-    /// route that holds it, sorted. The room report names the routes
-    /// beside a strip from them.
+    /// route that holds it, in no order. The room report names the routes
+    /// beside a strip from them, and sorts them when it is asked.
     pub shared_route_cells: Vec<(CellKey, usize)>,
 }
 
@@ -265,7 +265,6 @@ pub fn build_registered_open_sets(
         open_counts.push(open.len());
         open_cells.push(open);
     }
-    shared_route_cells.sort_unstable();
     profile.open_set_build_s += open_set_build_start.elapsed().as_secs_f64();
     RegisteredOpenSets {
         open_cells,

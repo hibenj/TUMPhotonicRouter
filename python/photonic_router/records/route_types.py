@@ -1406,17 +1406,26 @@ MEANDER_PLAN_INFO_KEYS: tuple[str, ...] = (
 )
 
 
+class MeanderRoomCombInfo(TypedDict):
+    """`MeanderRoomComb` as it is written to the GDS meta info; lengths in um."""
+
+    extra_um: float
+    amplitude_um: float
+    u_turns: int
+
+
 class MeanderStripRoomInfo(TypedDict):
     """`MeanderStripRoom` as it is written to the GDS meta info; lengths in um."""
 
+    run_start_um: list[float]
+    run_end_um: list[float]
     run_length_um: float
     side: str
     free_depth_um: float
-    placeable_extra_um: float
-    placeable_extra_without_height_limit_um: float
-    u_turns: int
-    amplitude_um: float
-    holders: list[str]
+    free_depth_holders: list[str]
+    comb: MeanderRoomCombInfo | None
+    comb_holders: list[str]
+    comb_without_height_limit: MeanderRoomCombInfo | None
 
 
 class MeanderNetRoomInfo(TypedDict):
@@ -1424,8 +1433,8 @@ class MeanderNetRoomInfo(TypedDict):
 
     edge: EdgeKeyInfo
     longest_straight_um: float
-    placeable_extra_um: float
-    placeable_extra_without_height_limit_um: float
+    one_comb_extra_um: float
+    one_comb_extra_without_height_limit_um: float
     strips: list[MeanderStripRoomInfo]
 
 
@@ -1440,58 +1449,100 @@ class MeanderRoomInfo(TypedDict):
 
 
 @dataclass(frozen=True)
+class MeanderRoomComb:
+    """One comb the planner's acceptance step took beside a straight.
+
+    The three numbers are the step's own: the length the comb adds, its
+    amplitude and its number of U-turns.
+    """
+
+    extra_um: float
+    amplitude_um: float
+    u_turns: int
+
+    def to_info_dict(self) -> MeanderRoomCombInfo:
+        """The comb as a dict for the GDS meta info."""
+        return {
+            "extra_um": float(self.extra_um),
+            "amplitude_um": float(self.amplitude_um),
+            "u_turns": int(self.u_turns),
+        }
+
+
+@dataclass(frozen=True)
 class MeanderStripRoom:
     """The room on one side of one straight of a routed net, as the kernel read it.
 
+    The straight runs from ``run_start_um`` to ``run_end_um`` (points
+    (x, y) in um) and ``side`` is seen in that direction.
     ``free_depth_um`` is how deep the strip beside the straight may be so
     that the planner's strip check still leaves a stretch for the narrowest
-    comb. ``placeable_extra_um`` is the length of the longest comb the
-    planner's acceptance step took there with an amplitude within the
-    limit (``u_turns`` and ``amplitude_um`` are that comb's; all three are
-    0 when none fits), ``placeable_extra_without_height_limit_um`` the
-    same without the limit. ``holders`` names who holds the cells that
-    bound them: a net's name, ``fixed obstacle``, ``planned meander`` or
-    ``grid edge``.
+    comb; ``free_depth_holders`` names who holds the cells that end it.
+    ``comb`` is one comb the planner's acceptance step took there with an
+    amplitude within the height limit, the longest of those the kernel
+    asked for, so one comb adds at least its length; None when none was
+    accepted. ``comb_holders`` names what keeps that comb from being
+    deeper: ``height limit`` alone when its amplitude is the limit (no net
+    is at fault then), else who holds the cells just beyond it.
+    ``comb_without_height_limit`` is the same comb read without the limit.
+    A holder is a net's name, ``fixed obstacle``, ``planned meander``,
+    ``grid edge`` or ``height limit``.
     """
 
+    run_start_um: tuple[float, float]
+    run_end_um: tuple[float, float]
     run_length_um: float
     side: str
     free_depth_um: float
-    placeable_extra_um: float
-    placeable_extra_without_height_limit_um: float
-    u_turns: int
-    amplitude_um: float
-    holders: tuple[str, ...]
+    free_depth_holders: tuple[str, ...]
+    comb: MeanderRoomComb | None
+    comb_holders: tuple[str, ...]
+    comb_without_height_limit: MeanderRoomComb | None
 
     def to_info_dict(self) -> MeanderStripRoomInfo:
         """The strip as a dict for the GDS meta info."""
+        deep = self.comb_without_height_limit
         return {
+            "run_start_um": [float(value) for value in self.run_start_um],
+            "run_end_um": [float(value) for value in self.run_end_um],
             "run_length_um": float(self.run_length_um),
             "side": self.side,
             "free_depth_um": float(self.free_depth_um),
-            "placeable_extra_um": float(self.placeable_extra_um),
-            "placeable_extra_without_height_limit_um": float(
-                self.placeable_extra_without_height_limit_um
-            ),
-            "u_turns": int(self.u_turns),
-            "amplitude_um": float(self.amplitude_um),
-            "holders": list(self.holders),
+            "free_depth_holders": list(self.free_depth_holders),
+            "comb": None if self.comb is None else self.comb.to_info_dict(),
+            "comb_holders": list(self.comb_holders),
+            "comb_without_height_limit": None if deep is None else deep.to_info_dict(),
         }
 
 
 @dataclass(frozen=True)
 class MeanderNetRoom:
-    """What one comb can add to a routed net as it lies: the longest of its strips.
+    """What ONE comb can add to a routed net as it lies, before any comb is planned.
+
+    ``one_comb_extra_um`` is the length of the longest comb of the net's
+    strips (``MeanderStripRoom.comb``), ``one_comb_extra_without_height_limit_um``
+    the same without the height limit; both are 0 when no comb was
+    accepted. They are not what the net can take:
+
+    * one comb adds at least this much (the kernel reports a comb the
+      planner's acceptance step took, and does not ask for every comb);
+    * several combs on the net, on one straight or on several, add more;
+      that sum is not read;
+    * a requirement can be met although it asks for more than this, by
+      length on a net upstream;
+    * the room is read before the first comb of the run is planned; a comb
+      planned later takes room these numbers still show;
+    * the planner's search tries a fixed list of depths and can miss the
+      comb the number stands for.
 
     ``strips`` has one entry per side of every straight that is long enough
-    for the narrowest comb; a net without such a straight has none and its
-    two lengths are 0.
+    for the narrowest comb; a net without such a straight has none.
     """
 
     edge: RoutedEdgeKey
     longest_straight_um: float
-    placeable_extra_um: float
-    placeable_extra_without_height_limit_um: float
+    one_comb_extra_um: float
+    one_comb_extra_without_height_limit_um: float
     strips: tuple[MeanderStripRoom, ...]
 
     def to_info_dict(self) -> MeanderNetRoomInfo:
@@ -1499,9 +1550,9 @@ class MeanderNetRoom:
         return {
             "edge": edge_key_info(self.edge),
             "longest_straight_um": float(self.longest_straight_um),
-            "placeable_extra_um": float(self.placeable_extra_um),
-            "placeable_extra_without_height_limit_um": float(
-                self.placeable_extra_without_height_limit_um
+            "one_comb_extra_um": float(self.one_comb_extra_um),
+            "one_comb_extra_without_height_limit_um": float(
+                self.one_comb_extra_without_height_limit_um
             ),
             "strips": [strip.to_info_dict() for strip in self.strips],
         }
@@ -1513,9 +1564,12 @@ class MeanderRoomReport:
 
     It is read before the first meander is planned, from the routes and
     the fixed obstacles: one entry per net that may take a requirement's
-    length (the requirement's own net and its upstream candidates). The
-    first three lengths describe the smallest comb: the length of straight
-    it replaces, the depth of strip it needs and the length it adds.
+    length (the requirement's own net and its upstream candidates), with
+    what one comb can add to it (`MeanderNetRoom` says what that number
+    is not). The first three lengths describe the smallest comb: the
+    length of straight it replaces, the depth of strip it needs and the
+    length it adds. ``max_meander_height_um`` is the height limit the room
+    was read under.
     """
 
     narrowest_comb_um: float

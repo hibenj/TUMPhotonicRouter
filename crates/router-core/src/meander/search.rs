@@ -1318,21 +1318,19 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     })
 }
 
-/// Whether the depth sweep takes a comb of
-/// `config.requested_extra_length_um` beside the one `run`, at the one box
-/// depth `config.box_depth_um`, on the sides of `config.side_policy`. This
-/// is `DepthSweep::at_depth`, the step that accepts a comb for the planner
+/// The meander the depth sweep takes for `config.requested_extra_length_um`
+/// beside the one `run`, at the one box depth `config.box_depth_um`, on the
+/// sides of `config.side_policy`; `None` when it takes none. This is
+/// `DepthSweep::at_depth`, the step that accepts a comb for the planner
 /// (strip check, box check, analytic plan), asked for one run; the room
-/// report asks it for every length it reports.
-pub(crate) fn depth_sweep_takes_on_run(
+/// report asks it for every comb it reports and reports what it selected.
+pub(crate) fn depth_sweep_selects_on_run(
     config: &AutoMeanderConfig,
     grid: &GeometryGridSpec,
     occupancy: OverlayOccupancyQuery<'_>,
     run: CenterlineStraightRun,
-) -> bool {
-    DepthSweep::new(config, grid, occupancy)
-        .at_depth(config.box_depth_um, &[run])
-        .is_some()
+) -> Option<SelectedMeander> {
+    DepthSweep::new(config, grid, occupancy).at_depth(config.box_depth_um, &[run])
 }
 
 /// The checks of the depth sweep's inputs.
@@ -1371,13 +1369,15 @@ fn validate_depth_sweep_inputs(
 }
 
 /// The meander the depth sweep takes: the first one that plans.
-struct SelectedMeander {
+pub(crate) struct SelectedMeander {
     run: CenterlineStraightRun,
     segment: StraightSegment,
     box_um: MeanderBox,
     grid_rect: MeanderGridRect,
-    plan: AnalyticMeanderPlan,
-    amplitude_um: f64,
+    /// The analytic plan: its centerline, its length and its turn counts.
+    pub(crate) plan: AnalyticMeanderPlan,
+    /// The amplitude in um of the footprint the plan was made for.
+    pub(crate) amplitude_um: f64,
 }
 
 /// Where the sweep tries a meander: beside a run, on one side, at the

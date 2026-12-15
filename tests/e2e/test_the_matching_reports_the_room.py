@@ -75,17 +75,22 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     # the net itself takes nothing, with the limit on the depth or without
     net = room.of(failed.edge)
     assert net is not None
-    assert (net.placeable_extra_um, net.placeable_extra_without_height_limit_um) == (0.0, 0.0)
+    assert (net.one_comb_extra_um, net.one_comb_extra_without_height_limit_um) == (0.0, 0.0)
     # who holds the strip: the group partner on one side, another net on the
     # other, each nearer than the depth the smallest comb needs
     assert net.longest_straight_um == pytest.approx(120.0)
-    assert {strip.side: strip.holders for strip in net.strips} == {
+    assert {strip.side: strip.free_depth_holders for strip in net.strips} == {
         "left": (PARTNER,),
         "right": (BELOW,),
     }
     assert all(10.0 < strip.free_depth_um < 21.032 for strip in net.strips)
+    # both strips are of the one straight, and no comb means no holder of a comb
+    (start_um,) = {strip.run_start_um for strip in net.strips}
+    (end_um,) = {strip.run_end_um for strip in net.strips}
+    assert abs(end_um[0] - start_um[0]) + abs(end_um[1] - start_um[1]) == pytest.approx(120.0)
+    assert all(strip.comb is None and strip.comb_holders == () for strip in net.strips)
     # the candidate upstream has no straight for a comb
     upstream = next(entry for entry in room.nets if entry.edge.net_name == UPSTREAM)
     assert upstream.strips == ()
     assert upstream.longest_straight_um == pytest.approx(32.493)
-    assert upstream.placeable_extra_without_height_limit_um == 0.0
+    assert upstream.one_comb_extra_without_height_limit_um == 0.0

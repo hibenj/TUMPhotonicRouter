@@ -2,8 +2,9 @@
 
 Status: **Direction chosen 2026-12-14: alternative B, built as A first
 (record 0021). Built 2026-12-15: of slice R1 the room report in the
-kernel and in the meander report (section 6); the lines it adds to the
-failure message are not built. Nothing else is built.** The record is
+kernel and in the meander report, for one comb per net (section 6).
+Not built of R1: what several combs add to a net, and the lines the
+room adds to the failure message. Nothing else is built.** The record is
 [0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md);
 questions 2 to 4 of section 7 are open.
 
@@ -36,12 +37,16 @@ How a statement is marked:
 - **[read]**: read in the code, a document, the paper or ELITE's
   repository.
 - **[measured, R1]**: measured on 2026-12-15 with the room report of
-  slice R1 (the kernel's, `crates/router-core/src/meander/room.rs`) on
-  `main` at `e5323147` with that slice, one run each, electrical routing
-  off where a pitch was replaced, `BROWSER=/bin/true`, no
-  `--debug-svgs`. A value the tree does not hold (the column pitch, the
-  order of the nets) was replaced at run time by a script outside the
-  repository.
+  slice R1 (the kernel's, `crates/router-core/src/meander/room.rs`), one
+  run each, electrical routing off where a pitch was replaced,
+  `BROWSER=/bin/true`, no `--debug-svgs`. The tree: `main` at `e5323147`
+  with the first commit of the slice (`dcc23a20`), that is before main
+  of that day was merged into the branch. The 700 um case of 4.1, the
+  netlist-order case and the times of 4.4 were run again the same day
+  on the merge (`576c8a0c`) with the rework of the slice; the numbers of
+  4.1 came out the same, and 4.4 gives those of the second run. A value
+  the tree does not hold (the column pitch, the order of the nets) was
+  replaced at run time by a script outside the repository.
 - **[supposed]**: a conclusion. Not shown.
 
 "Room model" below is the estimate of the room probe, not the kernel's
@@ -600,12 +605,18 @@ The report is read before the first meander is planned; the planner was
 then asked for single nets on the same registration, by a script
 outside the repository.
 
-| net | longest straight um | U-turns allowed | asked um | one comb takes um | that comb | bounded by |
+| net | longest straight um | U-turns allowed | asked um | one comb takes um | that comb | what keeps the comb from being deeper |
 |---|---|---|---|---|---|---|
-| A, right side | 5544 | 275 | 9649.92 | 19710.5 | 275 U-turns of 80 um | the limit of 80 um |
+| A, right side | 5544 | 275 | 9649.92 | 19710.5 | 275 U-turns of 80 um | the limit of 80 um (without it: 43947.7 um, 275 U-turns of 167.82 um) |
 | A, left side | 5544 | 275 | 9649.92 | 12168.9 | 255 U-turns of 56.12 um | B |
-| B, right side | 6180 | 307 | 10039.82 | 14643.9 | 305 U-turns of 56.441 um | A and `heater_extra_0_o2_to_mmi_extra_1_o2` |
+| B, right side | 6180 | 307 | 10039.82 | 14643.9 | 305 U-turns of 56.441 um | A |
 | B, left side | 6180 | 307 | 10039.82 | 8846.4 | 305 U-turns of 37.495 um | a fixed obstacle |
+
+"One comb takes" is the report's figure for one comb
+(`one_comb_extra_um` per net, the longest of these rows): a length the
+planner's acceptance step took, so one comb adds at least this, read
+before any comb was planned. It is not the room "in one comb and in
+several" of 3.1; what several combs add is not read.
 
 - The kernel's numbers agree with the room model in size (A: 19710.5
   against 19710.8 um; B: 14643.9 against 14509.3 um). The room is
@@ -791,17 +802,35 @@ Doubts:
 So M7 does not answer its question. The kernel's room report answers
 it [measured, R1; one run each, the machine shared with one other
 check]: for the 101 nets of the 64 requirements of
-`cascade_16_diagonal` it takes 0.370 s (three calls: 0.372, 0.370,
-0.369 s), in a matching phase of 1.551 s without it and 1.957 s with
-it on the same machine (pinned `plm_phase_s` in
-`docs/plm_baseline.json`: 1.604 s). On `heater_s_mod`: 0.038 s for 45
-nets, in a phase of 0.542 s without it and 0.582 s with it. On
-`cascade_16_folded_compact` at 700 um: 0.127 s. That is under half of
-the matching phase, so by the threshold of section 7 the room is read
-in every matching run. Where the time goes was not measured [supposed,
-from the code read: to strips that are free up to the edge of the grid,
-because the free depth is searched without the limit of 80 um and a
-count of opened cells walks every row of such a strip].
+`cascade_16_diagonal` it takes 0.371 s (three calls: 0.371, 0.371,
+0.370 s), in a matching phase of 1.583 s without it (`main` at
+`fcacbff8`) and 1.839 s with it on the same machine (pinned
+`plm_phase_s` in `docs/plm_baseline.json`: 1.604 s). On
+`heater_s_mod`: 0.039 s for 45 nets, in a phase of 0.492 s without it
+and 0.540 s with it. On `cascade_16_folded_compact` at 700 um:
+0.136 s. That is under half of the matching phase, so by the threshold
+of section 7 the room is read in every matching run.
+
+What the cost grows with, for the slices that call the report more
+often or on larger circuits (R2, R3). The first two were
+timed by the review of the slice, by script, on 2026-12-15, and were
+not repeated; the third is measured:
+
+- **The holders.** Naming who holds a row of cells asks the open cells
+  of every registered route once: about 37 ns per strip and route, so
+  about 4 ms per net at 10,000 nets. An index of the routes by place
+  would take the factor of the routes out.
+- **The free depth has no cap.** It is searched to the first blocked
+  row, by doubling and halving: 1.7 ms per net where 16 um are free,
+  19 ms where 8000 um are free. Nothing reads a free depth beyond what
+  the comb without the height limit uses; a cap would have to be a
+  decision on what that comb is for.
+- **The cells two routes share** are collected at every registration,
+  also at the one of the final pass that reads no room; their order,
+  which only the room report needs, is made per call of the report
+  (17,432 cells in 0.4 ms on `cascade_16_diagonal`).
+
+Where the rest of the time goes was not measured.
 
 ### 4.5 Left open, and of no weight for the choice
 
@@ -866,7 +895,7 @@ of note 0010 (4.4a, 4.4b); neither is in the tree.
 
 | # | change | verifies | pinned numbers it may move |
 |---|---|---|---|
-| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). **Built 2026-12-15, except the failure message:** the kernel's report (`registered_room`) and the entry `room` of the meander report are in the tree, the cases 8 and 9 were read with it (4.1) and the time is measured (4.4); the message of a failed matching does not carry the room yet. | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
+| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). **Built 2026-12-15 for one comb per net:** the kernel's report (`registered_room`) and the entry `room` of the meander report are in the tree, the cases 8 and 9 were read with it (4.1) and the time is measured (4.4). Its figure is `one_comb_extra_um`: a length one comb adds at least, by the planner's own acceptance step, read before any comb is planned. **Not built:** what several combs add to a net (the "in several" of 3.1; R3's slack needs it or a decision to do without), and the lines in the message of a failed matching. | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
 | R1b | **A failed matching ends as an `ok=no` run:** SUMMARY with its matching fields, the report, no traceback. | the forced-failure test; case 9 | none; tests of the SUMMARY text |
 | R2 | **The comb is chosen from the room:** fewest U-turns whose exact amplitude fits, over all straights and both sides. The depth list leaves the binding. Built so that a requirement that plans today keeps its comb unless a deeper one with fewer U-turns fits. | kernel tests; the thirteen: verdict, nets, groups, over-tolerance unchanged, `meander_inserted_um` unchanged to 0.01 um, U-turns not more per net (counted per drawn comb, 4.3); case 8 expected to flip to matched | `gds_length_um` of the thirteen (area by width follows a comb; expected under 1 um); the two spreads (within 2 nm). Shown before and after. Case 8 re-pinned. |
 | R3 | **One ordered pass:** tightest requirement first, contested room last; the selection pass, the final pass and the edge-by-edge retry go. | the thirteen as in R2; a test with two nets that want one gap (the pattern of case 8); the gap of `ARCHITECTURE.md` 2.17 closed | as R2 |
@@ -968,6 +997,15 @@ and not on its candidates.
 - M7 timed a Python probe under load. The kernel's room report was
   timed in R1 (4.4) with one run per circuit on a machine that another
   check shared; no run without load was made.
+- The room report's length is a lower bound where the acceptance step
+  refuses the longest comb the report asks for: a comb with fewer
+  U-turns at the same depth is then not asked for. On `heater_s_mod`
+  and `cascade_16_diagonal` no comb was refused [measured, R1]; how
+  often it happens elsewhere is not known.
+- Today's search does not find every comb the report names, also off
+  the folded circuits: `tests/test_meander_room.py` holds a straight
+  with 13.5 um free on both sides under a limit of 20 um, where the
+  report's comb is accepted and the search answers `no_candidate`.
 - The statements marked [measured, survey] were taken as written,
   except where the case was run again (the two failures) or the code
   named here was read (`default_meander_box_depths_um`, `at_depth`,

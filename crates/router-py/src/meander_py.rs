@@ -607,6 +607,78 @@ fn extract_route_results<'py>(
     Ok(out)
 }
 
+/// One comb of the room report as a dict, `None` for none.
+fn room_comb_to_py(py: Python<'_>, comb: Option<RoomComb>) -> PyResult<PyObject> {
+    let Some(comb) = comb else {
+        return Ok(py.None());
+    };
+    let d = PyDict::new_bound(py);
+    d.set_item("extra_um", comb.extra_um)?;
+    d.set_item("amplitude_um", comb.amplitude_um)?;
+    d.set_item("u_turns", comb.u_turns)?;
+    Ok(d.into())
+}
+
+/// The holders of the room report as `(kind, route index)`.
+fn room_holders_to_py(holders: &[RoomHolder]) -> Vec<(&'static str, Option<usize>)> {
+    holders
+        .iter()
+        .map(|holder| match holder {
+            RoomHolder::Route(route) => ("route", Some(*route)),
+            RoomHolder::FixedObstacle => ("fixed_obstacle", None),
+            RoomHolder::ReservedComb => ("reserved_comb", None),
+            RoomHolder::GridEdge => ("grid_edge", None),
+            RoomHolder::HeightLimit => ("height_limit", None),
+        })
+        .collect()
+}
+
+/// One strip of the room report as a dict.
+fn strip_room_to_dict(py: Python<'_>, strip: &StripRoom) -> PyResult<PyObject> {
+    let d = PyDict::new_bound(py);
+    d.set_item("run_start_um", strip.run_start_um)?;
+    d.set_item("run_end_um", strip.run_end_um)?;
+    d.set_item("run_length_um", strip.run_length_um)?;
+    d.set_item(
+        "side",
+        match strip.side {
+            MeanderSide::Left => "left",
+            MeanderSide::Right => "right",
+        },
+    )?;
+    d.set_item("free_depth_um", strip.free_depth_um)?;
+    d.set_item(
+        "free_depth_holders",
+        room_holders_to_py(&strip.free_depth_holders),
+    )?;
+    d.set_item("comb", room_comb_to_py(py, strip.comb_within_limit)?)?;
+    d.set_item("comb_holders", room_holders_to_py(&strip.comb_holders))?;
+    d.set_item(
+        "comb_without_height_limit",
+        room_comb_to_py(py, strip.comb_without_limit)?,
+    )?;
+    Ok(d.into())
+}
+
+/// The room of one net as a dict.
+fn net_room_to_dict(py: Python<'_>, net: &NetRoom) -> PyResult<PyObject> {
+    let d = PyDict::new_bound(py);
+    d.set_item("geometry_index", net.geometry_index)?;
+    d.set_item("longest_run_um", net.longest_run_um)?;
+    let extra = |comb: Option<RoomComb>| comb.map_or(0.0, |comb| comb.extra_um);
+    d.set_item("one_comb_extra_um", extra(net.largest_within_limit()))?;
+    d.set_item(
+        "one_comb_extra_without_height_limit_um",
+        extra(net.largest_without_limit()),
+    )?;
+    let strips = PyList::empty_bound(py);
+    for strip in &net.strips {
+        strips.append(strip_room_to_dict(py, strip)?)?;
+    }
+    d.set_item("strips", strips)?;
+    Ok(d.into())
+}
+
 /// The path-length-matching planner of one router: the routes registered
 /// as occupied cells with each
 /// route's own cells open to its meanders, the route geometries, the cells
@@ -621,66 +693,6 @@ fn extract_route_results<'py>(
 /// the prefix, `static_reset_generation` moves with `clear_static_cells`
 /// and drops the registration -- exactly what the router's own context did
 /// while this state lived on `PyPhotonicRouter`.
-fn room_comb_to_py(py: Python<'_>, comb: Option<RoomComb>) -> PyResult<PyObject> {
-    let Some(comb) = comb else {
-        return Ok(py.None());
-    };
-    let d = PyDict::new_bound(py);
-    d.set_item("placeable_extra_um", comb.placeable_extra_um)?;
-    d.set_item("amplitude_um", comb.amplitude_um)?;
-    d.set_item("u_turns", comb.u_turns)?;
-    Ok(d.into())
-}
-
-fn strip_room_to_dict(py: Python<'_>, strip: &StripRoom) -> PyResult<PyObject> {
-    let d = PyDict::new_bound(py);
-    d.set_item("run_start_index", strip.run_start_index)?;
-    d.set_item("run_length_um", strip.run_length_um)?;
-    d.set_item(
-        "side",
-        match strip.side {
-            MeanderSide::Left => "left",
-            MeanderSide::Right => "right",
-        },
-    )?;
-    d.set_item("free_depth_um", strip.free_depth_um)?;
-    d.set_item("comb", room_comb_to_py(py, strip.comb_within_limit)?)?;
-    d.set_item(
-        "comb_without_height_limit",
-        room_comb_to_py(py, strip.comb_without_limit)?,
-    )?;
-    let holders: Vec<(&str, Option<usize>)> = strip
-        .holders
-        .iter()
-        .map(|holder| match holder {
-            RoomHolder::Route(route) => ("route", Some(*route)),
-            RoomHolder::FixedObstacle => ("fixed_obstacle", None),
-            RoomHolder::ReservedComb => ("reserved_comb", None),
-            RoomHolder::GridEdge => ("grid_edge", None),
-        })
-        .collect();
-    d.set_item("holders", holders)?;
-    Ok(d.into())
-}
-
-fn net_room_to_dict(py: Python<'_>, net: &NetRoom) -> PyResult<PyObject> {
-    let d = PyDict::new_bound(py);
-    d.set_item("geometry_index", net.geometry_index)?;
-    d.set_item("longest_run_um", net.longest_run_um)?;
-    let extra = |comb: Option<RoomComb>| comb.map_or(0.0, |comb| comb.placeable_extra_um);
-    d.set_item("placeable_extra_um", extra(net.largest_within_limit()))?;
-    d.set_item(
-        "placeable_extra_without_height_limit_um",
-        extra(net.largest_without_limit()),
-    )?;
-    let strips = PyList::empty_bound(py);
-    for strip in &net.strips {
-        strips.append(strip_room_to_dict(py, strip)?)?;
-    }
-    d.set_item("strips", strips)?;
-    Ok(d.into())
-}
-
 #[pyclass(name = "MeanderPlanner")]
 pub struct PyMeanderPlanner {
     router: Py<PyPhotonicRouter>,
@@ -1294,16 +1306,20 @@ impl PyMeanderPlanner {
     }
 
     /// The room of the registered geometries `geometry_indices`: per
-    /// straight run and side the free depth beside it, the longest comb
-    /// the planner's acceptance step takes there (`comb`, within
-    /// `max_meander_height_um`; `comb_without_height_limit`, without it)
-    /// and who holds the cells that bound them, as `(kind, route index)`
-    /// with the kinds `route`, `fixed_obstacle`, `reserved_comb` and
-    /// `grid_edge`. Per net, `placeable_extra_um` and
-    /// `placeable_extra_without_height_limit_um` are the longest of its
-    /// strips (0.0 when no comb fits). The occupancy is read as it
-    /// stands; nothing is planned or reserved. The keywords are those of
-    /// `plan_requests`; of the endpoint insets the smallest is used.
+    /// straight run (`run_start_um`, `run_end_um`) and side the free
+    /// depth beside it with who holds the cells that end it
+    /// (`free_depth_holders`), one comb the planner's acceptance step
+    /// takes there (`comb`, within `max_meander_height_um`, with what
+    /// keeps it from being deeper as `comb_holders`;
+    /// `comb_without_height_limit`, without the limit). Holders are
+    /// `(kind, route index)` with the kinds `route`, `fixed_obstacle`,
+    /// `reserved_comb`, `grid_edge` and `height_limit`. Per net,
+    /// `one_comb_extra_um` and `one_comb_extra_without_height_limit_um`
+    /// are the longest of its strips' combs (0.0 when none was
+    /// accepted): one comb adds at least that much, read from the
+    /// occupancy as it stands. Nothing is planned or reserved. The
+    /// keywords are those of `plan_requests`; of the endpoint insets the
+    /// smallest is used.
     #[pyo3(signature=(geometry_indices,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
     #[expect(
         clippy::too_many_arguments,

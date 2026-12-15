@@ -194,9 +194,9 @@ class MeanderPlannerLike(Protocol):
     def room(self, geometry_indices: list[int], **kwargs: Any) -> KernelRoom:
         """Read the room of the registered geometries; nothing is planned or reserved.
 
-        Per geometry: per straight and side the free depth beside it, the
-        longest comb the planner's acceptance step takes there and who
-        holds the cells that bound them (`registered_room` in
+        Per geometry: per straight and side the free depth beside it, one
+        comb the planner's acceptance step takes there and who holds the
+        cells that bound them (`registered_room` in
         `src/meander/room.rs`). The keywords are those of `plan_requests`.
         """
         ...
@@ -508,13 +508,15 @@ class _MeanderPlannerContext:
 
         Raises:
             RuntimeError: the kernel refused the request.
+            ValueError: the kernel's answer is not that of the request.
         """
         asked = [edge for edge in edges if edge in self.registered_geometry_index_by_edge]
         if not asked:
             return None
+        geometry_indices = [self.registered_geometry_index_by_edge[edge] for edge in asked]
         try:
             raw = self.planner.room(
-                [self.registered_geometry_index_by_edge[edge] for edge in asked],
+                geometry_indices,
                 **_planner_kwargs(
                     search_config=search_config,
                     auto_endpoint_inset_um=auto_endpoint_inset_um,
@@ -528,6 +530,7 @@ class _MeanderPlannerContext:
         return room_report_from_kernel(
             raw,
             edges=asked,
+            geometry_indices=geometry_indices,
             edge_by_route_index=self.edge_by_route_index,
             max_meander_height_um=search_config.max_height_um,
         )
@@ -1143,7 +1146,7 @@ def _register_routes(
         )
     registration.cells_s = time.perf_counter() - t_register_start
     registration.edge_by_route_index = {
-        int(raw_index): edge_key for edge_key, raw_index in zip(edge_keys, indices, strict=False)
+        int(raw_index): edge_key for edge_key, raw_index in zip(edge_keys, indices, strict=True)
     }
     registration.unique_route_cell_count = int(unique_count)
     registration.open_cell_count = int(sum(int(raw_count) for raw_count in open_counts))

@@ -6,39 +6,57 @@
 //! * the free depth: how deep the strip beside the run may be so that the
 //!   strip check (`projected_free_interval_segments`, the planner's own)
 //!   still leaves a stretch for the narrowest comb;
-//! * the longest comb the planner's acceptance step takes there, within
-//!   the limit on the amplitude and without it;
-//! * who holds the cells that bound them.
+//! * one comb the planner's acceptance step takes there, the longest of
+//!   those the report asks it for, within the limit on the amplitude and
+//!   without it;
+//! * who holds the cells that end the free depth, and what keeps the comb
+//!   within the limit from being deeper.
 //!
 //! No second model of the occupancy is involved. The free stretches come
 //! from the strip check the depth sweep calls, and every comb the report
-//! names was handed to `depth_sweep_takes_on_run`, which is the sweep's own
-//! step (strip check, box check, analytic plan with the exact length). A
-//! length the report gives is therefore one the planner places when it is
-//! asked for that length at that depth.
+//! names is the one `depth_sweep_selects_on_run` selected, which is the
+//! sweep's own step (strip check, box check, analytic plan with the exact
+//! length): its length, its amplitude and its U-turns are the planner's.
 //!
-//! The report reads the occupancy as it is when it is asked: the routes,
-//! the fixed obstacles and the cells reserved so far. It plans nothing and
-//! reserves nothing.
+//! What a reported length says, and what it does not:
+//!
+//! * It is the length of one comb. What several combs on one net add
+//!   together is not read.
+//! * It is read from the occupancy as it is when the report is asked: the
+//!   routes, the fixed obstacles and the cells reserved so far. A comb
+//!   planned afterwards takes room the report still shows.
+//! * It is a length the acceptance step takes at that depth, so one comb
+//!   adds at least this. Per row of cells the report asks for the deepest
+//!   amplitude with the most U-turns the longest free stretch takes, the
+//!   longest comb first, and reports the first that is accepted. When the
+//!   step refuses a comb the strip check left room for, a comb with fewer
+//!   U-turns in the same row is not asked for; the strip may then take a
+//!   longer comb than the reported one.
+//! * It does not say that the planner's search finds the comb: the search
+//!   tries the depths of a fixed list.
+//!
+//! The report plans nothing and reserves nothing.
 
 use crate::geometry_realization::{GeometryGridSpec, EPS};
 use crate::meander::geometry::{
-    MeanderPlanningMode, MeanderSide, MeanderTurnModel, StraightSegment,
+    max_feasible_u_turns, min_comb_amplitude_um, MeanderPlanningMode, MeanderSide,
+    MeanderTurnModel, StraightSegment,
 };
 use crate::meander::plan::RegisteredPlmContext;
 use crate::meander::search::{
-    build_meander_box_for_segment, depth_sweep_takes_on_run, extract_axis_aligned_straight_runs,
+    build_meander_box_for_segment, depth_sweep_selects_on_run, extract_axis_aligned_straight_runs,
     meander_box_to_grid_rect, point_on_run_at_distance, projected_free_interval_segments,
     segment_length_um, AutoMeanderConfig, AutoMeanderSidePolicy, CenterlineStraightRun,
     MeanderGridRect, OverlayOccupancyQuery, RectOccupancyQuery, GRID_CLOSING_ROOM_UM,
 };
-use crate::obstacle_map::pack_xy;
+use crate::obstacle_map::{pack_xy, CellKey};
 
 /// How far below a cell boundary the report tests a strip, in um. The
 /// cells a strip covers change at the boundaries; the deepest strip of one
 /// set of cells ends this far before the next boundary, so that rounding
-/// cannot move it across. A reported comb is shorter than the longest one
-/// of its strip by at most this times its number of legs.
+/// cannot move it across. A comb the report asks for is shorter than the
+/// longest one of its row of cells by at most this times its number of
+/// legs.
 pub const ROOM_LEVEL_MARGIN_UM: f64 = 1.0e-7;
 
 /// The rules the room is read under; they are those of the planner's
@@ -64,35 +82,41 @@ pub struct RoomConfig {
     pub mode: MeanderPlanningMode,
 }
 
-/// One comb the planner's acceptance step took.
+/// One comb the planner's acceptance step took, with the step's own
+/// numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoomComb {
-    /// Length in um the comb adds.
-    pub placeable_extra_um: f64,
-    /// Its amplitude in um.
+    /// Length in um the comb adds: that of the analytic plan.
+    pub extra_um: f64,
+    /// Its amplitude in um: that of the footprint the plan was made for.
     pub amplitude_um: f64,
-    /// Its number of U-turns.
+    /// Its number of U-turns: that of the analytic plan.
     pub u_turns: usize,
 }
 
-/// Who holds cells that bound a strip.
+/// Who holds cells that bound a strip, or what else bounds a comb.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RoomHolder {
     /// The registered route of this index (its keep-out included).
     Route(usize),
-    /// A fixed obstacle: a blocked cell no other route alone accounts for.
+    /// A fixed obstacle: a blocked cell that is neither reserved nor a
+    /// cell of another route.
     FixedObstacle,
     /// The box of a meander planned before.
     ReservedComb,
     /// The edge of the routing grid.
     GridEdge,
+    /// The configured limit on the amplitude: no cell bounds the comb.
+    HeightLimit,
 }
 
 /// The room on one side of one straight run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StripRoom {
-    /// Index of the centerline point at which the run starts.
-    pub run_start_index: usize,
+    /// The point (x, y) in um at which the run starts.
+    pub run_start_um: (f64, f64),
+    /// The point (x, y) in um at which the run ends.
+    pub run_end_um: (f64, f64),
     /// Length of the run in um.
     pub run_length_um: f64,
     /// The side of the run.
@@ -100,15 +124,21 @@ pub struct StripRoom {
     /// Depth in um below which the strip check leaves a stretch for the
     /// narrowest comb; 0 when the shallowest strip leaves none.
     pub free_depth_um: f64,
-    /// The longest comb with an amplitude within the limit that was
-    /// accepted; `None` when none was.
+    /// Who holds the cells that end the free depth: the blocked cells of
+    /// the next row beside the longest free stretch; sorted, each once.
+    pub free_depth_holders: Vec<RoomHolder>,
+    /// One comb with an amplitude within the limit that the acceptance
+    /// step took: the longest of those asked for (the module's text says
+    /// which), so one comb adds at least its length. `None` when none was
+    /// accepted.
     pub comb_within_limit: Option<RoomComb>,
-    /// The same without the limit on the amplitude.
+    /// What keeps `comb_within_limit` from being deeper: the limit alone
+    /// when its amplitude is the limit, else who holds the blocked cells
+    /// of the next row beside the stretch it was read from; sorted, each
+    /// once. Empty without a comb, and when that row has no blocked cell.
+    pub comb_holders: Vec<RoomHolder>,
+    /// The same as `comb_within_limit` without the limit on the amplitude.
     pub comb_without_limit: Option<RoomComb>,
-    /// Who holds the cells that end the free depth and, when the comb
-    /// within the limit is shallower than the limit, those just beyond it;
-    /// sorted, each once.
-    pub holders: Vec<RoomHolder>,
 }
 
 /// The room of one registered geometry.
@@ -124,7 +154,8 @@ pub struct NetRoom {
 }
 
 impl NetRoom {
-    /// The longest comb within the limit over all strips.
+    /// The longest of the combs within the limit of all strips: one comb
+    /// adds at least its length to the net.
     pub fn largest_within_limit(&self) -> Option<RoomComb> {
         largest(
             self.strips
@@ -133,7 +164,7 @@ impl NetRoom {
         )
     }
 
-    /// The longest comb without the limit over all strips.
+    /// The longest of the combs without the limit of all strips.
     pub fn largest_without_limit(&self) -> Option<RoomComb> {
         largest(
             self.strips
@@ -158,12 +189,22 @@ pub struct RoomReport {
 }
 
 fn largest(combs: impl Iterator<Item = RoomComb>) -> Option<RoomComb> {
-    combs.max_by(|a, b| a.placeable_extra_um.total_cmp(&b.placeable_extra_um))
+    combs.max_by(|a, b| a.extra_um.total_cmp(&b.extra_um))
 }
 
-/// A comb the levels of a strip allow, before the planner was asked.
+/// A comb the levels of a strip allow, before the planner was asked: the
+/// length to ask for and the amplitude to ask it at.
 #[derive(Clone, Copy)]
 struct Candidate {
+    extra_um: f64,
+    amplitude_um: f64,
+    level: usize,
+}
+
+/// A comb the planner's acceptance step took, and the level it was asked
+/// at.
+#[derive(Clone, Copy)]
+struct Accepted {
     comb: RoomComb,
     level: usize,
 }
@@ -217,29 +258,25 @@ impl StripProbe<'_> {
         .max_by(|a, b| segment_length_um(*a).total_cmp(&segment_length_um(*b)))
     }
 
-    /// The most excursions a comb of `amplitude_um` can have beside the
-    /// run; 0 when no stretch takes a comb.
-    fn visual_bumps_at(&self, amplitude_um: f64) -> usize {
-        let Some(stretch) = self.longest_stretch(amplitude_um + GRID_CLOSING_ROOM_UM) else {
-            return 0;
-        };
-        let length = segment_length_um(stretch) + EPS;
-        let radius = self.config.bend_radius_um;
-        let mut bumps = (((length / radius - 1.0) / 4.0).floor().max(0.0) as usize)
-            .min(self.max_bumps.div_ceil(2));
-        while bumps > 0
-            && MeanderTurnModel::from_visual_bumps(bumps)
-                .is_none_or(|model| model.insertion_width_um(radius) > length)
-        {
-            bumps -= 1;
-        }
-        bumps
+    /// The most U-turns a comb of `amplitude_um` can have beside the run,
+    /// by the rule the analytic plan counts them with; 0 when no stretch
+    /// takes a comb.
+    fn u_turns_at(&self, amplitude_um: f64) -> usize {
+        self.longest_stretch(amplitude_um + GRID_CLOSING_ROOM_UM)
+            .map_or(0, |stretch| {
+                max_feasible_u_turns(
+                    self.max_bumps,
+                    self.config.bend_radius_um,
+                    segment_length_um(stretch),
+                )
+            })
     }
 
     /// The deepest level whose strip leaves a stretch for the narrowest
     /// comb. A deeper strip covers more cells, so the levels with a
     /// stretch are the first ones: the last is found by doubling and
-    /// halving.
+    /// halving. The search has no cap on the depth: beside a strip that is
+    /// free up to the edge of the grid it goes to the edge.
     fn deepest_free_level(&self) -> Option<usize> {
         let free = |level: usize| self.longest_stretch(self.level_depth_um(level)).is_some();
         if self.level_count == 0 || !free(0) {
@@ -265,16 +302,12 @@ impl StripProbe<'_> {
         Some(low)
     }
 
-    fn candidate(&self, level: usize, limit_um: f64, visual_bumps: usize) -> Option<Candidate> {
-        let model = MeanderTurnModel::from_visual_bumps(visual_bumps)?;
+    fn candidate(&self, level: usize, limit_um: f64, u_turns: usize) -> Option<Candidate> {
+        let model = MeanderTurnModel::from_u_turns(u_turns)?;
         let amplitude_um = self.amplitude_um(level, limit_um);
         Some(Candidate {
-            comb: RoomComb {
-                placeable_extra_um: model
-                    .inserted_extra_length_um(self.config.bend_radius_um, amplitude_um),
-                amplitude_um,
-                u_turns: model.u_turns,
-            },
+            extra_um: model.inserted_extra_length_um(self.config.bend_radius_um, amplitude_um),
+            amplitude_um,
             level,
         })
     }
@@ -286,7 +319,8 @@ impl StripProbe<'_> {
     /// deepest level to the shallower ones and stops at each level where
     /// more U-turns fit.
     fn candidates(&self, deepest_free: usize, limit_um: f64) -> Vec<Candidate> {
-        let min_height = shallowest_amplitude_um(self.config);
+        let radius = self.config.bend_radius_um;
+        let min_height = min_comb_amplitude_um(radius, self.config.min_straight_um);
         let top = (0..=deepest_free)
             .find(|&level| self.level_depth_um(level) - GRID_CLOSING_ROOM_UM >= limit_um)
             .unwrap_or(deepest_free);
@@ -295,25 +329,25 @@ impl StripProbe<'_> {
         else {
             return Vec::new();
         };
-        let bumps_at = |level: usize| self.visual_bumps_at(self.amplitude_um(level, limit_um));
-        let most_bumps = self.max_bumps.div_ceil(2);
+        let turns_at = |level: usize| self.u_turns_at(self.amplitude_um(level, limit_um));
+        let most_turns = max_feasible_u_turns(self.max_bumps, radius, f64::INFINITY);
         let mut found: Vec<Candidate> = Vec::new();
         let mut best_um = 0.0_f64;
         let mut level = top;
         loop {
-            let bumps = bumps_at(level);
-            let Some(candidate) = self.candidate(level, limit_um, bumps) else {
+            let turns = turns_at(level);
+            let Some(candidate) = self.candidate(level, limit_um, turns) else {
                 break;
             };
-            best_um = best_um.max(candidate.comb.placeable_extra_um);
+            best_um = best_um.max(candidate.extra_um);
             found.push(candidate);
-            if bumps >= most_bumps || level == bottom || bumps_at(bottom) <= bumps {
+            if turns >= most_turns || level == bottom || turns_at(bottom) <= turns {
                 break;
             }
             let (mut more, mut same) = (bottom, level);
             while same - more > 1 {
                 let middle = more + (same - more) / 2;
-                if bumps_at(middle) > bumps {
+                if turns_at(middle) > turns {
                     more = middle;
                 } else {
                     same = middle;
@@ -321,31 +355,28 @@ impl StripProbe<'_> {
             }
             level = more;
             let ceiling = self
-                .candidate(level, limit_um, most_bumps)
-                .map_or(0.0, |c| c.comb.placeable_extra_um);
+                .candidate(level, limit_um, most_turns)
+                .map_or(0.0, |c| c.extra_um);
             if ceiling <= best_um {
                 break;
             }
         }
-        found.sort_by(|a, b| {
-            b.comb
-                .placeable_extra_um
-                .total_cmp(&a.comb.placeable_extra_um)
-        });
+        found.sort_by(|a, b| b.extra_um.total_cmp(&a.extra_um));
         found
     }
 
-    /// Whether the planner's acceptance step takes the comb: the depth
-    /// sweep at the one depth of the comb's amplitude, on this run and
-    /// side, asked for the comb's length.
-    fn accepted(&self, comb: RoomComb) -> bool {
+    /// The comb the planner's acceptance step takes for the candidate: the
+    /// depth sweep at the one depth of the candidate's amplitude, on this
+    /// run and side, asked for the candidate's length. The numbers of the
+    /// answer are those of the step's footprint and plan.
+    fn selected(&self, candidate: Candidate) -> Option<RoomComb> {
         let config = AutoMeanderConfig {
-            requested_extra_length_um: comb.placeable_extra_um,
+            requested_extra_length_um: candidate.extra_um,
             min_bend_radius_um: self.config.bend_radius_um,
             min_straight_um: self.config.min_straight_um,
             max_bumps: self.max_bumps,
-            max_meander_height_um: comb.amplitude_um,
-            box_depth_um: comb.amplitude_um,
+            max_meander_height_um: candidate.amplitude_um,
+            box_depth_um: candidate.amplitude_um,
             min_segment_length_um: self.config.min_segment_length_um,
             endpoint_inset_um: self.config.endpoint_inset_um,
             clearance_radius_cells: self.config.clearance_radius_cells,
@@ -355,14 +386,27 @@ impl StripProbe<'_> {
             },
             mode: self.config.mode,
         };
-        depth_sweep_takes_on_run(&config, self.grid, self.occupancy.clone(), self.run)
+        let selected =
+            depth_sweep_selects_on_run(&config, self.grid, self.occupancy.clone(), self.run)?;
+        Some(RoomComb {
+            extra_um: selected.plan.inserted_extra_length_um,
+            amplitude_um: selected.amplitude_um,
+            u_turns: selected.plan.u_turns,
+        })
     }
 
-    /// The longest candidate the planner accepts.
-    fn longest_accepted(&self, deepest_free: usize, limit_um: f64) -> Option<Candidate> {
+    /// The longest candidate the planner accepts. A candidate it refuses
+    /// is followed by the next shorter one of the walk, not by a comb with
+    /// fewer U-turns at the same level.
+    fn longest_accepted(&self, deepest_free: usize, limit_um: f64) -> Option<Accepted> {
         self.candidates(deepest_free, limit_um)
             .into_iter()
-            .find(|candidate| self.accepted(candidate.comb))
+            .find_map(|candidate| {
+                self.selected(candidate).map(|comb| Accepted {
+                    comb,
+                    level: candidate.level,
+                })
+            })
     }
 
     /// The part of the run a comb may replace.
@@ -407,12 +451,12 @@ impl StripProbe<'_> {
     }
 }
 
+/// Length in um of run the smallest comb needs: its width, or the shortest
+/// stretch the search considers when that is longer.
 fn narrowest_comb_um(config: &RoomConfig) -> f64 {
-    (5.0 * config.bend_radius_um).max(config.min_segment_length_um)
-}
-
-fn shallowest_amplitude_um(config: &RoomConfig) -> f64 {
-    2.0 * config.bend_radius_um + config.min_straight_um.max(0.0)
+    MeanderTurnModel::smallest()
+        .insertion_width_um(config.bend_radius_um)
+        .max(config.min_segment_length_um)
 }
 
 /// The depth in um at which a strip on `side` of `run` reaches the first
@@ -452,24 +496,36 @@ fn first_boundary_um(
     to_boundary * grid.grid_size_um
 }
 
+/// Add `holder` unless it is there.
+fn note(holders: &mut Vec<RoomHolder>, holder: RoomHolder) {
+    if !holders.contains(&holder) {
+        holders.push(holder);
+    }
+}
+
 /// What the holders of a strip are read from.
 struct HolderLookup<'a> {
     context: &'a RegisteredPlmContext,
+    /// The context's `shared_route_cells`, sorted.
+    shared_route_cells: &'a [(CellKey, usize)],
     own_route: usize,
     occupancy: &'a OverlayOccupancyQuery<'a>,
 }
 
 impl HolderLookup<'_> {
-    /// Add who holds the blocked cells of `band` to `holders`. A route is
-    /// named when one of its own cells lies in the band, or a cell it
-    /// shares with another route. A blocked cell that neither a reserved
-    /// box nor a shared cell nor another route's own cells account for is
-    /// a fixed obstacle. A band that leaves the grid names the grid's edge
-    /// and is read as far as it lies inside.
+    /// Add who holds the blocked cells of `band` to `holders`, decided
+    /// cell by cell: a reserved cell names the planned meander, a cell
+    /// another route holds (alone or shared) names that route, and a
+    /// blocked cell that is neither is a fixed obstacle. A band that
+    /// leaves the grid names the grid's edge and is read as far as it lies
+    /// inside.
+    ///
+    /// Cost: the open index of every registered route is asked once per
+    /// band, so the lookup grows with strips times routes.
     fn add_holders(&self, band: MeanderGridRect, holders: &mut Vec<RoomHolder>) {
         let (width, height) = (self.occupancy.grid_width(), self.occupancy.grid_height());
         if band.min_x < 0 || band.min_y < 0 || band.max_x >= width || band.max_y >= height {
-            holders.push(RoomHolder::GridEdge);
+            note(holders, RoomHolder::GridEdge);
         }
         let band = MeanderGridRect {
             min_x: band.min_x.max(0),
@@ -480,47 +536,51 @@ impl HolderLookup<'_> {
         if band.min_x > band.max_x || band.min_y > band.max_y {
             return;
         }
-        let mut own_cells_of_others = 0u32;
+        let mut routes_in_band: Vec<usize> = Vec::new();
         for (route, index) in self.context.open_indices.iter().enumerate() {
-            if route == self.own_route {
-                continue;
-            }
-            let count = index.count_in_rect(band.min_x, band.max_x, band.min_y, band.max_y);
-            if count > 0 {
-                holders.push(RoomHolder::Route(route));
-                own_cells_of_others = own_cells_of_others.saturating_add(count);
+            if route != self.own_route
+                && index.count_in_rect(band.min_x, band.max_x, band.min_y, band.max_y) > 0
+            {
+                routes_in_band.push(route);
+                note(holders, RoomHolder::Route(route));
             }
         }
-        let mut unexplained = 0u32;
         for y in band.min_y..=band.max_y {
             for x in band.min_x..=band.max_x {
                 if self.occupancy.blocked_count_in_rect(x, x, y, y) == Some(0) {
                     continue;
                 }
-                if self.context.reserved_cells.contains(&pack_xy(x, y)) {
-                    holders.push(RoomHolder::ReservedComb);
-                } else if !self.add_sharing_routes(x, y, holders) {
-                    unexplained += 1;
+                let key = pack_xy(x, y);
+                let reserved = self.context.reserved_cells.contains(&key);
+                if reserved {
+                    note(holders, RoomHolder::ReservedComb);
+                }
+                let shared = self.add_sharing_routes(key, holders);
+                let of_a_route = shared
+                    || routes_in_band.iter().any(|&route| {
+                        self.context
+                            .open_cells
+                            .get(route)
+                            .is_some_and(|cells| cells.contains(&key))
+                    });
+                if !reserved && !of_a_route {
+                    note(holders, RoomHolder::FixedObstacle);
                 }
             }
         }
-        if unexplained > own_cells_of_others {
-            holders.push(RoomHolder::FixedObstacle);
-        }
     }
 
-    /// Add the other routes that share the cell; `false` when no route
-    /// shares it.
-    fn add_sharing_routes(&self, x: i32, y: i32, holders: &mut Vec<RoomHolder>) -> bool {
-        let key = pack_xy(x, y);
-        let shared = &self.context.shared_route_cells;
+    /// Add the other routes that share the cell `key`; `false` when no
+    /// route shares it.
+    fn add_sharing_routes(&self, key: CellKey, holders: &mut Vec<RoomHolder>) -> bool {
+        let shared = self.shared_route_cells;
         let first = shared.partition_point(|entry| entry.0 < key);
         let sharing = shared[first..].iter().take_while(|entry| entry.0 == key);
         let mut any = false;
         for &(_, route) in sharing {
             any = true;
             if route != self.own_route {
-                holders.push(RoomHolder::Route(route));
+                note(holders, RoomHolder::Route(route));
             }
         }
         any
@@ -533,7 +593,6 @@ fn strip_room(probe: &StripProbe<'_>, lookup: &HolderLookup<'_>) -> StripRoom {
     let deepest_free = probe.deepest_free_level();
     let within = deepest_free.and_then(|level| probe.longest_accepted(level, limit_um));
     let without = deepest_free.and_then(|level| probe.longest_accepted(level, f64::INFINITY));
-    let mut holders = Vec::new();
     let (stretch, free_depth_um) = match deepest_free {
         Some(level) => (
             probe.longest_stretch(probe.level_depth_um(level)),
@@ -545,34 +604,44 @@ fn strip_room(probe: &StripProbe<'_>, lookup: &HolderLookup<'_>) -> StripRoom {
     let ending = stretch.and_then(|segment| {
         probe.gained_cells(segment, free_depth_um, probe.level_depth_um(next_level))
     });
+    let mut free_depth_holders = Vec::new();
     if let Some(band) = ending {
-        lookup.add_holders(band, &mut holders);
+        lookup.add_holders(band, &mut free_depth_holders);
     }
-    if let Some(candidate) = within.filter(|c| c.comb.amplitude_um < limit_um) {
-        let depth_um = candidate.comb.amplitude_um + GRID_CLOSING_ROOM_UM;
-        let beyond = probe.longest_stretch(depth_um).and_then(|segment| {
-            probe.gained_cells(
-                segment,
-                Some(depth_um),
-                probe.level_depth_um(candidate.level + 1),
-            )
-        });
-        if let Some(band) = beyond {
-            lookup.add_holders(band, &mut holders);
+    free_depth_holders.sort_unstable();
+    let mut comb_holders = Vec::new();
+    match within {
+        Some(accepted) if accepted.comb.amplitude_um + EPS >= limit_um => {
+            comb_holders.push(RoomHolder::HeightLimit);
         }
+        Some(accepted) => {
+            let depth_um = probe.level_depth_um(accepted.level);
+            let beyond = probe.longest_stretch(depth_um).and_then(|segment| {
+                probe.gained_cells(
+                    segment,
+                    Some(depth_um),
+                    probe.level_depth_um(accepted.level + 1),
+                )
+            });
+            if let Some(band) = beyond {
+                lookup.add_holders(band, &mut comb_holders);
+            }
+            comb_holders.sort_unstable();
+        }
+        None => {}
     }
-    holders.sort_unstable();
-    holders.dedup();
     StripRoom {
-        run_start_index: probe.run.start_index,
+        run_start_um: probe.run.start,
+        run_end_um: probe.run.end,
         run_length_um: probe.run.length_um,
         side: probe.side,
         free_depth_um: deepest_free.map_or(0.0, |level| {
             probe.level_depth_um(level) + ROOM_LEVEL_MARGIN_UM
         }),
-        comb_within_limit: within.map(|candidate| candidate.comb),
-        comb_without_limit: without.map(|candidate| candidate.comb),
-        holders,
+        free_depth_holders,
+        comb_within_limit: within.map(|accepted| accepted.comb),
+        comb_holders,
+        comb_without_limit: without.map(|accepted| accepted.comb),
     }
 }
 
@@ -598,9 +667,11 @@ fn check_room_config(config: &RoomConfig) -> Result<(), String> {
 
 /// The room of the registered geometries `geometry_indices`, read from the
 /// context as it stands: the registered routes, the fixed obstacles and
-/// the cells reserved so far. Nothing is planned and nothing is reserved.
-/// An error for a context without occupancy, a geometry index out of
-/// range and a config the planner would refuse.
+/// the cells reserved so far (from the index of the reserved cells, or
+/// from the cells themselves when the context has no index). Nothing is
+/// planned and nothing is reserved. An error for a context without
+/// occupancy, a geometry index out of range and a config the planner
+/// would refuse.
 pub fn registered_room(
     context: &RegisteredPlmContext,
     geometry_indices: &[usize],
@@ -617,6 +688,8 @@ pub fn registered_room(
         AutoMeanderSidePolicy::Right => &[MeanderSide::Right],
         AutoMeanderSidePolicy::Both => &[MeanderSide::Left, MeanderSide::Right],
     };
+    let mut shared_route_cells = context.shared_route_cells.clone();
+    shared_route_cells.sort_unstable();
     let mut nets = Vec::with_capacity(geometry_indices.len());
     for &geometry_index in geometry_indices {
         let geometry = context
@@ -634,12 +707,13 @@ pub fn registered_room(
             base_prefix,
             Some(open_cells),
             Some(open_index),
-            None,
+            Some(&context.reserved_cells),
             context.reserved_index.as_ref(),
             None,
         );
         let lookup = HolderLookup {
             context,
+            shared_route_cells: &shared_route_cells,
             own_route,
             occupancy: &occupancy,
         };
@@ -674,13 +748,12 @@ pub fn registered_room(
             strips,
         });
     }
-    let smallest = MeanderTurnModel::from_visual_bumps(1).map_or(0.0, |model| {
-        model.inserted_extra_length_um(config.bend_radius_um, shallowest_amplitude_um(config))
-    });
+    let shallowest_um = min_comb_amplitude_um(config.bend_radius_um, config.min_straight_um);
     Ok(RoomReport {
         narrowest_comb_um: narrowest_comb_um(config),
-        shallowest_comb_depth_um: shallowest_amplitude_um(config) + GRID_CLOSING_ROOM_UM,
-        smallest_comb_extra_um: smallest,
+        shallowest_comb_depth_um: shallowest_um + GRID_CLOSING_ROOM_UM,
+        smallest_comb_extra_um: MeanderTurnModel::smallest()
+            .inserted_extra_length_um(config.bend_radius_um, shallowest_um),
         nets,
     })
 }
@@ -698,7 +771,7 @@ mod tests {
     use crate::meander::search::{
         plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix, DenseOccupancyPrefix,
     };
-    use crate::obstacle_map::{CellKey, ObstacleMap};
+    use crate::obstacle_map::ObstacleMap;
 
     const SIZE: i32 = 200;
     /// The row of the net under test: its line runs at y = 100.5.
@@ -723,43 +796,67 @@ mod tests {
         }
     }
 
-    /// A horizontal route in +x along the cell row `row`, from column
-    /// `first` to column `last`.
+    /// A straight route along a row or a column of cells, from the cell
+    /// `from` to the cell `to`; its line runs through the cells' centres.
     #[derive(Clone, Copy)]
-    struct Row {
-        row: i32,
-        first: i32,
-        last: i32,
+    struct Line {
+        from: (i32, i32),
+        to: (i32, i32),
     }
 
-    const OWN: Row = Row {
-        row: OWN_ROW,
-        first: 20,
-        last: 80,
+    impl Line {
+        fn cells(self) -> Vec<(i32, i32)> {
+            let (x0, x1) = (self.from.0.min(self.to.0), self.from.0.max(self.to.0));
+            let (y0, y1) = (self.from.1.min(self.to.1), self.from.1.max(self.to.1));
+            (x0..=x1)
+                .flat_map(|x| (y0..=y1).map(move |y| (x, y)))
+                .collect()
+        }
+
+        fn centerline(self, grid: &GeometryGridSpec) -> Vec<(f64, f64)> {
+            let centre = |(x, y): (i32, i32)| {
+                (
+                    grid.origin_x_um + (f64::from(x) + 0.5) * grid.grid_size_um,
+                    grid.origin_y_um + (f64::from(y) + 0.5) * grid.grid_size_um,
+                )
+            };
+            vec![centre(self.from), centre(self.to)]
+        }
+    }
+
+    /// The route in +x along the cell row `row`, from column `first` to
+    /// column `last`.
+    fn row(row: i32, first: i32, last: i32) -> Line {
+        Line {
+            from: (first, row),
+            to: (last, row),
+        }
+    }
+
+    const OWN: Line = Line {
+        from: (20, OWN_ROW),
+        to: (80, OWN_ROW),
     };
 
-    fn across(row: i32) -> Row {
-        Row {
-            row,
-            first: 0,
-            last: SIZE - 1,
-        }
+    fn across(at_row: i32) -> Line {
+        row(at_row, 0, SIZE - 1)
     }
 
     /// A context registered the way the binding registers one: the routes'
     /// cells grown by a keep-out of one cell, the open sets, the shared
     /// cells, and the occupancy with the routes blocked.
-    fn registered(routes: &[Row], obstacle_cells: &[(i32, i32)]) -> RegisteredPlmContext {
+    fn registered_on(
+        grid: &GeometryGridSpec,
+        routes: &[Line],
+        obstacle_cells: &[(i32, i32)],
+    ) -> RegisteredPlmContext {
         let mut map = ObstacleMap::new(SIZE, SIZE);
         let mut base_static: FxHashSet<CellKey> = FxHashSet::default();
         for &(x, y) in obstacle_cells {
             map.add_static_cell(x, y);
             base_static.insert(pack_xy(x, y));
         }
-        let cells: Vec<Vec<(i32, i32)>> = routes
-            .iter()
-            .map(|route| (route.first..=route.last).map(|x| (x, route.row)).collect())
-            .collect();
+        let cells: Vec<Vec<(i32, i32)>> = routes.iter().map(|route| route.cells()).collect();
         let mut profile = MeanderRegistrationProfile::default();
         let (sets, refcounts, union) = collect_meander_route_cell_sets(
             cells.iter().map(Vec::as_slice),
@@ -783,10 +880,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, route)| RegisteredMeanderGeometry {
-                centerline: vec![
-                    (f64::from(route.first) + 0.5, f64::from(route.row) + 0.5),
-                    (f64::from(route.last) + 0.5, f64::from(route.row) + 0.5),
-                ],
+                centerline: route.centerline(grid),
                 registered_open_index: index,
                 max_bumps: MAX_BUMPS,
             })
@@ -803,12 +897,25 @@ mod tests {
         context
     }
 
-    fn room_of_own(context: &RegisteredPlmContext, limit_um: f64) -> NetRoom {
-        let report = registered_room(context, &[0], &grid(), &config(limit_um))
+    fn registered(routes: &[Line], obstacle_cells: &[(i32, i32)]) -> RegisteredPlmContext {
+        registered_on(&grid(), routes, obstacle_cells)
+    }
+
+    fn room_of_own_on(
+        context: &RegisteredPlmContext,
+        grid: &GeometryGridSpec,
+        config: &RoomConfig,
+    ) -> NetRoom {
+        let report = registered_room(context, &[0], grid, config)
             .expect("the room of a registered geometry");
         assert_eq!(report.narrowest_comb_um, 5.0);
         assert!((report.shallowest_comb_depth_um - 2.532).abs() < 1.0e-12);
+        assert_eq!(report.smallest_comb_extra_um, extra_um(1, 2.5));
         report.nets.into_iter().next().expect("one net was asked")
+    }
+
+    fn room_of_own(context: &RegisteredPlmContext, limit_um: f64) -> NetRoom {
+        room_of_own_on(context, &grid(), &config(limit_um))
     }
 
     fn strip(room: &NetRoom, side: MeanderSide) -> &StripRoom {
@@ -819,14 +926,16 @@ mod tests {
     }
 
     /// The planner itself, asked for `extra_um` on the own net on `side`
-    /// under the limit `limit_um`, at every depth a comb could have.
-    fn planner_places(
+    /// under the rules of `room`, at every depth a comb could have: a
+    /// depth every 0.005 um, where the planner's own list has thirteen.
+    fn planner_places_on(
         context: &RegisteredPlmContext,
+        grid: &GeometryGridSpec,
+        room: &RoomConfig,
         side: MeanderSide,
         extra_um: f64,
-        limit_um: f64,
     ) -> bool {
-        let room = config(limit_um);
+        let limit_um = room.max_meander_height_um;
         let request = AutoMeanderConfig {
             requested_extra_length_um: extra_um,
             min_bend_radius_um: room.bend_radius_um,
@@ -849,7 +958,7 @@ mod tests {
             .collect();
         plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
             &context.geometries[0].centerline,
-            &grid(),
+            grid,
             context.base_prefix.as_ref().expect("the occupancy"),
             Some(&context.open_cells[0]),
             Some(&context.open_indices[0]),
@@ -862,10 +971,23 @@ mod tests {
         .is_ok()
     }
 
+    fn planner_places(
+        context: &RegisteredPlmContext,
+        side: MeanderSide,
+        extra_um: f64,
+        limit_um: f64,
+    ) -> bool {
+        planner_places_on(context, &grid(), &config(limit_um), side, extra_um)
+    }
+
     fn extra_um(u_turns: usize, amplitude_um: f64) -> f64 {
         MeanderTurnModel::from_u_turns(u_turns)
             .expect("an odd number of U-turns")
             .inserted_extra_length_um(RADIUS_UM, amplitude_um)
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1.0e-9
     }
 
     #[test]
@@ -877,33 +999,29 @@ mod tests {
         // 14 excursions are 57 um wide and fit the 60 um; 15 would need 61
         for (side, free_depth_um) in [(MeanderSide::Left, 99.5), (MeanderSide::Right, 100.5)] {
             let strip = strip(&room, side);
+            assert_eq!(strip.run_start_um, (20.5, 100.5));
+            assert_eq!(strip.run_end_um, (80.5, 100.5));
+            assert_eq!(strip.run_length_um, 60.0);
             let comb = strip.comb_within_limit.expect("a comb fits");
-            assert_eq!((comb.u_turns, comb.amplitude_um), (27, 8.0));
-            assert_eq!(comb.placeable_extra_um, extra_um(27, 8.0));
-            assert!((strip.free_depth_um - free_depth_um).abs() < 1.0e-9);
-            assert_eq!(strip.holders, vec![RoomHolder::GridEdge]);
+            assert_eq!(comb.u_turns, 27);
+            assert!(close(comb.amplitude_um, 8.0));
+            assert!(close(comb.extra_um, extra_um(27, 8.0)));
+            assert!(close(strip.free_depth_um, free_depth_um));
+            assert_eq!(strip.free_depth_holders, vec![RoomHolder::GridEdge]);
+            // the limit bounds the comb, no cell does
+            assert_eq!(strip.comb_holders, vec![RoomHolder::HeightLimit]);
             let deep = strip.comb_without_limit.expect("a comb fits");
             assert_eq!(deep.u_turns, 27);
             let deepest = free_depth_um - GRID_CLOSING_ROOM_UM - ROOM_LEVEL_MARGIN_UM;
-            assert!((deep.amplitude_um - deepest).abs() < 1.0e-9);
-            assert!(planner_places(&context, side, comb.placeable_extra_um, 8.0));
-            assert!(!planner_places(
-                &context,
-                side,
-                comb.placeable_extra_um + 0.01,
-                8.0
-            ));
+            assert!(close(deep.amplitude_um, deepest));
+            assert!(planner_places(&context, side, comb.extra_um, 8.0));
+            assert!(!planner_places(&context, side, comb.extra_um + 0.01, 8.0));
         }
         assert_eq!(
             room.largest_within_limit().map(|comb| comb.u_turns),
             Some(27)
         );
-        assert!(
-            room.largest_without_limit()
-                .expect("a comb fits")
-                .placeable_extra_um
-                > extra_um(27, 99.0)
-        );
+        assert!(room.largest_without_limit().expect("a comb fits").extra_um > extra_um(27, 99.0));
     }
 
     #[test]
@@ -912,8 +1030,9 @@ mod tests {
         let context = registered(&[OWN, across(OWN_ROW + 10)], &[]);
         let room = room_of_own(&context, 20.0);
         let left = strip(&room, MeanderSide::Left);
-        assert!((left.free_depth_um - 8.5).abs() < 1.0e-9);
-        assert_eq!(left.holders, vec![RoomHolder::Route(1)]);
+        assert!(close(left.free_depth_um, 8.5));
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
+        assert_eq!(left.comb_holders, vec![RoomHolder::Route(1)]);
         let comb = left.comb_within_limit.expect("a comb fits");
         assert_eq!(comb.u_turns, 27);
         assert!(comb.amplitude_um < 8.5 - GRID_CLOSING_ROOM_UM);
@@ -922,21 +1041,161 @@ mod tests {
         assert!(planner_places(
             &context,
             MeanderSide::Left,
-            comb.placeable_extra_um,
+            comb.extra_um,
             20.0
         ));
         assert!(!planner_places(
             &context,
             MeanderSide::Left,
-            comb.placeable_extra_um + 0.01,
+            comb.extra_um + 0.01,
             20.0
         ));
         let right = strip(&room, MeanderSide::Right);
-        assert_eq!(right.holders, vec![RoomHolder::GridEdge]);
-        assert_eq!(
-            right.comb_within_limit.map(|comb| comb.amplitude_um),
-            Some(20.0)
-        );
+        assert_eq!(right.free_depth_holders, vec![RoomHolder::GridEdge]);
+        assert_eq!(right.comb_holders, vec![RoomHolder::HeightLimit]);
+        let at_the_limit = right.comb_within_limit.expect("a comb fits");
+        assert!(close(at_the_limit.amplitude_um, 20.0));
+    }
+
+    /// The net of 61 cells through the middle of the grid in `direction`,
+    /// and a route across the grid ten cells to its left.
+    fn net_with_a_route_on_its_left(direction: (i32, i32)) -> [Line; 2] {
+        let (dx, dy) = direction;
+        let own = Line {
+            from: (100 - 30 * dx, 100 - 30 * dy),
+            to: (100 + 30 * dx, 100 + 30 * dy),
+        };
+        // the left of (dx, dy) is (-dy, dx)
+        let beside = if dx == 0 {
+            Line {
+                from: (100 - 10 * dy, 0),
+                to: (100 - 10 * dy, SIZE - 1),
+            }
+        } else {
+            across(100 + 10 * dx)
+        };
+        [own, beside]
+    }
+
+    #[test]
+    fn the_room_is_the_same_in_all_four_directions() {
+        for direction in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let routes = net_with_a_route_on_its_left(direction);
+            let context = registered(&routes, &[]);
+            let room = room_of_own(&context, 20.0);
+            assert_eq!(room.strips.len(), 2, "{direction:?}");
+            let left = strip(&room, MeanderSide::Left);
+            let ends = routes[0].centerline(&grid());
+            assert_eq!((left.run_start_um, left.run_end_um), (ends[0], ends[1]));
+            assert!(close(left.free_depth_um, 8.5), "{direction:?}");
+            assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
+            assert_eq!(left.comb_holders, vec![RoomHolder::Route(1)]);
+            let comb = left.comb_within_limit.expect("a comb fits");
+            assert_eq!(comb.u_turns, 27, "{direction:?}");
+            assert!(
+                (comb.amplitude_um - (8.5 - GRID_CLOSING_ROOM_UM)).abs() < 1.0e-6,
+                "{direction:?}"
+            );
+            assert!(
+                planner_places(&context, MeanderSide::Left, comb.extra_um, 20.0),
+                "{direction:?}"
+            );
+            assert!(
+                !planner_places(&context, MeanderSide::Left, comb.extra_um + 0.01, 20.0),
+                "{direction:?}"
+            );
+            let right = strip(&room, MeanderSide::Right);
+            assert_eq!(right.free_depth_holders, vec![RoomHolder::GridEdge]);
+            assert_eq!(right.comb_holders, vec![RoomHolder::HeightLimit]);
+            let at_the_limit = right.comb_within_limit.expect("a comb fits");
+            assert_eq!(at_the_limit.u_turns, 27, "{direction:?}");
+            assert!(close(at_the_limit.amplitude_um, 20.0), "{direction:?}");
+        }
+    }
+
+    #[test]
+    fn a_clearance_takes_its_cells_from_the_free_depth() {
+        // the strip is grown by two cells: of the rows 101 to 108 that are
+        // free, a comb may use up to row 106
+        let context = registered(&[OWN, across(OWN_ROW + 10)], &[]);
+        let with_clearance = RoomConfig {
+            clearance_radius_cells: 2,
+            ..config(20.0)
+        };
+        let room = room_of_own_on(&context, &grid(), &with_clearance);
+        let left = strip(&room, MeanderSide::Left);
+        assert!(close(left.free_depth_um, 6.5));
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
+        assert_eq!(left.comb_holders, vec![RoomHolder::Route(1)]);
+        let comb = left.comb_within_limit.expect("a comb fits");
+        assert!((comb.amplitude_um - (6.5 - GRID_CLOSING_ROOM_UM)).abs() < 1.0e-6);
+        let places = |extra_um: f64| {
+            planner_places_on(
+                &context,
+                &grid(),
+                &with_clearance,
+                MeanderSide::Left,
+                extra_um,
+            )
+        };
+        assert!(places(comb.extra_um));
+        assert!(!places(comb.extra_um + 0.01));
+        // without the clearance the same strip is two rows deeper
+        let plain = room_of_own(&context, 20.0);
+        assert!(close(strip(&plain, MeanderSide::Left).free_depth_um, 8.5));
+    }
+
+    #[test]
+    fn the_room_does_not_depend_on_where_the_grid_begins() {
+        let obstacle: Vec<(i32, i32)> = (40..=60)
+            .flat_map(|x| (90..=95).map(move |y| (x, y)))
+            .collect();
+        let routes = [OWN, across(OWN_ROW + 10)];
+        let plain = room_of_own(&registered(&routes, &obstacle), 8.0);
+        let shifted_grid = GeometryGridSpec::new(1.0, -37.25, 1000.125).expect("a valid grid");
+        let context = registered_on(&shifted_grid, &routes, &obstacle);
+        let shifted = room_of_own_on(&context, &shifted_grid, &config(8.0));
+        assert_eq!(plain.strips.len(), shifted.strips.len());
+        for (a, b) in plain.strips.iter().zip(&shifted.strips) {
+            assert_eq!(
+                b.run_start_um,
+                (a.run_start_um.0 - 37.25, a.run_start_um.1 + 1000.125)
+            );
+            assert_eq!(
+                b.run_end_um,
+                (a.run_end_um.0 - 37.25, a.run_end_um.1 + 1000.125)
+            );
+            assert_eq!(a.side, b.side);
+            assert!(close(a.free_depth_um, b.free_depth_um));
+            assert_eq!(a.free_depth_holders, b.free_depth_holders);
+            assert_eq!(a.comb_holders, b.comb_holders);
+            for (in_plain, in_shifted) in [
+                (a.comb_within_limit, b.comb_within_limit),
+                (a.comb_without_limit, b.comb_without_limit),
+            ] {
+                let (in_plain, in_shifted) = (
+                    in_plain.expect("a comb fits"),
+                    in_shifted.expect("a comb fits"),
+                );
+                assert_eq!(in_plain.u_turns, in_shifted.u_turns);
+                assert!(close(in_plain.amplitude_um, in_shifted.amplitude_um));
+                assert!(close(in_plain.extra_um, in_shifted.extra_um));
+            }
+        }
+        let comb = strip(&shifted, MeanderSide::Right)
+            .comb_within_limit
+            .expect("a comb fits");
+        let places = |extra_um: f64| {
+            planner_places_on(
+                &context,
+                &shifted_grid,
+                &config(8.0),
+                MeanderSide::Right,
+                extra_um,
+            )
+        };
+        assert!(places(comb.extra_um));
+        assert!(!places(comb.extra_um + 0.01));
     }
 
     #[test]
@@ -954,51 +1213,50 @@ mod tests {
         let comb = right.comb_within_limit.expect("a comb fits");
         assert_eq!(comb.u_turns, 27);
         assert!((comb.amplitude_um - (4.5 - GRID_CLOSING_ROOM_UM)).abs() < 1.0e-6);
-        assert!(comb.placeable_extra_um > extra_um(7, 8.0));
-        assert_eq!(
-            right.holders,
-            vec![RoomHolder::FixedObstacle, RoomHolder::GridEdge]
-        );
-        assert!((right.free_depth_um - 100.5).abs() < 1.0e-9);
+        assert!(comb.extra_um > extra_um(7, 8.0));
+        // the obstacle keeps the comb shallow; the grid ends the free depth
+        assert_eq!(right.comb_holders, vec![RoomHolder::FixedObstacle]);
+        assert_eq!(right.free_depth_holders, vec![RoomHolder::GridEdge]);
+        assert!(close(right.free_depth_um, 100.5));
         // without the limit one stretch beside the obstacle is the longest
         let deep = right.comb_without_limit.expect("a comb fits");
         assert_eq!(deep.u_turns, 7);
         assert!(planner_places(
             &context,
             MeanderSide::Right,
-            comb.placeable_extra_um,
+            comb.extra_um,
             8.0
         ));
         assert!(!planner_places(
             &context,
             MeanderSide::Right,
-            comb.placeable_extra_um + 0.01,
+            comb.extra_um + 0.01,
             8.0
         ));
         let left = strip(&room, MeanderSide::Left);
-        assert_eq!(left.holders, vec![RoomHolder::GridEdge]);
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::GridEdge]);
+        assert_eq!(left.comb_holders, vec![RoomHolder::HeightLimit]);
     }
 
     #[test]
     fn the_comb_reaches_the_limit_when_the_strip_is_just_deep_enough() {
         // a comb of 8 um needs a strip of 8.032 um: the rows 101 to 108
         let just_enough = registered(&[OWN, across(OWN_ROW + 10)], &[]);
-        let left = room_of_own(&just_enough, 8.0);
-        let comb = strip(&left, MeanderSide::Left)
-            .comb_within_limit
-            .expect("a comb fits");
-        assert_eq!(comb.amplitude_um, 8.0);
-        assert_eq!(
-            strip(&left, MeanderSide::Left).holders,
-            vec![RoomHolder::Route(1)]
-        );
+        let room = room_of_own(&just_enough, 8.0);
+        let left = strip(&room, MeanderSide::Left);
+        let comb = left.comb_within_limit.expect("a comb fits");
+        assert!(close(comb.amplitude_um, 8.0));
+        // the route ends the free depth, but it is the limit that bounds
+        // the comb: no net is named for the comb
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
+        assert_eq!(left.comb_holders, vec![RoomHolder::HeightLimit]);
         // one row less and the comb is the strip's, not the limit's
         let one_row_less = registered(&[OWN, across(OWN_ROW + 9)], &[]);
-        let left = room_of_own(&one_row_less, 8.0);
-        let comb = strip(&left, MeanderSide::Left)
-            .comb_within_limit
-            .expect("a comb fits");
+        let room = room_of_own(&one_row_less, 8.0);
+        let left = strip(&room, MeanderSide::Left);
+        let comb = left.comb_within_limit.expect("a comb fits");
         assert!((comb.amplitude_um - (7.5 - GRID_CLOSING_ROOM_UM)).abs() < 1.0e-6);
+        assert_eq!(left.comb_holders, vec![RoomHolder::Route(1)]);
         assert!(!planner_places(
             &one_row_less,
             MeanderSide::Left,
@@ -1016,11 +1274,12 @@ mod tests {
         assert_eq!(room.largest_within_limit(), None);
         assert_eq!(room.largest_without_limit(), None);
         let left = strip(&room, MeanderSide::Left);
-        assert!((left.free_depth_um - 1.5).abs() < 1.0e-9);
-        assert_eq!(left.holders, vec![RoomHolder::Route(1)]);
+        assert!(close(left.free_depth_um, 1.5));
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
+        assert!(left.comb_holders.is_empty());
         let right = strip(&room, MeanderSide::Right);
-        assert!((right.free_depth_um - 2.5).abs() < 1.0e-9);
-        assert_eq!(right.holders, vec![RoomHolder::Route(2)]);
+        assert!(close(right.free_depth_um, 2.5));
+        assert_eq!(right.free_depth_holders, vec![RoomHolder::Route(2)]);
         assert!(!planner_places(&context, MeanderSide::Left, 5.0, 8.0));
         assert!(!planner_places(&context, MeanderSide::Right, 5.0, 8.0));
     }
@@ -1032,9 +1291,9 @@ mod tests {
         assert!(!context.shared_route_cells.is_empty());
         let room = room_of_own(&context, 8.0);
         let left = strip(&room, MeanderSide::Left);
-        assert!((left.free_depth_um - 0.5).abs() < 1.0e-9);
+        assert!(close(left.free_depth_um, 0.5));
         assert_eq!(left.comb_within_limit, None);
-        assert_eq!(left.holders, vec![RoomHolder::Route(1)]);
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::Route(1)]);
     }
 
     #[test]
@@ -1044,20 +1303,47 @@ mod tests {
         context.add_reserved_cells(&cells, SIZE);
         let room = room_of_own(&context, 8.0);
         let left = strip(&room, MeanderSide::Left);
-        assert!((left.free_depth_um - 5.5).abs() < 1.0e-9);
-        assert_eq!(left.holders, vec![RoomHolder::ReservedComb]);
+        assert!(close(left.free_depth_um, 5.5));
+        assert_eq!(left.free_depth_holders, vec![RoomHolder::ReservedComb]);
+        assert_eq!(left.comb_holders, vec![RoomHolder::ReservedComb]);
         let comb = left.comb_within_limit.expect("a comb fits");
         assert!((comb.amplitude_um - (5.5 - GRID_CLOSING_ROOM_UM)).abs() < 1.0e-6);
+        // a context without the index of the reserved cells reads the cells
+        context.invalidate_reserved_index();
+        assert_eq!(room_of_own(&context, 8.0), room);
+    }
+
+    #[test]
+    fn a_reserved_box_a_route_and_an_obstacle_in_one_row_are_each_named() {
+        // row 106 ends the free depth. It is the first row of the other
+        // route's keep-out; the columns 20 to 40 of it are reserved as
+        // well, and one cell of it is a fixed obstacle
+        let mut context = registered(&[OWN, across(OWN_ROW + 7)], &[(50, OWN_ROW + 6)]);
+        let reserved: Vec<(i32, i32)> = (20..=40).map(|x| (x, OWN_ROW + 6)).collect();
+        context.add_reserved_cells(&reserved, SIZE);
+        let room = room_of_own(&context, 8.0);
+        let left = strip(&room, MeanderSide::Left);
+        assert!(close(left.free_depth_um, 5.5));
+        let all_three = vec![
+            RoomHolder::Route(1),
+            RoomHolder::FixedObstacle,
+            RoomHolder::ReservedComb,
+        ];
+        assert_eq!(left.free_depth_holders, all_three);
+        assert_eq!(left.comb_holders, all_three);
+        // without the obstacle none is named
+        let mut context = registered(&[OWN, across(OWN_ROW + 7)], &[]);
+        context.add_reserved_cells(&reserved, SIZE);
+        let room = room_of_own(&context, 8.0);
+        assert_eq!(
+            strip(&room, MeanderSide::Left).free_depth_holders,
+            vec![RoomHolder::Route(1), RoomHolder::ReservedComb]
+        );
     }
 
     #[test]
     fn a_run_too_short_for_the_narrowest_comb_has_no_strip() {
-        let short = Row {
-            row: OWN_ROW,
-            first: 20,
-            last: 24,
-        };
-        let context = registered(&[short], &[]);
+        let context = registered(&[row(OWN_ROW, 20, 24)], &[]);
         let room = room_of_own(&context, 8.0);
         assert_eq!(room.longest_run_um, 4.0);
         assert!(room.strips.is_empty());
