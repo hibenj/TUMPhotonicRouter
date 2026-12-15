@@ -5,5 +5,5 @@
   fails below, routes from there on). The `No route found` message now
   names the port, the edge, the room there is and the room needed, and the
   switch that adds it (`--chip-add-x-um` or `--chip-add-y-um`), and the run
-  ends with exit code 1 and no traceback. The default chip has no margin as
+  ends without a traceback. The default chip has no margin as
   before, and no routed result moves.

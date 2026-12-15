@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 
 from gdsfactory.typings import Port
 
+from photonic_router.circuit_error import CircuitContentError
 from photonic_router.gds.route_gds import get_port_from_instance
 from photonic_router.records.grid_geometry import (
     compress_centerline,
@@ -1314,14 +1315,39 @@ def _dense_target_port_runway_lengths(
     return lengths_by_spec
 
 
+def refuse_a_port_in_two_nets(links_of_net: Mapping[str, Mapping[str, str]]) -> None:
+    """Raise `CircuitContentError` when a port is an end of two links of the optical netlist.
+
+    A port takes one waveguide; two nets at one port found no route after
+    the rounds of the loop, with a message that did not name the cause.
+    """
+    net_of_port: dict[str, str] = {}
+    for net_name, links in links_of_net.items():
+        for port_specs in links.items():
+            for port_spec in port_specs:
+                if port_spec in net_of_port:
+                    other = net_of_port[port_spec]
+                    where = (
+                        f"two links of net '{net_name}'"
+                        if other == net_name
+                        else f"two nets, '{other}' and '{net_name}'"
+                    )
+                    raise CircuitContentError(
+                        f"Port '{port_spec}' is an end of {where}; a port takes one waveguide"
+                    )
+                net_of_port[port_spec] = net_name
+
+
 def _build_jobs_and_endpoint_index(
     settings: SessionSettings, state: SessionState, nets: Mapping[str, Any]
 ) -> tuple[list[RouteJob], dict[str, set[str]], EndpointIndex]:
     """Step 1: one `RouteJob` per link of the netlist, and the index of their ports.
 
     Returns the jobs, the port specs per instance that phase 4 consumes, and
-    the endpoint index.
+    the endpoint index. Raises `CircuitContentError` for a port in two nets
+    and for a net at an instance or a port the layout does not have.
     """
+    refuse_a_port_in_two_nets({name: bundle.links for name, bundle in nets.items()})
     route_jobs: list[RouteJob] = []
     ports_by_spec: dict[str, tuple[str, str, Port]] = {}
     endpoint_port_specs_by_instance: dict[str, set[str]] = {}
@@ -1332,8 +1358,11 @@ def _build_jobs_and_endpoint_index(
         for port1_spec, port2_spec in links.items():
             inst1, port1 = port1_spec.split(",")
             inst2, port2 = port2_spec.split(",")
-            source_port = get_port_from_instance(state.routed_layout, inst1, port1)
-            target_port = get_port_from_instance(state.routed_layout, inst2, port2)
+            try:
+                source_port = get_port_from_instance(state.routed_layout, inst1, port1)
+                target_port = get_port_from_instance(state.routed_layout, inst2, port2)
+            except CircuitContentError as error:
+                raise CircuitContentError(f"Net '{net_name}': {error}") from error
             route_jobs.append(
                 RouteJob(
                     net_id=next_net_id,

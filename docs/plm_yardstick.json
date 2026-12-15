@@ -23,7 +23,7 @@
   },
   "elite_opa16": {
     "state": "not routed",
-    "rc": 1,
+    "rc": 3,
     "ok": "no",
     "nets": 16,
     "plm_groups": null,
@@ -69,7 +69,7 @@
   },
   "elite_bba8b": {
     "state": "not routed",
-    "rc": 1,
+    "rc": 3,
     "ok": "no",
     "nets": 8,
     "plm_groups": null,

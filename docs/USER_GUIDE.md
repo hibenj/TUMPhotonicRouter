@@ -526,15 +526,36 @@ outputs after `options.loading.benchmark_name` and raises no
 
 ## 8. When a net does not route
 
-The run ends with `No route found for <net>: <instance,port> ->
-<instance,port>` and `ok=no`. The loop has then given up on that net after
-its rounds of removing and re-routing other nets.
+The run prints `ok=no` in its SUMMARY line and ends with one line on
+standard error, without a traceback, and exit code 3:
+
+```
+error: No route found for <net>: <instance,port> -> <instance,port>. source=...
+```
+
+The loop has then given up on that net after its rounds of removing and
+re-routing other nets. When the bounding boxes of the net's two instances
+overlap, one more line says so (`The bounding boxes of a and b overlap by
+21.000 x 2.000 um.`).
+
+| Exit code | The run |
+| --- | --- |
+| 0 | is in order (`ok=yes`) |
+| 1 | finished and its result is not in order (`ok=no`) |
+| 2 | got a wrong input: a circuit that cannot be read as it was given, a circuit whose nets name an instance or a port the layout does not have or one port twice, a wrong flag, a wrong `--set` |
+| 3 | found no route for a net |
+
+Codes 2 and 3 come with one line `error: <message>` and no traceback; for
+a net that cannot be, the line names the net and the instance or port
+(`error: Port 'a,o2' is an end of two nets, 'n0' and 'n1'; a port takes
+one waveguide`). Every other error keeps its traceback and exit code 1
+for now.
 
 The chip is the box of the components with no margin, and no route
 leaves it. A port that looks at a chip edge needs room in front of it to
 turn away: the bend radius and two cells of the grid, 10 um with the
 defaults. When a port of the failed net has less, the message names it
-and the run ends with exit code 1 and no traceback:
+as the cause:
 
 ```
 Port up,o2 faces the top chip edge with 0 um of room in front of it; a route
