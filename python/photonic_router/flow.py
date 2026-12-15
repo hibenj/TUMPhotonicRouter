@@ -744,7 +744,7 @@ def _route_circuit(
     total_steps = 4 if options.electrical.enable_electrical_routing else 3
     run = FlowRun(benchmark_name, total_steps, stats, debug.debug_timing)
 
-    route_static_obstacle_config, _waveguide_clearance_um, _heater_clearance_um = (
+    route_static_obstacle_config, waveguide_clearance_um, _heater_clearance_um = (
         build_static_obstacle_config(
             static_obstacle_config=obstacles.static_obstacle_config,
             grid_size_um=obstacles.grid_size_um,
@@ -829,6 +829,7 @@ def _route_circuit(
             include_heater_obstacles=obstacles.include_heater_obstacles,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,
             write_gds_on_failure=config.write_gds_on_photonic_verification_failure,
+            waveguide_clearance_um=waveguide_clearance_um,
         ),
         extra_report_metadata=setup.report_metadata,
     )

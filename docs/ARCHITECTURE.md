@@ -859,6 +859,25 @@ routed layout alone (`unrouted_layout` not given), the check reads the
 owners from the routed layout and leaves out the route layer, which holds
 the routes themselves.
 
+The distance is measured apart from that, in every run that has the
+layout without routes: edge to edge on the route layer, between each
+route and the shapes of every instance that is foreign to it in the sense
+above. The route's own two instances are exempt everywhere, and so is an
+instance whose shapes the route covers in legal crossing regions only;
+crossing components and pre-placed tiles are not in that layout; a shape
+drawn in the top cell without an instance is not measured. The search is
+exact and not limited to a window (at most 0.2 s per run on six public
+circuits). The report's `metrics` carry the smallest distance of the run
+with its net and instance (`smallest_foreign_distance_um`, `..._net`,
+`..._instance`; null without a foreign shape) and the resolved
+`waveguide_clearance_um`. A route closer than that number to an instance
+is a `waveguide_foreign_distance` issue of severity warning, one per net
+and instance, printed on standard error as a line `WARNING: ...` and
+counted in `verifier_warnings`; at 0.0 nothing falls short. It is a
+warning and not an error for now because the cells the search opens at a
+port do not follow the number yet (issue 187): `cascade_8_compact`, at
+3.0 um, has one net 2.524 um from a foreign MMI.
+
 `verify/gds_lengths.py` measures the length of every net in a written
 GDS, from the file and the circuit's nets alone (design note
 [0010](design/0010-a-yardstick-for-path-length-matching.md), sections

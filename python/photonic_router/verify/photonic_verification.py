@@ -137,6 +137,9 @@ class VerificationChecks:
     min_obstacle_overlap_area_um2: float = 0.01
     min_crossing_component_route_overlap_area_um2: float = 0.25
     min_crossing_component_overlap_area_um2: float = 0.25
+    #: the resolved `waveguide_clearance_um` of the run: a route closer than
+    #: this to a route-layer shape of a foreign instance is a warning
+    waveguide_clearance_um: float = 0.0
 
 
 def _crossing_clip_plan_info(
@@ -300,25 +303,26 @@ def verify_photonic_routing(
     normalized_obstacle_layers = tuple(
         _normalize_layer(layer) for layer in geometry.obstacle_layers
     )
-    normalized_route_layer = _normalize_layer(geometry.route_layer)
+    obstacle_sources = _ObstacleSources(
+        obstacle_component=unrouted_layout,
+        routed_layout=routed_layout,
+        route_layer=geometry.route_layer,
+        obstacle_layers=normalized_obstacle_layers,
+    )
+    legal_obstacle_overlaps = _LegalOverlaps(
+        everywhere=legal_route_overlap_region,
+        by_key=route_obstacle_windows_by_key,
+        by_layer={
+            layer: non_route_obstacle_windows_by_key
+            for layer in normalized_obstacle_layers
+            if layer != _normalize_layer(geometry.route_layer)
+        },
+    )
     obstacle_overlap_count = _verify_route_obstacle_overlaps(
         issues,
         route_regions_by_key,
-        obstacles=_ObstacleSources(
-            obstacle_component=unrouted_layout,
-            routed_layout=routed_layout,
-            route_layer=geometry.route_layer,
-            obstacle_layers=normalized_obstacle_layers,
-        ),
-        legal=_LegalOverlaps(
-            everywhere=legal_route_overlap_region,
-            by_key=route_obstacle_windows_by_key,
-            by_layer={
-                layer: non_route_obstacle_windows_by_key
-                for layer in normalized_obstacle_layers
-                if layer != normalized_route_layer
-            },
-        ),
+        obstacles=obstacle_sources,
+        legal=legal_obstacle_overlaps,
         dbu=dbu,
         min_overlap_area_um2=float(checks.min_obstacle_overlap_area_um2),
     )
@@ -346,6 +350,16 @@ def verify_photonic_routing(
         tolerance_um=0.5 * float(geometry.realization_grid_spec[2]) + 1e-6,
     )
 
+    # After every check that can append an error: the warnings come last.
+    nearest, shortfall_count = _verify_foreign_shape_distances(
+        issues,
+        route_regions_by_key,
+        obstacles=obstacle_sources,
+        legal=legal_obstacle_overlaps,
+        dbu=dbu,
+        clearance_um=float(checks.waveguide_clearance_um),
+    )
+
     return PhotonicVerificationResult(
         issues=tuple(issues),
         metrics={
@@ -358,6 +372,11 @@ def verify_photonic_routing(
             "crossing_component_overlap_count": crossing_component_overlap_count,
             "self_intersecting_route_count": self_intersecting_route_count,
             "outside_chip_route_count": outside_chip_route_count,
+            "waveguide_clearance_um": float(checks.waveguide_clearance_um),
+            "foreign_distance_shortfall_count": shortfall_count,
+            "smallest_foreign_distance_um": nearest.distance_um if nearest else None,
+            "smallest_foreign_distance_net": nearest.key[0] if nearest else None,
+            "smallest_foreign_distance_instance": nearest.instance if nearest else None,
         },
     )
 
@@ -1004,6 +1023,161 @@ def _verify_route_obstacle_overlaps(
                 )
             )
     return overlap_count
+
+
+class _ForeignDistance(NamedTuple):
+    """The smallest distance between a route and the route-layer shapes of one foreign instance."""
+
+    distance_um: float
+    key: RouteKey
+    instance: str
+
+
+#: The first reach of the search for the nearest foreign shape; doubled
+#: until one is found.
+_FOREIGN_DISTANCE_FIRST_REACH_UM = 8.0
+
+
+def _foreign_shape_distances(
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    *,
+    obstacles: _ObstacleSources,
+    legal: _LegalOverlaps,
+    dbu: float,
+    reach_um: float,
+) -> list[_ForeignDistance]:
+    """Edge-to-edge distances of routes to foreign shapes on the route layer, smallest first.
+
+    Foreign is what the overlap check calls foreign: a shape of a named
+    top-level instance of the layout without routes that is the instance
+    of neither port of the route. The route's own two instances are
+    exempt everywhere, and so is an instance whose shapes the route
+    covers in legal crossing regions only. Crossing components and
+    pre-placed tiles are not in that layout. A shape drawn in the top
+    cell has no instance and is not measured.
+
+    Holds every pair of a route and an instance closer than `reach_um`.
+    When there is none, the reach is doubled until a pair is found, so
+    the first entry is the smallest distance of the run in every case.
+    Empty without a layout without routes or without a foreign shape.
+    """
+    layer = _normalize_layer(obstacles.route_layer)
+    source_component = obstacles.obstacle_component
+    if source_component is None or not route_regions_by_key:
+        return []
+    instance_regions = _instance_layer_regions(source_component, layer)
+    owners: list[str] = []
+    pieces: list[shapely.Polygon] = []
+    for name, region in instance_regions.items():
+        for polygon in region.each_merged():
+            owners.append(name)
+            pieces.append(_shapely_polygon_um(polygon, dbu))
+    if not pieces:
+        return []
+    keys = list(route_regions_by_key)
+    routes = [
+        shapely.MultiPolygon(
+            [
+                _shapely_polygon_um(polygon, dbu)
+                for polygon in route_regions_by_key[key].each_merged()
+            ]
+        )
+        for key in keys
+    ]
+    windows_by_key = legal.of_layer(layer)
+    own = [{window.instance for window in windows_by_key.get(key, ())} for key in keys]
+    tree = shapely.STRtree(pieces)
+    xmin, ymin, xmax, ymax = shapely.total_bounds(np.array(pieces + routes, dtype=object))
+    farthest_um = math.hypot(xmax - xmin, ymax - ymin)
+    reach = max(float(reach_um), _FOREIGN_DISTANCE_FIRST_REACH_UM)
+    while True:
+        smallest: dict[tuple[int, str], float] = {}
+        route_indices, piece_indices = tree.query(routes, predicate="dwithin", distance=reach)
+        for route_index, piece_index in zip(
+            route_indices.tolist(), piece_indices.tolist(), strict=True
+        ):
+            pair = (route_index, owners[piece_index])
+            if pair[1] in own[route_index]:
+                continue
+            distance = routes[route_index].distance(pieces[piece_index])
+            if distance < smallest.get(pair, math.inf):
+                smallest[pair] = distance
+        found = sorted(
+            _ForeignDistance(distance, keys[route_index], name)
+            for (route_index, name), distance in smallest.items()
+            if distance > 0.0
+            or not _covers_in_legal_crossings_only(
+                route_regions_by_key[keys[route_index]], instance_regions[name], legal.everywhere
+            )
+        )
+        if found or reach > farthest_um:
+            return found
+        reach *= 2.0
+
+
+def _covers_in_legal_crossings_only(
+    route_region: kdb.Region, instance_region: kdb.Region, legal_everywhere: kdb.Region
+) -> bool:
+    """Whether a route lies on shapes of an instance, and inside legal crossing regions alone."""
+    if legal_everywhere.is_empty():
+        return False
+    covered = route_region & instance_region
+    return not covered.is_empty() and (covered - legal_everywhere).is_empty()
+
+
+def _shapely_polygon_um(polygon: kdb.Polygon, dbu: float) -> shapely.Polygon:
+    # As arrays: a tuple per point cost 0.2 s of 0.3 s on heater_s_mod (121,000 points).
+    def ring(points: Iterator[kdb.Point]) -> np.ndarray:
+        return np.array([(point.x, point.y) for point in points], dtype=float) * dbu
+
+    return shapely.Polygon(
+        ring(polygon.each_point_hull()),
+        [ring(polygon.each_point_hole(hole)) for hole in range(polygon.holes())],
+    )
+
+
+def _verify_foreign_shape_distances(
+    issues: list[PhotonicVerificationIssue],
+    route_regions_by_key: dict[RouteKey, kdb.Region],
+    *,
+    obstacles: _ObstacleSources,
+    legal: _LegalOverlaps,
+    dbu: float,
+    clearance_um: float,
+) -> tuple[_ForeignDistance | None, int]:
+    """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
+
+    A warning and not an error while the cells the search opens at a port
+    do not follow `waveguide_clearance_um` (issue 187); none at a clearance
+    of 0. Returns the smallest distance of the run with its net and
+    instance (None without a foreign shape) and the number of warnings.
+    """
+    distances = _foreign_shape_distances(
+        route_regions_by_key, obstacles=obstacles, legal=legal, dbu=dbu, reach_um=clearance_um
+    )
+    count = 0
+    for distance_um, key, instance in distances:
+        if distance_um >= clearance_um - 1e-9:
+            break
+        count += 1
+        net = f"{key[0]} ({','.join(key[1])} -> {','.join(key[2])})"
+        issues.append(
+            PhotonicVerificationIssue(
+                code="waveguide_foreign_distance",
+                message=(
+                    f"Waveguide for {net} passes instance {instance} at {distance_um:.3f} um, "
+                    f"below waveguide_clearance_um={clearance_um:g}."
+                ),
+                severity="warning",
+                net_name=key[0],
+                details={
+                    "obstacle_instance": instance,
+                    "distance_um": distance_um,
+                    "waveguide_clearance_um": clearance_um,
+                },
+            )
+        )
+    return (distances[0] if distances else None), count
 
 
 @dataclass(frozen=True)
