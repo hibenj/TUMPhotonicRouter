@@ -109,6 +109,37 @@ the new numbers. All thirteen route clean as before.
 | cascade_16_folded | 140481.024 | 149763.024 | 302243.93 | 311526.933 | unchanged |
 | cascade_16_folded_compact | 140481.024 | 149763.024 | 278243.931 | 295526.934 | unchanged |
 
+## Re-pin of 2026-12-15: the comb is chosen from the room
+
+Since slice R2 of design note
+[0011](../design/0011-the-rework-of-the-path-length-matching.md) the
+planner takes, for a length on a net, the comb with the fewest U-turns
+whose exact amplitude fits; before, it tried the height limit and then a
+list of lower heights. On every circuit one or two combs are deeper and
+have fewer U-turns, and no net has more. The area of the strips follows
+the comb, so `gds_length_um` moves, by less than 1 um; a comb with other
+legs closes on the grid at another point, so the spread of the outputs
+moves, within the 2 nm. Measured on the workstation with
+`scripts/results/plm_baseline.sh`, four runs at a time; the U-turns are
+counted per drawn comb (note 0011, section 4.3) in a second run of each
+circuit with electrical routing off.
+
+| circuit | GDS length before, um | after, um | output spread before, um | after, um | U-turns before | after | most in one comb before | after | verdict, nets, errors, groups, over tolerance, meander length, group spread |
+|---|---|---|---|---|---|---|---|---|---|
+| heater_s_mod | 70369.175 | 70369.061 | 0.001776 | 0.001375 | 491 | 411 | 117 | 77 | unchanged |
+| cascade_8_compact | 57555.269 | 57555.231 | 0.000377 | 0.000377 | 141 | 129 | 37 | 25 | unchanged |
+| cascade_8_diagonal | 66720.481 | 66720.473 | 0.001185 | 0.001185 | 141 | 129 | 37 | 25 | unchanged |
+| cascade_8_folded | 70369.182 | 70369.068 | 0.001749 | 0.001348 | 491 | 411 | 117 | 77 | unchanged |
+| cascade_8_folded_compact | 68769.182 | 68769.068 | 0.001749 | 0.001348 | 491 | 411 | 117 | 77 | unchanged |
+| cascade_12_compact | 124965.794 | 124965.812 | 0.001018 | 0.001018 | 329 | 309 | 61 | 41 | unchanged |
+| cascade_12_diagonal | 157295.748 | 157295.754 | 0.001154 | 0.001154 | 335 | 313 | 63 | 41 | unchanged |
+| cascade_12_folded | 168241.655 | 168240.871 | 0.001731 | 0.001276 | 1303 | 1155 | 219 | 145 | unchanged |
+| cascade_12_folded_compact | 161041.655 | 161040.871 | 0.001731 | 0.001276 | 1303 | 1155 | 219 | 145 | unchanged |
+| cascade_16_compact | 221753.727 | 221753.679 | 0.001919 | 0.001968 | 601 | 571 | 85 | 55 | unchanged |
+| cascade_16_diagonal | 289636.039 | 289636.078 | 0.001231 | 0.001173 | 613 | 583 | 87 | 57 | unchanged |
+| cascade_16_folded | 311527.170 | 311526.193 | 0.001320 | 0.001356 | 2473 | 2255 | 321 | 213 | unchanged |
+| cascade_16_folded_compact | 295527.171 | 295526.193 | 0.001320 | 0.001356 | 2473 | 2255 | 321 | 213 | unchanged |
+
 ## Re-run and compare
 
 ```

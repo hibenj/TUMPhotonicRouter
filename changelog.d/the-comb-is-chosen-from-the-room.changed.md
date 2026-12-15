@@ -7,9 +7,13 @@
   um) and missed a comb whose amplitude lay between two of them.
   `cascade_16_folded_compact` at a column pitch of 700 um, which failed
   for that reason, now matches. On the thirteen circuits of
-  `docs/plm_baseline.json` every pinned quantity is what it was; one or
-  two meanders per circuit are deeper and have fewer U-turns (10087
-  U-turns in all where there were 11185), and none has more.
+  `docs/plm_baseline.json` one or two meanders per circuit are deeper
+  and have fewer U-turns (10087 U-turns in all where there were 11185),
+  and none has more. The verdict, the nets, the groups and the inserted
+  length are what they were. Re-pinned: `gds_length_um` moves by 0.006
+  to 0.978 um, because the area of the strips follows the comb, and the
+  spread of the outputs moves on nine circuits and stays within 2 nm
+  (largest 1.968 nm); `docs/reproduction/PLM.md` has the table.
 - The list of depths is gone from the kernel and from the binding:
   `MeanderPlanner.plan_centerline` no longer takes `box_depths_um`, and
   the results of `plan_requests`, `plan_final` and

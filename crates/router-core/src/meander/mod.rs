@@ -5,8 +5,8 @@
 //!   U-turns in a box, its exact inserted length and footprint.
 //! * `search` -- the obstacle-aware layer over it: straight-run
 //!   extraction from a centerline, the dense occupancy prefix and sparse
-//!   cell indices that answer "is this box free", and the depth sweep that
-//!   picks a run, a side and a box depth.
+//!   cell indices that answer "is this box free", and the search that
+//!   picks the comb of fewest U-turns with a run and a side that take it.
 //! * `plan` -- the registered planner the Python path-length-matching
 //!   stage drives: routes and their geometries registered once, then the
 //!   requirement requests (candidate bundles, the same-edge split) and the
