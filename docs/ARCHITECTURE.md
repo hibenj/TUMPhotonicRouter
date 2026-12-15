@@ -625,21 +625,38 @@ stage, `flow_optical.py`, calls) continues after the session when
    a residual in any other group fails it, before the layout is drawn:
    `routing/api.py` raises `MatchingFailedError`
    (`plm/matching_failure.py`), which carries the analysis and the report.
-   Its text names the groups and then says what the room report measured
-   for each requirement without a plan (`room_lines_of_failed_requirements`):
-   the group, the need, and per way the planner tried (the net itself or
-   nets upstream; the planner keeps them on the requirement as
-   `MeanderCandidateRequest`) what was asked of each net, that one comb
+   Its text (`failed_matching_text`) names the groups and then says what
+   the room report measured for each requirement without a plan
+   (`room_lines_of_failed_requirements`): the group, the need, and per way
+   the planner tried (the net itself or nets upstream; the planner keeps
+   them on the requirement as `MeanderCandidateRequest`, which the GDS
+   meta info does not carry) what was asked of each net, that one comb
    adds "at least" so much to it, each strip by the two ends of its
-   straight, and who holds it. A comb whose bound is the height limit
-   names the limit and the height it would have to be raised to (the
-   amplitude of the comb read without the limit); a net is named only
-   where its cells are the bound. The text says what the figure is (one
-   comb, read before the first meander was planned) and does not say that
-   there is no room: a figure can cover what was asked while the plan
-   fails. It describes the first 3 requirements, 3 ways of each and 2
-   strips of a net, counts the rest and names the file with the whole
-   report. How such a run ends is in 2.16. Path-length matching with the
+   straight, and who holds it: a net by its name, anything else in words
+   ("a component or a kept-free area"; the kernel gives the kind, not the
+   component). The ways stand by how close one comb per net comes to what
+   was asked, so a way in which every net reads enough is first, and each
+   way ends with what its figures come to: the net that reads less, or
+   that every net reads enough and the plan failed all the same. That can
+   be, because the planner tries a fixed list of comb heights (the height
+   limit, then those of 40, 30, 24, 20 um and lower within it) and the
+   figure was read before the first meander was planned; the text says so
+   and does not say that there is no room. A comb whose bound is the
+   height limit names the limit and what was read without it (a height
+   and a length), and promises nothing of a raised limit: a limit above a
+   strip's free depth leaves that strip 40 um as its highest try, and on
+   `cascade_16_folded_compact` at pitch 700 each of the four heights read
+   left the run failing (measured 2026-12-15). The closing advice names
+   what a user of the tool can change: the placement of the components a
+   named net connects, the order of the nets in the circuit, a larger chip
+   or pitch, or the declaration of the group as unmatched. The text
+   describes the first 3 requirements, the 3 closest ways of each and 2
+   strips of a net, names a way of an earlier requirement without
+   describing it again, counts the rest, gives the planner's own reason
+   per requirement last and names the file with the whole report. An
+   error while the room is put into words leaves a line in its place and
+   a warning in the log; the failure keeps its text. How such a run ends
+   is in 2.16. Path-length matching with the
    crossing-aware search on is not a supported combination (decision 10):
    every stable configuration runs crossings off, and the flow warns when
    both are requested.
@@ -923,19 +940,34 @@ read as matched. `flow.route_circuit` reports it first
 (`flow_plm.report_failed_path_length_matching`): `plm_groups` is counted
 as for a matching that passed, `plm_over_tolerance` is the number of
 groups the acceptance failed (the group of the outputs included, which
-`plm_groups` does not count), `meander_inserted_um` stays `-` because
-nothing was drawn, and what the layout's info would have carried
+`plm_groups` does not count, so the second number can be the larger),
+`meander_inserted_um` stays `-` because nothing was drawn, and
+`gds_length_errors` and `plm_measured_spread_um` are `-` because no file
+was written to check. The log has one line for the groups (how many
+there are and which the acceptance failed, without an `over_tolerance=`
+of another meaning beside it) and gives the planner's totals as a plan
+that was not drawn. What the layout's info would have carried
 (`path_length_analysis`, `meander_requirements`,
 `meander_insertion_report` with the room report as `room`) is written
-with the text of the failure to
+with the text of the failure, and with what the planner asked of each
+candidate of a requirement without a plan (`candidate_requests`, which
+the GDS meta info of no run carries), to
 `build/verification/<benchmark>_failed_matching.json`. The line
 `gds length check: not run (the run ended before a GDS was written)`
 follows, then the SUMMARY line with `ok=no`. `cli.run_as_program` turns
 the error into exit code 1 and its text on standard error, without a
 traceback; a caller from Python gets the error with `analysis_info`,
-`meander_report` and `report_file`. The file is written only by a run
-that fails this way; a later run that passes leaves an older one in
-place.
+`meander_report` and `report_file`. The text ends with
+`No layout was written by this run.` and, when the routed GDS of an
+earlier run lies where this run would have written its own
+(`flow_reporting.routed_gds_file`), names that file as not this run's;
+the file is left in place. An error of the reporting itself is logged as
+a warning and the run still ends by the failure of the matching. The
+report file belongs to the run that failed: every run with path-length
+matching removes the one of an earlier run when it starts
+(`flow_plm.forget_failed_matching_report`), so it does not lie beside
+the result of a later run that passes. `scripts/results/run_and_archive.sh`
+copies it into the archive with the run log.
 
 
 ### 2.17 What a stage does when it cannot do its work
@@ -1375,8 +1407,8 @@ Top-level modules (25 files, 6,990 lines) and `circuits/`:
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
 | `circuits/reader.py` | 320 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
-| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 360, 300, 230, 100 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the check of the written GDS in a run with matching (2.14) |
-| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 580, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
+| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 360, 380, 230, 100 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the check of the written GDS in a run with matching (2.14) |
+| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 600, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
 | `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
@@ -1389,9 +1421,9 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 8, 5,420 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,300), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (360, the error of a failed matching, the entries of the analysis it reads and what its text says about the room), `grid_closing.py` (460, the groups closed on the grid of the file) |
+| `plm/` | 8, 5,630 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,300), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (550, the error of a failed matching, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
-| `records/` | 13, 4,380 | `route_types.py` (1,840, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `records/` | 13, 4,390 | `route_types.py` (1,840, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 

@@ -9,7 +9,10 @@
 # repository, own build/), so parallel runs never share outputs; afterwards the
 # archive directory results/<benchmark>/<config>/<timestamp>/ receives the
 # routed GDS, both verification JSONs, the run log, a status line and the
-# metrics summary from scripts/results/summarize_run.py.
+# metrics summary from scripts/results/summarize_run.py. A run whose
+# path-length matching fails writes no GDS; its report of the matching
+# (<benchmark>_failed_matching.json, the file its message names) is archived
+# in its place, beside the run log that holds the message.
 set -u
 config="$1"; bench="$2"; shift 2
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,6 +30,7 @@ start=$(date +%s)
 rc=$?; wall=$(( $(date +%s) - start ))
 echo "rc=$rc wall=${wall}s end=$(date -Is)" >> "$out/run.txt"
 cp "$wd"/build/verification/"$bench"_*_verification.json "$out/" 2>/dev/null
+cp "$wd"/build/verification/"${bench,,}"_failed_matching.json "$out/" 2>/dev/null
 cp "$wd"/build/routed_"$bench"*.gds "$out/" 2>/dev/null
 "$R/.venv/bin/python" "$R/scripts/results/summarize_run.py" "$out" >> "$out/run.txt" 2>/dev/null
 rm -rf "$wd"

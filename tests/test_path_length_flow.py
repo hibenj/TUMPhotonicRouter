@@ -334,7 +334,12 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
                     reason="synthetic planning failure",
                     unmatched_length_um=required_by_edge[edge],
                     candidate_requests=(
-                        MeanderCandidateRequest("direct_edge", (edge,), (required_by_edge[edge],)),
+                        MeanderCandidateRequest(
+                            "direct_edge",
+                            (edge,),
+                            (required_by_edge[edge],),
+                            required_by_edge[edge],
+                        ),
                     ),
                 )
                 for edge in (short_edge, long_edge)
@@ -407,6 +412,13 @@ def test_route_match_and_realize_rejects_unrealized_lifted_plm(monkeypatch):
         "(its longest is 32.5 um, the smallest comb replaces 50 um)"
     ) in lines
     assert "  - group mmi_0 needs 25 um more on gc1_to_mmi_in2; the planner tried 1 way:" in lines
+    # the planner's own reason stands behind what a user can read and change
+    assert not any(line.startswith("    reason=") for line in lines)
+    advice = next(index for index, line in enumerate(lines) if "What can be changed" in line)
+    assert lines[advice + 2 :] == [
+        "  - gc0_to_mmi_in1: synthetic planning failure",
+        "  - gc1_to_mmi_in2: synthetic planning failure",
+    ]
     # the error carries what the matching found, for the run that reports it
     # (the report after the closing on the grid, with the planner's room)
     assert failure.meander_report.room is planned[0].room

@@ -4,7 +4,9 @@
 design note 0011, section 1.2: one net into `mmi_extra_0` misses 149.92 um
 and lies between two nets about 20 um away on either side. The run ends
 as the program ends it: exit code 1, a SUMMARY line with `ok=no`, the text
-of the failure with the room on standard error, and no layout.
+of the failure with the room on standard error, and no layout. With the
+group declared unmatched the same circuit passes, and that run writes what
+it wrote before the failure had a report.
 """
 
 from __future__ import annotations
@@ -74,6 +76,13 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert message[0].startswith("error: Path-length matching failed: 1 edge(s) in 1 group(s)")
     assert "residual=149.92 um, status=no_candidate" in message[1]
     assert "  Undeclared group(s): mmi_extra_0." in message
+    # the text opens with what a user reads; the kernel's own reason comes last
+    advice = next(index for index, line in enumerate(message) if "What can be changed" in line)
+    assert not any("candidate_runs=" in line for line in message[:advice])
+    assert message[advice + 2].startswith(
+        f"  - {NET}: no legal auto-analytic meander candidate found (candidate_runs=3, "
+    )
+    assert len(message) == advice + 5
     # the message names the group, the need, the straight and the two nets beside it
     assert (
         f"  - group mmi_extra_0 needs 149.92 um more on {NET}; the planner tried 2 ways:"
@@ -84,24 +93,38 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     straight = "          straight (1179.507, 147) to (1299.507, 147)"
     assert (
         f"{straight}, left side: 17.527 um deep is free, the smallest comb needs 21.032 um; "
-        f"held by {PARTNER}"
+        f"held by net {PARTNER}"
     ) in message
     assert (
         f"{straight}, right side: 16.473 um deep is free, the smallest comb needs 21.032 um; "
-        f"held by {BELOW}"
+        f"held by net {BELOW}"
     ) in message
     assert (
         f"        {UPSTREAM}, asked for 149.92 um: no straight is long enough for a comb "
         "(its longest is 32.493 um, the smallest comb replaces 50 um)"
     ) in message
+    assert f"        this way: in one comb {NET} reads less than was asked" in message
+    assert f"        this way: in one comb {UPSTREAM} reads less than was asked" in message
     assert "no room" not in said.err  # one comb was measured; the text does not say more
+    # nothing is promised of a height limit, and none is advised
+    assert "raise" not in said.err and "--path-length-meander-height-um" not in said.err
     # the SUMMARY line has the matching fields that are known, and the verdict
     output = said.out.splitlines()
     (summary,) = [line for line in output if line.startswith("SUMMARY ")]
     assert summary.startswith("SUMMARY benchmark=heater_s_mod ok=no nets=81 ")
     assert " plm_groups=26 plm_over_tolerance=1 meander_inserted_um=- " in summary
+    # no file was written, so nothing was checked or measured in one
+    assert " gds_length_errors=- plm_measured_spread_um=- " in summary
+    # the log agrees with the SUMMARY line: one failed group, and a plan that was not drawn
+    said_in_the_log = [line.strip() for line in output]
+    assert (
+        "- Path-length groups: 26 group(s); failed the acceptance: 1 (mmi_extra_0)"
+    ) in said_in_the_log
+    assert not any(line.startswith("- Meander insertion:") for line in said_in_the_log)
+    assert any(line.startswith("- Meander plan (not drawn): ") for line in said_in_the_log)
     # no layout is written, and the check of the written file says so once
     assert not list(tmp_path.glob("build/**/*.gds"))
+    assert message[-2] == "  No layout was written by this run."
     assert [line.strip() for line in output if "gds length check:" in line] == [
         "- gds length check: not run (the run ended before a GDS was written)"
     ]
@@ -110,6 +133,12 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert message[-1].endswith(": build/verification/heater_s_mod_failed_matching.json")
     booked = json.loads(written.read_text(encoding="utf-8"))
     assert len(booked["meander_insertion_report"]["room"]["nets"]) == 45
+    (asked,) = booked["candidate_requests"]
+    assert asked["edge"]["net_name"] == NET
+    assert [[edge["net_name"] for edge in way["edges"]] for way in asked["candidates"]] == [
+        [NET],
+        [UPSTREAM],
+    ]
     assert booked["error"].splitlines() == [line.removeprefix("error: ") for line in message[:-1]]
 
     (report,) = reports
@@ -142,3 +171,57 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert upstream.strips == ()
     assert upstream.longest_straight_um == pytest.approx(32.493)
     assert upstream.one_comb_extra_without_height_limit_um == 0.0
+
+
+def test_the_same_circuit_with_the_group_declared_passes_and_writes_what_it_wrote_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The requirement without a plan is in the report of this run too. What
+    the planner asked of its candidates is for the report of a failed
+    matching: the GDS meta info of a passing run does not carry it, and the
+    report of an earlier failed matching does not lie beside the result."""
+    from benchmarks import heater_s_mod
+
+    monkeypatch.chdir(tmp_path)
+    twin = _in_netlist_order(tmp_path)
+    monkeypatch.setattr(heater_s_mod, "build_schematic", lambda: twin)
+    reports: list[MeanderInsertionReport] = []
+    plan = routing_api.analyze_meander_insertion_for_requirements
+
+    def planned(*args: object, **kwargs: object) -> object:
+        records, report = plan(*args, **kwargs)  # type: ignore[arg-type]
+        reports.append(report)
+        return records, report
+
+    monkeypatch.setattr(routing_api, "analyze_meander_insertion_for_requirements", planned)
+    stale = tmp_path / "build" / "verification" / "heater_s_mod_failed_matching.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text('{"error": "of an earlier run"}', encoding="utf-8")
+
+    layout = cli.main(
+        [
+            "heater_s_mod",
+            "--electrical-routing",
+            "false",
+            "--path-length-declared-unmatched-groups",
+            "mmi_extra_0",
+        ]
+    )
+
+    output = capsys.readouterr().out.splitlines()
+    (summary,) = [line for line in output if line.startswith("SUMMARY ")]
+    assert summary.startswith("SUMMARY benchmark=heater_s_mod ok=yes nets=81 ")
+    assert (tmp_path / "build" / "routed_heater_s_mod.gds").is_file()
+    assert not stale.exists()
+    # the planner kept what it asked of the candidates of the one requirement ...
+    (report,) = reports
+    (failed,) = [entry for entry in report.results if entry.status == "no_candidate"]
+    assert failed.edge.net_name == NET and len(failed.candidate_requests) == 2
+    assert all(
+        entry.candidate_requests == () for entry in report.results if entry.status == "planned"
+    )
+    # ... and the meta info of the layout has the entry without them
+    booked = layout.info["meander_insertion_report"]
+    (entry,) = [entry for entry in booked["results"] if entry["status"] == "no_candidate"]
+    assert entry["edge"]["net_name"] == NET
+    assert "candidate_requests" not in json.dumps(dict(layout.info), default=str)

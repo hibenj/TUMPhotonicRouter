@@ -90,7 +90,12 @@ def test_the_report_holds_the_room_of_the_net_and_names_the_net_beside_it() -> N
     assert report.results[0].status == "no_candidate"
     # the requirement without a plan keeps what was asked of its candidate
     assert report.results[0].candidate_requests == (
-        MeanderCandidateRequest(reason="direct_edge", edges=(OWN,), requested_total_um=(5000.0,)),
+        MeanderCandidateRequest(
+            reason="direct_edge",
+            edges=(OWN,),
+            requested_total_um=(5000.0,),
+            requested_for_requirement_um=5000.0,
+        ),
     )
     assert report.room is not None and report.room.of(BESIDE) is None
     room = _room_of_own(report)

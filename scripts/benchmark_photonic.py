@@ -1239,6 +1239,19 @@ def _format_crossing_rejects(values: Mapping[str, object]) -> str:
     return " ".join(parts)
 
 
+def _error_cell(error: object) -> str:
+    """An error as one cell of a table: its first line, and how many lines follow.
+
+    The text of a failed path-length matching has many lines; a line break
+    would end the row of the table. The row of the JSON and the CSV keeps
+    the whole text.
+    """
+    first, *more = str(error).splitlines() or [""]
+    if more:
+        first += f" (and {len(more)} more line(s))"
+    return first.replace("|", "\\|")
+
+
 def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace) -> str:
     rust_extension_info = _rust_extension_info()
     rust_extension_size = rust_extension_info.get("size_bytes")
@@ -1317,8 +1330,7 @@ def _markdown_report(rows: Iterable[dict[str, object]], args: argparse.Namespace
             ]
         )
         for row in failed_rows:
-            error = str(row.get("error", "")).replace("|", "\\|")
-            lines.append(f"| {row['benchmark']} | `{error}` |")
+            lines.append(f"| {row['benchmark']} | `{_error_cell(row.get('error', ''))}` |")
     route_split_rows = [
         row
         for row in rows

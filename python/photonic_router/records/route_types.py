@@ -1594,11 +1594,13 @@ class MeanderRoomReport:
 
 
 class MeanderCandidateRequestInfo(TypedDict):
-    """`MeanderCandidateRequest` as it is written to the GDS meta info; lengths in um."""
+    """`MeanderCandidateRequest` as the report of a failed matching writes it; lengths in um."""
 
     reason: str
     edges: list[EdgeKeyInfo]
     requested_total_um: list[float]
+    requested_for_requirement_um: float
+    final_pass: bool
 
 
 @dataclass(frozen=True)
@@ -1606,23 +1608,31 @@ class MeanderCandidateRequest:
     """One candidate of a requirement the planner could not place.
 
     ``edges`` are the nets the candidate would draw on and
-    ``requested_total_um`` the length asked of each: the requirement's
-    length plus what the net already carries from earlier requirements.
+    ``requested_total_um`` the length asked of each in all:
+    ``requested_for_requirement_um``, what this requirement asked of each
+    net of the candidate (it can be less than the requirement misses),
+    plus what the net already carries from earlier requirements.
     ``reason`` names the rule the candidate comes from
     (`DelayInsertionCandidate.reason`), ``split_route_runs`` for the split
-    over the runs of the requirement's own net.
+    over the runs of the requirement's own net. ``final_pass`` marks the
+    one candidate the selection pass had chosen and the final pass, which
+    plans the whole length of each net, did not place.
     """
 
     reason: str
     edges: tuple[RoutedEdgeKey, ...]
     requested_total_um: tuple[float, ...]
+    requested_for_requirement_um: float
+    final_pass: bool = False
 
     def to_info_dict(self) -> MeanderCandidateRequestInfo:
-        """The candidate as a dict for the GDS meta info."""
+        """The candidate as a dict for the report of a failed matching."""
         return {
             "reason": self.reason,
             "edges": [edge_key_info(edge) for edge in self.edges],
             "requested_total_um": [float(value) for value in self.requested_total_um],
+            "requested_for_requirement_um": float(self.requested_for_requirement_um),
+            "final_pass": bool(self.final_pass),
         }
 
 
@@ -1638,9 +1648,10 @@ class MeanderEdgeReport:
     bundle) carries that requirement in ``satisfied_by_requirement_edge``.
     ``plan`` is the Rust plan of the drawn meander (its scalars go into the
     info dict, see ``MEANDER_PLAN_INFO_KEYS``). A requirement the planner
-    could not place carries what was asked of each of its candidates in
-    ``candidate_requests``; the message of a failed matching reads them
-    (`plm/matching_failure.py`).
+    could not place, and only such a one, carries what was asked of each
+    of its candidates in ``candidate_requests``. The message of a failed
+    matching reads them (`plm/matching_failure.py`) and the report of a
+    failed matching writes them; they are no part of the GDS meta info.
     """
 
     edge: RoutedEdgeKey
@@ -1663,10 +1674,11 @@ class MeanderEdgeReport:
 
         The edges are written with ``edge_key_to_dict`` and the lengths as
         floats in um; ``candidate_reason`` appears as
-        ``selected_candidate_reason``. ``satisfied_by_requirement_edge``
-        and ``candidate_requests`` are present only when set, and of
-        ``plan`` only the scalars named in ``MEANDER_PLAN_INFO_KEYS`` that
-        the plan has.
+        ``selected_candidate_reason``. ``satisfied_by_requirement_edge`` is
+        present only when set, and of ``plan`` only the scalars named in
+        ``MEANDER_PLAN_INFO_KEYS`` that the plan has.
+        ``candidate_requests`` is not written: a run that passes with a
+        group declared unmatched writes the meta info it wrote before.
         """
         info: dict[str, object] = {
             "edge": edge_key_to_dict(self.edge),
@@ -1685,10 +1697,6 @@ class MeanderEdgeReport:
             info["satisfied_by_requirement_edge"] = edge_key_to_dict(
                 self.satisfied_by_requirement_edge
             )
-        if self.candidate_requests:
-            info["candidate_requests"] = [
-                request.to_info_dict() for request in self.candidate_requests
-            ]
         if self.plan is not None:
             for key in MEANDER_PLAN_INFO_KEYS:
                 if key in self.plan:

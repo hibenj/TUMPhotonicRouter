@@ -4,16 +4,17 @@ The acceptance (`routing/api.py`) ends the matching with
 `MatchingFailedError` when a group stays unequal that the benchmark did not
 declare so. The error carries what the matching found, so that the run can
 still report it (`flow_plm.report_failed_path_length_matching`), and its
-message says per requirement without a plan what the kernel's room report
-measured on the nets that could carry the length
+text (`failed_matching_text`) says per requirement without a plan what the
+kernel's room report measured on the nets that could carry the length
 (`room_lines_of_failed_requirements`). This module words the report; it
 measures and decides nothing.
 """
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
 
@@ -27,6 +28,8 @@ from photonic_router.records.route_types import (
     MeanderStripRoom,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 #: how many requirements without a plan the message describes; the rest is counted
 MAX_REQUIREMENTS_IN_MESSAGE = 3
 #: how many ways of meeting one requirement (candidates of the planner) the message describes
@@ -36,14 +39,23 @@ MAX_STRIPS_PER_NET = 2
 
 #: the holder name the room report gives a comb whose amplitude is the height limit
 _HEIGHT_LIMIT = "height limit"
-#: the switch of the command line that sets the height limit
-_HEIGHT_SWITCH = "--path-length-meander-height-um"
+#: the holders of the room report that are no net, in words a user of the router has
+_HOLDER_WORDS = {
+    "fixed obstacle": "a component or a kept-free area",
+    "planned meander": "a meander planned before",
+    "grid edge": "the edge of the routing area",
+    _HEIGHT_LIMIT: "the height limit",
+}
+#: a length below which two asked lengths are the same, in um
+_SAME_UM = 1e-6
 
 
-class FailedEdgeInfo(TypedDict):
-    """One edge over the tolerance as the acceptance lists it; of its keys the one read here."""
+class FailedEdgeInfo(TypedDict, total=False):
+    """One edge over the tolerance as the acceptance lists it; of its keys those read here."""
 
     edge: EdgeKeyInfo
+    #: the planner's own reason for the requirement of this edge
+    meander_reason: str
 
 
 class FailedGroupInfo(TypedDict, total=False):
@@ -87,15 +99,23 @@ class MatchingAnalysisInfo(TypedDict, total=False):
 
 
 def failed_group_names(acceptance: AcceptanceInfo) -> list[str]:
-    """The names of the groups the acceptance found over a tolerance, each once."""
+    """The names of the groups the acceptance found over a tolerance, each once.
+
+    The groups with a residual first, then those whose realized arrivals
+    differ. A group without a name counts under the empty name.
+    """
     names: list[str] = []
-    for groups in (
+    # read as it is found: the summary is a dict that the acceptance built
+    both: tuple[object, object] = (
         acceptance.get("failed_groups", []),
         acceptance.get("realized_failed_groups", []),
-    ):
-        for group in groups:
+    )
+    for groups in both:
+        for group in groups if isinstance(groups, list) else []:
+            if not isinstance(group, dict):
+                continue
             name = str(group.get("node_name", ""))
-            if name and name not in names:
+            if name not in names:
                 names.append(name)
     return names
 
@@ -121,9 +141,11 @@ class MatchingFailedError(RuntimeError):
     is drawn: a run that ends by it writes no layout. `analysis_info` is
     the analysis with its diagnostics per group and its acceptance, in the
     form the GDS meta info takes, and `meander_report` the planner's report
-    with the room report. `report_file` is where the run wrote the two
-    (None when it is not a run of the flow, or the file could not be
-    written); the text of the error names the file once it is set.
+    with the room report. The run that reports the failure sets two more:
+    `layout_note`, what it says about the layout it did not write, and
+    `report_file`, where it wrote the report of the matching (None when
+    the file could not be written). The text of the error ends with both
+    once they are set.
     """
 
     def __init__(
@@ -136,16 +158,19 @@ class MatchingFailedError(RuntimeError):
         super().__init__(message)
         self.analysis_info = analysis_info
         self.meander_report = meander_report
+        self.layout_note: str | None = None
         self.report_file: Path | None = None
 
     def __str__(self) -> str:
-        text = super().__str__()
-        if self.report_file is None:
-            return text
-        return (
-            f"{text}\n  The report of this matching, with the whole room report as the entry "
-            f"`room` of `meander_insertion_report`: {self.report_file}"
-        )
+        lines = [super().__str__()]
+        if self.layout_note is not None:
+            lines.append(f"  {self.layout_note}")
+        if self.report_file is not None:
+            lines.append(
+                "  The report of this matching, with the whole room report as the entry "
+                f"`room` of `meander_insertion_report`: {self.report_file}"
+            )
+        return "\n".join(lines)
 
 
 def _um(value: float) -> str:
@@ -163,23 +188,25 @@ def _point(point_um: tuple[float, float]) -> str:
 
 
 def _held_by(holders: tuple[str, ...]) -> str:
-    return f"; held by {', '.join(holders)}" if holders else ""
+    """Who holds a strip: a net by its name, anything else in words."""
+    if not holders:
+        return ""
+    words = [_HOLDER_WORDS.get(holder, f"net {holder}") for holder in holders]
+    return f"; held by {', '.join(words)}"
 
 
-def _raised_limit_um(amplitude_um: float) -> str:
-    """A height limit that admits a comb of `amplitude_um`, rounded up to 1 nm."""
-    return _um(math.ceil(float(amplitude_um) * 1000.0 - 1e-6) / 1000.0)
+def _without_the_limit(strip: MeanderStripRoom, room: MeanderRoomReport) -> str:
+    """What was read on the strip without the height limit; nothing when that is no higher comb.
 
-
-def _without_the_limit(strip: MeanderStripRoom) -> str:
-    """What the strip's comb without the height limit says about raising the limit."""
+    It says what was read and promises nothing: the planner tries the limit
+    and then fixed lower heights, so a raised limit need not place this comb.
+    """
     deep = strip.comb_without_height_limit
-    if deep is None:
+    if deep is None or deep.amplitude_um <= room.max_meander_height_um + _SAME_UM:
         return ""
     return (
-        f"; with the limit ({_HEIGHT_SWITCH}) raised to at least "
-        f"{_raised_limit_um(deep.amplitude_um)} um one comb adds at least {_um(deep.extra_um)} um "
-        f"({deep.u_turns} U-turns)"
+        f"; without the limit one comb here would be {_um(deep.amplitude_um)} um high and add "
+        f"{_um(deep.extra_um)} um"
     )
 
 
@@ -188,6 +215,7 @@ def _strip_line(strip: MeanderStripRoom, room: MeanderRoomReport) -> str:
     where = (
         f"straight {_point(strip.run_start_um)} to {_point(strip.run_end_um)}, {strip.side} side"
     )
+    limit = f"the height limit of {_um(room.max_meander_height_um)} um"
     comb = strip.comb
     if comb is None:
         text = (
@@ -195,20 +223,14 @@ def _strip_line(strip: MeanderStripRoom, room: MeanderRoomReport) -> str:
             f"the smallest comb needs {_um(room.shallowest_comb_depth_um)} um"
         )
         if strip.comb_without_height_limit is not None:
-            return (
-                f"{text}; bounded by the height limit of {_um(room.max_meander_height_um)} um"
-                + _without_the_limit(strip)
-            )
+            return f"{text}; no comb was accepted within {limit}" + _without_the_limit(strip, room)
         return text + _held_by(strip.free_depth_holders)
     text = (
         f"{where}: one comb adds at least {_um(comb.extra_um)} um "
         f"({comb.u_turns} U-turns of {_um(comb.amplitude_um)} um)"
     )
     if strip.comb_holders == (_HEIGHT_LIMIT,):
-        return (
-            f"{text}; bounded by the height limit of {_um(room.max_meander_height_um)} um"
-            + _without_the_limit(strip)
-        )
+        return f"{text}; its bound is {limit}" + _without_the_limit(strip, room)
     return text + _held_by(strip.comb_holders)
 
 
@@ -218,7 +240,7 @@ def _strip_order(strip: MeanderStripRoom) -> tuple[float, float, float, str]:
     return (-extra_um, -strip.free_depth_um, -strip.run_length_um, strip.side)
 
 
-def _net_summary(net: MeanderNetRoom, room: MeanderRoomReport, asked_um: float) -> str:
+def _net_summary(net: MeanderNetRoom, room: MeanderRoomReport) -> str:
     """What one comb adds to the net, in one clause."""
     if not net.strips:
         return (
@@ -228,29 +250,118 @@ def _net_summary(net: MeanderNetRoom, room: MeanderRoomReport, asked_um: float) 
         )
     if net.one_comb_extra_um <= 0.0:
         return "no comb was accepted beside any of its straights"
-    text = f"one comb adds at least {_um(net.one_comb_extra_um)} um"
-    if net.one_comb_extra_um >= asked_um:
-        # The figure does not say that there is no room: it was read before
-        # the first comb of the run was planned.
-        text += " (not less than was asked; the note above says how the plan can fail all the same)"
-    return text
+    return f"one comb adds at least {_um(net.one_comb_extra_um)} um"
+
+
+@dataclass(frozen=True)
+class _Way:
+    """One way the planner tried for a requirement: its nets with what was asked of each."""
+
+    #: per net the length asked of it in all, in um
+    nets: tuple[tuple[RoutedEdgeKey, float], ...]
+    #: what this requirement asked of each net, in um
+    for_requirement_um: float
+    #: the selection pass chose this way and the final pass did not place it
+    final_pass: bool = False
+
+    def key(self) -> tuple[tuple[RoutedEdgeKey, float], ...]:
+        """What makes two ways of two requirements the same way."""
+        return tuple((edge, round(asked_um, 6)) for edge, asked_um in self.nets)
+
+    def names(self) -> str:
+        return ", ".join(edge.net_name for edge, _ in self.nets)
+
+
+def _ways(entry: MeanderEdgeReport) -> list[_Way]:
+    """The ways the planner tried for the requirement, in its order.
+
+    A requirement without recorded candidates has the one way on its own net.
+    """
+    ways = [
+        _Way(
+            nets=tuple(zip(request.edges, request.requested_total_um, strict=True)),
+            for_requirement_um=float(request.requested_for_requirement_um),
+            final_pass=request.final_pass,
+        )
+        for request in entry.candidate_requests
+    ]
+    if ways:
+        return ways
+    need_um = float(entry.requested_extra_length_um)
+    return [_Way(nets=((entry.edge, need_um),), for_requirement_um=need_um)]
+
+
+def _short_of(room: MeanderRoomReport, way: _Way) -> list[tuple[RoutedEdgeKey, float, bool]]:
+    """The nets of the way on which one comb reads less than was asked: the net, by how
+    much, and whether the room report has no entry for it (then by all that was asked)."""
+    short: list[tuple[RoutedEdgeKey, float, bool]] = []
+    for edge, asked_um in way.nets:
+        net = room.of(edge)
+        missing_um = asked_um if net is None else asked_um - net.one_comb_extra_um
+        if missing_um > _SAME_UM:
+            short.append((edge, missing_um, net is None))
+    return short
+
+
+def _closest_first(room: MeanderRoomReport, ways: list[_Way], own: RoutedEdgeKey) -> list[_Way]:
+    """The ways by how close one comb per net comes to what was asked.
+
+    A way in which every net reads enough comes first; among equals the
+    way on the requirement's own net, then the planner's order.
+    """
+
+    def order(indexed: tuple[int, _Way]) -> tuple[float, bool, int]:
+        index, way = indexed
+        missing_um = sum(missing for _, missing, _ in _short_of(room, way))
+        return (missing_um, any(edge != own for edge, _ in way.nets), index)
+
+    return [way for _, way in sorted(enumerate(ways), key=order)]
+
+
+def _way_verdict(room: MeanderRoomReport, way: _Way) -> str:
+    """What the figures of the way's nets come to, in one clause."""
+    short = _short_of(room, way)
+    if not short:
+        every = "the net reads" if len(way.nets) == 1 else "every net reads"
+        return (
+            f"{every} at least what was asked in one comb, and the plan failed all the "
+            "same: the planner tries a fixed list of comb heights and can miss the comb "
+            "that was read"
+        )
+    unread = [edge.net_name for edge, _, no_entry in short if no_entry]
+    less = [edge.net_name for edge, _, no_entry in short if not no_entry]
+    parts: list[str] = []
+    if less:
+        reads = "reads" if len(less) == 1 else "read"
+        parts.append(f"in one comb {' and '.join(less)} {reads} less than was asked")
+    if unread:
+        parts.append(f"the room of {' and '.join(unread)} was not read")
+    return "; ".join(parts)
+
+
+def _way_head(way: _Way, own_edge: RoutedEdgeKey) -> str:
+    if all(edge == own_edge for edge, _ in way.nets):
+        return "on the net itself"
+    if len(way.nets) == 1:
+        return "on a net upstream"
+    return f"on {len(way.nets)} nets upstream that must each take it"
 
 
 def _net_lines(
     room: MeanderRoomReport,
+    way: _Way,
     asked: tuple[RoutedEdgeKey, float],
-    need_um: float,
     shown: set[RoutedEdgeKey],
 ) -> list[str]:
-    """The lines of one net of a candidate: what was asked of it, what one comb adds, its strips."""
+    """The lines of one net of a way: what was asked of it, what one comb adds, its strips."""
     edge, asked_um = asked
     head = f"        {edge.net_name}, asked for {_um(asked_um)} um"
-    if asked_um > need_um + 1e-6:
-        head += f" in all ({_um(asked_um - need_um)} um of it for earlier requirements)"
+    if asked_um > way.for_requirement_um + _SAME_UM:
+        head += f" in all ({_um(way.for_requirement_um)} um of it for this requirement)"
     net = room.of(edge)
     if net is None:
         return [f"{head}: the room report has no entry for it"]
-    lines = [f"{head}: {_net_summary(net, room, asked_um)}"]
+    lines = [f"{head}: {_net_summary(net, room)}"]
     if not net.strips:
         return lines
     if edge in shown:
@@ -263,53 +374,52 @@ def _net_lines(
     return lines
 
 
-def _candidates(entry: MeanderEdgeReport) -> list[tuple[tuple[RoutedEdgeKey, float], ...]]:
-    """The ways the requirement could be met, each as its nets with what was asked of each.
+@dataclass
+class _Described:
+    """What the message has described so far, so that nothing is described twice."""
 
-    The way on the requirement's own net comes first, the others in the
-    planner's order. A requirement without recorded candidates has the one
-    way on its own net.
-    """
-    ways = [
-        tuple(zip(request.edges, request.requested_total_um, strict=True))
-        for request in entry.candidate_requests
-    ]
-    if not ways:
-        return [((entry.edge, float(entry.requested_extra_length_um)),)]
-    own = [way for way in ways if all(edge == entry.edge for edge, _ in way)]
-    return own + [way for way in ways if way not in own]
-
-
-def _way_head(way: tuple[tuple[RoutedEdgeKey, float], ...], own_edge: RoutedEdgeKey) -> str:
-    if all(edge == own_edge for edge, _ in way):
-        return "on the net itself:"
-    if len(way) == 1:
-        return "on a net upstream:"
-    return f"on {len(way)} nets upstream that must each take it:"
+    #: the nets whose strips are listed
+    nets: set[RoutedEdgeKey]
+    #: per way that was described, the net of the requirement it was described for
+    ways: dict[tuple[tuple[RoutedEdgeKey, float], ...], str]
 
 
 def _requirement_lines(
     room: MeanderRoomReport,
     entry: MeanderEdgeReport,
     group: str,
-    shown: set[RoutedEdgeKey],
+    described: _Described,
 ) -> list[str]:
     """The lines of one requirement the planner could not place."""
-    ways = _candidates(entry)
     need_um = float(entry.requested_extra_length_um)
-    count = f"{len(ways)} ways" if len(ways) != 1 else "1 way"
-    if len(ways) > MAX_WAYS_PER_REQUIREMENT:
-        count += f", the first {MAX_WAYS_PER_REQUIREMENT} of them follow"
-    lines = [
-        (
-            f"  - group {group} needs {_um(need_um)} um more on {entry.edge.net_name}; "
-            f"the planner tried {count}:"
+    ways = _closest_first(room, _ways(entry), entry.edge)
+    head = f"  - group {group} needs {_um(need_um)} um more on {entry.edge.net_name}; "
+    if any(way.final_pass for way in ways):
+        head += (
+            "the planner had chosen a way for it, and its final pass, which plans the whole "
+            "length of each net at once, did not place it:"
         )
-    ]
+    elif len(ways) > MAX_WAYS_PER_REQUIREMENT:
+        head += (
+            f"the planner tried {len(ways)} ways, the {MAX_WAYS_PER_REQUIREMENT} that come "
+            "closest in one comb follow:"
+        )
+    else:
+        head += f"the planner tried {len(ways)} way{'s' if len(ways) != 1 else ''}:"
+    lines = [head]
     for way in ways[:MAX_WAYS_PER_REQUIREMENT]:
-        lines.append(f"      {_way_head(way, entry.edge)}")
-        for asked in way:
-            lines.extend(_net_lines(room, asked, need_um, shown))
+        first = described.ways.get(way.key())
+        if first is not None:
+            lines.append(
+                f"      {_way_head(way, entry.edge)} ({way.names()}): the same way as for "
+                f"{first} above; {_way_verdict(room, way)}"
+            )
+            continue
+        described.ways[way.key()] = entry.edge.net_name
+        lines.append(f"      {_way_head(way, entry.edge)}:")
+        for asked in way.nets:
+            lines.extend(_net_lines(room, way, asked, described.nets))
+        lines.append(f"        this way: {_way_verdict(room, way)}")
     return lines
 
 
@@ -322,12 +432,19 @@ def room_lines_of_failed_requirements(
     acceptance, the group it belongs to; a requirement of another net is
     left out. Per requirement: the group, the need, and per way the planner
     tried (the net itself, or nets upstream) what was asked of each net,
-    what one comb adds to it at least, and per strip the straight by its
-    two ends, the comb and who holds it. The first
-    `MAX_REQUIREMENTS_IN_MESSAGE` requirements, `MAX_WAYS_PER_REQUIREMENT`
-    ways of each and `MAX_STRIPS_PER_NET` strips of a net are described
-    and the rest counted. Empty when the report has no room report or no
-    such requirement.
+    what one comb adds to it at least, per strip the straight by its two
+    ends, the comb and who holds it, and what the figures of the way come
+    to. The ways stand by how close they come, a way in which every net
+    reads enough first; a way that an earlier requirement described is
+    named and not described again. The first `MAX_REQUIREMENTS_IN_MESSAGE`
+    requirements, `MAX_WAYS_PER_REQUIREMENT` ways of each and
+    `MAX_STRIPS_PER_NET` strips of a net are described and the rest
+    counted. Empty when the report has no room report or no such
+    requirement.
+
+    Raises:
+        ValueError: a candidate of a requirement names another number of
+            nets than of asked lengths.
     """
     room = report.room
     failed = [
@@ -341,26 +458,94 @@ def room_lines_of_failed_requirements(
         (
             "  What the room report measured before the first meander was planned, per net "
             "for ONE comb beside one straight. It is not all a net can take: several combs "
-            "on a net add more, a meander planned earlier in the run can have taken the "
-            "room, and the search tries a fixed list of depths and can miss a comb."
+            "on a net add more, and a meander planned earlier in the run can have taken the "
+            "room. The planner tries a fixed list of comb heights (the height limit, then "
+            "those of 40, 30, 24, 20 um and lower that are within it), so it can miss a comb "
+            "that was read here."
         ),
         (
             f"  The smallest comb adds {_um(room.smallest_comb_extra_um)} um, replaces "
             f"{_um(room.narrowest_comb_um)} um of straight and needs a strip "
             f"{_um(room.shallowest_comb_depth_um)} um deep; the height limit is "
-            f"{_um(room.max_meander_height_um)} um ({_HEIGHT_SWITCH}). Points are (x, y) in "
-            "um; a side is seen from the first point to the second."
+            f"{_um(room.max_meander_height_um)} um. Points are (x, y) in um; a side is seen "
+            "from the first point to the second."
         ),
     ]
-    shown: set[RoutedEdgeKey] = set()
+    described = _Described(nets=set(), ways={})
     for entry in failed[:MAX_REQUIREMENTS_IN_MESSAGE]:
-        lines.extend(_requirement_lines(room, entry, group_by_net[entry.edge.net_name], shown))
+        lines.extend(_requirement_lines(room, entry, group_by_net[entry.edge.net_name], described))
     if len(failed) > MAX_REQUIREMENTS_IN_MESSAGE:
         lines.append(
             f"  - ... {len(failed) - MAX_REQUIREMENTS_IN_MESSAGE} more requirement(s) without a plan"
         )
     lines.append(
-        "  To make room: move a named holder away from the straight, give the net a longer "
-        "straight, or raise the height limit where it is the bound."
+        "  What can be changed: the placement of the components a named net connects, so "
+        "that there is more distance beside the named straight; the order of the nets in "
+        "the circuit, which decides whose meander is planned first; a larger chip or pitch "
+        "where a component or a kept-free area holds the strip; or, where that is "
+        "acceptable, declaring the group unmatched (--path-length-declared-unmatched-groups)."
     )
     return lines
+
+
+def reason_lines_of_failed_requirements(
+    acceptance: AcceptanceInfo, groups: frozenset[str]
+) -> list[str]:
+    """The planner's own reason per requirement over the tolerance, of `groups` only.
+
+    The kernel's text, for whoever works on the planner; it stands after
+    what a user can read. The first `MAX_REQUIREMENTS_IN_MESSAGE` are given
+    and the rest counted; empty when no requirement has a reason.
+    """
+    reasons = [
+        (str(failure.get("edge", {}).get("net_name", "<unknown>")), str(failure["meander_reason"]))
+        for group in acceptance.get("failed_groups", [])
+        if str(group.get("node_name", "")) in groups
+        for failure in group.get("failures", [])
+        if failure.get("meander_reason")
+    ]
+    if not reasons:
+        return []
+    lines = [
+        (
+            "  The planner's own reason per requirement, as the kernel gives it (the report "
+            "has it for every requirement):"
+        )
+    ]
+    lines.extend(f"  - {net}: {reason}" for net, reason in reasons[:MAX_REQUIREMENTS_IN_MESSAGE])
+    if len(reasons) > MAX_REQUIREMENTS_IN_MESSAGE:
+        lines.append(f"  - ... {len(reasons) - MAX_REQUIREMENTS_IN_MESSAGE} more")
+    return lines
+
+
+def failed_matching_text(
+    head: str,
+    undeclared: Sequence[str],
+    report: MeanderInsertionReport,
+    acceptance: AcceptanceInfo,
+) -> str:
+    """The text of a failed matching: what failed, the room, what can be changed, the reasons.
+
+    `head` is the text of the acceptance without the planner's reasons
+    (`format_path_length_acceptance_failure`) and `undeclared` the groups
+    that are not declared unmatched. An error while the room or the
+    reasons are put into words is logged as a warning and leaves a line in
+    their place: the text of the failure is never lost to it.
+    """
+    lines = [head, f"  Undeclared group(s): {', '.join(undeclared)}."]
+    groups = frozenset(undeclared)
+    try:
+        lines.extend(
+            room_lines_of_failed_requirements(report, group_by_failed_net(acceptance, groups))
+        )
+        lines.extend(reason_lines_of_failed_requirements(acceptance, groups))
+    except Exception:
+        _LOGGER.warning(
+            "what the room report measured for the failed matching could not be put into words",
+            exc_info=True,
+        )
+        lines.append(
+            "  (What the room report measured could not be put into words; the warning in "
+            "the log has the error.)"
+        )
+    return "\n".join(lines)

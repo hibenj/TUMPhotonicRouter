@@ -102,7 +102,7 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 | `nets` | The number of nets of the circuit. |
 | `failed_attempts` | Searches that failed and that the loop repaired afterwards. A run in which every net is routed can have some. |
 | `verifier_errors`, `verifier_warnings` | What the photonic verification counted on the routed layout. |
-| `plm_groups`, `plm_over_tolerance`, `meander_inserted_um` | Path-length matching: the groups, the groups that stay unequal, and the length inserted. |
+| `plm_groups`, `plm_over_tolerance`, `meander_inserted_um` | Path-length matching: the groups, the groups that stay unequal, and the length inserted. `plm_over_tolerance` has two readings. In a run that passes it counts, of the groups in `plm_groups`, those that stay unequal, which are then groups declared unmatched. In a run whose matching fails (section 5) it counts the groups the run failed on, the matched outputs among them, which `plm_groups` does not count: there it can be larger than `plm_groups`. |
 | `gds_length_errors` | What the check of the written layout of a run with path-length matching found not to hold (section 5): a net without a length, a length that is not the booked one, a group or the outputs over the tolerance, a drawing that is not its path. `0` when the file holds. A group you declare unmatched is not counted here; `plm_over_tolerance` counts it. |
 | `plm_measured_spread_um` | The largest difference between the paths of one group, or between the matched outputs, measured in the written layout, in micrometres to six decimals (0.001000 is one nanometre). Groups you declare unmatched are left out. Measured from the polygon sides (`--centerline-paths false`) it is shown and not judged. |
 | `electrical_heaters`, `electrical_pads`, `electrical_failed_wires`, `electrical_ok` | Heater wiring. |
@@ -164,12 +164,17 @@ declares the group unmatched on purpose
 
 A run with a group that cannot be matched writes no layout: a layout
 without the missing meanders would read as matched. It ends with exit
-code 1, and its SUMMARY line shows the groups and how many of them stay
-unequal (`meander_inserted_um` is `-`, nothing was drawn). On standard
-error it names the group and the path that misses length, and says what
-was measured of the room: for each net that could carry the length, how
-much one meander adds to it at least, where the straight lies (its two
-ends in um), and which net, obstacle or limit holds the strip beside it.
+code 1, and its SUMMARY line shows the groups and how many of them the
+run failed on (`meander_inserted_um`, `gds_length_errors` and
+`plm_measured_spread_um` are `-`: nothing was drawn and no file was
+written). A routed GDS of an earlier run that lies in `build/` is not
+this run's; the message names it when there is one. On standard
+error the run names the group and the path that misses length, and says
+what was measured of the room: for each net that could carry the length,
+how much one meander adds to it at least, where the straight lies (its
+two ends in um), and what holds the strip beside it (a net by its name,
+a component or a kept-free area, the edge of the routing area, or the
+height limit).
 
 ```text
 error: Path-length matching failed: 1 edge(s) in 1 group(s) retain physical residual ...
@@ -177,17 +182,39 @@ error: Path-length matching failed: 1 edge(s) in 1 group(s) retain physical resi
   - group mmi_extra_0 needs 149.92 um more on HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN; the planner tried 2 ways:
       on the net itself:
         HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN, asked for 149.92 um: no comb was accepted beside any of its straights
-          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep is free, the smallest comb needs 21.032 um; held by MMI_B_0_LOWER_TO_MMI_EXTRA_0_UPPER_IN
+          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep is free, the smallest comb needs 21.032 um; held by net MMI_B_0_LOWER_TO_MMI_EXTRA_0_UPPER_IN
           ...
+        this way: in one comb HEATER_POST_1_TO_MMI_EXTRA_0_LOWER_IN reads less than was asked
+      ...
+  What can be changed: the placement of the components a named net connects, ...
 ```
 
 The numbers are those of one meander beside one straight, read before the
 first meander of the run was planned; they are not all a net can take.
-What to change follows from the holder: move the named net or component
-away from the straight, give the net a longer straight, or raise the
-height limit (`--path-length-meander-height-um`) where the message names
-it with the height it would need. The whole report of the matching is in
-`build/verification/<benchmark>_failed_matching.json`.
+The ways the router tried stand by how close they come, and each ends
+with what its numbers come to. A way can read "every net reads at least
+what was asked ... and the plan failed all the same": the router tries a
+fixed list of meander heights and can miss the meander that was read.
+What can be changed with what the tool offers:
+
+- the placement of the components that a named net connects, so that
+  there is more distance beside the named straight;
+- the order of the nets in the circuit, which decides whose meander is
+  planned first and takes the room;
+- a larger chip or pitch, where a component or a kept-free area holds
+  the strip;
+- `--path-length-declared-unmatched-groups`, where it is acceptable that
+  the group stays unequal.
+
+A higher height limit (`--path-length-meander-height-um`) is not among
+them. Where the limit is the bound, the message says how high a meander
+would be without it and how much it would add; setting the limit to that
+height is not sufficient and can make other groups fail, because the
+router tries the limit and then 40 um and lower heights, and a limit
+above the free depth of a strip leaves that strip 40 um as its highest
+try. The whole report of the matching is in
+`build/verification/<benchmark>_failed_matching.json`; a later run with
+path-length matching removes it when it starts.
 
 A run with path-length matching checks the layout it wrote. After the
 file is written it is read back from disk, and the run says in one line

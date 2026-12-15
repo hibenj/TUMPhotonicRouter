@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
+import pytest
 from photonic_router.plm.matching_failure import (
     MAX_REQUIREMENTS_IN_MESSAGE,
     MAX_STRIPS_PER_NET,
@@ -11,7 +13,9 @@ from photonic_router.plm.matching_failure import (
     AcceptanceInfo,
     MatchingFailedError,
     failed_group_names,
+    failed_matching_text,
     group_by_failed_net,
+    reason_lines_of_failed_requirements,
     room_lines_of_failed_requirements,
 )
 from photonic_router.records.route_keys import RoutedEdgeKey
@@ -108,7 +112,27 @@ def _report(room: MeanderRoomReport | None, *entries: MeanderEdgeReport) -> Mean
 
 
 def _direct(edge: RoutedEdgeKey, asked_um: float = 149.92) -> MeanderCandidateRequest:
-    return MeanderCandidateRequest("direct_edge", (edge,), (asked_um,))
+    return MeanderCandidateRequest("direct_edge", (edge,), (asked_um,), asked_um)
+
+
+def _upstream(*edges: RoutedEdgeKey, asked_um: float = 149.92) -> MeanderCandidateRequest:
+    """A candidate upstream that asks the same of each of its nets, for this requirement alone."""
+    reason = "transparent_serial_upstream" if len(edges) == 1 else "common_mode_upstream_bundle"
+    return MeanderCandidateRequest(reason, edges, (asked_um,) * len(edges), asked_um)
+
+
+def _with_room(edge: RoutedEdgeKey, extra_um: float, *, holder: str = "beside") -> MeanderNetRoom:
+    """A net with one strip whose comb adds `extra_um`."""
+    return _net(
+        edge,
+        _strip(
+            "left",
+            free_um=60.0,
+            free_holders=(holder,),
+            comb=MeanderRoomComb(extra_um=extra_um, amplitude_um=56.0, u_turns=5),
+            comb_holders=(holder,),
+        ),
+    )
 
 
 def test_a_net_between_two_nets_names_the_straight_and_both_holders() -> None:
@@ -128,16 +152,17 @@ def test_a_net_between_two_nets_names_the_straight_and_both_holders() -> None:
         "        own, asked for 149.92 um: no comb was accepted beside any of its straights",
         (
             "          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep "
-            "is free, the smallest comb needs 21.032 um; held by partner"
+            "is free, the smallest comb needs 21.032 um; held by net partner"
         ),
         (
             "          straight (1179.507, 147) to (1299.507, 147), right side: 16.473 um deep "
-            "is free, the smallest comb needs 21.032 um; held by below"
+            "is free, the smallest comb needs 21.032 um; held by net below"
         ),
+        "        this way: in one comb own reads less than was asked",
     ]
 
 
-def test_the_head_says_what_the_figure_is_and_the_end_what_to_do() -> None:
+def test_the_head_says_what_the_figure_is_and_the_end_what_a_user_can_change() -> None:
     room = _room(_net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))))
 
     lines = room_lines_of_failed_requirements(_report(room, _failed(OWN, _direct(OWN))), GROUPS)
@@ -147,17 +172,48 @@ def test_the_head_says_what_the_figure_is_and_the_end_what_to_do() -> None:
     )
     assert "for ONE comb beside one straight" in lines[0]
     assert "several combs on a net add more" in lines[0]
-    assert "can miss a comb" in lines[0]
+    # why a plan can fail where a comb was read: the planner's list of heights
+    assert lines[0].endswith(
+        "The planner tries a fixed list of comb heights (the height limit, then those of 40, "
+        "30, 24, 20 um and lower that are within it), so it can miss a comb that was read here."
+    )
     assert lines[1].startswith(
         "  The smallest comb adds 24.8298 um, replaces 50 um of straight and needs a strip "
-        "21.032 um deep; the height limit is 80 um (--path-length-meander-height-um)."
+        "21.032 um deep; the height limit is 80 um. Points are (x, y) in um"
     )
-    assert lines[-1].startswith("  To make room: move a named holder away from the straight")
+    # what the tool lets a user change: the placement, the order, the size, the declaration
+    assert lines[-1] == (
+        "  What can be changed: the placement of the components a named net connects, so "
+        "that there is more distance beside the named straight; the order of the nets in "
+        "the circuit, which decides whose meander is planned first; a larger chip or pitch "
+        "where a component or a kept-free area holds the strip; or, where that is "
+        "acceptable, declaring the group unmatched (--path-length-declared-unmatched-groups)."
+    )
+    text = "\n".join(lines)
     # the figure is one comb as it was measured, not a verdict on the room
-    assert "no room" not in "\n".join(lines)
+    assert "no room" not in text
+    # nothing that the router does itself, and never the height limit as advice
+    assert "holder" not in text and "longer straight" not in text
+    assert "raise" not in text and "--path-length-meander-height-um" not in text
 
 
-def test_the_height_limit_as_the_bound_says_how_far_to_raise_it() -> None:
+def test_what_holds_a_strip_and_is_no_net_is_named_in_words_a_user_has() -> None:
+    room = _room(
+        _net(
+            OWN,
+            _strip("left", free_um=0.0, free_holders=("fixed obstacle", "beside")),
+            _strip("right", free_um=3.0, free_holders=("planned meander", "grid edge")),
+        )
+    )
+
+    lines = room_lines_of_failed_requirements(_report(room, _failed(OWN, _direct(OWN))), GROUPS)
+
+    assert lines[5].endswith("; held by a meander planned before, the edge of the routing area")
+    assert lines[6].endswith("; held by a component or a kept-free area, net beside")
+    assert "fixed obstacle" not in "\n".join(lines)
+
+
+def test_the_height_limit_as_the_bound_says_what_was_read_and_promises_nothing() -> None:
     room = _room(
         _net(
             OWN,
@@ -184,17 +240,43 @@ def test_the_height_limit_as_the_bound_says_how_far_to_raise_it() -> None:
     lines = room_lines_of_failed_requirements(report, GROUPS)
 
     assert lines[4] == "        own, asked for 9649.92 um: one comb adds at least 571.319 um"
-    # the strip with the longer comb comes first; no net is named for the limit
+    # the strip with the longer comb comes first; what was read without the
+    # limit is a height and a length, not a setting that would place the comb
     assert lines[5] == (
         "          straight (1179.507, 147) to (1299.507, 147), right side: one comb adds at "
-        "least 571.319 um (7 U-turns of 80 um); bounded by the height limit of 80 um; with the "
-        "limit (--path-length-meander-height-um) raised to at least 121.941 um one comb adds "
-        "at least 906.847 um (7 U-turns)"
+        "least 571.319 um (7 U-turns of 80 um); its bound is the height limit of 80 um; "
+        "without the limit one comb here would be 121.941 um high and add 906.847 um"
     )
     # a comb that a net keeps shallow names the net, and says nothing of the limit
     assert lines[6] == (
         "          straight (1179.507, 147) to (1299.507, 147), left side: one comb adds at "
-        "least 409.709 um (5 U-turns of 56.12 um); held by beside"
+        "least 409.709 um (5 U-turns of 56.12 um); held by net beside"
+    )
+    assert "raise" not in "\n".join(lines)
+
+
+def test_a_comb_without_the_limit_that_is_no_higher_than_the_limit_is_not_mentioned() -> None:
+    comb = MeanderRoomComb(extra_um=43947.7, amplitude_um=167.816, u_turns=275)
+    room = _room(
+        _net(
+            OWN,
+            _strip(
+                "right",
+                free_um=187.8,
+                free_holders=(),
+                comb=comb,
+                comb_holders=("height limit",),
+                deep=comb,
+            ),
+        ),
+        height_um=167.816,
+    )
+    report = _report(room, _failed(OWN, _direct(OWN, 90000.0), need_um=90000.0))
+
+    lines = room_lines_of_failed_requirements(report, GROUPS)
+
+    assert lines[5].endswith(
+        "(275 U-turns of 167.816 um); its bound is the height limit of 167.816 um"
     )
 
 
@@ -215,13 +297,13 @@ def test_a_limit_below_the_smallest_comb_is_named_as_the_bound() -> None:
     lines = room_lines_of_failed_requirements(_report(room, _failed(OWN, _direct(OWN))), GROUPS)
 
     assert lines[5].endswith(
-        "left side: 90 um deep is free, the smallest comb needs 21.032 um; bounded by the "
-        "height limit of 12 um; with the limit (--path-length-meander-height-um) raised to at "
-        "least 21 um one comb adds at least 300.5 um (3 U-turns)"
+        "left side: 90 um deep is free, the smallest comb needs 21.032 um; no comb was "
+        "accepted within the height limit of 12 um; without the limit one comb here would be "
+        "21 um high and add 300.5 um"
     )
 
 
-def test_a_figure_that_covers_what_was_asked_does_not_read_as_no_room() -> None:
+def test_a_way_whose_nets_all_read_enough_says_so_and_why_the_plan_can_fail() -> None:
     comb = MeanderRoomComb(extra_um=19710.5, amplitude_um=80.0, u_turns=275)
     room = _room(
         _net(
@@ -235,12 +317,63 @@ def test_a_figure_that_covers_what_was_asked_does_not_read_as_no_room() -> None:
 
     lines = room_lines_of_failed_requirements(report, GROUPS)
 
-    assert lines[4] == (
-        "        own, asked for 9649.92 um: one comb adds at least 19710.5 um (not less than "
-        "was asked; the note above says how the plan can fail all the same)"
+    assert lines[4] == "        own, asked for 9649.92 um: one comb adds at least 19710.5 um"
+    # the limit is the bound and no comb was read without it: nothing more is said of it
+    assert lines[5].endswith("(275 U-turns of 80 um); its bound is the height limit of 80 um")
+    assert lines[6] == (
+        "        this way: the net reads at least what was asked in one comb, and the plan "
+        "failed all the same: the planner tries a fixed list of comb heights and can miss the "
+        "comb that was read"
     )
-    # the limit is the bound and no comb was read without it: nothing is said of raising it
-    assert lines[5].endswith("(275 U-turns of 80 um); bounded by the height limit of 80 um")
+
+
+def test_the_way_that_comes_closest_stands_first_whatever_the_planner_tried_first() -> None:
+    """Design note 0011, section 1.2, at pitch 700: six ways, and the one in
+    which both nets read enough was the planner's fourth."""
+    other = edge_key("other", "src4,o1", "src1,i0")
+    room = _room(
+        _with_room(OWN, 571.319),
+        _net(UPSTREAM, longest_um=32.493),
+        _with_room(SHORT, 19710.5),
+        _with_room(other, 14643.9),
+    )
+    entry = _failed(
+        OWN,
+        _upstream(UPSTREAM, asked_um=9649.92),
+        _upstream(SHORT, UPSTREAM, asked_um=9649.92),
+        _direct(OWN, 9649.92),
+        MeanderCandidateRequest(
+            "common_mode_upstream_bundle", (SHORT, other), (9649.92, 10039.83), 9649.92
+        ),
+        need_um=9649.92,
+    )
+
+    lines = room_lines_of_failed_requirements(_report(room, entry), GROUPS)
+
+    assert lines[2] == (
+        "  - group gate0 needs 9649.92 um more on own; the planner tried 4 ways, the "
+        f"{MAX_WAYS_PER_REQUIREMENT} that come closest in one comb follow:"
+    )
+    ways = [line for line in lines if line.startswith(("      on ", "        this way: "))]
+    assert ways == [
+        "      on 2 nets upstream that must each take it:",
+        (
+            "        this way: every net reads at least what was asked in one comb, and the "
+            "plan failed all the same: the planner tries a fixed list of comb heights and can "
+            "miss the comb that was read"
+        ),
+        # then the way that lacks least: the net itself reads 571 um of 9650 um
+        "      on the net itself:",
+        "        this way: in one comb own reads less than was asked",
+        # of the two ways that lack all on one net, the planner's first
+        "      on a net upstream:",
+        "        this way: in one comb upstream reads less than was asked",
+    ]
+    assert lines[4] == "        short, asked for 9649.92 um: one comb adds at least 19710.5 um"
+    assert lines[6] == (
+        "        other, asked for 10039.8 um in all (9649.92 um of it for this requirement): "
+        "one comb adds at least 14643.9 um"
+    )
 
 
 def test_an_upstream_candidate_is_a_way_of_its_own_with_what_was_asked_of_each_net() -> None:
@@ -252,38 +385,128 @@ def test_an_upstream_candidate_is_a_way_of_its_own_with_what_was_asked_of_each_n
     )
     entry = _failed(
         OWN,
-        MeanderCandidateRequest("transparent_serial_upstream", (UPSTREAM,), (149.92,)),
-        MeanderCandidateRequest("common_mode_upstream_bundle", (SHORT, unread), (188.67, 149.92)),
+        _upstream(UPSTREAM),
+        MeanderCandidateRequest(
+            "common_mode_upstream_bundle", (SHORT, unread), (188.67, 149.92), 149.92
+        ),
         _direct(OWN),
     )
 
     lines = room_lines_of_failed_requirements(_report(room, entry), GROUPS)
 
-    # the net itself first, then the planner's order
+    # no way reads anything: the net itself first, then the planner's order
     assert lines[2:-1] == [
         "  - group gate0 needs 149.92 um more on own; the planner tried 3 ways:",
         "      on the net itself:",
         "        own, asked for 149.92 um: no comb was accepted beside any of its straights",
         (
             "          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep "
-            "is free, the smallest comb needs 21.032 um; held by partner"
+            "is free, the smallest comb needs 21.032 um; held by net partner"
         ),
+        "        this way: in one comb own reads less than was asked",
         "      on a net upstream:",
         (
             "        upstream, asked for 149.92 um: no straight is long enough for a comb (its "
             "longest is 32.493 um, the smallest comb replaces 50 um)"
         ),
+        "        this way: in one comb upstream reads less than was asked",
         "      on 2 nets upstream that must each take it:",
         (
-            "        short, asked for 188.67 um in all (38.75 um of it for earlier "
-            "requirements): no comb was accepted beside any of its straights"
+            "        short, asked for 188.67 um in all (149.92 um of it for this "
+            "requirement): no comb was accepted beside any of its straights"
         ),
         (
             "          straight (1179.507, 147) to (1299.507, 147), left side: 0 um deep is "
-            "free, the smallest comb needs 21.032 um; held by fixed obstacle"
+            "free, the smallest comb needs 21.032 um; held by a component or a kept-free area"
         ),
         "        unread, asked for 149.92 um: the room report has no entry for it",
+        (
+            "        this way: in one comb short reads less than was asked; the room of unread "
+            "was not read"
+        ),
     ]
+
+
+def test_a_candidate_that_is_asked_less_than_the_requirement_misses_says_what_it_was_asked() -> (
+    None
+):
+    """A candidate can be asked less than the requirement misses (an edge it
+    reaches already carries a part): the share of the requirement is what the
+    planner recorded, not the need."""
+    room = _room(_with_room(UPSTREAM, 20.0), _with_room(SHORT, 20.0))
+    entry = _failed(
+        OWN,
+        MeanderCandidateRequest("transparent_serial_upstream", (UPSTREAM,), (100.0,), 100.0),
+        MeanderCandidateRequest("transparent_serial_upstream", (SHORT,), (138.75,), 100.0),
+    )
+
+    lines = room_lines_of_failed_requirements(_report(room, entry), GROUPS)
+
+    assert lines[2].startswith("  - group gate0 needs 149.92 um more on own; ")
+    assert lines[4] == "        upstream, asked for 100 um: one comb adds at least 20 um"
+    assert lines[8] == (
+        "        short, asked for 138.75 um in all (100 um of it for this requirement): one "
+        "comb adds at least 20 um"
+    )
+
+
+def test_a_way_that_an_earlier_requirement_described_is_named_and_not_repeated() -> None:
+    second = edge_key("second", "src0,o2", "gate0,i1")
+    room = _room(
+        _net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))),
+        _net(second, _strip("left", free_um=17.527, free_holders=("own",))),
+        _with_room(UPSTREAM, 500.0),
+        _net(SHORT, longest_um=32.493),
+    )
+    shared = (_upstream(UPSTREAM, SHORT), _upstream(UPSTREAM))
+    report = _report(
+        room, _failed(OWN, *shared, _direct(OWN)), _failed(second, *shared, _direct(second))
+    )
+
+    lines = room_lines_of_failed_requirements(report, {"own": "gate0", "second": "gate0"})
+
+    start = lines.index("  - group gate0 needs 149.92 um more on second; the planner tried 3 ways:")
+    assert lines[start + 1 : -1] == [
+        (
+            "      on a net upstream (upstream): the same way as for own above; the net reads "
+            "at least what was asked in one comb, and the plan failed all the same: the "
+            "planner tries a fixed list of comb heights and can miss the comb that was read"
+        ),
+        "      on the net itself:",
+        "        second, asked for 149.92 um: no comb was accepted beside any of its straights",
+        (
+            "          straight (1179.507, 147) to (1299.507, 147), left side: 17.527 um deep "
+            "is free, the smallest comb needs 21.032 um; held by net own"
+        ),
+        "        this way: in one comb second reads less than was asked",
+        (
+            "      on 2 nets upstream that must each take it (upstream, short): the same way "
+            "as for own above; in one comb short reads less than was asked"
+        ),
+    ]
+    # the first requirement describes each of the shared ways once
+    assert sum(line == "      on a net upstream:" for line in lines) == 1
+
+
+def test_a_way_the_final_pass_did_not_place_is_not_called_the_one_way_that_was_tried() -> None:
+    room = _room(_with_room(UPSTREAM, 500.0))
+    entry = _failed(
+        OWN,
+        MeanderCandidateRequest(
+            "transparent_serial_upstream", (UPSTREAM,), (188.67,), 149.92, final_pass=True
+        ),
+    )
+
+    lines = room_lines_of_failed_requirements(_report(room, entry), GROUPS)
+
+    assert lines[2] == (
+        "  - group gate0 needs 149.92 um more on own; the planner had chosen a way for it, "
+        "and its final pass, which plans the whole length of each net at once, did not place it:"
+    )
+    assert "tried 1 way" not in "\n".join(lines)
+    assert lines[4].startswith(
+        "        upstream, asked for 188.67 um in all (149.92 um of it for this requirement): "
+    )
 
 
 def test_more_requirements_ways_and_strips_than_are_printed_are_counted() -> None:
@@ -291,10 +514,16 @@ def test_more_requirements_ways_and_strips_than_are_printed_are_counted() -> Non
     room = _room(
         _net(OWN, *([strip] * (MAX_STRIPS_PER_NET + 2))),
         _net(UPSTREAM, longest_um=32.493),
+        _net(SHORT, longest_um=32.493),
     )
-    upstream = MeanderCandidateRequest("transparent_serial_upstream", (UPSTREAM,), (149.92,))
-    ways = (_direct(OWN), *([upstream] * (MAX_WAYS_PER_REQUIREMENT + 1)))
-    entries = [_failed(OWN, *ways) for _ in range(MAX_REQUIREMENTS_IN_MESSAGE + 2)]
+    ways = (
+        _direct(OWN),
+        *(_upstream(UPSTREAM, asked_um=150.0 + index) for index in range(MAX_WAYS_PER_REQUIREMENT)),
+    )
+    entries = [
+        _failed(OWN, *ways, _upstream(SHORT, asked_um=200.0 + index))
+        for index in range(MAX_REQUIREMENTS_IN_MESSAGE + 2)
+    ]
 
     lines = room_lines_of_failed_requirements(_report(room, *entries), GROUPS)
 
@@ -302,18 +531,19 @@ def test_more_requirements_ways_and_strips_than_are_printed_are_counted() -> Non
     assert len(heads) == MAX_REQUIREMENTS_IN_MESSAGE
     assert all(
         head.endswith(
-            f"the planner tried {len(ways)} ways, the first {MAX_WAYS_PER_REQUIREMENT} of them "
-            "follow:"
+            f"the planner tried {len(ways) + 1} ways, the {MAX_WAYS_PER_REQUIREMENT} that come "
+            "closest in one comb follow:"
         )
         for head in heads
     )
     assert lines[-2] == "  - ... 2 more requirement(s) without a plan"
-    # the strips of a net are described once
+    # the strips of a net are described once, and so is each way
     assert lines.count("          ... 2 more strip(s) of this net") == 1
-    assert sum("; its strips are listed above" in line for line in lines) == (
-        MAX_REQUIREMENTS_IN_MESSAGE - 1
-    )
-    assert sum(line == "      on a net upstream:" for line in lines) == (
+    assert sum(line == "      on the net itself:" for line in lines) == 1
+    assert sum(
+        line.startswith("      on the net itself (own): the same way") for line in lines
+    ) == (MAX_REQUIREMENTS_IN_MESSAGE - 1)
+    assert sum(line.startswith("      on a net upstream") for line in lines) == (
         MAX_REQUIREMENTS_IN_MESSAGE * (MAX_WAYS_PER_REQUIREMENT - 1)
     )
 
@@ -337,27 +567,31 @@ def test_only_the_requirements_of_the_named_groups_without_a_plan_are_described(
     assert "upstream" not in "\n".join(lines)
 
 
-def test_the_candidates_of_a_requirement_without_a_plan_go_into_the_meta_info() -> None:
-    failed = _failed(OWN, _direct(OWN))
+def test_the_candidates_of_a_requirement_stay_out_of_the_meta_info() -> None:
+    """A run that passes with a group declared unmatched has such a requirement
+    in its report; its GDS meta info is what it was before the candidates
+    were recorded."""
+    failed = _failed(OWN, _direct(OWN), _upstream(UPSTREAM))
+    without = _failed(OWN)
+    planned = MeanderEdgeReport(edge=UPSTREAM, requested_extra_length_um=30.0, status="planned")
 
-    assert failed.to_info_dict()["candidate_requests"] == [
-        {
-            "reason": "direct_edge",
-            "edges": [
-                {
-                    "net_name": "own",
-                    "source": {"instance": "src0", "port": "o1"},
-                    "target": {"instance": "gate0", "port": "i0"},
-                }
-            ],
-            "requested_total_um": [149.92],
-        }
-    ]
-    planned = MeanderEdgeReport(edge=OWN, requested_extra_length_um=30.0, status="planned")
-    assert "candidate_requests" not in planned.to_info_dict()
+    assert "candidate_requests" not in failed.to_info_dict()
+    assert failed.to_info_dict() == without.to_info_dict()
+    assert (
+        _report(None, failed, planned).to_info_dict()
+        == _report(None, without, planned).to_info_dict()
+    )
+    # the report of a failed matching writes them by this form
+    assert failed.candidate_requests[1].to_info_dict() == {
+        "reason": "transparent_serial_upstream",
+        "edges": [edge_key_info(UPSTREAM)],
+        "requested_total_um": [149.92],
+        "requested_for_requirement_um": 149.92,
+        "final_pass": False,
+    }
 
 
-def test_the_error_carries_what_the_matching_found_and_names_the_file_once_it_is_written() -> None:
+def test_the_error_carries_what_the_matching_found_and_ends_with_what_the_run_adds() -> None:
     report = _report(None, _failed(OWN, _direct(OWN)))
     error = MatchingFailedError(
         "Path-length matching failed: x", analysis_info={"requirements": []}, meander_report=report
@@ -367,10 +601,12 @@ def test_the_error_carries_what_the_matching_found_and_names_the_file_once_it_is
     assert str(error) == "Path-length matching failed: x"
     assert error.meander_report is report and error.analysis_info == {"requirements": []}
 
+    error.layout_note = "No layout was written by this run."
     error.report_file = Path("build/verification/x_failed_matching.json")
 
     assert str(error) == (
         "Path-length matching failed: x\n"
+        "  No layout was written by this run.\n"
         "  The report of this matching, with the whole room report as the entry `room` of "
         "`meander_insertion_report`: build/verification/x_failed_matching.json"
     )
@@ -389,9 +625,101 @@ def test_the_groups_of_the_failed_nets_are_read_from_the_acceptance() -> None:
     # every group over a tolerance once, a residual or a realized spread
     assert failed_group_names(acceptance) == ["gate0", "declared", "output_arrivals"]
     assert failed_group_names({}) == []
+    # a group without a name is a failed group all the same
+    assert failed_group_names({"failed_groups": [{}], "realized_failed_groups": [{}]}) == [""]
     # a group that is declared unmatched does not put its nets into the message
     assert group_by_failed_net(acceptance, frozenset({"gate0"})) == GROUPS
     assert group_by_failed_net(acceptance, frozenset({"gate0", "declared"})) == {
         "own": "gate0",
         "upstream": "declared",
     }
+
+
+def _acceptance_of_own(
+    reason: str = "no legal candidate (strip_grid_rect=Some(..))",
+) -> AcceptanceInfo:
+    return {
+        "passed": False,
+        "failed_groups": [
+            {
+                "node_name": "gate0",
+                "failures": [{"edge": edge_key_info(OWN), "meander_reason": reason}],
+            },
+            {
+                "node_name": "declared",
+                "failures": [{"edge": edge_key_info(UPSTREAM), "meander_reason": "other"}],
+            },
+        ],
+    }
+
+
+def test_the_text_opens_with_what_a_user_reads_and_ends_with_the_reason_of_the_planner() -> None:
+    room = _room(_net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))))
+    report = _report(room, _failed(OWN, _direct(OWN)))
+
+    lines = failed_matching_text(
+        "Path-length matching failed: x", ["gate0"], report, _acceptance_of_own()
+    ).splitlines()
+
+    assert lines[:3] == [
+        "Path-length matching failed: x",
+        "  Undeclared group(s): gate0.",
+        lines[2],
+    ]
+    assert lines[2].startswith("  What the room report measured")
+    advice = next(index for index, line in enumerate(lines) if "What can be changed" in line)
+    # the kernel's own text stands behind what a user can read and change
+    assert lines[advice + 1 :] == [
+        (
+            "  The planner's own reason per requirement, as the kernel gives it (the report "
+            "has it for every requirement):"
+        ),
+        "  - own: no legal candidate (strip_grid_rect=Some(..))",
+    ]
+    assert all("strip_grid_rect" not in line for line in lines[: advice + 1])
+
+
+def test_the_reasons_of_the_planner_are_those_of_the_undeclared_groups_and_are_counted() -> None:
+    acceptance = _acceptance_of_own()
+    acceptance["failed_groups"][0]["failures"] = [
+        {"edge": edge_key_info(OWN), "meander_reason": f"reason {index}"}
+        for index in range(MAX_REQUIREMENTS_IN_MESSAGE + 2)
+    ] + [{"edge": edge_key_info(SHORT)}]
+
+    lines = reason_lines_of_failed_requirements(acceptance, frozenset({"gate0"}))
+
+    assert lines[1:] == [
+        *(f"  - own: reason {index}" for index in range(MAX_REQUIREMENTS_IN_MESSAGE)),
+        "  - ... 2 more",
+    ]
+    assert reason_lines_of_failed_requirements(acceptance, frozenset({"none"})) == []
+    assert reason_lines_of_failed_requirements({}, frozenset({"gate0"})) == []
+
+
+def test_an_error_in_the_wording_of_the_room_does_not_take_the_place_of_the_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A candidate with another number of nets than of asked lengths cannot be
+    put into words; the text of the failure is there all the same."""
+    room = _room(_net(OWN, _strip("left", free_um=17.527, free_holders=("partner",))))
+    broken = MeanderCandidateRequest("direct_edge", (OWN, UPSTREAM), (149.92,), 149.92)
+    report = _report(room, _failed(OWN, broken))
+    with pytest.raises(ValueError, match="zip"):
+        room_lines_of_failed_requirements(report, GROUPS)
+    caplog.set_level(logging.WARNING)
+
+    text = failed_matching_text(
+        "Path-length matching failed: x", ["gate0"], report, _acceptance_of_own()
+    )
+
+    assert text.splitlines() == [
+        "Path-length matching failed: x",
+        "  Undeclared group(s): gate0.",
+        (
+            "  (What the room report measured could not be put into words; the warning in "
+            "the log has the error.)"
+        ),
+    ]
+    (warning,) = caplog.records
+    assert warning.levelno == logging.WARNING
+    assert warning.exc_info is not None and isinstance(warning.exc_info[1], ValueError)

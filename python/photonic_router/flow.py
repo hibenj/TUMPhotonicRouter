@@ -59,6 +59,7 @@ from photonic_router.flow_options import (
 )
 from photonic_router.flow_plm import (
     attach_and_report_path_length_matching,
+    forget_failed_matching_report,
     report_failed_path_length_matching,
 )
 from photonic_router.flow_reporting import (
@@ -670,6 +671,9 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
             (`flow_plm.report_failed_path_length_matching`), and no layout
             is drawn or written.
     """
+    if options.path_length.enable_path_length_matching:
+        # the report of an earlier failed matching is not this run's
+        forget_failed_matching_report(options.loading.benchmark_name)
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
     reached_the_write: list[bool] = []
@@ -683,13 +687,17 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
         # drawn (section 2.17 of the architecture): no GDS is written, and
         # what the matching found is reported and written beside the other
         # reports. The program ends with exit code 1 and the text of the
-        # error (`cli.run_as_program`).
-        report_failed_path_length_matching(
-            benchmark_name=options.loading.benchmark_name,
-            failure=failure,
-            debug_meanders=options.debug.debug_meanders,
-            stats=options.stats.stats,
-        )
+        # error (`cli.run_as_program`). An error of the reporting itself is
+        # a warning: the run ends by the failure of the matching.
+        try:
+            report_failed_path_length_matching(
+                benchmark_name=options.loading.benchmark_name,
+                failure=failure,
+                debug_meanders=options.debug.debug_meanders,
+                stats=options.stats.stats,
+            )
+        except Exception:
+            _LOGGER.warning("the failed path-length matching was not reported", exc_info=True)
         report_gds_not_checked(ENDED_BEFORE_THE_GDS)
         raise
     except Exception:

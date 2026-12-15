@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from gdsfactory.component import Component
 
+from photonic_router.flow_reporting import routed_gds_file
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.plm.matching_failure import (
     MatchingAnalysisInfo,
@@ -18,9 +20,13 @@ from photonic_router.records.route_types import (
     MeanderEdgeReport,
     MeanderInsertionReport,
     MeanderPlanningProfile,
+    edge_key_info,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+#: how many of the groups a failed matching names in its line of the log
+_NAMED_FAILED_GROUPS = 5
 
 
 def attach_and_report_path_length_matching(
@@ -62,14 +68,38 @@ def attach_and_report_path_length_matching(
             stats.meander_inserted_um = float(meander_report.total_inserted_extra_length_um)
 
 
-def _report_groups(analysis_info: MatchingAnalysisInfo, stats: RoutingFlowStats | None) -> None:
-    """Log the groups and how many stay unequal, and count both in `stats`."""
+def _report_groups(
+    analysis_info: MatchingAnalysisInfo,
+    stats: RoutingFlowStats | None,
+    *,
+    failed: Sequence[str] | None = None,
+) -> None:
+    """Log the groups and how many stay unequal, and count both in `stats`.
+
+    `failed` are the groups the acceptance failed, for a matching that
+    failed it: they are then what is logged, by name, and counted as over
+    the tolerance. The group of the outputs can be among them, which is
+    none of the groups counted, so the one line gives the two counts
+    apart and no residual.
+    """
     # read as it is found: the info of a run is a dict that a caller built
     group_diagnostics: object = analysis_info.get(
         "matching_group_diagnostics",
         analysis_info.get("matching_groups", []),
     )
     if not isinstance(group_diagnostics, list):
+        return
+    if failed is not None:
+        if stats is not None:
+            stats.path_length_groups = len(group_diagnostics)
+            stats.path_length_groups_over_tolerance = len(failed)
+        named = ", ".join(failed[:_NAMED_FAILED_GROUPS])
+        more = ", ..." if len(failed) > _NAMED_FAILED_GROUPS else ""
+        _LOGGER.info(
+            "      - Path-length groups: "
+            f"{len(group_diagnostics)} group(s); failed the acceptance: "
+            f"{len(failed)} ({named}{more})"
+        )
         return
     groups_over_tolerance = sum(
         1
@@ -95,6 +125,24 @@ def _report_groups(analysis_info: MatchingAnalysisInfo, stats: RoutingFlowStats 
     )
 
 
+def failed_matching_report_file(benchmark_name: str) -> Path:
+    """Where a run whose matching fails writes the report of the matching."""
+    return Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
+
+
+def forget_failed_matching_report(benchmark_name: str) -> None:
+    """Remove the report of an earlier failed matching of this benchmark.
+
+    Every run with path-length matching starts with it, so that the file
+    lies beside a result only when that run's matching failed.
+    """
+    report = failed_matching_report_file(benchmark_name)
+    try:
+        report.unlink(missing_ok=True)
+    except OSError as error:
+        _LOGGER.warning(f"the report of an earlier failed matching stays at {report}: {error}")
+
+
 def report_failed_path_length_matching(
     *,
     benchmark_name: str,
@@ -104,42 +152,54 @@ def report_failed_path_length_matching(
 ) -> Path | None:
     """Report a matching that failed its acceptance; the file its report was written to.
 
-    The run ends by `failure` and draws no layout, so what the layout's
-    info would have carried goes into
+    The run ends by `failure` and draws no layout. `failure` gets a
+    `layout_note` that says so and names the routed GDS of an earlier run
+    when one lies where this run would have written its own. What the
+    layout's info would have carried goes into
     `build/verification/<benchmark>_failed_matching.json`: the text of the
-    failure as `error`, and `path_length_analysis`, `meander_requirements`
-    and `meander_insertion_report` (the room report is its `room`). The
-    groups are logged and counted in `stats` as for a matching that
-    passed; the groups over the tolerance are those the acceptance failed,
-    the group of the outputs included. `meander_inserted_um` stays unset,
-    because no meander was drawn. `failure` gets the file as its
-    `report_file`. A file that cannot be written is logged as a warning
-    and None is returned: the run still ends by `failure`, not by the
-    error of the write.
+    failure as `error`, `path_length_analysis`, `meander_requirements` and
+    `meander_insertion_report` (the room report is its `room`), and as
+    `candidate_requests` what the planner asked of each candidate of a
+    requirement it could not place. The groups are logged and counted in
+    `stats` as for a matching that passed; the groups over the tolerance
+    are those the acceptance failed, the group of the outputs included.
+    `meander_inserted_um` stays unset, because no meander was drawn.
+    `failure` gets the file as its `report_file`. A file that cannot be
+    written is logged as a warning and None is returned: the run still
+    ends by `failure`, not by the error of the write.
     """
+    older_layout = routed_gds_file(benchmark_name)
+    failure.layout_note = "No layout was written by this run." + (
+        f" {older_layout} is the file of an earlier run and holds nothing of this one."
+        if older_layout.exists()
+        else ""
+    )
     analysis_info = failure.analysis_info
     requirements = analysis_info.get("requirements", [])
     _LOGGER.info(f"      - Path-length matching: {len(requirements)} edge(s) require extra length")
-    _report_groups(analysis_info, stats)
-    failed_groups = failed_group_names(analysis_info.get("path_length_acceptance", {}))
-    if failed_groups:
-        # The acceptance also judges the group of the outputs, which the
-        # line above does not count: a failed matching never prints 0 here.
-        _LOGGER.info(
-            f"      - Groups that failed the acceptance: {len(failed_groups)} "
-            f"({', '.join(failed_groups[:5])}{', ...' if len(failed_groups) > 5 else ''})"
-        )
-        if stats is not None:
-            stats.path_length_groups_over_tolerance = len(failed_groups)
-    _report_meander_insertion(failure.meander_report, debug_meanders=debug_meanders)
-    report = Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
+    _report_groups(
+        analysis_info,
+        stats,
+        failed=failed_group_names(analysis_info.get("path_length_acceptance", {})),
+    )
+    meander_report = failure.meander_report
+    _report_meander_insertion(meander_report, debug_meanders=debug_meanders, drawn=False)
+    report = failed_matching_report_file(benchmark_name)
     text = json.dumps(
         {
             "benchmark": benchmark_name,
             "error": str(failure),
             "path_length_analysis": analysis_info,
             "meander_requirements": requirements,
-            "meander_insertion_report": failure.meander_report.to_info_dict(),
+            "meander_insertion_report": meander_report.to_info_dict(),
+            "candidate_requests": [
+                {
+                    "edge": edge_key_info(entry.edge),
+                    "candidates": [request.to_info_dict() for request in entry.candidate_requests],
+                }
+                for entry in meander_report.results
+                if entry.candidate_requests
+            ],
         },
         indent=2,
         sort_keys=True,
@@ -194,13 +254,23 @@ def _report_meander_insertion(
     report: MeanderInsertionReport,
     *,
     debug_meanders: bool,
+    drawn: bool = True,
 ) -> None:
-    _LOGGER.info(
-        "      - Meander insertion: "
-        f"requested={report.total_requested_extra_length_um:.3f}um, "
-        f"inserted={report.total_inserted_extra_length_um:.3f}um, "
-        f"unmatched={report.unmatched_length_um:.3f}um"
-    )
+    """Log the totals of the meander report; with `drawn` off as a plan that was not drawn."""
+    if drawn:
+        _LOGGER.info(
+            "      - Meander insertion: "
+            f"requested={report.total_requested_extra_length_um:.3f}um, "
+            f"inserted={report.total_inserted_extra_length_um:.3f}um, "
+            f"unmatched={report.unmatched_length_um:.3f}um"
+        )
+    else:
+        _LOGGER.info(
+            "      - Meander plan (not drawn): "
+            f"requested={report.total_requested_extra_length_um:.3f}um, "
+            f"planned={report.total_inserted_extra_length_um:.3f}um, "
+            f"unmatched={report.unmatched_length_um:.3f}um"
+        )
     if not debug_meanders:
         return
     if report.profile is not None:

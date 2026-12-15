@@ -272,6 +272,36 @@ def test_main_fails_on_perf_baseline_violation(monkeypatch, tmp_path):
     assert current["perf_baseline_violations"][0]["name"] == "route_nets_s"
 
 
+def test_markdown_report_gives_a_failed_benchmark_one_line_of_its_error():
+    """The text of a failed matching has many lines; a table row holds the first."""
+    module = _load_benchmark_photonic_module()
+    args = module.argparse.Namespace(
+        path_length_matching=True,
+        allow_45_degree_turns=False,
+        include_heater_obstacles=True,
+        obstacle_mode="bounding_boxes",
+        max_iterations=5_000_000,
+        routing_window_scale=0.05,
+        use_indexed_heap=False,
+        primitive_ordering="library",
+        heuristic_mode="distance",
+        heap_tie_breaker="smaller_g",
+    )
+    row = _row_with_attempts()
+    row["failed"] = True
+    row["error"] = "MatchingFailedError: Path-length matching failed: 1 | 2\n  - a\n  - b"
+
+    report = module._markdown_report([row], args)
+
+    assert (
+        "| case | `MatchingFailedError: Path-length matching failed: 1 \\| 2 "
+        "(and 2 more line(s))` |"
+    ) in report.splitlines()
+    assert "  - a" not in report.splitlines()
+    assert module._error_cell("one line") == "one line"
+    assert module._error_cell("") == ""
+
+
 def test_markdown_report_includes_diagnostics_when_available():
     module = _load_benchmark_photonic_module()
     args = module.argparse.Namespace(

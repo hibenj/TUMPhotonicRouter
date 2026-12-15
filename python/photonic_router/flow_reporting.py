@@ -534,6 +534,11 @@ def report_debug_svgs(
         _open_svgs_in_browser([Path(str(svg)) for svg in svgs])
 
 
+def routed_gds_file(benchmark_name: str) -> Path:
+    """The file a run writes its routed layout to, relative to where it runs."""
+    return Path(f"build/routed_{benchmark_name}.gds")
+
+
 def write_or_show_routed_layout(
     *,
     benchmark_name: str,
@@ -559,7 +564,7 @@ def write_or_show_routed_layout(
         return None
 
     _LOGGER.info("      - Write GDS...")
-    out_file = Path(f"build/routed_{benchmark_name}.gds")
+    out_file = routed_gds_file(benchmark_name)
     if circuit_file is not None and circuit_file.suffix == ".gds":
         if write_file_with_routes(circuit_file, routed_layout, out_file):
             return out_file

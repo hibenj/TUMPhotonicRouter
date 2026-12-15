@@ -1573,8 +1573,9 @@ def _settle_requirements_with_final_plans(
     A requirement whose physical edges did not all plan becomes
     ``no_candidate`` with its credit unmatched, and carries as its one
     candidate request what the final pass asked of those edges
-    (`final_edge_requests`, the total per edge). The returned total counts
-    a planned requirement's credit once per affected edge.
+    (`final_edge_requests`, the total per edge), marked ``final_pass``:
+    the selection pass had chosen that candidate. The returned total
+    counts a planned requirement's credit once per affected edge.
     """
     total_inserted = 0.0
     for selected in selected_requirements:
@@ -1601,6 +1602,8 @@ def _settle_requirements_with_final_plans(
                         float(final_edge_requests.get(edge_key, selected.credit_extra_length))
                         for edge_key in selected.physical_edges
                     ),
+                    requested_for_requirement_um=float(selected.credit_extra_length),
+                    final_pass=True,
                 ),
             )
         else:
@@ -1933,6 +1936,8 @@ class _SelectionPass:
             ) + as_float(rr.get("inserted_extra_length_um", 0.0), 0.0)
         entry.status = "planned"
         entry.reason = ""
+        # what was asked of the candidates is kept for a requirement without a plan only
+        entry.candidate_requests = ()
         entry.inserted_extra_length_um = choice.credit
         entry.physical_inserted_extra_length_um = sum(physical_total_by_edge.values())
         entry.unmatched_length_um = 0.0
@@ -1993,6 +1998,7 @@ def _candidate_requests(
                 float(work_item.requests_by_edge.get(candidate_edge, 0.0))
                 for candidate_edge in work_item.candidate.edge_keys
             ),
+            requested_for_requirement_um=float(work_item.credit_extra_length),
         )
         for work_item in work_items
         if not work_item.already_satisfied
@@ -2000,7 +2006,10 @@ def _candidate_requests(
     if all(request.edges != (edge_key,) for request in requests):
         requests.append(
             MeanderCandidateRequest(
-                reason="split_route_runs", edges=(edge_key,), requested_total_um=(requested,)
+                reason="split_route_runs",
+                edges=(edge_key,),
+                requested_total_um=(requested,),
+                requested_for_requirement_um=requested,
             )
         )
     return tuple(requests)

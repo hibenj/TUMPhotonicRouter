@@ -25,8 +25,8 @@ from photonic_router.plm.grid_closing import close_groups_on_the_grid
 from photonic_router.plm.matching_failure import (
     AcceptanceInfo,
     MatchingFailedError,
-    group_by_failed_net,
-    room_lines_of_failed_requirements,
+    failed_group_names,
+    failed_matching_text,
 )
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
@@ -207,8 +207,8 @@ def _judge_matching(
         MatchingFailedError: a group the benchmark did not declare stays
             unmatched. Its text names the groups and, per requirement
             without a plan, what the room report measured
-            (`plm/matching_failure.py`); it carries `analysis_info` and
-            the report.
+            (`matching_failure.failed_matching_text`); it carries
+            `analysis_info` and the report.
     """
     matching_group_diagnostics = matching_group_diagnostics_to_info(
         analysis,
@@ -228,25 +228,24 @@ def _judge_matching(
     analysis_info["output_matching_diagnostics"] = output_matching_diagnostics
     analysis_info["path_length_acceptance"] = acceptance_summary
     if not acceptance_summary["passed"]:
-        failure = format_path_length_acceptance_failure(acceptance_summary)
         declared = frozenset(declared_unmatched)
         undeclared = _undeclared_failed_groups(acceptance_summary, declared)
         analysis_info["path_length_declared_unmatched_groups"] = sorted(declared)
         if undeclared:
-            room = room_lines_of_failed_requirements(
-                meander_report,
-                group_by_failed_net(
-                    cast("AcceptanceInfo", acceptance_summary), frozenset(undeclared)
-                ),
-            )
             raise MatchingFailedError(
-                "\n".join([failure, f"  Undeclared group(s): {', '.join(undeclared)}.", *room]),
+                failed_matching_text(
+                    format_path_length_acceptance_failure(acceptance_summary, reasons=False),
+                    undeclared,
+                    meander_report,
+                    cast("AcceptanceInfo", acceptance_summary),
+                ),
                 analysis_info=analysis_info,
                 meander_report=meander_report,
             )
         # Decision 11 (2026-11-05): the benchmark declares the groups it
         # leaves unmatched on purpose; the run finishes and reports them
         # (SUMMARY plm_over_tolerance).
+        failure = format_path_length_acceptance_failure(acceptance_summary)
         _LOGGER.info(f"      - WARNING: {failure} (declared unmatched groups)")
 
 
@@ -704,15 +703,8 @@ def _undeclared_failed_groups(
     """Node names of the groups the acceptance failed that the benchmark did not
     declare unmatched (decision 11): the realized-spread failures and the
     residual failures alike."""
-    names: list[str] = []
-    for key in ("failed_groups", "realized_failed_groups"):
-        groups = acceptance_summary.get(key, [])
-        if not isinstance(groups, list):
-            continue
-        for group in groups:
-            if not isinstance(group, dict):
-                continue
-            name = str(group.get("node_name", ""))
-            if name not in declared and name not in names:
-                names.append(name)
-    return names
+    return [
+        name
+        for name in failed_group_names(cast("AcceptanceInfo", acceptance_summary))
+        if name not in declared
+    ]
