@@ -4,10 +4,12 @@ use rustc_hash::FxHashSet;
 
 use crate::geometry_realization::GeometryGridSpec;
 use crate::meander::geometry::MeanderPlanningMode;
+use crate::meander::room::{registered_room, RoomConfig, RoomHolder, RoomReport};
 use crate::meander::search::{
-    cell_count_in_grid_rect, plan_auto_analytic_meander_for_centerline_with_prefix,
-    AutoMeanderConfig, AutoMeanderPlanningProfile, AutoMeanderSidePolicy,
-    AutoRouteAnalyticMeanderPlan, DenseOccupancyPrefix, SparseCellIndex,
+    cell_count_in_grid_rect, extract_axis_aligned_straight_runs,
+    plan_auto_analytic_meander_for_centerline_contested_last, AutoMeanderConfig,
+    AutoMeanderPlanningProfile, AutoMeanderSidePolicy, AutoRouteAnalyticMeanderPlan,
+    DenseOccupancyPrefix, MeanderPlace, SparseCellIndex,
 };
 use crate::obstacle_map::{pack_xy, CellKey, ObstacleMap};
 
@@ -89,13 +91,6 @@ impl RegisteredPlmContext {
         self.geometries.clear();
     }
 
-    /// Forget the reserved cells and leave an empty index for a grid of
-    /// `grid_height` rows.
-    pub fn clear_reserved_cells(&mut self, grid_height: i32) {
-        self.reserved_cells.clear();
-        self.reserved_index = Some(SparseCellIndex::empty(grid_height));
-    }
-
     /// Forget the reserved cells and drop their index;
     /// `ensure_reserved_index` rebuilds it.
     pub fn clear_reserved_cells_and_invalidate_index(&mut self) {
@@ -130,30 +125,6 @@ impl RegisteredPlmContext {
         let added = self.reserved_cells.len().saturating_sub(before);
         if let Some(index) = self.reserved_index.as_mut() {
             index.insert_cells(width, packed_cells);
-        }
-        added
-    }
-
-    /// Reserve every cell of the inclusive rectangle and add it to the
-    /// index when one is present (`width` is the grid width in cells).
-    /// Returns the number of cells that were not reserved before.
-    pub fn add_reserved_grid_rect(
-        &mut self,
-        min_x: i32,
-        max_x: i32,
-        min_y: i32,
-        max_y: i32,
-        width: i32,
-    ) -> usize {
-        let before = self.reserved_cells.len();
-        for x in min_x..=max_x {
-            for y in min_y..=max_y {
-                self.reserved_cells.insert(pack_xy(x, y));
-            }
-        }
-        let added = self.reserved_cells.len().saturating_sub(before);
-        if let Some(index) = self.reserved_index.as_mut() {
-            index.insert_rect(min_x, max_x, min_y, max_y, width);
         }
         added
     }
@@ -229,9 +200,6 @@ impl MeanderPlanningProfileTotals {
 /// Times are in seconds.
 #[derive(Clone, Default)]
 pub struct MeanderWrapperProfileTotals {
-    /// Time between the start of an endpoint-inset attempt and its first
-    /// planning step. No work is done there, so it stays near 0.
-    pub reserved_snapshot_s: f64,
     /// Time in the search calls, the failed ones included.
     pub planner_call_s: f64,
     /// Time counting the cells of the selected grid rectangles.
@@ -266,7 +234,6 @@ pub struct MeanderWrapperProfileTotals {
 impl MeanderWrapperProfileTotals {
     /// Add another sum, field by field.
     pub fn add(&mut self, other: &MeanderWrapperProfileTotals) {
-        self.reserved_snapshot_s += other.reserved_snapshot_s;
         self.planner_call_s += other.planner_call_s;
         self.selected_rect_cells_s += other.selected_rect_cells_s;
         self.candidate_reserved_update_s += other.candidate_reserved_update_s;
@@ -292,9 +259,8 @@ pub struct RegisteredRequirementEdgePlan {
 /// What became of one candidate: its edges planned one after another, each
 /// planned meander's rectangle blocked for the edges after it.
 pub struct RegisteredRequirementCandidateResult {
-    /// The candidate's position among the candidates of the call. An
-    /// attempt of a same-edge split carries its number of parts (2 and up)
-    /// here until it is re-indexed behind the candidates.
+    /// The candidate's position among the ways asked at the requirement's
+    /// turn.
     pub candidate_index: usize,
     /// One plan per edge, in edge order, up to the edge that failed.
     pub plans: Vec<RegisteredRequirementEdgePlan>,
@@ -350,8 +316,7 @@ pub struct RegisteredRequirementResult {
     /// The bookkeeping profiles of those candidates, summed.
     pub wrapper_profile_total: MeanderWrapperProfileTotals,
     /// The endpoint inset in um the reported candidates were tried at: the
-    /// one that planned, else the last one tried. A result put together
-    /// from several calls carries the first inset of `endpoint_insets_um`.
+    /// one that planned, else the last one tried.
     pub endpoint_inset_um: f64,
     /// The endpoint insets in um tried, in order.
     pub attempted_endpoint_insets_um: Vec<f64>,
@@ -372,22 +337,6 @@ impl RegisteredRequirementResult {
             "no_candidate"
         }
     }
-}
-
-/// The result of `plan_registered_geometry_final_requests`.
-pub struct RegisteredFinalPlanningResult {
-    /// The requirement result with a single candidate (index 0) that holds
-    /// the plans of all edges.
-    pub result: RegisteredRequirementResult,
-    /// `"rust_registered_sequence"` when all edges planned as one sequence,
-    /// `"rust_registered_split_route_runs"` when the sequence did not plan
-    /// and an edge, tried alone, needed a same-edge split, `"none"` for an
-    /// empty input and when the sequence did not plan and no edge was split
-    /// (which is never a selection).
-    pub planning_mode: &'static str,
-    /// For each plan of the candidate, the index of the input edge it
-    /// belongs to; a split edge appears once per chunk.
-    pub plan_input_indices: Vec<usize>,
 }
 
 #[expect(
@@ -414,6 +363,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
     clearance_radius_cells: i32,
     side_policy: AutoMeanderSidePolicy,
     mode: MeanderPlanningMode,
+    contested_places: &[Vec<MeanderPlace>],
     call_profile_totals: &mut MeanderPlanningProfileTotals,
 ) -> Result<RegisteredRequirementCandidateResult, String> {
     if geometry_indices.len() != requested_extra_lengths_um.len() {
@@ -469,7 +419,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
             mode,
         };
         let planner_call_start = Instant::now();
-        let plan = match plan_auto_analytic_meander_for_centerline_with_prefix(
+        let plan = match plan_auto_analytic_meander_for_centerline_contested_last(
             &geometry.centerline,
             grid,
             base_prefix,
@@ -479,6 +429,7 @@ fn plan_registered_geometry_sequence_at_endpoint(
             reserved_index,
             candidate_reserved_index_ref,
             &cfg,
+            contested_places.get(edge_index).map_or(&[], Vec::as_slice),
         ) {
             Ok(plan) => {
                 candidate_result.wrapper_profile_total.planner_call_s +=
@@ -529,340 +480,438 @@ fn plan_registered_geometry_sequence_at_endpoint(
     Ok(candidate_result)
 }
 
-/// The same-edge split a requirement falls back to when none of its
-/// candidates plans (the requiring edge's geometry, its whole
-/// request, the smallest legal chunk and the most parts to try). It is the
-/// selection-pass twin of the final pass's direct -> split cascade.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SplitFallbackRequest {
-    /// The registered geometry of the requiring edge.
-    pub geometry_index: usize,
-    /// The whole extra length in um to split into equal chunks.
-    pub requested_extra_length_um: f64,
-    /// The smallest extra length in um a single chunk may have.
+/// A requested length below this, in um, is none: the requirement is met.
+pub const EXACT_MEANDER_EPS_UM: f64 = 1.0e-6;
+
+/// One way to meet a requirement: the nets that take the length (the
+/// requirement's own net, or nets upstream of it), how much the way may
+/// add, and which requirements a comb on these nets serves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderedWay {
+    /// The registered geometries of the way's nets.
+    pub geometry_indices: Vec<usize>,
+    /// The most the way adds to each of its nets for one requirement, in um.
+    pub extra_length_um: f64,
+    /// The credit slots of the requirements the way serves.
+    pub credit_slots: Vec<usize>,
+}
+
+/// One path-length requirement of the ordered pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderedRequirement {
+    /// What names the requirement's net apart from every other: the last
+    /// key of the order, so that no position in a list decides it.
+    pub identity: Vec<String>,
+    /// The length the requirement misses, in um.
+    pub missing_length_um: f64,
+    /// The slot the requirement's credit is kept in.
+    pub credit_slot: usize,
+    /// The registered geometry of the requirement's own net, when it has
+    /// one; the room report reads it.
+    pub own_geometry_index: Option<usize>,
+    /// The ways to meet it, in the order to try.
+    pub ways: Vec<OrderedWay>,
+}
+
+/// The rules of the ordered pass: those of the search, the endpoint
+/// insets to try and the smallest length a comb adds.
+#[derive(Clone, Copy, Debug)]
+pub struct OrderedPassConfig<'a> {
+    /// The grid the centerlines lie on.
+    pub grid: &'a GeometryGridSpec,
+    /// Width of the grid in cells.
+    pub grid_width: i32,
+    /// Height of the grid in cells.
+    pub grid_height: i32,
+    /// The endpoint insets in um, in the order to try.
+    pub endpoint_insets_um: &'a [f64],
+    /// Whether the caller fixed the endpoint inset; passed through.
+    pub fixed_endpoint_inset: bool,
+    /// The bend radius of the combs in um.
+    pub effective_radius_um: f64,
+    /// The shortest straight of a comb in um.
+    pub min_straight_um: f64,
+    /// The limit on the amplitude in um.
+    pub max_meander_height_um: f64,
+    /// The shortest run the search considers, in um.
+    pub min_segment_length_um: f64,
+    /// The clearance around a comb's box in cells.
+    pub clearance_radius_cells: i32,
+    /// The sides the search may use.
+    pub side_policy: AutoMeanderSidePolicy,
+    /// The comb model.
+    pub mode: MeanderPlanningMode,
+    /// The smallest length a comb adds, in um; a request below it is not
+    /// planned.
     pub min_insertable_extra_um: f64,
-    /// The largest number of chunks to try; below 2 the split is not tried.
-    pub max_parts: usize,
 }
 
-/// The result of `plan_registered_geometry_requirement_requests`: the
-/// candidate results (the split's part-count attempts appended after the
-/// candidates, re-indexed from `candidate_count`) and which branch planned.
-pub struct RegisteredRequirementRequestsResult {
-    /// The candidates' result, with the attempts of the split appended when
-    /// the split was tried.
-    pub result: RegisteredRequirementResult,
-    /// `"rust_registered_candidate"` when a candidate planned,
-    /// `"rust_registered_split_route_runs"` when the same-edge split did,
-    /// `"none"` when nothing did.
-    pub planning_mode: &'static str,
-    /// The number of chunks of the planned split, when the split planned.
-    pub split_part_count: Option<usize>,
+/// What became of one requirement in the ordered pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderedStatus {
+    /// Nothing was left to ask: it misses nothing, or an earlier
+    /// requirement's comb served it.
+    NothingAsked,
+    /// The request is below the smallest comb.
+    BelowMinimum,
+    /// A way planned.
+    Planned,
+    /// No way planned.
+    NoCandidate,
 }
 
-fn empty_requirement_result(
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-) -> RegisteredRequirementResult {
-    RegisteredRequirementResult {
-        selected_candidate_index: None,
-        candidate_results: Vec::new(),
-        planner_profile_total: MeanderPlanningProfileTotals::default(),
-        wrapper_profile_total: MeanderWrapperProfileTotals::default(),
-        endpoint_inset_um: endpoint_insets_um.first().copied().unwrap_or(0.0),
-        attempted_endpoint_insets_um: Vec::new(),
-        endpoint_insets_um: endpoint_insets_um.to_vec(),
-        fixed_endpoint_inset,
+/// What the pass asked of one way of a requirement when its turn came.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderedWayRequest {
+    /// The total asked of each net of the way, in um: the request plus
+    /// what the net carried already.
+    pub asked_totals_um: Vec<f64>,
+    /// What the requirement is credited when the way plans, in um.
+    pub credit_um: f64,
+    /// The most a net of the way carried already, in um.
+    pub existing_physical_extra_um: f64,
+    /// Nothing was left to ask of the way; it was not in the planning.
+    pub already_satisfied: bool,
+}
+
+/// The outcome of one requirement of the ordered pass.
+pub struct OrderedOutcome {
+    /// What became of it.
+    pub status: OrderedStatus,
+    /// The length asked when its turn came, in um.
+    pub requested_extra_length_um: f64,
+    /// Its slack in um, read before the first comb: the largest, over its
+    /// ways, of the smallest margin of one comb on a net over what the way
+    /// asks of it.
+    pub slack_um: f64,
+    /// One entry per way, in the order of the ways; empty unless the
+    /// requirement was planned or had no candidate.
+    pub way_requests: Vec<OrderedWayRequest>,
+    /// The ways that were in the planning, by their index.
+    pub asked_way_indices: Vec<usize>,
+    /// The way that planned.
+    pub selected_way_index: Option<usize>,
+    /// The search's account of the ways tried at the last endpoint inset;
+    /// a candidate's index counts within `asked_way_indices`. `None` when
+    /// nothing was tried.
+    pub result: Option<RegisteredRequirementResult>,
+}
+
+/// The result of `plan_registered_requirements_in_order`.
+pub struct OrderedPassResult {
+    /// The requirements by index, in the order the pass took them.
+    pub order: Vec<usize>,
+    /// One outcome per requirement, in the order they were given.
+    pub outcomes: Vec<OrderedOutcome>,
+    /// The comb each net carries when the pass ends, by geometry index, in
+    /// the order the nets first got one.
+    pub plans: Vec<(usize, RegisteredRequirementEdgePlan)>,
+    /// The room the slack was read from; `None` when no net was asked.
+    pub room: Option<RoomReport>,
+}
+
+/// A request that misses the smallest comb by rounding is the smallest
+/// comb.
+fn normalized_request_um(requested_um: f64, min_insertable_extra_um: f64) -> f64 {
+    let minimum = min_insertable_extra_um.max(0.0);
+    if requested_um > 0.0
+        && requested_um < minimum
+        && minimum - requested_um <= EXACT_MEANDER_EPS_UM
+    {
+        return minimum;
     }
+    requested_um
 }
 
-impl SplitFallbackRequest {
-    /// Whether the request allows at least two legal chunks.
-    fn is_splittable(&self) -> bool {
-        self.requested_extra_length_um.is_finite()
-            && self.requested_extra_length_um > 0.0
-            && self.min_insertable_extra_um.is_finite()
-            && self.min_insertable_extra_um > 0.0
-            && self.max_parts >= 2
-            && self
-                .max_parts
-                .min((self.requested_extra_length_um / self.min_insertable_extra_um) as usize)
-                >= 2
+/// The state of the ordered pass: what each requirement is credited, what
+/// each net carries and the box of its comb.
+struct OrderedPass<'a> {
+    context: &'a RegisteredPlmContext,
+    config: &'a OrderedPassConfig<'a>,
+    credit_slot_missing_um: &'a [Option<f64>],
+    geometry_identities: &'a [Vec<String>],
+    base_prefix: &'a DenseOccupancyPrefix,
+    /// One comb's length per geometry, from the room report; 0 for a net
+    /// the report does not hold.
+    one_comb_um: Vec<f64>,
+    credited_um: Vec<f64>,
+    carried_um: Vec<f64>,
+    /// The comb a net carries, with the position at which it first got one.
+    plans: Vec<Option<(usize, RegisteredRequirementEdgePlan)>>,
+    planned_nets: usize,
+    /// The cells reserved before the pass and the boxes of `plans`.
+    reserved: SparseCellIndex,
+    /// Per geometry the places of its room report that another net holds,
+    /// each with the geometries of the routes that hold it.
+    held_places: Vec<Vec<(MeanderPlace, Vec<usize>)>>,
+    /// Per geometry the number of requirements not yet taken that have it
+    /// in a way.
+    waiting: Vec<usize>,
+}
+
+impl OrderedPass<'_> {
+    fn empty_reserved(&self) -> SparseCellIndex {
+        self.context
+            .reserved_index
+            .clone()
+            .unwrap_or_else(|| SparseCellIndex::empty(self.config.grid_height))
     }
-}
 
-impl RegisteredRequirementCandidateResult {
-    /// A candidate that planned nothing and failed nothing.
-    fn empty() -> Self {
-        Self {
-            candidate_index: 0,
-            plans: Vec::new(),
-            candidate_runs: 0,
-            candidate_intervals: 0,
-            rejected_box_blocked: 0,
-            rejected_planning_failed: 0,
-            rejected_exact_length_mismatch: 0,
-            rejected_too_short: 0,
-            planner_profile_total: MeanderPlanningProfileTotals::default(),
-            wrapper_profile_total: MeanderWrapperProfileTotals::default(),
-            failed_reason: None,
-            failed_edge_index: None,
+    /// The reserved cells without the boxes of the nets `left_out`.
+    fn reserved_without(&self, left_out: &[usize]) -> SparseCellIndex {
+        let mut index = self.empty_reserved();
+        for (geometry_index, plan) in self.plans.iter().enumerate() {
+            let Some((_, plan)) = plan else { continue };
+            if left_out.contains(&geometry_index) {
+                continue;
+            }
+            let rect = &plan.plan.selected_grid_rect;
+            index.insert_rect(
+                rect.min_x,
+                rect.max_x,
+                rect.min_y,
+                rect.max_y,
+                self.config.grid_width,
+            );
+        }
+        index
+    }
+
+    /// What is asked of a requirement when nothing is credited or carried
+    /// yet, and of one of its ways.
+    fn first_request_um(&self, requirement: &OrderedRequirement) -> f64 {
+        normalized_request_um(
+            requirement.missing_length_um.max(0.0),
+            self.config.min_insertable_extra_um,
+        )
+    }
+
+    fn way_request_um(&self, way: &OrderedWay, requested_um: f64) -> f64 {
+        let remaining = way
+            .credit_slots
+            .iter()
+            .map(|&slot| {
+                (self.credit_slot_missing_um[slot].unwrap_or(requested_um) - self.credited_um[slot])
+                    .max(0.0)
+            })
+            .fold(f64::INFINITY, f64::min);
+        normalized_request_um(
+            way.extra_length_um.min(remaining),
+            self.config.min_insertable_extra_um,
+        )
+    }
+
+    /// The slack of a requirement before the first comb (see
+    /// `OrderedOutcome::slack_um`). Without a way it is the need, negated.
+    fn slack_um(&self, requirement: &OrderedRequirement) -> f64 {
+        let requested_um = self.first_request_um(requirement);
+        requirement
+            .ways
+            .iter()
+            .map(|way| {
+                let asked_um = self.way_request_um(way, requested_um);
+                way.geometry_indices
+                    .iter()
+                    .map(|&geometry_index| self.one_comb_um[geometry_index] - asked_um)
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .fold(None, |best: Option<f64>, slack| {
+                Some(best.map_or(slack, |best| best.max(slack)))
+            })
+            .unwrap_or(-requested_um)
+    }
+
+    /// The nets of a way in the order they are planned: the net with the
+    /// least margin of one comb over what is asked of it first, then by
+    /// identity, then as the way lists them.
+    fn net_order(&self, way: &OrderedWay, asked_totals_um: &[f64]) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..way.geometry_indices.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (ga, gb) = (way.geometry_indices[a], way.geometry_indices[b]);
+            let margin = |position: usize, geometry: usize| {
+                self.one_comb_um[geometry] - asked_totals_um[position]
+            };
+            margin(a, ga)
+                .total_cmp(&margin(b, gb))
+                .then_with(|| self.geometry_identities[ga].cmp(&self.geometry_identities[gb]))
+                .then(a.cmp(&b))
+        });
+        order
+    }
+
+    /// The places of the net at `position` of `geometry_indices` that are
+    /// contested: held by a net that still waits for a comb, which is a
+    /// net in a way of a requirement not yet taken or a later net of the
+    /// same way.
+    fn contested_places(&self, geometry_indices: &[usize], position: usize) -> Vec<MeanderPlace> {
+        let later = &geometry_indices[position + 1..];
+        self.held_places[geometry_indices[position]]
+            .iter()
+            .filter(|(_, holders)| {
+                holders
+                    .iter()
+                    .any(|holder| self.waiting[*holder] > 0 || later.contains(holder))
+            })
+            .map(|(place, _)| *place)
+            .collect()
+    }
+
+    /// The requirement is taken now: its nets wait for it no longer.
+    fn leave_waiting(&mut self, requirement: &OrderedRequirement) {
+        for geometry_index in way_geometries(requirement) {
+            self.waiting[geometry_index] -= 1;
         }
     }
-}
 
-/// Reserves the box of every plan in `index`; whether there was one.
-fn reserve_planned_boxes(
-    index: &mut SparseCellIndex,
-    plans: &[RegisteredRequirementEdgePlan],
-    grid_width: i32,
-) -> bool {
-    for plan in plans {
-        let rect = &plan.plan.selected_grid_rect;
-        index.insert_rect(rect.min_x, rect.max_x, rect.min_y, rect.max_y, grid_width);
-    }
-    !plans.is_empty()
-}
-
-/// What every planning call of one requirement shares: the registered
-/// geometries with their open cells, the occupancy, the grid and the
-/// meander rules.
-#[derive(Clone, Copy)]
-struct RegisteredPlanning<'a> {
-    registered_geometries: &'a [RegisteredMeanderGeometry],
-    registered_open_cells: &'a [FxHashSet<CellKey>],
-    registered_open_indices: &'a [SparseCellIndex],
-    base_prefix: &'a DenseOccupancyPrefix,
-    reserved_index: Option<&'a SparseCellIndex>,
-    grid: &'a GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &'a [f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
-    min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-}
-
-impl RegisteredPlanning<'_> {
-    fn empty_result(&self) -> RegisteredRequirementResult {
-        empty_requirement_result(self.endpoint_insets_um, self.fixed_endpoint_inset)
-    }
-
-    /// `plan_registered_geometry_sequence_at_endpoint` with the shared inputs.
-    fn sequence_at_endpoint(
+    /// Plan the nets of one way at one endpoint inset; the candidate's
+    /// plans are in the order of the way's nets when all planned.
+    fn plan_way(
         &self,
         candidate_index: usize,
-        geometry_indices: &[usize],
-        requested_extra_lengths_um: &[f64],
+        way: &OrderedWay,
+        request: &OrderedWayRequest,
         endpoint_inset_um: f64,
         call_profile_totals: &mut MeanderPlanningProfileTotals,
     ) -> Result<RegisteredRequirementCandidateResult, String> {
-        plan_registered_geometry_sequence_at_endpoint(
+        let order = self.net_order(way, &request.asked_totals_um);
+        let geometry_indices: Vec<usize> = order
+            .iter()
+            .map(|&position| way.geometry_indices[position])
+            .collect();
+        let asked_um: Vec<f64> = order
+            .iter()
+            .map(|&position| request.asked_totals_um[position])
+            .collect();
+        // A net that carries a comb is planned for its new total as if
+        // that comb were not there: its box is left out.
+        let carries = |geometry_index: &usize| self.plans[*geometry_index].is_some();
+        let without_own;
+        let reserved = if way.geometry_indices.iter().any(carries) {
+            without_own = self.reserved_without(&way.geometry_indices);
+            &without_own
+        } else {
+            &self.reserved
+        };
+        let contested: Vec<Vec<MeanderPlace>> = (0..geometry_indices.len())
+            .map(|position| self.contested_places(&geometry_indices, position))
+            .collect();
+        let config = self.config;
+        let mut candidate = plan_registered_geometry_sequence_at_endpoint(
             candidate_index,
-            geometry_indices,
-            requested_extra_lengths_um,
-            self.registered_geometries,
-            self.registered_open_cells,
-            self.registered_open_indices,
+            &geometry_indices,
+            &asked_um,
+            &self.context.geometries,
+            &self.context.open_cells,
+            &self.context.open_indices,
             self.base_prefix,
-            self.reserved_index,
-            self.grid,
-            self.grid_width,
-            self.grid_height,
+            Some(reserved),
+            config.grid,
+            config.grid_width,
+            config.grid_height,
             endpoint_inset_um,
-            self.effective_radius_um,
-            self.min_straight_um,
-            self.max_meander_height_um,
-            self.min_segment_length_um,
-            self.clearance_radius_cells,
-            self.side_policy,
-            self.mode,
+            config.effective_radius_um,
+            config.min_straight_um,
+            config.max_meander_height_um,
+            config.min_segment_length_um,
+            config.clearance_radius_cells,
+            config.side_policy,
+            config.mode,
+            &contested,
             call_profile_totals,
-        )
+        )?;
+        if let Some(failed) = candidate.failed_edge_index {
+            candidate.failed_edge_index = Some(order[failed]);
+        } else {
+            let mut by_position: Vec<Option<RegisteredRequirementEdgePlan>> =
+                (0..order.len()).map(|_| None).collect();
+            for (plan, &position) in candidate.plans.drain(..).zip(order.iter()) {
+                by_position[position] = Some(plan);
+            }
+            candidate.plans = by_position.into_iter().flatten().collect();
+        }
+        Ok(candidate)
     }
 
-    /// `plan_registered_geometry_request_sequence` with the shared inputs.
-    fn request_sequence(
+    /// What is asked of each way of a requirement now.
+    fn way_requests(
         &self,
-        geometry_indices: &[usize],
-        requested_extra_lengths_um: &[f64],
-    ) -> Result<RegisteredRequirementResult, String> {
-        plan_registered_geometry_request_sequence(
-            geometry_indices,
-            requested_extra_lengths_um,
-            self.registered_geometries,
-            self.registered_open_cells,
-            self.registered_open_indices,
-            self.base_prefix,
-            self.reserved_index,
-            self.grid,
-            self.grid_width,
-            self.grid_height,
-            self.endpoint_insets_um,
-            self.fixed_endpoint_inset,
-            self.effective_radius_um,
-            self.min_straight_um,
-            self.max_meander_height_um,
-            self.min_segment_length_um,
-            self.clearance_radius_cells,
-            self.side_policy,
-            self.mode,
-        )
+        requirement: &OrderedRequirement,
+        requested_um: f64,
+    ) -> Vec<OrderedWayRequest> {
+        requirement
+            .ways
+            .iter()
+            .map(|way| {
+                let way_requested_um = self.way_request_um(way, requested_um);
+                let already_satisfied = way_requested_um <= EXACT_MEANDER_EPS_UM;
+                let carried = |&geometry_index: &usize| self.carried_um[geometry_index];
+                OrderedWayRequest {
+                    asked_totals_um: way
+                        .geometry_indices
+                        .iter()
+                        .map(|geometry_index| way_requested_um + carried(geometry_index))
+                        .collect(),
+                    credit_um: if already_satisfied {
+                        0.0
+                    } else {
+                        way_requested_um
+                    },
+                    existing_physical_extra_um: way
+                        .geometry_indices
+                        .iter()
+                        .map(carried)
+                        .fold(0.0, f64::max),
+                    already_satisfied,
+                }
+            })
+            .collect()
     }
 
-    /// `plan_registered_geometry_split_request` with the shared inputs.
-    fn split_request(
+    /// The ways in order at each endpoint inset; the account of the first
+    /// inset at which a way plans, else of the last.
+    fn first_planning_way(
         &self,
-        geometry_index: usize,
-        requested_extra_length_um: f64,
-        min_insertable_extra_um: f64,
-        max_parts: usize,
-    ) -> Result<RegisteredRequirementResult, String> {
-        plan_registered_geometry_split_request(
-            geometry_index,
-            requested_extra_length_um,
-            min_insertable_extra_um,
-            max_parts,
-            self.registered_geometries,
-            self.registered_open_cells,
-            self.registered_open_indices,
-            self.base_prefix,
-            self.reserved_index,
-            self.grid,
-            self.grid_width,
-            self.grid_height,
-            self.endpoint_insets_um,
-            self.fixed_endpoint_inset,
-            self.effective_radius_um,
-            self.min_straight_um,
-            self.max_meander_height_um,
-            self.min_segment_length_um,
-            self.clearance_radius_cells,
-            self.side_policy,
-            self.mode,
-        )
-    }
-
-    /// The checks of `plan_registered_geometry_requirement_requests`'s inputs.
-    fn validate_requests(
-        &self,
-        candidate_geometry_indices: &[Vec<usize>],
-        candidate_requested_extra_lengths_um: &[Vec<f64>],
-        has_split_fallback: bool,
-    ) -> Result<(), String> {
-        let candidate_count = candidate_geometry_indices.len();
-        if candidate_count != candidate_requested_extra_lengths_um.len() {
-            return Err(
-                "candidate geometry and requested length inputs must have matching lengths".into(),
-            );
-        }
-        if candidate_count == 0 && !has_split_fallback {
-            return Err("candidate list must not be empty".into());
-        }
-        if self.endpoint_insets_um.is_empty() {
-            return Err("endpoint_insets_um must not be empty".into());
-        }
-        if self
-            .endpoint_insets_um
-            .iter()
-            .any(|value| !value.is_finite() || *value < 0.0)
-        {
-            return Err("endpoint_insets_um values must be finite and >= 0".into());
-        }
-        if candidate_requested_extra_lengths_um
-            .iter()
-            .flatten()
-            .any(|value| *value <= 0.0)
-        {
-            return Err("candidate requested lengths must be > 0".into());
-        }
-        if self.min_straight_um < 0.0 {
-            return Err("min_straight_um must be >= 0".into());
-        }
-        if self.max_meander_height_um <= 0.0 {
-            return Err("max_meander_height_um must be > 0".into());
-        }
-        if self.min_segment_length_um <= 0.0 {
-            return Err("min_segment_length_um must be > 0".into());
-        }
-        if self.clearance_radius_cells < 0 {
-            return Err("clearance_radius_cells must be >= 0".into());
-        }
-        if candidate_geometry_indices
-            .iter()
-            .any(|candidate| candidate.is_empty())
-        {
-            return Err("candidate bundles must not be empty".into());
-        }
-        if candidate_geometry_indices
-            .iter()
-            .zip(candidate_requested_extra_lengths_um.iter())
-            .any(|(indices, lengths)| indices.len() != lengths.len())
-        {
-            return Err(
-                "candidate geometry and requested length inputs must have matching lengths".into(),
-            );
-        }
-        Ok(())
-    }
-
-    /// Try the candidates in order at each endpoint inset. The result of
-    /// the first inset at which a candidate plans, else the result of the
-    /// last inset; `None` without candidates.
-    fn first_planning_candidate(
-        &self,
-        candidate_geometry_indices: &[Vec<usize>],
-        candidate_requested_extra_lengths_um: &[Vec<f64>],
+        requirement: &OrderedRequirement,
+        way_requests: &[OrderedWayRequest],
+        asked_way_indices: &[usize],
     ) -> Result<Option<RegisteredRequirementResult>, String> {
-        let candidate_count = candidate_geometry_indices.len();
-        let mut attempted_endpoint_insets_um: Vec<f64> =
-            Vec::with_capacity(self.endpoint_insets_um.len());
-        let mut last_result: Option<RegisteredRequirementResult> = None;
-        if candidate_count == 0 {
+        let config = self.config;
+        let mut attempted_endpoint_insets_um = Vec::with_capacity(config.endpoint_insets_um.len());
+        let mut last_result = None;
+        if asked_way_indices.is_empty() {
             return Ok(None);
         }
-        for endpoint_inset_um in self.endpoint_insets_um {
-            attempted_endpoint_insets_um.push(*endpoint_inset_um);
-            let reserved_snapshot_start = Instant::now();
+        for &endpoint_inset_um in config.endpoint_insets_um {
+            attempted_endpoint_insets_um.push(endpoint_inset_um);
             let mut call_wrapper_profile = MeanderWrapperProfileTotals::default();
-            call_wrapper_profile.reserved_snapshot_s +=
-                reserved_snapshot_start.elapsed().as_secs_f64();
             let mut call_profile_totals = MeanderPlanningProfileTotals::default();
-            let mut candidate_results = Vec::with_capacity(candidate_count);
-            let mut selected_candidate_index: Option<usize> = None;
-
-            for candidate_index in 0..candidate_count {
-                let candidate_result = self.sequence_at_endpoint(
+            let mut candidate_results = Vec::with_capacity(asked_way_indices.len());
+            let mut selected_candidate_index = None;
+            for (candidate_index, &way_index) in asked_way_indices.iter().enumerate() {
+                let candidate = self.plan_way(
                     candidate_index,
-                    &candidate_geometry_indices[candidate_index],
-                    &candidate_requested_extra_lengths_um[candidate_index],
-                    *endpoint_inset_um,
+                    &requirement.ways[way_index],
+                    &way_requests[way_index],
+                    endpoint_inset_um,
                     &mut call_profile_totals,
                 )?;
-
-                let planned = candidate_result.failed_reason.is_none();
-                call_wrapper_profile.add(&candidate_result.wrapper_profile_total);
-                candidate_results.push(candidate_result);
+                let planned = candidate.failed_reason.is_none();
+                call_wrapper_profile.add(&candidate.wrapper_profile_total);
+                candidate_results.push(candidate);
                 if planned {
                     selected_candidate_index = Some(candidate_index);
                     break;
                 }
             }
-
             let result = RegisteredRequirementResult {
                 selected_candidate_index,
                 candidate_results,
                 planner_profile_total: call_profile_totals,
                 wrapper_profile_total: call_wrapper_profile,
-                endpoint_inset_um: *endpoint_inset_um,
+                endpoint_inset_um,
                 attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-                endpoint_insets_um: self.endpoint_insets_um.to_vec(),
-                fixed_endpoint_inset: self.fixed_endpoint_inset,
+                endpoint_insets_um: config.endpoint_insets_um.to_vec(),
+                fixed_endpoint_inset: config.fixed_endpoint_inset,
             };
             if result.selected_candidate_index.is_some() {
                 return Ok(Some(result));
@@ -871,1553 +920,912 @@ impl RegisteredPlanning<'_> {
         }
         Ok(last_result)
     }
-}
 
-/// The candidates' result with the same-edge split's result added: the
-/// split's candidate indices are its part counts (2..); they follow the
-/// candidates, re-indexed from `candidate_count`.
-fn with_split_result(
-    mut result: RegisteredRequirementResult,
-    split_result: RegisteredRequirementResult,
-    candidate_count: usize,
-) -> RegisteredRequirementRequestsResult {
-    let split_part_count = split_result.selected_candidate_index;
-    result
-        .planner_profile_total
-        .add_totals(&split_result.planner_profile_total);
-    result
-        .wrapper_profile_total
-        .add(&split_result.wrapper_profile_total);
-    result
-        .attempted_endpoint_insets_um
-        .extend(split_result.attempted_endpoint_insets_um.iter().copied());
-    for mut candidate in split_result.candidate_results {
-        candidate.candidate_index = candidate_count + candidate.candidate_index - 2;
-        result.candidate_results.push(candidate);
-    }
-    match split_part_count {
-        Some(part_count) => {
-            result.selected_candidate_index = Some(candidate_count + part_count - 2);
-            result.endpoint_inset_um = split_result.endpoint_inset_um;
-            RegisteredRequirementRequestsResult {
-                result,
-                planning_mode: "rust_registered_split_route_runs",
-                split_part_count: Some(part_count),
-            }
+    /// Take the plans of the way that planned: each net carries its new
+    /// comb, the box of a comb it carried before is free again, and the
+    /// requirements the way serves are credited.
+    fn commit(
+        &mut self,
+        way: &OrderedWay,
+        request: &OrderedWayRequest,
+        candidate: &RegisteredRequirementCandidateResult,
+    ) {
+        for (&geometry_index, plan) in way.geometry_indices.iter().zip(candidate.plans.iter()) {
+            self.carried_um[geometry_index] = plan.plan.plan.inserted_extra_length_um;
+            let position = match self.plans[geometry_index].take() {
+                Some((position, _)) => position,
+                None => {
+                    self.planned_nets += 1;
+                    self.planned_nets - 1
+                }
+            };
+            self.plans[geometry_index] = Some((
+                position,
+                RegisteredRequirementEdgePlan {
+                    plan: plan.plan.clone(),
+                    endpoint_inset_um: plan.endpoint_inset_um,
+                },
+            ));
         }
-        None => RegisteredRequirementRequestsResult {
-            result,
-            planning_mode: "none",
-            split_part_count: None,
-        },
-    }
-}
-
-/// What `plan_registered_geometry_final_requests` collects over the edges
-/// it tries one by one: one candidate with every edge's plans.
-struct PerEdgeAggregate {
-    candidate: RegisteredRequirementCandidateResult,
-    planner_profile: MeanderPlanningProfileTotals,
-    wrapper_profile: MeanderWrapperProfileTotals,
-    /// The index of the input each plan of the candidate belongs to.
-    plan_input_indices: Vec<usize>,
-    attempted_endpoint_insets_um: Vec<f64>,
-}
-
-impl PerEdgeAggregate {
-    fn new() -> Self {
-        Self {
-            candidate: RegisteredRequirementCandidateResult::empty(),
-            planner_profile: MeanderPlanningProfileTotals::default(),
-            wrapper_profile: MeanderWrapperProfileTotals::default(),
-            plan_input_indices: Vec::new(),
-            attempted_endpoint_insets_um: Vec::new(),
+        // The reserved cells are those of the combs the nets carry now: a
+        // comb that was replaced leaves no box behind.
+        self.reserved = self.reserved_without(&[]);
+        for &slot in &way.credit_slots {
+            self.credited_um[slot] += request.credit_um;
         }
     }
 
-    /// Ends the edge-by-edge pass and returns its planning mode. When
-    /// every edge planned alone as a single meander, although the sequence
-    /// did not plan, the candidate is marked as failed: no known request
-    /// reaches this, and it is reported and not taken as a plan.
-    fn close(&mut self, an_edge_was_split: bool) -> &'static str {
-        if an_edge_was_split {
-            return "rust_registered_split_route_runs";
-        }
-        if self.candidate.failed_reason.is_none() {
-            self.candidate.failed_reason =
-                Some("the meander sequence did not plan and no edge needed a split".to_string());
-        }
-        "none"
-    }
-
-    /// Add one edge's result: its profiles and attempted insets always,
-    /// and, when a candidate of it was selected, that candidate's counts
-    /// and plans. Returns whether one was selected.
-    fn take_selected(&mut self, result: &RegisteredRequirementResult, input_index: usize) -> bool {
-        self.planner_profile
-            .add_totals(&result.planner_profile_total);
-        self.wrapper_profile.add(&result.wrapper_profile_total);
-        self.attempted_endpoint_insets_um
-            .extend(result.attempted_endpoint_insets_um.iter().copied());
-        let Some(candidate) = result.selected_candidate_index.and_then(|selected| {
-            result
-                .candidate_results
-                .iter()
-                .find(|c| c.candidate_index == selected)
-        }) else {
-            return false;
-        };
-        let aggregate = &mut self.candidate;
-        aggregate.candidate_runs += candidate.candidate_runs;
-        aggregate.candidate_intervals += candidate.candidate_intervals;
-        aggregate.rejected_box_blocked += candidate.rejected_box_blocked;
-        aggregate.rejected_planning_failed += candidate.rejected_planning_failed;
-        aggregate.rejected_exact_length_mismatch += candidate.rejected_exact_length_mismatch;
-        aggregate.rejected_too_short += candidate.rejected_too_short;
-        aggregate
-            .planner_profile_total
-            .add_totals(&candidate.planner_profile_total);
-        aggregate
-            .wrapper_profile_total
-            .add(&candidate.wrapper_profile_total);
-        for plan in &candidate.plans {
-            aggregate.plans.push(RegisteredRequirementEdgePlan {
-                plan: plan.plan.clone(),
-                endpoint_inset_um: plan.endpoint_inset_um,
-            });
-            self.plan_input_indices.push(input_index);
-        }
-        true
-    }
-}
-
-/// Plan one requirement from its request vector: every candidate is a bundle
-/// of registered geometries with one requested extra length per edge (the
-/// edge's new total where it already carries a planned meander), tried in
-/// order at each endpoint inset; the first bundle whose edges all plan as one
-/// sequence wins. When no candidate plans and a split fallback is given, the
-/// requiring edge is tried as two or more same-edge chunks
-/// (`plan_registered_geometry_split_request`). This is the one place that
-/// decides a requirement's candidate, direct or split plan; the Python side
-/// only builds the vector.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub fn plan_registered_geometry_requirement_requests(
-    candidate_geometry_indices: &[Vec<usize>],
-    candidate_requested_extra_lengths_um: &[Vec<f64>],
-    split_fallback: Option<SplitFallbackRequest>,
-    registered_geometries: &[RegisteredMeanderGeometry],
-    registered_open_cells: &[FxHashSet<CellKey>],
-    registered_open_indices: &[SparseCellIndex],
-    base_prefix: &DenseOccupancyPrefix,
-    reserved_index: Option<&SparseCellIndex>,
-    grid: &GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
-    min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-) -> Result<RegisteredRequirementRequestsResult, String> {
-    let planning = RegisteredPlanning {
-        registered_geometries,
-        registered_open_cells,
-        registered_open_indices,
-        base_prefix,
-        reserved_index,
-        grid,
-        grid_width,
-        grid_height,
-        endpoint_insets_um,
-        fixed_endpoint_inset,
-        effective_radius_um,
-        min_straight_um,
-        max_meander_height_um,
-        min_segment_length_um,
-        clearance_radius_cells,
-        side_policy,
-        mode,
-    };
-    let candidate_count = candidate_geometry_indices.len();
-    planning.validate_requests(
-        candidate_geometry_indices,
-        candidate_requested_extra_lengths_um,
-        split_fallback.is_some(),
-    )?;
-    let unplanned = |result| RegisteredRequirementRequestsResult {
-        result,
-        planning_mode: "none",
-        split_part_count: None,
-    };
-    let result = match planning.first_planning_candidate(
-        candidate_geometry_indices,
-        candidate_requested_extra_lengths_um,
-    )? {
-        Some(result) if result.selected_candidate_index.is_some() => {
-            return Ok(RegisteredRequirementRequestsResult {
-                result,
-                planning_mode: "rust_registered_candidate",
-                split_part_count: None,
-            });
-        }
-        Some(result) => result,
-        None => planning.empty_result(),
-    };
-    // The split needs at least two legal chunks; otherwise there is nothing to try
-    // (the candidates' failure stands).
-    let Some(split) = split_fallback.filter(SplitFallbackRequest::is_splittable) else {
-        return Ok(unplanned(result));
-    };
-    let split_result = planning.split_request(
-        split.geometry_index,
-        split.requested_extra_length_um,
-        split.min_insertable_extra_um,
-        split.max_parts,
-    )?;
-    Ok(with_split_result(result, split_result, candidate_count))
-}
-
-/// The per-candidate form: one requested extra length for every edge of a
-/// candidate and no split fallback (`plan_registered_geometry_requirement_requests`
-/// is the general form).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub fn plan_registered_geometry_requirement_candidates(
-    candidate_geometry_indices: &[Vec<usize>],
-    candidate_requested_extra_lengths_um: &[f64],
-    registered_geometries: &[RegisteredMeanderGeometry],
-    registered_open_cells: &[FxHashSet<CellKey>],
-    registered_open_indices: &[SparseCellIndex],
-    base_prefix: &DenseOccupancyPrefix,
-    reserved_index: Option<&SparseCellIndex>,
-    grid: &GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
-    min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-) -> Result<RegisteredRequirementResult, String> {
-    if candidate_geometry_indices.len() != candidate_requested_extra_lengths_um.len() {
-        return Err(
-            "candidate geometry and requested length inputs must have matching lengths".into(),
+    /// One requirement, at its turn.
+    fn take(
+        &mut self,
+        requirement: &OrderedRequirement,
+        slack_um: f64,
+    ) -> Result<OrderedOutcome, String> {
+        let min_insertable_um = self.config.min_insertable_extra_um;
+        let requested_um = normalized_request_um(
+            (requirement.missing_length_um - self.credited_um[requirement.credit_slot]).max(0.0),
+            min_insertable_um,
         );
+        let mut outcome = OrderedOutcome {
+            status: OrderedStatus::NothingAsked,
+            requested_extra_length_um: requested_um,
+            slack_um,
+            way_requests: Vec::new(),
+            asked_way_indices: Vec::new(),
+            selected_way_index: None,
+            result: None,
+        };
+        if requested_um <= EXACT_MEANDER_EPS_UM {
+            return Ok(outcome);
+        }
+        if requested_um < min_insertable_um {
+            outcome.status = OrderedStatus::BelowMinimum;
+            return Ok(outcome);
+        }
+        outcome.status = OrderedStatus::NoCandidate;
+        outcome.way_requests = self.way_requests(requirement, requested_um);
+        outcome.asked_way_indices = (0..requirement.ways.len())
+            .filter(|&way_index| !outcome.way_requests[way_index].already_satisfied)
+            .collect();
+        outcome.result = self.first_planning_way(
+            requirement,
+            &outcome.way_requests,
+            &outcome.asked_way_indices,
+        )?;
+        let selected = outcome
+            .result
+            .as_ref()
+            .and_then(|result| result.selected_candidate_index);
+        if let (Some(candidate_index), Some(result)) = (selected, outcome.result.as_ref()) {
+            let way_index = outcome.asked_way_indices[candidate_index];
+            self.commit(
+                &requirement.ways[way_index],
+                &outcome.way_requests[way_index],
+                &result.candidate_results[candidate_index],
+            );
+            outcome.status = OrderedStatus::Planned;
+            outcome.selected_way_index = Some(way_index);
+        }
+        Ok(outcome)
     }
-    let per_edge_requests: Vec<Vec<f64>> = candidate_geometry_indices
+}
+
+/// The geometries in the ways of a requirement, each once.
+fn way_geometries(requirement: &OrderedRequirement) -> Vec<usize> {
+    let mut geometries: Vec<usize> = requirement
+        .ways
         .iter()
-        .zip(candidate_requested_extra_lengths_um.iter())
-        .map(|(indices, requested)| vec![*requested; indices.len()])
+        .flat_map(|way| way.geometry_indices.iter().copied())
         .collect();
-    plan_registered_geometry_requirement_requests(
-        candidate_geometry_indices,
-        &per_edge_requests,
-        None,
-        registered_geometries,
-        registered_open_cells,
-        registered_open_indices,
-        base_prefix,
-        reserved_index,
-        grid,
-        grid_width,
-        grid_height,
-        endpoint_insets_um,
-        fixed_endpoint_inset,
-        effective_radius_um,
-        min_straight_um,
-        max_meander_height_um,
-        min_segment_length_um,
-        clearance_radius_cells,
-        side_policy,
-        mode,
-    )
-    .map(|requests_result| requests_result.result)
+    geometries.sort_unstable();
+    geometries.dedup();
+    geometries
 }
 
-/// Plan one meander per entry as a single sequence: the entries in order,
-/// each planned meander's rectangle blocked for the entries after it. The
-/// endpoint insets are tried in order; the first at which every entry plans
-/// is selected (candidate index 0), else the last attempt is returned
-/// without a selection.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub fn plan_registered_geometry_request_sequence(
-    geometry_indices: &[usize],
-    requested_extra_lengths_um: &[f64],
-    registered_geometries: &[RegisteredMeanderGeometry],
-    registered_open_cells: &[FxHashSet<CellKey>],
-    registered_open_indices: &[SparseCellIndex],
-    base_prefix: &DenseOccupancyPrefix,
-    reserved_index: Option<&SparseCellIndex>,
-    grid: &GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
+/// Per geometry the places of the room report that a route of another
+/// registered geometry holds (it ends the free depth or keeps the comb
+/// from being deeper), each with those geometries.
+fn held_places(
+    context: &RegisteredPlmContext,
+    room: Option<&RoomReport>,
     min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-) -> Result<RegisteredRequirementResult, String> {
-    if geometry_indices.len() != requested_extra_lengths_um.len() {
-        return Err("geometry and requested length inputs must have matching lengths".into());
-    }
-    if geometry_indices.is_empty() {
-        return Err("geometry sequence must not be empty".into());
-    }
-    if endpoint_insets_um.is_empty() {
-        return Err("endpoint_insets_um must not be empty".into());
-    }
-    if endpoint_insets_um
-        .iter()
-        .any(|value| !value.is_finite() || *value < 0.0)
-    {
-        return Err("endpoint_insets_um values must be finite and >= 0".into());
-    }
-    if requested_extra_lengths_um.iter().any(|value| *value <= 0.0) {
-        return Err("requested lengths must be > 0".into());
-    }
-    if min_straight_um < 0.0 {
-        return Err("min_straight_um must be >= 0".into());
-    }
-    if max_meander_height_um <= 0.0 {
-        return Err("max_meander_height_um must be > 0".into());
-    }
-    if min_segment_length_um <= 0.0 {
-        return Err("min_segment_length_um must be > 0".into());
-    }
-    if clearance_radius_cells < 0 {
-        return Err("clearance_radius_cells must be >= 0".into());
-    }
-
-    let mut attempted_endpoint_insets_um: Vec<f64> = Vec::with_capacity(endpoint_insets_um.len());
-    let mut last_result: Option<RegisteredRequirementResult> = None;
-
-    for endpoint_inset_um in endpoint_insets_um {
-        attempted_endpoint_insets_um.push(*endpoint_inset_um);
-        let reserved_snapshot_start = Instant::now();
-        let mut call_wrapper_profile = MeanderWrapperProfileTotals::default();
-        call_wrapper_profile.reserved_snapshot_s += reserved_snapshot_start.elapsed().as_secs_f64();
-        let mut call_profile_totals = MeanderPlanningProfileTotals::default();
-        let candidate_result = plan_registered_geometry_sequence_at_endpoint(
-            0,
-            geometry_indices,
-            requested_extra_lengths_um,
-            registered_geometries,
-            registered_open_cells,
-            registered_open_indices,
-            base_prefix,
-            reserved_index,
-            grid,
-            grid_width,
-            grid_height,
-            *endpoint_inset_um,
-            effective_radius_um,
-            min_straight_um,
-            max_meander_height_um,
+) -> Vec<Vec<(MeanderPlace, Vec<usize>)>> {
+    let mut held = vec![Vec::new(); context.geometries.len()];
+    for net in room.iter().flat_map(|room| room.nets.iter()) {
+        let runs = extract_axis_aligned_straight_runs(
+            &context.geometries[net.geometry_index].centerline,
             min_segment_length_um,
-            clearance_radius_cells,
-            side_policy,
-            mode,
-            &mut call_profile_totals,
-        )?;
-
-        let selected_candidate_index = candidate_result.failed_reason.is_none().then_some(0);
-        call_wrapper_profile.add(&candidate_result.wrapper_profile_total);
-        let result = RegisteredRequirementResult {
-            selected_candidate_index,
-            candidate_results: vec![candidate_result],
-            planner_profile_total: call_profile_totals,
-            wrapper_profile_total: call_wrapper_profile,
-            endpoint_inset_um: *endpoint_inset_um,
-            attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-            endpoint_insets_um: endpoint_insets_um.to_vec(),
-            fixed_endpoint_inset,
-        };
-        if result.selected_candidate_index.is_some() {
-            return Ok(result);
+        );
+        for strip in &net.strips {
+            let Some(run) = runs.iter().find(|run| run.start == strip.run_start_um) else {
+                continue;
+            };
+            let mut holders: Vec<usize> = strip
+                .free_depth_holders
+                .iter()
+                .chain(strip.comb_holders.iter())
+                .filter_map(|holder| match holder {
+                    RoomHolder::Route(route) => Some(*route),
+                    _ => None,
+                })
+                .flat_map(|route| {
+                    context
+                        .geometries
+                        .iter()
+                        .enumerate()
+                        .filter(move |(_, geometry)| geometry.registered_open_index == route)
+                        .map(|(geometry_index, _)| geometry_index)
+                })
+                .filter(|&geometry_index| geometry_index != net.geometry_index)
+                .collect();
+            holders.sort_unstable();
+            holders.dedup();
+            if !holders.is_empty() {
+                held[net.geometry_index].push(((run.start_index, strip.side), holders));
+            }
         }
-        last_result = Some(result);
     }
-
-    last_result.ok_or_else(|| "endpoint inset sweep produced no result".to_string())
+    held
 }
 
-/// Plan `requested_extra_length_um` on one geometry as equal chunks, each
-/// at least `min_insertable_extra_um`: 2 up to `max_parts` parts, fewest
-/// first, at each endpoint inset in order. The candidate index of an
-/// attempt is its number of parts. An error when not even two legal chunks
-/// are possible.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub fn plan_registered_geometry_split_request(
-    geometry_index: usize,
-    requested_extra_length_um: f64,
-    min_insertable_extra_um: f64,
-    max_parts: usize,
-    registered_geometries: &[RegisteredMeanderGeometry],
-    registered_open_cells: &[FxHashSet<CellKey>],
-    registered_open_indices: &[SparseCellIndex],
-    base_prefix: &DenseOccupancyPrefix,
-    reserved_index: Option<&SparseCellIndex>,
-    grid: &GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
-    min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-) -> Result<RegisteredRequirementResult, String> {
-    if requested_extra_length_um <= 0.0 || !requested_extra_length_um.is_finite() {
-        return Err("requested extra length must be finite and > 0".into());
-    }
-    if min_insertable_extra_um <= 0.0 || !min_insertable_extra_um.is_finite() {
-        return Err("minimum insertable extra length must be finite and > 0".into());
-    }
-    if max_parts < 2 {
-        return Err("max_parts must be >= 2".into());
-    }
-    if endpoint_insets_um.is_empty() {
+/// The checks of the ordered pass's inputs.
+fn check_ordered_inputs(
+    context: &RegisteredPlmContext,
+    requirements: &[OrderedRequirement],
+    credit_slot_missing_um: &[Option<f64>],
+    geometry_identities: &[Vec<String>],
+    config: &OrderedPassConfig<'_>,
+) -> Result<(), String> {
+    if config.endpoint_insets_um.is_empty() {
         return Err("endpoint_insets_um must not be empty".into());
     }
-    if endpoint_insets_um
+    if config
+        .endpoint_insets_um
         .iter()
         .any(|value| !value.is_finite() || *value < 0.0)
     {
         return Err("endpoint_insets_um values must be finite and >= 0".into());
     }
-    if min_straight_um < 0.0 {
+    if config.min_straight_um < 0.0 {
         return Err("min_straight_um must be >= 0".into());
     }
-    if max_meander_height_um <= 0.0 {
+    if config.max_meander_height_um <= 0.0 {
         return Err("max_meander_height_um must be > 0".into());
     }
-    if min_segment_length_um <= 0.0 {
+    if config.min_segment_length_um <= 0.0 {
         return Err("min_segment_length_um must be > 0".into());
     }
-    if clearance_radius_cells < 0 {
+    if config.clearance_radius_cells < 0 {
         return Err("clearance_radius_cells must be >= 0".into());
     }
-
-    let largest_part_count =
-        max_parts.min((requested_extra_length_um / min_insertable_extra_um) as usize);
-    if largest_part_count < 2 {
-        return Err("requested extra length cannot be split into legal chunks".into());
+    if !config.min_insertable_extra_um.is_finite() || config.min_insertable_extra_um < 0.0 {
+        return Err("min_insertable_extra_um must be finite and >= 0".into());
     }
-
-    let mut attempted_endpoint_insets_um: Vec<f64> = Vec::with_capacity(endpoint_insets_um.len());
-    let mut last_result: Option<RegisteredRequirementResult> = None;
-
-    for endpoint_inset_um in endpoint_insets_um {
-        attempted_endpoint_insets_um.push(*endpoint_inset_um);
-        let reserved_snapshot_start = Instant::now();
-        let mut call_wrapper_profile = MeanderWrapperProfileTotals::default();
-        call_wrapper_profile.reserved_snapshot_s += reserved_snapshot_start.elapsed().as_secs_f64();
-        let mut call_profile_totals = MeanderPlanningProfileTotals::default();
-        let mut candidate_results = Vec::with_capacity(largest_part_count - 1);
-        let mut selected_candidate_index: Option<usize> = None;
-
-        for part_count in 2..=largest_part_count {
-            let chunk_request = requested_extra_length_um / part_count as f64;
-            if chunk_request < min_insertable_extra_um {
-                continue;
+    if geometry_identities.len() != context.geometries.len() {
+        return Err("one identity per registered geometry is needed".into());
+    }
+    let geometry_count = context.geometries.len();
+    let slot_count = credit_slot_missing_um.len();
+    for requirement in requirements {
+        if !requirement.missing_length_um.is_finite() {
+            return Err("a requirement's missing length must be finite".into());
+        }
+        if requirement.credit_slot >= slot_count {
+            return Err("a requirement's credit slot is out of range".into());
+        }
+        if requirement
+            .own_geometry_index
+            .is_some_and(|index| index >= geometry_count)
+        {
+            return Err("registered meander geometry index is out of range".into());
+        }
+        for way in &requirement.ways {
+            if way.geometry_indices.is_empty() {
+                return Err("a way must name at least one net".into());
             }
-            let geometry_indices = vec![geometry_index; part_count];
-            let requested_lengths = vec![chunk_request; part_count];
-            let candidate_result = plan_registered_geometry_sequence_at_endpoint(
-                part_count,
-                &geometry_indices,
-                &requested_lengths,
-                registered_geometries,
-                registered_open_cells,
-                registered_open_indices,
-                base_prefix,
-                reserved_index,
-                grid,
-                grid_width,
-                grid_height,
-                *endpoint_inset_um,
-                effective_radius_um,
-                min_straight_um,
-                max_meander_height_um,
-                min_segment_length_um,
-                clearance_radius_cells,
-                side_policy,
-                mode,
-                &mut call_profile_totals,
-            )?;
-
-            let planned = candidate_result.failed_reason.is_none();
-            call_wrapper_profile.add(&candidate_result.wrapper_profile_total);
-            candidate_results.push(candidate_result);
-            if planned {
-                selected_candidate_index = Some(part_count);
-                break;
+            if way.credit_slots.is_empty() {
+                return Err("a way must serve at least one requirement".into());
+            }
+            if !way.extra_length_um.is_finite() {
+                return Err("a way's extra length must be finite".into());
+            }
+            if way
+                .geometry_indices
+                .iter()
+                .any(|&index| index >= geometry_count)
+            {
+                return Err("registered meander geometry index is out of range".into());
+            }
+            if way.credit_slots.iter().any(|&slot| slot >= slot_count) {
+                return Err("a way's credit slot is out of range".into());
+            }
+            let mut nets = way.geometry_indices.clone();
+            nets.sort_unstable();
+            nets.dedup();
+            if nets.len() != way.geometry_indices.len() {
+                return Err("a way must name each net once".into());
             }
         }
-
-        if candidate_results.is_empty() {
-            continue;
-        }
-        let result = RegisteredRequirementResult {
-            selected_candidate_index,
-            candidate_results,
-            planner_profile_total: call_profile_totals,
-            wrapper_profile_total: call_wrapper_profile,
-            endpoint_inset_um: *endpoint_inset_um,
-            attempted_endpoint_insets_um: attempted_endpoint_insets_um.clone(),
-            endpoint_insets_um: endpoint_insets_um.to_vec(),
-            fixed_endpoint_inset,
-        };
-        if result.selected_candidate_index.is_some() {
-            return Ok(result);
-        }
-        last_result = Some(result);
     }
-
-    last_result.ok_or_else(|| "split request produced no candidate result".to_string())
+    Ok(())
 }
 
-/// Plan the final meanders of all edges: first all of them as one sequence;
-/// when that fails, edge by edge, each directly and, failing that, as a
-/// same-edge split of at most `max_split_parts` chunks. Planning stops at
-/// the first edge that plans neither way; that edge is reported as the
-/// failure. The edge-by-edge result is a selection only when an edge
-/// needed the split; when every edge planned directly it is reported as
-/// a failure (no known request reaches that case).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "predates the coding standard; the arguments are not yet grouped into a struct"
-)]
-pub fn plan_registered_geometry_final_requests(
-    geometry_indices: &[usize],
-    requested_extra_lengths_um: &[f64],
-    min_insertable_extra_um: f64,
-    max_split_parts: usize,
-    registered_geometries: &[RegisteredMeanderGeometry],
-    registered_open_cells: &[FxHashSet<CellKey>],
-    registered_open_indices: &[SparseCellIndex],
-    base_prefix: &DenseOccupancyPrefix,
-    reserved_index: Option<&SparseCellIndex>,
-    grid: &GeometryGridSpec,
-    grid_width: i32,
-    grid_height: i32,
-    endpoint_insets_um: &[f64],
-    fixed_endpoint_inset: bool,
-    effective_radius_um: f64,
-    min_straight_um: f64,
-    max_meander_height_um: f64,
-    min_segment_length_um: f64,
-    clearance_radius_cells: i32,
-    side_policy: AutoMeanderSidePolicy,
-    mode: MeanderPlanningMode,
-) -> Result<RegisteredFinalPlanningResult, String> {
-    let planning = RegisteredPlanning {
-        registered_geometries,
-        registered_open_cells,
-        registered_open_indices,
-        base_prefix,
-        reserved_index,
-        grid,
-        grid_width,
-        grid_height,
-        endpoint_insets_um,
-        fixed_endpoint_inset,
-        effective_radius_um,
-        min_straight_um,
-        max_meander_height_um,
-        min_segment_length_um,
-        clearance_radius_cells,
-        side_policy,
-        mode,
+/// The nets the room is read for: per requirement that misses length, in
+/// the order given, its own net and the nets of its ways; each once.
+fn room_geometry_indices(requirements: &[OrderedRequirement]) -> Vec<usize> {
+    let mut indices: Vec<usize> = Vec::new();
+    let mut note = |index: usize| {
+        if !indices.contains(&index) {
+            indices.push(index);
+        }
     };
-    if geometry_indices.len() != requested_extra_lengths_um.len() {
-        return Err("geometry and requested length inputs must have matching lengths".into());
+    for requirement in requirements {
+        if requirement.missing_length_um <= EXACT_MEANDER_EPS_UM {
+            continue;
+        }
+        if let Some(own) = requirement.own_geometry_index {
+            note(own);
+        }
+        for way in &requirement.ways {
+            way.geometry_indices.iter().copied().for_each(&mut note);
+        }
     }
-    if geometry_indices.is_empty() {
-        return Ok(RegisteredFinalPlanningResult {
-            result: RegisteredRequirementResult {
-                selected_candidate_index: Some(0),
-                candidate_results: vec![RegisteredRequirementCandidateResult::empty()],
-                ..planning.empty_result()
-            },
-            planning_mode: "none",
-            plan_input_indices: Vec::new(),
-        });
-    }
+    indices
+}
 
-    let sequence_result =
-        planning.request_sequence(geometry_indices, requested_extra_lengths_um)?;
-    if sequence_result.selected_candidate_index.is_some() {
-        return Ok(RegisteredFinalPlanningResult {
-            result: sequence_result,
-            planning_mode: "rust_registered_sequence",
-            plan_input_indices: (0..geometry_indices.len()).collect(),
-        });
-    }
-
-    // The sequence did not plan. The edges are tried one by one, each as a
-    // single meander and then as a same-edge split; the result is a
-    // selection only when at least one edge needed the split.
-    let mut aggregate = PerEdgeAggregate::new();
-    let mut an_edge_was_split = false;
-    // An edge planned alone still has to keep clear of the meanders of the
-    // edges before it, as it does inside a sequence: their boxes are
-    // carried along as reserved cells.
-    let mut carried_reserved = reserved_index
-        .cloned()
-        .unwrap_or_else(|| SparseCellIndex::empty(grid_height));
-    let mut carried_has_cells = reserved_index.is_some();
-    for (input_index, (geometry_index, requested_extra_length_um)) in geometry_indices
-        .iter()
-        .zip(requested_extra_lengths_um.iter())
-        .enumerate()
-    {
-        let planned_before = aggregate.candidate.plans.len();
-        let edge_planning = RegisteredPlanning {
-            reserved_index: carried_has_cells.then_some(&carried_reserved),
-            ..planning
+/// Plan every requirement in one pass, the tightest first.
+///
+/// The room of every net that may take length is read once, before any
+/// comb (`registered_room`). The slack of a requirement is what one comb
+/// adds to a net less what is asked of it, the smallest over the nets of a
+/// way and the largest over the requirement's ways. The requirements are
+/// taken by slack, the smallest first (a negative one included); equal
+/// slack by the larger length missed, then by `identity`, then by their
+/// place in `requirements`, which decides only between two requirements
+/// that agree in all three. The order of the list has no other part.
+///
+/// At its turn a requirement asks what it still misses (an earlier comb on
+/// a way it shares is credited to it, `credit_slot_missing_um` holding
+/// what each slot misses in all, `None` for a slot that is no
+/// requirement's). Its ways are tried in their order at each endpoint
+/// inset, and the first way whose nets all plan is taken; each requirement
+/// ends at its own inset. The box of a planned comb is reserved at once
+/// for everything after it. A net that carries a comb and is asked for
+/// more is planned for the total with its own box left out; when the way
+/// plans, the old box is free again, and when it does not, nothing has
+/// changed. A net carries one comb throughout.
+///
+/// A place of a net (a straight and a side) whose strip the room report
+/// shows as held by another net that still waits for a comb is contested:
+/// the search tries it after the net's other places of the same number of
+/// U-turns. A net waits while it stands in a way of a requirement not yet
+/// taken, or later in the way that is being planned.
+///
+/// Nothing of `context` is changed: the reservations of the pass are its
+/// own, on top of the cells reserved before it.
+pub fn plan_registered_requirements_in_order(
+    context: &RegisteredPlmContext,
+    requirements: &[OrderedRequirement],
+    credit_slot_missing_um: &[Option<f64>],
+    geometry_identities: &[Vec<String>],
+    config: &OrderedPassConfig<'_>,
+) -> Result<OrderedPassResult, String> {
+    check_ordered_inputs(
+        context,
+        requirements,
+        credit_slot_missing_um,
+        geometry_identities,
+        config,
+    )?;
+    let base_prefix = context
+        .base_prefix
+        .as_ref()
+        .ok_or_else(|| "the meander occupancy is not built".to_string())?;
+    let room_indices = room_geometry_indices(requirements);
+    let room = if room_indices.is_empty() {
+        None
+    } else {
+        let room_config = RoomConfig {
+            bend_radius_um: config.effective_radius_um,
+            min_straight_um: config.min_straight_um,
+            max_meander_height_um: config.max_meander_height_um,
+            min_segment_length_um: config.min_segment_length_um,
+            endpoint_inset_um: config
+                .endpoint_insets_um
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min),
+            clearance_radius_cells: config.clearance_radius_cells,
+            side_policy: config.side_policy,
+            mode: config.mode,
         };
-        let direct_result =
-            edge_planning.request_sequence(&[*geometry_index], &[*requested_extra_length_um])?;
-        if aggregate.take_selected(&direct_result, input_index) {
-            carried_has_cells |= reserve_planned_boxes(
-                &mut carried_reserved,
-                &aggregate.candidate.plans[planned_before..],
-                grid_width,
-            );
-            continue;
+        Some(registered_room(
+            context,
+            &room_indices,
+            config.grid,
+            &room_config,
+        )?)
+    };
+    let geometry_count = context.geometries.len();
+    let mut one_comb_um = vec![0.0; geometry_count];
+    for net in room.iter().flat_map(|room| room.nets.iter()) {
+        one_comb_um[net.geometry_index] =
+            net.largest_within_limit().map_or(0.0, |comb| comb.extra_um);
+    }
+    let mut pass = OrderedPass {
+        context,
+        config,
+        credit_slot_missing_um,
+        geometry_identities,
+        base_prefix,
+        one_comb_um,
+        credited_um: vec![0.0; credit_slot_missing_um.len()],
+        carried_um: vec![0.0; geometry_count],
+        plans: (0..geometry_count).map(|_| None).collect(),
+        planned_nets: 0,
+        reserved: SparseCellIndex::empty(config.grid_height),
+        held_places: held_places(context, room.as_ref(), config.min_segment_length_um),
+        waiting: vec![0; geometry_count],
+    };
+    pass.reserved = pass.empty_reserved();
+    for requirement in requirements {
+        for geometry_index in way_geometries(requirement) {
+            pass.waiting[geometry_index] += 1;
         }
-        let split_result = edge_planning.split_request(
-            *geometry_index,
-            *requested_extra_length_um,
-            min_insertable_extra_um,
-            max_split_parts,
-        )?;
-        if aggregate.take_selected(&split_result, input_index) {
-            an_edge_was_split = true;
-            carried_has_cells |= reserve_planned_boxes(
-                &mut carried_reserved,
-                &aggregate.candidate.plans[planned_before..],
-                grid_width,
-            );
-            continue;
-        }
-
-        let failed_reason = split_result
-            .candidate_results
-            .last()
-            .and_then(|candidate| candidate.failed_reason.clone())
-            .or_else(|| {
-                direct_result
-                    .candidate_results
-                    .last()
-                    .and_then(|candidate| candidate.failed_reason.clone())
-            })
-            .unwrap_or_else(|| "no exact final aggregate meander candidate found".to_string());
-        aggregate.candidate.failed_reason = Some(failed_reason);
-        aggregate.candidate.failed_edge_index = Some(input_index);
-        break;
     }
 
-    let planning_mode = aggregate.close(an_edge_was_split);
-    let selected_candidate_index = aggregate.candidate.failed_reason.is_none().then_some(0);
-    Ok(RegisteredFinalPlanningResult {
-        result: RegisteredRequirementResult {
-            selected_candidate_index,
-            candidate_results: vec![aggregate.candidate],
-            planner_profile_total: aggregate.planner_profile,
-            wrapper_profile_total: aggregate.wrapper_profile,
-            attempted_endpoint_insets_um: aggregate.attempted_endpoint_insets_um,
-            ..planning.empty_result()
-        },
-        planning_mode,
-        plan_input_indices: aggregate.plan_input_indices,
+    let slack_um: Vec<f64> = requirements
+        .iter()
+        .map(|requirement| pass.slack_um(requirement))
+        .collect();
+    let mut order: Vec<usize> = (0..requirements.len()).collect();
+    order.sort_by(|&a, &b| {
+        slack_um[a]
+            .total_cmp(&slack_um[b])
+            .then_with(|| {
+                requirements[b]
+                    .missing_length_um
+                    .total_cmp(&requirements[a].missing_length_um)
+            })
+            .then_with(|| requirements[a].identity.cmp(&requirements[b].identity))
+            .then(a.cmp(&b))
+    });
+
+    let mut outcomes: Vec<Option<OrderedOutcome>> = (0..requirements.len()).map(|_| None).collect();
+    for &index in &order {
+        pass.leave_waiting(&requirements[index]);
+        outcomes[index] = Some(pass.take(&requirements[index], slack_um[index])?);
+    }
+    let mut plans: Vec<(usize, usize, RegisteredRequirementEdgePlan)> = pass
+        .plans
+        .into_iter()
+        .enumerate()
+        .filter_map(|(geometry_index, plan)| {
+            plan.map(|(position, plan)| (position, geometry_index, plan))
+        })
+        .collect();
+    plans.sort_by_key(|(position, ..)| *position);
+    Ok(OrderedPassResult {
+        order,
+        outcomes: outcomes.into_iter().flatten().collect(),
+        plans: plans
+            .into_iter()
+            .map(|(_, geometry_index, plan)| (geometry_index, plan))
+            .collect(),
+        room,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{
+        build_registered_open_indices, build_registered_open_sets, collect_meander_route_cell_sets,
+        MeanderRegistrationProfile, RegisteredOpenSets,
+    };
+    use crate::meander::geometry::MeanderSide;
+    use crate::obstacle_map::unpack_xy;
 
-    const GRID_WIDTH: i32 = 30;
-    const GRID_HEIGHT: i32 = 30;
-    const DEFAULT_ENDPOINT_INSETS_UM: &[f64] = &[0.0];
-    const DEFAULT_EFFECTIVE_RADIUS_UM: f64 = 0.2;
-    const DEFAULT_MIN_STRAIGHT_UM: f64 = 0.1;
-    const DEFAULT_MAX_MEANDER_HEIGHT_UM: f64 = 1.6;
-    const DEFAULT_MIN_SEGMENT_LENGTH_UM: f64 = 1.0;
-    const DEFAULT_CLEARANCE_RADIUS_CELLS: i32 = 0;
-
-    struct PlanningFixture {
-        registered_geometries: Vec<RegisteredMeanderGeometry>,
-        registered_open_cells: Vec<FxHashSet<CellKey>>,
-        registered_open_indices: Vec<SparseCellIndex>,
-        base_prefix: DenseOccupancyPrefix,
-        grid: GeometryGridSpec,
-        grid_width: i32,
-        grid_height: i32,
-    }
+    const SIZE: i32 = 200;
+    const RADIUS_UM: f64 = 1.0;
+    const MAX_BUMPS: usize = 29;
 
     fn grid() -> GeometryGridSpec {
-        GeometryGridSpec::new(1.0, 0.0, 0.0).unwrap()
+        GeometryGridSpec::new(1.0, 0.0, 0.0).expect("a valid grid")
     }
 
-    fn straight_centerline_at(y_um: f64) -> Vec<(f64, f64)> {
-        vec![(1.5, y_um), (5.5, y_um)]
-    }
-
-    fn registered_geometry(
-        centerline: Vec<(f64, f64)>,
-        registered_open_index: usize,
-    ) -> RegisteredMeanderGeometry {
-        RegisteredMeanderGeometry {
-            centerline,
-            registered_open_index,
-            max_bumps: 2,
-        }
-    }
-
-    fn empty_open_index() -> SparseCellIndex {
-        SparseCellIndex::empty(GRID_HEIGHT)
-    }
-
-    impl PlanningFixture {
-        fn from_map_and_geometries(
-            map: &ObstacleMap,
-            registered_geometries: Vec<RegisteredMeanderGeometry>,
-        ) -> Self {
-            let route_count = registered_geometries
-                .iter()
-                .map(|geometry| geometry.registered_open_index)
-                .max()
-                .map(|index| index + 1)
-                .unwrap_or(0);
-            Self {
-                registered_geometries,
-                registered_open_cells: vec![FxHashSet::default(); route_count],
-                registered_open_indices: (0..route_count).map(|_| empty_open_index()).collect(),
-                base_prefix: DenseOccupancyPrefix::from_obstacle_map(map, None),
-                grid: grid(),
-                grid_width: map.width(),
-                grid_height: map.height(),
-            }
-        }
-
-        fn empty_one() -> Self {
-            let map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-            Self::from_map_and_geometries(
-                &map,
-                vec![registered_geometry(straight_centerline_at(2.5), 0)],
-            )
-        }
-    }
-
-    fn assert_string_error<T>(result: Result<T, String>, expected: &str) {
-        match result {
-            Ok(_) => panic!("expected error: {expected}"),
-            Err(err) => assert_eq!(err, expected),
-        }
-    }
-
-    /// The planning arguments every registered call takes, at the test
-    /// defaults; a rejection row below tweaks one of them.
-    #[derive(Clone, Copy)]
-    struct PlanningArgs {
-        endpoint_insets_um: &'static [f64],
-        min_straight_um: f64,
-        max_meander_height_um: f64,
-        min_segment_length_um: f64,
-        clearance_radius_cells: i32,
-    }
-
-    const DEFAULT_ARGS: PlanningArgs = PlanningArgs {
-        endpoint_insets_um: DEFAULT_ENDPOINT_INSETS_UM,
-        min_straight_um: DEFAULT_MIN_STRAIGHT_UM,
-        max_meander_height_um: DEFAULT_MAX_MEANDER_HEIGHT_UM,
-        min_segment_length_um: DEFAULT_MIN_SEGMENT_LENGTH_UM,
-        clearance_radius_cells: DEFAULT_CLEARANCE_RADIUS_CELLS,
-    };
-
-    fn call_requirement_candidates(
-        fixture: &PlanningFixture,
-        candidate_geometry_indices: &[Vec<usize>],
-        candidate_requested_extra_lengths_um: &[f64],
-        args: PlanningArgs,
-    ) -> Result<RegisteredRequirementResult, String> {
-        plan_registered_geometry_requirement_candidates(
-            candidate_geometry_indices,
-            candidate_requested_extra_lengths_um,
-            &fixture.registered_geometries,
-            &fixture.registered_open_cells,
-            &fixture.registered_open_indices,
-            &fixture.base_prefix,
-            None,
-            &fixture.grid,
-            fixture.grid_width,
-            fixture.grid_height,
-            args.endpoint_insets_um,
-            false,
-            DEFAULT_EFFECTIVE_RADIUS_UM,
-            args.min_straight_um,
-            args.max_meander_height_um,
-            args.min_segment_length_um,
-            args.clearance_radius_cells,
-            AutoMeanderSidePolicy::Both,
-            MeanderPlanningMode::FillBoxMultiBump,
-        )
-    }
-
-    fn call_request_sequence(
-        fixture: &PlanningFixture,
-        geometry_indices: &[usize],
-        requested_extra_lengths_um: &[f64],
-        args: PlanningArgs,
-    ) -> Result<RegisteredRequirementResult, String> {
-        plan_registered_geometry_request_sequence(
-            geometry_indices,
-            requested_extra_lengths_um,
-            &fixture.registered_geometries,
-            &fixture.registered_open_cells,
-            &fixture.registered_open_indices,
-            &fixture.base_prefix,
-            None,
-            &fixture.grid,
-            fixture.grid_width,
-            fixture.grid_height,
-            args.endpoint_insets_um,
-            false,
-            DEFAULT_EFFECTIVE_RADIUS_UM,
-            args.min_straight_um,
-            args.max_meander_height_um,
-            args.min_segment_length_um,
-            args.clearance_radius_cells,
-            AutoMeanderSidePolicy::Both,
-            MeanderPlanningMode::FillBoxMultiBump,
-        )
-    }
-
-    fn call_split_request(
-        fixture: &PlanningFixture,
-        requested_extra_length_um: f64,
-        min_insertable_extra_um: f64,
-        max_parts: usize,
-        args: PlanningArgs,
-    ) -> Result<RegisteredRequirementResult, String> {
-        plan_registered_geometry_split_request(
-            0,
-            requested_extra_length_um,
-            min_insertable_extra_um,
-            max_parts,
-            &fixture.registered_geometries,
-            &fixture.registered_open_cells,
-            &fixture.registered_open_indices,
-            &fixture.base_prefix,
-            None,
-            &fixture.grid,
-            fixture.grid_width,
-            fixture.grid_height,
-            args.endpoint_insets_um,
-            false,
-            DEFAULT_EFFECTIVE_RADIUS_UM,
-            args.min_straight_um,
-            args.max_meander_height_um,
-            args.min_segment_length_um,
-            args.clearance_radius_cells,
-            AutoMeanderSidePolicy::Both,
-            MeanderPlanningMode::FillBoxMultiBump,
-        )
-    }
-
-    fn call_final_requests(
-        fixture: &PlanningFixture,
-        geometry_indices: &[usize],
-        requested_extra_lengths_um: &[f64],
-    ) -> Result<RegisteredFinalPlanningResult, String> {
-        call_final_requests_with_split_config(
-            fixture,
-            geometry_indices,
-            requested_extra_lengths_um,
-            1.0,
-            4,
-        )
-    }
-
-    fn call_final_requests_with_split_config(
-        fixture: &PlanningFixture,
-        geometry_indices: &[usize],
-        requested_extra_lengths_um: &[f64],
-        min_insertable_extra_um: f64,
-        max_split_parts: usize,
-    ) -> Result<RegisteredFinalPlanningResult, String> {
-        plan_registered_geometry_final_requests(
-            geometry_indices,
-            requested_extra_lengths_um,
-            min_insertable_extra_um,
-            max_split_parts,
-            &fixture.registered_geometries,
-            &fixture.registered_open_cells,
-            &fixture.registered_open_indices,
-            &fixture.base_prefix,
-            None,
-            &fixture.grid,
-            fixture.grid_width,
-            fixture.grid_height,
-            DEFAULT_ENDPOINT_INSETS_UM,
-            false,
-            DEFAULT_EFFECTIVE_RADIUS_UM,
-            DEFAULT_MIN_STRAIGHT_UM,
-            DEFAULT_MAX_MEANDER_HEIGHT_UM,
-            DEFAULT_MIN_SEGMENT_LENGTH_UM,
-            DEFAULT_CLEARANCE_RADIUS_CELLS,
-            AutoMeanderSidePolicy::Both,
-            MeanderPlanningMode::FillBoxMultiBump,
-        )
-    }
-
-    type RejectionCall = fn(&PlanningFixture) -> Result<(), String>;
-
-    /// Every input the four registered calls reject, one row each: the row
-    /// is named after the test it replaces, tweaks one input against the
-    /// defaults on the one-geometry empty-map fixture and expects the
-    /// rejection reason verbatim.
-    #[test]
-    fn registered_planning_rejects_invalid_inputs() {
-        let cases: &[(&str, RejectionCall, &str)] = &[
-            (
-                "requirement_candidates_rejects_mismatched_candidate_and_length_inputs",
-                |f| {
-                    call_requirement_candidates(f, &[vec![0], vec![0]], &[1.0], DEFAULT_ARGS)
-                        .map(drop)
-                },
-                "candidate geometry and requested length inputs must have matching lengths",
-            ),
-            (
-                "requirement_candidates_rejects_empty_candidate_list",
-                |f| call_requirement_candidates(f, &[], &[], DEFAULT_ARGS).map(drop),
-                "candidate list must not be empty",
-            ),
-            (
-                "requirement_candidates_rejects_empty_endpoint_insets",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            endpoint_insets_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um must not be empty",
-            ),
-            (
-                "requirement_candidates_rejects_negative_endpoint_inset",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            endpoint_insets_um: &[-1.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um values must be finite and >= 0",
-            ),
-            (
-                "requirement_candidates_rejects_nonpositive_requested_length",
-                |f| call_requirement_candidates(f, &[vec![0]], &[0.0], DEFAULT_ARGS).map(drop),
-                "candidate requested lengths must be > 0",
-            ),
-            (
-                "requirement_candidates_rejects_negative_min_straight",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            min_straight_um: -1.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_straight_um must be >= 0",
-            ),
-            (
-                "requirement_candidates_rejects_nonpositive_max_meander_height",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            max_meander_height_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "max_meander_height_um must be > 0",
-            ),
-            (
-                "requirement_candidates_rejects_nonpositive_min_segment_length",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            min_segment_length_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_segment_length_um must be > 0",
-            ),
-            (
-                "requirement_candidates_rejects_negative_clearance_radius",
-                |f| {
-                    call_requirement_candidates(
-                        f,
-                        &[vec![0]],
-                        &[1.0],
-                        PlanningArgs {
-                            clearance_radius_cells: -1,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "clearance_radius_cells must be >= 0",
-            ),
-            (
-                "requirement_candidates_rejects_empty_candidate_bundle",
-                |f| call_requirement_candidates(f, &[vec![]], &[1.0], DEFAULT_ARGS).map(drop),
-                "candidate bundles must not be empty",
-            ),
-            (
-                "request_sequence_rejects_mismatched_geometry_and_length_inputs",
-                |f| call_request_sequence(f, &[0, 0], &[1.0], DEFAULT_ARGS).map(drop),
-                "geometry and requested length inputs must have matching lengths",
-            ),
-            (
-                "request_sequence_rejects_empty_geometry_sequence",
-                |f| call_request_sequence(f, &[], &[], DEFAULT_ARGS).map(drop),
-                "geometry sequence must not be empty",
-            ),
-            (
-                "request_sequence_rejects_empty_endpoint_insets",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            endpoint_insets_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um must not be empty",
-            ),
-            (
-                "request_sequence_rejects_negative_endpoint_inset",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            endpoint_insets_um: &[-1.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um values must be finite and >= 0",
-            ),
-            (
-                "request_sequence_rejects_nonpositive_requested_length",
-                |f| call_request_sequence(f, &[0], &[0.0], DEFAULT_ARGS).map(drop),
-                "requested lengths must be > 0",
-            ),
-            (
-                "request_sequence_rejects_negative_min_straight",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            min_straight_um: -1.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_straight_um must be >= 0",
-            ),
-            (
-                "request_sequence_rejects_nonpositive_max_meander_height",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            max_meander_height_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "max_meander_height_um must be > 0",
-            ),
-            (
-                "request_sequence_rejects_nonpositive_min_segment_length",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            min_segment_length_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_segment_length_um must be > 0",
-            ),
-            (
-                "request_sequence_rejects_negative_clearance_radius",
-                |f| {
-                    call_request_sequence(
-                        f,
-                        &[0],
-                        &[1.0],
-                        PlanningArgs {
-                            clearance_radius_cells: -1,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "clearance_radius_cells must be >= 0",
-            ),
-            (
-                "split_request_rejects_nonpositive_requested_extra_length",
-                |f| call_split_request(f, 0.0, 1.0, 4, DEFAULT_ARGS).map(drop),
-                "requested extra length must be finite and > 0",
-            ),
-            (
-                "split_request_rejects_nonpositive_min_insertable_extra",
-                |f| call_split_request(f, 4.0, 0.0, 4, DEFAULT_ARGS).map(drop),
-                "minimum insertable extra length must be finite and > 0",
-            ),
-            (
-                "split_request_rejects_max_parts_less_than_two",
-                |f| call_split_request(f, 4.0, 1.0, 1, DEFAULT_ARGS).map(drop),
-                "max_parts must be >= 2",
-            ),
-            (
-                "split_request_rejects_empty_endpoint_insets",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            endpoint_insets_um: &[],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um must not be empty",
-            ),
-            (
-                "split_request_rejects_negative_endpoint_inset",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            endpoint_insets_um: &[-1.0],
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "endpoint_insets_um values must be finite and >= 0",
-            ),
-            (
-                "split_request_rejects_negative_min_straight",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            min_straight_um: -1.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_straight_um must be >= 0",
-            ),
-            (
-                "split_request_rejects_nonpositive_max_meander_height",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            max_meander_height_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "max_meander_height_um must be > 0",
-            ),
-            (
-                "split_request_rejects_nonpositive_min_segment_length",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            min_segment_length_um: 0.0,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "min_segment_length_um must be > 0",
-            ),
-            (
-                "split_request_rejects_negative_clearance_radius",
-                |f| {
-                    call_split_request(
-                        f,
-                        4.0,
-                        1.0,
-                        4,
-                        PlanningArgs {
-                            clearance_radius_cells: -1,
-                            ..DEFAULT_ARGS
-                        },
-                    )
-                    .map(drop)
-                },
-                "clearance_radius_cells must be >= 0",
-            ),
-            (
-                "split_request_rejects_unsplittable_legal_chunks",
-                |f| call_split_request(f, 1.0, 10.0, 4, DEFAULT_ARGS).map(drop),
-                "requested extra length cannot be split into legal chunks",
-            ),
-            (
-                "final_requests_rejects_mismatched_geometry_and_length_inputs",
-                |f| call_final_requests(f, &[0, 0], &[1.0]).map(drop),
-                "geometry and requested length inputs must have matching lengths",
-            ),
-        ];
-        for (name, call, expected) in cases {
-            let fixture = PlanningFixture::empty_one();
-            match call(&fixture) {
-                Ok(()) => panic!("{name}: expected the rejection {expected:?}"),
-                Err(err) => assert_eq!(err, *expected, "{name}"),
-            }
-        }
-    }
-
-    #[test]
-    fn request_sequence_plans_single_geometry_on_empty_map() {
-        let fixture = PlanningFixture::empty_one();
-        let result = call_request_sequence(&fixture, &[0], &[1.0], DEFAULT_ARGS)
-            .expect("empty map should support registered sequence planning");
-
-        assert_eq!(result.selected_candidate_index, Some(0));
-        assert_eq!(result.status(), "planned");
-        assert_eq!(result.candidate_results.len(), 1);
-        assert!(!result.candidate_results[0].plans.is_empty());
-    }
-
-    #[test]
-    fn requirement_candidates_falls_back_to_later_feasible_candidate() {
-        let mut map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        for x in 1..=5 {
-            assert!(map.add_static_cell(x, 3));
-            assert!(map.add_static_cell(x, 1));
-        }
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![
-                registered_geometry(straight_centerline_at(2.5), 0),
-                registered_geometry(straight_centerline_at(10.5), 1),
-            ],
-        );
-
-        let result =
-            call_requirement_candidates(&fixture, &[vec![0], vec![1]], &[1.0, 1.0], DEFAULT_ARGS)
-                .expect("second registered geometry should remain feasible");
-
-        assert_eq!(result.selected_candidate_index, Some(1));
-        assert_eq!(result.candidate_results.len(), 2);
-        assert_eq!(result.candidate_results[0].status(), "no_candidate");
-        assert_eq!(result.candidate_results[1].status(), "planned");
-    }
-
-    #[test]
-    fn split_request_success_reports_part_count_as_selected_candidate_index() {
-        let map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![registered_geometry(vec![(1.5, 10.5), (15.5, 10.5)], 0)],
-        );
-        let result = call_split_request(&fixture, 2.0, 0.5, 4, DEFAULT_ARGS)
-            .expect("empty map should support the first legal split");
-
-        assert_eq!(result.selected_candidate_index, Some(2));
-        assert_eq!(result.candidate_results.len(), 1);
-        assert_eq!(result.candidate_results[0].candidate_index, 2);
-        assert_eq!(result.candidate_results[0].plans.len(), 2);
-    }
-
-    #[test]
-    fn final_requests_empty_input_uses_none_fast_path() {
-        let fixture = PlanningFixture::empty_one();
-        let result = call_final_requests(&fixture, &[], &[])
-            .expect("empty final request input should use the none fast path");
-
-        assert_eq!(result.planning_mode, "none");
-        assert!(result.plan_input_indices.is_empty());
-        assert_eq!(result.result.selected_candidate_index, Some(0));
-        assert_eq!(result.result.candidate_results.len(), 1);
-        assert!(result.result.candidate_results[0].plans.is_empty());
-    }
-
-    #[test]
-    fn final_requests_direct_sequence_success_reports_sequence_mode() {
-        let fixture = PlanningFixture::empty_one();
-        let geometry_indices = [0];
-        let result = call_final_requests(&fixture, &geometry_indices, &[1.0])
-            .expect("empty map should support final request sequence planning");
-
-        assert_eq!(result.planning_mode, "rust_registered_sequence");
-        assert_eq!(
-            result.plan_input_indices,
-            (0..geometry_indices.len()).collect::<Vec<_>>()
-        );
-    }
-
-    /// Two short edges one cell apart, walled in above and below: each has
-    /// room for its meander alone, and only in the row between them. As a
-    /// sequence they do not plan, and edge by edge the second one must not
-    /// take the box of the first: it has no room left, and no split of it
-    /// has either.
-    #[test]
-    fn final_requests_per_edge_keeps_clear_of_the_edges_planned_before() {
-        let mut map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        for x in 0..GRID_WIDTH {
-            for y in (0..10).chain(12..GRID_HEIGHT) {
+    /// A context registered the way the binding registers one: each route
+    /// runs in +x along a row of cells, from column `first` to column
+    /// `last`, with a keep-out of one cell; `obstacle_rows` are blocked
+    /// over the whole width.
+    fn registered(routes: &[(i32, i32, i32)], obstacle_rows: &[i32]) -> RegisteredPlmContext {
+        let mut map = ObstacleMap::new(SIZE, SIZE);
+        let mut base_static: FxHashSet<CellKey> = FxHashSet::default();
+        for &y in obstacle_rows {
+            for x in 0..SIZE {
                 map.add_static_cell(x, y);
+                base_static.insert(pack_xy(x, y));
             }
         }
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![
-                registered_geometry(vec![(1.5, 10.5), (3.5, 10.5)], 0),
-                registered_geometry(vec![(1.5, 11.5), (3.5, 11.5)], 1),
-            ],
+        let cells: Vec<Vec<(i32, i32)>> = routes
+            .iter()
+            .map(|&(row, first, last)| (first..=last).map(|x| (x, row)).collect())
+            .collect();
+        let mut profile = MeanderRegistrationProfile::default();
+        let (sets, refcounts, union) = collect_meander_route_cell_sets(
+            cells.iter().map(Vec::as_slice),
+            1,
+            SIZE,
+            SIZE,
+            &mut profile,
         );
-        for alone in [0usize, 1] {
-            let result =
-                call_final_requests(&fixture, &[alone], &[1.0]).expect("one edge alone plans");
-            assert_eq!(result.result.selected_candidate_index, Some(0));
+        let RegisteredOpenSets {
+            open_cells,
+            shared_route_cells,
+            ..
+        } = build_registered_open_sets(sets, &refcounts, &base_static, &mut profile);
+        for key in union {
+            let (x, y) = unpack_xy(key);
+            map.add_static_cell(x, y);
         }
-
-        // Before the boxes were carried along, this planned both edges
-        // into the same box.
-        assert_string_error(
-            call_final_requests(&fixture, &[0, 1], &[1.0, 1.0]).map(|_| ()),
-            "requested extra length cannot be split into legal chunks",
-        );
+        let base_prefix = DenseOccupancyPrefix::from_obstacle_map(&map, None);
+        let open_indices = build_registered_open_indices(&base_prefix, &open_cells);
+        let geometries = routes
+            .iter()
+            .enumerate()
+            .map(|(index, &(row, first, last))| RegisteredMeanderGeometry {
+                centerline: vec![
+                    (f64::from(first) + 0.5, f64::from(row) + 0.5),
+                    (f64::from(last) + 0.5, f64::from(row) + 0.5),
+                ],
+                registered_open_index: index,
+                max_bumps: MAX_BUMPS,
+            })
+            .collect();
+        let mut context = RegisteredPlmContext {
+            base_prefix: Some(base_prefix),
+            open_cells,
+            open_indices,
+            shared_route_cells,
+            geometries,
+            ..RegisteredPlmContext::default()
+        };
+        context.ensure_reserved_index(SIZE, SIZE);
+        context
     }
 
-    #[test]
-    fn final_requests_falls_back_to_split_route_runs_when_direct_sequence_fails() {
-        let map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![registered_geometry(vec![(1.5, 10.5), (15.5, 10.5)], 0)],
-        );
-
-        // 4 um in one meander needs A = 4/2 + r(4 - pi) = 2.17 um of depth,
-        // more than the 1.6 um box; two 2 um chunks need 1.17 um each.
-        let result = call_final_requests_with_split_config(&fixture, &[0], &[4.0], 0.5, 4)
-            .expect("split fallback should plan two insertable chunks");
-
-        assert_eq!(result.planning_mode, "rust_registered_split_route_runs");
-        assert_eq!(result.plan_input_indices, vec![0, 0]);
-        assert_eq!(result.result.selected_candidate_index, Some(0));
-        assert_eq!(result.result.candidate_results.len(), 1);
-        assert_eq!(result.result.candidate_results[0].plans.len(), 2);
+    fn config<'a>(
+        grid: &'a GeometryGridSpec,
+        endpoint_insets_um: &'a [f64],
+    ) -> OrderedPassConfig<'a> {
+        OrderedPassConfig {
+            grid,
+            grid_width: SIZE,
+            grid_height: SIZE,
+            endpoint_insets_um,
+            fixed_endpoint_inset: false,
+            effective_radius_um: RADIUS_UM,
+            min_straight_um: 0.5,
+            max_meander_height_um: 20.0,
+            min_segment_length_um: 1.0,
+            clearance_radius_cells: 0,
+            side_policy: AutoMeanderSidePolicy::Both,
+            mode: MeanderPlanningMode::FillBoxMultiBump,
+            min_insertable_extra_um: 1.0,
+        }
     }
 
-    fn call_requirement_requests(
-        fixture: &PlanningFixture,
-        candidate_geometry_indices: &[Vec<usize>],
-        candidate_requested_extra_lengths_um: &[Vec<f64>],
-        split_fallback: Option<SplitFallbackRequest>,
-    ) -> Result<RegisteredRequirementRequestsResult, String> {
-        plan_registered_geometry_requirement_requests(
-            candidate_geometry_indices,
-            candidate_requested_extra_lengths_um,
-            split_fallback,
-            &fixture.registered_geometries,
-            &fixture.registered_open_cells,
-            &fixture.registered_open_indices,
-            &fixture.base_prefix,
-            None,
-            &fixture.grid,
-            fixture.grid_width,
-            fixture.grid_height,
-            DEFAULT_ENDPOINT_INSETS_UM,
-            false,
-            DEFAULT_EFFECTIVE_RADIUS_UM,
-            DEFAULT_MIN_STRAIGHT_UM,
-            DEFAULT_MAX_MEANDER_HEIGHT_UM,
-            DEFAULT_MIN_SEGMENT_LENGTH_UM,
-            DEFAULT_CLEARANCE_RADIUS_CELLS,
-            AutoMeanderSidePolicy::Both,
-            MeanderPlanningMode::FillBoxMultiBump,
+    /// A requirement of `missing_um` on its own net `geometry_index`, named
+    /// `name`, with the one way of a comb on that net.
+    fn on_its_own_net(name: &str, geometry_index: usize, missing_um: f64) -> OrderedRequirement {
+        OrderedRequirement {
+            identity: vec![name.to_string()],
+            missing_length_um: missing_um,
+            credit_slot: geometry_index,
+            own_geometry_index: Some(geometry_index),
+            ways: vec![OrderedWay {
+                geometry_indices: vec![geometry_index],
+                extra_length_um: missing_um,
+                credit_slots: vec![geometry_index],
+            }],
+        }
+    }
+
+    fn identities(count: usize) -> Vec<Vec<String>> {
+        (0..count)
+            .map(|index| vec![format!("net_{index}")])
+            .collect()
+    }
+
+    fn slots(requirements: &[OrderedRequirement]) -> Vec<Option<f64>> {
+        let count = requirements
+            .iter()
+            .map(|requirement| requirement.credit_slot + 1)
+            .max()
+            .unwrap_or(0);
+        let mut missing = vec![None; count];
+        for requirement in requirements {
+            missing[requirement.credit_slot] = Some(requirement.missing_length_um);
+        }
+        missing
+    }
+
+    fn run(
+        context: &RegisteredPlmContext,
+        requirements: &[OrderedRequirement],
+        endpoint_insets_um: &[f64],
+    ) -> OrderedPassResult {
+        let grid = grid();
+        plan_registered_requirements_in_order(
+            context,
+            requirements,
+            &slots(requirements),
+            &identities(context.geometries.len()),
+            &config(&grid, endpoint_insets_um),
         )
+        .expect("a request the pass can read")
     }
 
-    #[test]
-    fn requirement_requests_reject_a_per_edge_length_vector_of_the_wrong_size() {
-        let fixture = PlanningFixture::empty_one();
-        assert_string_error(
-            call_requirement_requests(&fixture, &[vec![0]], &[vec![1.0, 1.0]], None),
-            "candidate geometry and requested length inputs must have matching lengths",
-        );
-        assert_string_error(
-            call_requirement_requests(&fixture, &[], &[], None),
-            "candidate list must not be empty",
-        );
+    fn plan_of(
+        result: &OrderedPassResult,
+        geometry_index: usize,
+    ) -> &RegisteredRequirementEdgePlan {
+        result
+            .plans
+            .iter()
+            .find(|(index, _)| *index == geometry_index)
+            .map(|(_, plan)| plan)
+            .expect("the net carries a comb")
     }
 
+    /// Two nets, one gap (the pattern of the eighth yardstick case). The
+    /// lower net has the gap on its left and a shallower strip on its
+    /// right; the upper net has the gap alone, a wall stands on its other
+    /// side. Each needs more than half of what the gap takes. The lower
+    /// net is given first and would take the gap with its fewest U-turns;
+    /// the upper one then has no place. The pass takes the upper net
+    /// first, because one comb leaves it less over what it needs, and the
+    /// lower net goes to its other side.
     #[test]
-    fn requirement_requests_plan_one_bundle_with_per_edge_totals() {
-        let map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![
-                registered_geometry(vec![(1.5, 2.5), (15.5, 2.5)], 0),
-                registered_geometry(vec![(1.5, 10.5), (15.5, 10.5)], 1),
+    fn of_two_nets_that_want_one_gap_the_tighter_is_planned_first() {
+        let context = registered(&[(100, 20, 80), (108, 20, 80)], &[94, 111]);
+        let probe = run(&context, &[], &[0.0]);
+        assert!(probe.room.is_none());
+        let gap_um = {
+            let ask = [on_its_own_net("upper", 1, 1.0)];
+            let room = run(&context, &ask, &[0.0]).room.expect("the room was read");
+            room.nets[0]
+                .largest_within_limit()
+                .expect("the gap takes a comb")
+                .extra_um
+        };
+        let requirements = [
+            on_its_own_net("lower", 0, 0.55 * gap_um),
+            on_its_own_net("upper", 1, 0.8 * gap_um),
+        ];
+        let result = run(&context, &requirements, &[0.0]);
+
+        assert_eq!(result.order, vec![1, 0]);
+        assert!(result.outcomes[1].slack_um < result.outcomes[0].slack_um);
+        assert_eq!(result.outcomes[0].status, OrderedStatus::Planned);
+        assert_eq!(result.outcomes[1].status, OrderedStatus::Planned);
+        assert_eq!(plan_of(&result, 1).plan.plan.side, MeanderSide::Right);
+        assert_eq!(plan_of(&result, 0).plan.plan.side, MeanderSide::Right);
+        // the lower net alone takes the gap: that is the place the pass kept free
+        let alone = run(&context, &requirements[..1], &[0.0]);
+        assert_eq!(plan_of(&alone, 0).plan.plan.side, MeanderSide::Left);
+    }
+
+    /// The same gap, and the lower net now has as much room on its other
+    /// side and needs more than the upper one: one comb leaves it less
+    /// over, so it is taken first. Its fewest U-turns fit on both sides,
+    /// and the left, the gap, comes first in the search's order. The gap
+    /// is held by the upper net, which still waits for a comb: the place
+    /// is tried last, the lower net goes to its other side and the upper
+    /// one has the gap.
+    #[test]
+    fn a_place_held_by_a_net_that_still_waits_is_tried_last() {
+        let context = registered(&[(100, 20, 80), (108, 20, 80)], &[93, 111]);
+        let room = run(&context, &[on_its_own_net("upper", 1, 1.0)], &[0.0])
+            .room
+            .expect("the room was read");
+        let gap_um = room.nets[0]
+            .largest_within_limit()
+            .expect("the gap takes a comb")
+            .extra_um;
+        let requirements = [
+            on_its_own_net("lower", 0, 0.8 * gap_um),
+            on_its_own_net("upper", 1, 0.55 * gap_um),
+        ];
+        let result = run(&context, &requirements, &[0.0]);
+
+        assert_eq!(result.order, vec![0, 1]);
+        assert_eq!(result.outcomes[0].status, OrderedStatus::Planned);
+        assert_eq!(result.outcomes[1].status, OrderedStatus::Planned);
+        assert_eq!(plan_of(&result, 0).plan.plan.side, MeanderSide::Right);
+        assert_eq!(plan_of(&result, 1).plan.plan.side, MeanderSide::Right);
+        // no net waits when the lower one is asked alone: it takes the gap
+        let alone = run(&context, &requirements[..1], &[0.0]);
+        assert_eq!(plan_of(&alone, 0).plan.plan.side, MeanderSide::Left);
+    }
+
+    /// Equal slack and equal need: the identity decides, wherever the
+    /// requirement stands in the list.
+    #[test]
+    fn requirements_of_equal_slack_are_taken_by_their_identity() {
+        let context = registered(&[(40, 20, 80), (120, 20, 80)], &[]);
+        let b = on_its_own_net("b", 0, 12.0);
+        let a = on_its_own_net("a", 1, 12.0);
+        let listed = run(&context, &[b.clone(), a.clone()], &[0.0]);
+        let turned = run(&context, &[a, b], &[0.0]);
+
+        assert_eq!(listed.outcomes[0].slack_um, listed.outcomes[1].slack_um);
+        assert_eq!(listed.order, vec![1, 0]);
+        assert_eq!(turned.order, vec![0, 1]);
+    }
+
+    /// A net two requirements draw on carries one comb of the total. The
+    /// second is planned with the first comb's box left out: the two fit
+    /// the run only one at a time.
+    #[test]
+    fn a_net_asked_twice_carries_one_comb_of_the_total() {
+        let context = registered(&[(100, 20, 80), (150, 20, 80)], &[]);
+        let way = |extra_um: f64, slot: usize| OrderedWay {
+            geometry_indices: vec![0],
+            extra_length_um: extra_um,
+            credit_slots: vec![slot],
+        };
+        let requirement = |name: &str, missing_um: f64, slot: usize| OrderedRequirement {
+            identity: vec![name.to_string()],
+            missing_length_um: missing_um,
+            credit_slot: slot,
+            own_geometry_index: Some(0),
+            ways: vec![way(missing_um, slot)],
+        };
+        let room = run(&context, &[requirement("probe", 1.0, 0)], &[0.0])
+            .room
+            .expect("the room was read");
+        let one_comb_um = room.nets[0]
+            .largest_within_limit()
+            .expect("the net takes a comb")
+            .extra_um;
+        let (first_um, second_um) = (0.5 * one_comb_um, 0.4 * one_comb_um);
+        let requirements = [
+            requirement("first", first_um, 0),
+            requirement("second", second_um, 1),
+        ];
+        let result = run(&context, &requirements, &[0.0]);
+
+        assert_eq!(result.order, vec![0, 1]);
+        assert_eq!(result.outcomes[1].status, OrderedStatus::Planned);
+        let request = &result.outcomes[1].way_requests[0];
+        assert!((request.existing_physical_extra_um - first_um).abs() <= 1.0e-6);
+        assert!((request.asked_totals_um[0] - (first_um + second_um)).abs() <= 1.0e-6);
+        assert_eq!(result.plans.len(), 1);
+        let total_um = plan_of(&result, 0).plan.plan.inserted_extra_length_um;
+        assert!((total_um - (first_um + second_um)).abs() <= 1.0e-6);
+        // its box is that of the net asked for the total at once: nothing
+        // of the first comb's box is left in its way
+        let at_once = run(
+            &context,
+            &[requirement("all", first_um + second_um, 0)],
+            &[0.0],
+        );
+        let first_alone = run(&context, &requirements[..1], &[0.0]);
+        let box_of = |result: &OrderedPassResult| plan_of(result, 0).plan.selected_grid_rect;
+        assert_eq!(box_of(&result), box_of(&at_once));
+        assert_ne!(box_of(&result), box_of(&first_alone));
+
+        // a total the net does not take leaves the first comb as it was
+        let too_much = [
+            requirement("first", first_um, 0),
+            requirement("second", 0.45 * one_comb_um, 1),
+            requirement("third", 0.4 * one_comb_um, 2),
+        ];
+        let kept = run(&context, &too_much, &[0.0]);
+        assert_eq!(kept.outcomes[2].status, OrderedStatus::NoCandidate);
+        let kept_um = plan_of(&kept, 0).plan.plan.inserted_extra_length_um;
+        assert!((kept_um - 0.95 * one_comb_um).abs() <= 1.0e-6);
+    }
+
+    /// The ways of a requirement are asked in their order: the first net
+    /// stands between two walls and takes no comb, the second takes it.
+    #[test]
+    fn a_second_way_is_tried_when_the_first_does_not_plan() {
+        let context = registered(&[(100, 20, 80), (150, 20, 80)], &[98, 102]);
+        let on = |geometry_index: usize| OrderedWay {
+            geometry_indices: vec![geometry_index],
+            extra_length_um: 12.0,
+            credit_slots: vec![0],
+        };
+        let requirement = OrderedRequirement {
+            ways: vec![on(0), on(1)],
+            ..on_its_own_net("walled", 0, 12.0)
+        };
+        let result = run(&context, &[requirement], &[0.0]);
+
+        assert_eq!(result.outcomes[0].status, OrderedStatus::Planned);
+        assert_eq!(result.outcomes[0].asked_way_indices, vec![0, 1]);
+        assert_eq!(result.outcomes[0].selected_way_index, Some(1));
+        let tried = &result.outcomes[0].result.as_ref().expect("ways were tried");
+        assert_eq!(tried.candidate_results.len(), 2);
+        assert!(tried.candidate_results[0].failed_reason.is_some());
+        assert_eq!(result.plans.len(), 1);
+        assert_eq!(result.plans[0].0, 1);
+    }
+
+    /// The nets of one way are kept clear of each other: two nets with the
+    /// one gap between them, each asked for most of what the gap takes.
+    /// Either takes it alone; as one bundle the second finds the first
+    /// one's box there, and the way does not plan.
+    #[test]
+    fn the_nets_of_one_way_do_not_share_a_box() {
+        let context = registered(&[(100, 20, 80), (108, 20, 80)], &[97, 111]);
+        let room = run(&context, &[on_its_own_net("upper", 1, 1.0)], &[0.0])
+            .room
+            .expect("the room was read");
+        let ask_um = 0.8
+            * room.nets[0]
+                .largest_within_limit()
+                .expect("the gap takes a comb")
+                .extra_um;
+        for net in [0, 1] {
+            let alone = run(&context, &[on_its_own_net("alone", net, ask_um)], &[0.0]);
+            assert_eq!(alone.outcomes[0].status, OrderedStatus::Planned);
+        }
+        let bundle = OrderedRequirement {
+            identity: vec!["behind".to_string()],
+            missing_length_um: ask_um,
+            credit_slot: 0,
+            own_geometry_index: None,
+            ways: vec![OrderedWay {
+                geometry_indices: vec![0, 1],
+                extra_length_um: ask_um,
+                credit_slots: vec![0],
+            }],
+        };
+        let result = run(&context, &[bundle], &[0.0]);
+
+        assert_eq!(result.outcomes[0].status, OrderedStatus::NoCandidate);
+        let tried = &result.outcomes[0]
+            .result
+            .as_ref()
+            .expect("the way was tried");
+        assert_eq!(tried.candidate_results[0].plans.len(), 1);
+        assert!(tried.candidate_results[0].failed_edge_index.is_some());
+        assert!(result.plans.is_empty());
+    }
+
+    /// A way that serves two requirements is planned once; the second
+    /// requirement has nothing left to ask.
+    #[test]
+    fn a_way_that_serves_two_requirements_is_credited_to_both() {
+        let context = registered(&[(40, 20, 80), (100, 20, 80), (160, 20, 80)], &[]);
+        let shared = OrderedWay {
+            geometry_indices: vec![2],
+            extra_length_um: 12.0,
+            credit_slots: vec![0, 1],
+        };
+        let requirement = |name: &str, net: usize| OrderedRequirement {
+            ways: vec![
+                shared.clone(),
+                on_its_own_net(name, net, 12.0).ways.remove(0),
             ],
+            ..on_its_own_net(name, net, 12.0)
+        };
+        let result = run(
+            &context,
+            &[requirement("a", 0), requirement("b", 1)],
+            &[0.0],
         );
-        let result = call_requirement_requests(&fixture, &[vec![0, 1]], &[vec![1.0, 2.0]], None)
-            .expect("two straight geometries on an empty map plan as one bundle");
 
-        assert_eq!(result.planning_mode, "rust_registered_candidate");
-        assert_eq!(result.split_part_count, None);
-        assert_eq!(result.result.selected_candidate_index, Some(0));
-        let plans = &result.result.candidate_results[0].plans;
-        assert_eq!(plans.len(), 2);
-        assert!((plans[0].plan.plan.inserted_extra_length_um - 1.0).abs() <= 1.0e-6);
-        assert!((plans[1].plan.plan.inserted_extra_length_um - 2.0).abs() <= 1.0e-6);
+        assert_eq!(result.outcomes[0].status, OrderedStatus::Planned);
+        assert_eq!(result.outcomes[0].selected_way_index, Some(0));
+        assert_eq!(result.outcomes[1].status, OrderedStatus::NothingAsked);
+        assert_eq!(result.plans.len(), 1);
+        assert_eq!(result.plans[0].0, 2);
+    }
+
+    /// Each requirement ends at its own endpoint inset: the long run at
+    /// the first, the short run at the one it needs. (The final sequence
+    /// this pass replaces planned all nets at one inset and tried them one
+    /// by one when that failed.)
+    #[test]
+    fn each_requirement_takes_its_own_endpoint_inset() {
+        let context = registered(&[(40, 20, 80), (120, 20, 32)], &[]);
+        let requirements = [
+            on_its_own_net("long", 0, 12.0),
+            on_its_own_net("short", 1, 12.0),
+        ];
+        let result = run(&context, &requirements, &[10.0, 0.0]);
+
+        assert_eq!(result.outcomes[0].status, OrderedStatus::Planned);
+        assert_eq!(result.outcomes[1].status, OrderedStatus::Planned);
+        assert_eq!(plan_of(&result, 0).endpoint_inset_um, 10.0);
+        assert_eq!(plan_of(&result, 1).endpoint_inset_um, 0.0);
     }
 
     #[test]
-    fn requirement_requests_fall_back_to_the_same_edge_split() {
-        let map = ObstacleMap::new(GRID_WIDTH, GRID_HEIGHT);
-        let fixture = PlanningFixture::from_map_and_geometries(
-            &map,
-            vec![registered_geometry(vec![(1.5, 10.5), (15.5, 10.5)], 0)],
+    fn a_request_below_the_smallest_comb_and_one_without_a_way_are_not_planned() {
+        let context = registered(&[(40, 20, 80)], &[]);
+        let no_way = OrderedRequirement {
+            ways: Vec::new(),
+            ..on_its_own_net("no_way", 0, 12.0)
+        };
+        let no_way = OrderedRequirement {
+            credit_slot: 1,
+            ..no_way
+        };
+        let requirements = [on_its_own_net("small", 0, 0.5), no_way];
+        let result = plan_registered_requirements_in_order(
+            &context,
+            &requirements,
+            &[Some(0.5), Some(12.0)],
+            &identities(1),
+            &config(&grid(), &[0.0]),
+        )
+        .expect("a request the pass can read");
+
+        assert_eq!(result.outcomes[0].status, OrderedStatus::BelowMinimum);
+        assert_eq!(result.outcomes[1].status, OrderedStatus::NoCandidate);
+        assert!(result.outcomes[1].result.is_none());
+        assert_eq!(result.outcomes[1].slack_um, -12.0);
+        assert!(result.plans.is_empty());
+    }
+
+    #[test]
+    fn the_pass_refuses_a_request_it_cannot_read() {
+        let context = registered(&[(40, 20, 80)], &[]);
+        let grid = grid();
+        let call = |requirements: &[OrderedRequirement], insets: &[f64]| {
+            plan_registered_requirements_in_order(
+                &context,
+                requirements,
+                &[Some(12.0)],
+                &identities(1),
+                &config(&grid, insets),
+            )
+            .map(|_| ())
+        };
+        let good = on_its_own_net("a", 0, 12.0);
+        let with_way = |way: OrderedWay| OrderedRequirement {
+            ways: vec![way],
+            ..good.clone()
+        };
+        let way = good.ways[0].clone();
+        assert_eq!(
+            call(std::slice::from_ref(&good), &[]),
+            Err("endpoint_insets_um must not be empty".to_string())
         );
-        // 4 um in one meander needs A = 4/2 + r(4 - pi) = 2.17 um of depth,
-        // more than the 1.6 um box; two 2 um chunks need 1.17 um each.
-        let split = SplitFallbackRequest {
-            geometry_index: 0,
-            requested_extra_length_um: 4.0,
-            min_insertable_extra_um: 0.5,
-            max_parts: 4,
-        };
-        let result = call_requirement_requests(&fixture, &[vec![0]], &[vec![4.0]], Some(split))
-            .expect("the split fallback should plan two chunks");
-
-        assert_eq!(result.planning_mode, "rust_registered_split_route_runs");
-        assert_eq!(result.split_part_count, Some(2));
-        // the one candidate failed, the split's first part count follows it
-        assert_eq!(result.result.selected_candidate_index, Some(1));
-        assert_eq!(result.result.candidate_results.len(), 2);
-        assert_eq!(result.result.candidate_results[0].status(), "no_candidate");
-        assert_eq!(result.result.candidate_results[1].candidate_index, 1);
-        assert_eq!(result.result.candidate_results[1].plans.len(), 2);
-
-        // without candidates the split is the only attempt
-        let only_split = call_requirement_requests(&fixture, &[], &[], Some(split))
-            .expect("a split-only request plans");
-        assert_eq!(only_split.planning_mode, "rust_registered_split_route_runs");
-        assert_eq!(only_split.result.selected_candidate_index, Some(0));
-
-        // a request that cannot be cut into two legal chunks keeps the failure
-        let unsplittable = SplitFallbackRequest {
-            min_insertable_extra_um: 3.0,
-            ..split
-        };
-        let kept =
-            call_requirement_requests(&fixture, &[vec![0]], &[vec![4.0]], Some(unsplittable))
-                .expect("an unsplittable fallback is no error");
-        assert_eq!(kept.planning_mode, "none");
-        assert_eq!(kept.result.selected_candidate_index, None);
-        assert_eq!(kept.result.candidate_results.len(), 1);
+        assert_eq!(
+            call(
+                &[with_way(OrderedWay {
+                    geometry_indices: vec![1],
+                    ..way.clone()
+                })],
+                &[0.0]
+            ),
+            Err("registered meander geometry index is out of range".to_string())
+        );
+        assert_eq!(
+            call(
+                &[with_way(OrderedWay {
+                    geometry_indices: vec![0, 0],
+                    ..way.clone()
+                })],
+                &[0.0]
+            ),
+            Err("a way must name each net once".to_string())
+        );
+        assert_eq!(
+            call(
+                &[with_way(OrderedWay {
+                    credit_slots: vec![3],
+                    ..way
+                })],
+                &[0.0]
+            ),
+            Err("a way's credit slot is out of range".to_string())
+        );
     }
 }
