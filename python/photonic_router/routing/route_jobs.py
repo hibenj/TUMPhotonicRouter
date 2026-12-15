@@ -1326,9 +1326,14 @@ def refuse_a_port_in_two_nets(links_of_net: Mapping[str, Mapping[str, str]]) -> 
         for port_specs in links.items():
             for port_spec in port_specs:
                 if port_spec in net_of_port:
+                    other = net_of_port[port_spec]
+                    where = (
+                        f"two links of net '{net_name}'"
+                        if other == net_name
+                        else f"two nets, '{other}' and '{net_name}'"
+                    )
                     raise CircuitContentError(
-                        f"Port '{port_spec}' is an end of two nets, '{net_of_port[port_spec]}' "
-                        f"and '{net_name}'; a port takes one waveguide"
+                        f"Port '{port_spec}' is an end of {where}; a port takes one waveguide"
                     )
                 net_of_port[port_spec] = net_name
 

@@ -117,6 +117,8 @@ def test_a_port_that_is_an_end_of_two_nets_is_refused():
     refuse_a_port_in_two_nets(nets(("a,o2", "b,o1"), ("b,o2", "c,o1")))
     with pytest.raises(ValueError, match="Port 'b,o1' is an end of two nets, 'n0' and 'n1'"):
         refuse_a_port_in_two_nets(nets(("a,o2", "b,o1"), ("b,o1", "c,o1")))
+    with pytest.raises(ValueError, match="Port 'b,o1' is an end of two links of net 'n'"):
+        refuse_a_port_in_two_nets({"n": {"a,o2": "b,o1", "b,o1": "c,o1"}})
 
 
 @pytest.mark.e2e  # each case starts the program in a process of its own, 2.5 s
