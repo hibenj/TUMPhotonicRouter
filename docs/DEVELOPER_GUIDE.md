@@ -93,6 +93,14 @@ The message of such a commit has a paragraph that starts with
 commit that changes a reproduced crossing count or length also runs the
 full reproduction of the 27 cells.
 
+The run time of the nine cells of the paper gate and their count of search
+attempts are pinned in the block `run_time` of `docs/routed_results.json`.
+After a change that moves them on purpose, or on a new workstation:
+`GATE_KEEP=1 scripts/results/gate_short.sh` a few times on a quiet
+machine, then `.venv/bin/python scripts/results/run_time.py <kept root>
+docs/routed_results.json --pin "<the reason>"` with the root of the
+fastest run.
+
 ### 1.8 Hand it in
 
 The commit message names the checks that ran and their result. The pull

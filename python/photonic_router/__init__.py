@@ -5,14 +5,27 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 # Matplotlib config directory, set here so that every entry point gets it:
 # `python -m photonic_router`, `python routing_flow.py` and the benchmark
 # drivers. Set before the imports below, which reach gdsfactory and
 # matplotlib, and never against an explicit choice already in the environment.
+
+
+def _mpl_config_dir(package_dir: Path) -> Path:
+    """`build/mpl` of the checkout; for an installed package a folder of the
+    system's temporary directory, so that nothing is written beside the
+    installed files."""
+    root = package_dir.parents[1]
+    if (root / "pyproject.toml").is_file():
+        return root / "build" / "mpl"
+    return Path(tempfile.gettempdir()) / "photonic_router_mpl"
+
+
 if "MPLCONFIGDIR" not in os.environ:
-    _default_mpl_config_dir = Path(__file__).resolve().parents[2] / "build" / "mpl"
+    _default_mpl_config_dir = _mpl_config_dir(Path(__file__).resolve().parent)
     with contextlib.suppress(OSError):
         _default_mpl_config_dir.mkdir(parents=True, exist_ok=True)
     os.environ["MPLCONFIGDIR"] = str(_default_mpl_config_dir)

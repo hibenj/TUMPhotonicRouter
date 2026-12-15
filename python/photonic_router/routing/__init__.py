@@ -14,7 +14,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PYTHON_SOURCE = PROJECT_ROOT / "python"
-if str(PYTHON_SOURCE) not in sys.path:
+# only in a checkout: an installed package has no `python/` beside it
+if PYTHON_SOURCE.is_dir() and str(PYTHON_SOURCE) not in sys.path:
     sys.path.insert(0, str(PYTHON_SOURCE))
 
 from photonic_router.routing.api import (  # noqa: E402
