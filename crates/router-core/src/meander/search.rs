@@ -180,11 +180,10 @@ impl DenseOccupancyPrefix {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the tests query through this trait")
-)]
-trait RectOccupancyQuery {
+/// What the checks of a strip and of a box ask of an occupancy: the size of
+/// the grid in cells and the number of blocked cells in an inclusive
+/// rectangle (`None` when it is empty or reaches outside the grid).
+pub(crate) trait RectOccupancyQuery {
     fn grid_width(&self) -> i32;
     fn grid_height(&self) -> i32;
     fn blocked_count_in_rect(&self, min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> Option<u32>;
@@ -315,7 +314,7 @@ impl SparseCellIndex {
         )
     }
 
-    fn count_in_rect(&self, min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> u32 {
+    pub(crate) fn count_in_rect(&self, min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> u32 {
         if min_x > max_x || min_y > max_y || self.is_empty() {
             return 0;
         }
@@ -335,7 +334,10 @@ impl SparseCellIndex {
     }
 }
 
-struct OverlayOccupancyQuery<'a> {
+/// The occupancy a meander is checked against: the dense prefix, less the
+/// opened cells, plus the extra blocked cells and their overlay.
+#[derive(Clone)]
+pub(crate) struct OverlayOccupancyQuery<'a> {
     base: &'a DenseOccupancyPrefix,
     opened_index: Cow<'a, SparseCellIndex>,
     extra_blocked_index: Cow<'a, SparseCellIndex>,
@@ -343,7 +345,7 @@ struct OverlayOccupancyQuery<'a> {
 }
 
 impl<'a> OverlayOccupancyQuery<'a> {
-    fn new(
+    pub(crate) fn new(
         base: &'a DenseOccupancyPrefix,
         opened_cells: Option<&'a FxHashSet<CellKey>>,
         opened_index: Option<&'a SparseCellIndex>,
@@ -815,7 +817,10 @@ pub fn build_meander_box_for_segment(
     })
 }
 
-fn point_on_run_at_distance(run: CenterlineStraightRun, distance_um: f64) -> PhysicalPoint {
+pub(crate) fn point_on_run_at_distance(
+    run: CenterlineStraightRun,
+    distance_um: f64,
+) -> PhysicalPoint {
     let t = if run.length_um <= EPS {
         0.0
     } else {
@@ -892,7 +897,7 @@ fn segment_from_axis_interval(
     }
 }
 
-fn segment_length_um(segment: StraightSegment) -> f64 {
+pub(crate) fn segment_length_um(segment: StraightSegment) -> f64 {
     distance(
         (segment.start.x_um, segment.start.y_um),
         (segment.end.x_um, segment.end.y_um),
@@ -1035,11 +1040,15 @@ fn meander_projection_rejection_detail(
     }
 }
 
+/// The strip check and the free-segment search: the stretches of `run`,
+/// without `endpoint_inset_um` at both ends, beside which the strip of
+/// `box_depth_um` on `side` (grown by the clearance) holds no blocked
+/// cell, each at least `min_segment_length_um` long.
 #[expect(
     clippy::too_many_arguments,
     reason = "predates the coding standard; the arguments are not yet grouped into a struct"
 )]
-fn projected_free_interval_segments(
+pub(crate) fn projected_free_interval_segments(
     run: CenterlineStraightRun,
     side: MeanderSide,
     box_depth_um: f64,
@@ -1219,10 +1228,10 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
 ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
     let total_start = Instant::now();
     validate_depth_sweep_inputs(centerline, config, box_depths_um)?;
-    let mut sweep = DepthSweep {
+    let mut sweep = DepthSweep::new(
         config,
         grid,
-        occupancy: OverlayOccupancyQuery::new(
+        OverlayOccupancyQuery::new(
             base_prefix,
             opened_cells,
             opened_index,
@@ -1230,14 +1239,7 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
             extra_blocked_index,
             extra_blocked_overlay_index,
         ),
-        profile: AutoMeanderPlanningProfile::default(),
-        rejected_box_blocked: 0,
-        rejected_planning_failed: 0,
-        rejected_exact_length_mismatch: 0,
-        rejected_too_short: 0,
-        candidate_intervals: 0,
-        first_rejection: None,
-    };
+    );
 
     let run_extraction_start = Instant::now();
     let runs = extract_axis_aligned_straight_runs(centerline, config.min_segment_length_um);
@@ -1316,6 +1318,23 @@ pub fn plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix(
     })
 }
 
+/// Whether the depth sweep takes a comb of
+/// `config.requested_extra_length_um` beside the one `run`, at the one box
+/// depth `config.box_depth_um`, on the sides of `config.side_policy`. This
+/// is `DepthSweep::at_depth`, the step that accepts a comb for the planner
+/// (strip check, box check, analytic plan), asked for one run; the room
+/// report asks it for every length it reports.
+pub(crate) fn depth_sweep_takes_on_run(
+    config: &AutoMeanderConfig,
+    grid: &GeometryGridSpec,
+    occupancy: OverlayOccupancyQuery<'_>,
+    run: CenterlineStraightRun,
+) -> bool {
+    DepthSweep::new(config, grid, occupancy)
+        .at_depth(config.box_depth_um, &[run])
+        .is_some()
+}
+
 /// The checks of the depth sweep's inputs.
 fn validate_depth_sweep_inputs(
     centerline: &[(f64, f64)],
@@ -1387,7 +1406,27 @@ struct DepthSweep<'a> {
     first_rejection: Option<AutoMeanderRejectionDetail>,
 }
 
-impl DepthSweep<'_> {
+impl<'a> DepthSweep<'a> {
+    /// A sweep that has counted nothing yet.
+    fn new(
+        config: &'a AutoMeanderConfig,
+        grid: &'a GeometryGridSpec,
+        occupancy: OverlayOccupancyQuery<'a>,
+    ) -> Self {
+        Self {
+            config,
+            grid,
+            occupancy,
+            profile: AutoMeanderPlanningProfile::default(),
+            rejected_box_blocked: 0,
+            rejected_planning_failed: 0,
+            rejected_exact_length_mismatch: 0,
+            rejected_too_short: 0,
+            candidate_intervals: 0,
+            first_rejection: None,
+        }
+    }
+
     /// Keep the detail of the first candidate the sweep rejects.
     fn note_rejection(
         &mut self,

@@ -10,7 +10,10 @@ bundle that plans as one sequence, or the split, or nothing. The final pass
 sends every physical edge with its total as one vector; Rust tries the whole
 sequence, then each edge direct, then split, and reports the plans that are
 committed to the records: a committed record holds the centerline with the
-meander in it and the length of that line (``_planned_record``). The timers,
+meander in it and the length of that line (``_planned_record``). Before the
+selection pass the kernel is asked once for the room of every net that may
+take length (``_MeanderPlannerContext.room_of``); the answer is booked in
+the report and plans nothing. The timers,
 counters and per-candidate attempts are built only under ``--debug-meanders``
 (``MeanderPlanningProfile``); the report the flow and the acceptance
 diagnostics read is ``MeanderInsertionReport``.
@@ -27,6 +30,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple, Protocol, cast
 
+from photonic_router.plm.meander_room import KernelRoom, room_report_from_kernel
 from photonic_router.plm.path_length_graph import DelayInsertionCandidate, MissingLengthRequirement
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
@@ -37,6 +41,7 @@ from photonic_router.records.route_types import (
     MeanderInsertionConfig,
     MeanderInsertionReport,
     MeanderPlanningProfile,
+    MeanderRoomReport,
     RoutedNetRecord,
     as_float,
     as_int,
@@ -184,6 +189,16 @@ class MeanderPlannerLike(Protocol):
 
     def profile(self) -> dict[str, int | float]:
         """Return the timers and counts of the last `register` call (empty before one)."""
+        ...
+
+    def room(self, geometry_indices: list[int], **kwargs: Any) -> KernelRoom:
+        """Read the room of the registered geometries; nothing is planned or reserved.
+
+        Per geometry: per straight and side the free depth beside it, the
+        longest comb the planner's acceptance step takes there and who
+        holds the cells that bound them (`registered_room` in
+        `src/meander/room.rs`). The keywords are those of `plan_requests`.
+        """
         ...
 
     def plan_requests(
@@ -476,6 +491,46 @@ class _MeanderPlannerContext:
     grid_height_cells: int = 0
     route_occupancy_radius_cells: int = 0
     meander_box_clearance_radius_cells: int = 0
+    #: the net of each registered route, by the index `register` gave it
+    edge_by_route_index: dict[int, RoutedEdgeKey] = field(default_factory=dict)
+
+    def room_of(
+        self,
+        edges: list[RoutedEdgeKey],
+        *,
+        search_config: _MeanderSearchConfig,
+        auto_endpoint_inset_um: float | None,
+    ) -> MeanderRoomReport | None:
+        """The kernel's room report of the registered nets among ``edges``.
+
+        One kernel call reads the occupancy as it stands; nothing is
+        planned or reserved. None when none of the nets is registered.
+
+        Raises:
+            RuntimeError: the kernel refused the request.
+        """
+        asked = [edge for edge in edges if edge in self.registered_geometry_index_by_edge]
+        if not asked:
+            return None
+        try:
+            raw = self.planner.room(
+                [self.registered_geometry_index_by_edge[edge] for edge in asked],
+                **_planner_kwargs(
+                    search_config=search_config,
+                    auto_endpoint_inset_um=auto_endpoint_inset_um,
+                    clearance_radius_cells=self.meander_box_clearance_radius_cells,
+                ),
+            )
+        except (RuntimeError, TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"the meander planner refused the room request for {len(asked)} net(s): {exc}"
+            ) from exc
+        return room_report_from_kernel(
+            raw,
+            edges=asked,
+            edge_by_route_index=self.edge_by_route_index,
+            max_meander_height_um=search_config.max_height_um,
+        )
 
     def max_bumps_for_edge(
         self,
@@ -1042,6 +1097,8 @@ class _Registration:
 
     geometry_index_by_edge: dict[RoutedEdgeKey, int] = field(default_factory=dict)
     max_bumps_by_edge: dict[RoutedEdgeKey, int] = field(default_factory=dict)
+    #: the net of each registered route, by the index `register` gave it
+    edge_by_route_index: dict[int, RoutedEdgeKey] = field(default_factory=dict)
     open_cell_count: int = 0
     unique_route_cell_count: int = 0
     #: seconds spent registering the cells and the geometries
@@ -1085,6 +1142,9 @@ def _register_routes(
             route_clearance_radius_cells=route_occupancy_radius_cells,
         )
     registration.cells_s = time.perf_counter() - t_register_start
+    registration.edge_by_route_index = {
+        int(raw_index): edge_key for edge_key, raw_index in zip(edge_keys, indices, strict=False)
+    }
     registration.unique_route_cell_count = int(unique_count)
     registration.open_cell_count = int(sum(int(raw_count) for raw_count in open_counts))
     if profiled:
@@ -1219,6 +1279,7 @@ def _build_planner_context(
         dbu_um=float(space.dbu_um),
         route_occupancy_radius_cells=route_occupancy_radius_cells,
         meander_box_clearance_radius_cells=meander_box_clearance_radius_cells,
+        edge_by_route_index=registration.edge_by_route_index,
         profile=profile,
     )
 
@@ -1896,6 +1957,26 @@ class _SelectionPass:
         )
 
 
+def _room_edges(
+    requirements: list[MissingLengthRequirement],
+    requirement_delay_candidates: Mapping[RoutedEdgeKey, Iterable[DelayInsertionCandidate]] | None,
+) -> list[RoutedEdgeKey]:
+    """The nets that may take a requirement's length, each once, in the order of the requirements.
+
+    Per requirement its own net and the nets of its candidates.
+    """
+    edges: dict[RoutedEdgeKey, None] = {}
+    for req in requirements:
+        if float(req.missing_length_um) <= EXACT_MEANDER_EPS_UM:
+            continue
+        edges[req.edge_key] = None
+        for candidate in _candidates_for_requirement(
+            req, requirement_delay_candidates=requirement_delay_candidates
+        ):
+            edges.update(dict.fromkeys(candidate.edge_keys))
+    return list(edges)
+
+
 def _choice_of(
     outcome: _RequirementPlanOutcome,
     work_items: list[_CandidateWorkItem],
@@ -1994,6 +2075,14 @@ def analyze_meander_insertion_for_requirements(
         requirement_delay_candidates=requirement_delay_candidates,
         profile=MeanderPlanningProfile() if debug_meanders else None,
     )
+    t_room_start = time.perf_counter()
+    room = context.room_of(
+        _room_edges(requirements, requirement_delay_candidates),
+        search_config=search_config,
+        auto_endpoint_inset_um=config.auto_meander_endpoint_inset_um,
+    )
+    if selection.profile is not None:
+        selection.profile.room_elapsed_s = time.perf_counter() - t_room_start
     for req in requirements:
         selection.select(req)
 
@@ -2031,6 +2120,7 @@ def analyze_meander_insertion_for_requirements(
             minimum_insertable_extra_length_um=float(min_insertable_extra_um),
             final_planning_mode=final_result.planning_mode,
             profile=profile,
+            room=room,
         ),
     )
 

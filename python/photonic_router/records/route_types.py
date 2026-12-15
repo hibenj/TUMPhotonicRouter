@@ -8,7 +8,7 @@ from collections.abc import Iterable as IterableABC
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple, SupportsIndex, SupportsInt
+from typing import NamedTuple, SupportsIndex, SupportsInt, TypedDict
 
 from gdsfactory.component import Component
 from gdsfactory.typings import Port
@@ -1354,8 +1354,23 @@ class MeanderInsertionConfig:
     auto_meander_endpoint_inset_um: float | None = None
 
 
-def edge_key_to_dict(edge_key: RoutedEdgeKey) -> dict[str, object]:
-    """A routed edge key as a JSON-serializable dict.
+class PortRefInfo(TypedDict):
+    """A port of an instance as it is written to the GDS meta info."""
+
+    instance: str
+    port: str
+
+
+class EdgeKeyInfo(TypedDict):
+    """A routed edge key as it is written to the GDS meta info."""
+
+    net_name: str
+    source: PortRefInfo
+    target: PortRefInfo
+
+
+def edge_key_info(edge_key: RoutedEdgeKey) -> EdgeKeyInfo:
+    """A routed edge key as a typed, JSON-serializable dict.
 
     ``net_name``, and ``source`` and ``target`` each as a dict with
     ``instance`` and ``port``.
@@ -1365,6 +1380,11 @@ def edge_key_to_dict(edge_key: RoutedEdgeKey) -> dict[str, object]:
         "source": {"instance": edge_key.source.instance, "port": edge_key.source.port},
         "target": {"instance": edge_key.target.instance, "port": edge_key.target.port},
     }
+
+
+def edge_key_to_dict(edge_key: RoutedEdgeKey) -> dict[str, object]:
+    """A routed edge key as a JSON-serializable dict (`edge_key_info`, untyped)."""
+    return dict(edge_key_info(edge_key))
 
 
 #: The scalar fields of a Rust meander plan the report keeps for a planned
@@ -1384,6 +1404,139 @@ MEANDER_PLAN_INFO_KEYS: tuple[str, ...] = (
     "endpoint_inset_um",
     "selected_interval_length_um",
 )
+
+
+class MeanderStripRoomInfo(TypedDict):
+    """`MeanderStripRoom` as it is written to the GDS meta info; lengths in um."""
+
+    run_length_um: float
+    side: str
+    free_depth_um: float
+    placeable_extra_um: float
+    placeable_extra_without_height_limit_um: float
+    u_turns: int
+    amplitude_um: float
+    holders: list[str]
+
+
+class MeanderNetRoomInfo(TypedDict):
+    """`MeanderNetRoom` as it is written to the GDS meta info; lengths in um."""
+
+    edge: EdgeKeyInfo
+    longest_straight_um: float
+    placeable_extra_um: float
+    placeable_extra_without_height_limit_um: float
+    strips: list[MeanderStripRoomInfo]
+
+
+class MeanderRoomInfo(TypedDict):
+    """`MeanderRoomReport` as it is written to the GDS meta info; lengths in um."""
+
+    narrowest_comb_um: float
+    shallowest_comb_depth_um: float
+    smallest_comb_extra_um: float
+    max_meander_height_um: float
+    nets: list[MeanderNetRoomInfo]
+
+
+@dataclass(frozen=True)
+class MeanderStripRoom:
+    """The room on one side of one straight of a routed net, as the kernel read it.
+
+    ``free_depth_um`` is how deep the strip beside the straight may be so
+    that the planner's strip check still leaves a stretch for the narrowest
+    comb. ``placeable_extra_um`` is the length of the longest comb the
+    planner's acceptance step took there with an amplitude within the
+    limit (``u_turns`` and ``amplitude_um`` are that comb's; all three are
+    0 when none fits), ``placeable_extra_without_height_limit_um`` the
+    same without the limit. ``holders`` names who holds the cells that
+    bound them: a net's name, ``fixed obstacle``, ``planned meander`` or
+    ``grid edge``.
+    """
+
+    run_length_um: float
+    side: str
+    free_depth_um: float
+    placeable_extra_um: float
+    placeable_extra_without_height_limit_um: float
+    u_turns: int
+    amplitude_um: float
+    holders: tuple[str, ...]
+
+    def to_info_dict(self) -> MeanderStripRoomInfo:
+        """The strip as a dict for the GDS meta info."""
+        return {
+            "run_length_um": float(self.run_length_um),
+            "side": self.side,
+            "free_depth_um": float(self.free_depth_um),
+            "placeable_extra_um": float(self.placeable_extra_um),
+            "placeable_extra_without_height_limit_um": float(
+                self.placeable_extra_without_height_limit_um
+            ),
+            "u_turns": int(self.u_turns),
+            "amplitude_um": float(self.amplitude_um),
+            "holders": list(self.holders),
+        }
+
+
+@dataclass(frozen=True)
+class MeanderNetRoom:
+    """What one comb can add to a routed net as it lies: the longest of its strips.
+
+    ``strips`` has one entry per side of every straight that is long enough
+    for the narrowest comb; a net without such a straight has none and its
+    two lengths are 0.
+    """
+
+    edge: RoutedEdgeKey
+    longest_straight_um: float
+    placeable_extra_um: float
+    placeable_extra_without_height_limit_um: float
+    strips: tuple[MeanderStripRoom, ...]
+
+    def to_info_dict(self) -> MeanderNetRoomInfo:
+        """The net's room as a dict for the GDS meta info."""
+        return {
+            "edge": edge_key_info(self.edge),
+            "longest_straight_um": float(self.longest_straight_um),
+            "placeable_extra_um": float(self.placeable_extra_um),
+            "placeable_extra_without_height_limit_um": float(
+                self.placeable_extra_without_height_limit_um
+            ),
+            "strips": [strip.to_info_dict() for strip in self.strips],
+        }
+
+
+@dataclass(frozen=True)
+class MeanderRoomReport:
+    """The kernel's room report of one matching run.
+
+    It is read before the first meander is planned, from the routes and
+    the fixed obstacles: one entry per net that may take a requirement's
+    length (the requirement's own net and its upstream candidates). The
+    first three lengths describe the smallest comb: the length of straight
+    it replaces, the depth of strip it needs and the length it adds.
+    """
+
+    narrowest_comb_um: float
+    shallowest_comb_depth_um: float
+    smallest_comb_extra_um: float
+    max_meander_height_um: float
+    nets: tuple[MeanderNetRoom, ...]
+
+    def of(self, edge: RoutedEdgeKey) -> MeanderNetRoom | None:
+        """The room of the net ``edge``; None when the report has none for it."""
+        return next((net for net in self.nets if net.edge == edge), None)
+
+    def to_info_dict(self) -> MeanderRoomInfo:
+        """The report as a dict for the GDS meta info."""
+        return {
+            "narrowest_comb_um": float(self.narrowest_comb_um),
+            "shallowest_comb_depth_um": float(self.shallowest_comb_depth_um),
+            "smallest_comb_extra_um": float(self.smallest_comb_extra_um),
+            "max_meander_height_um": float(self.max_meander_height_um),
+            "nets": [net.to_info_dict() for net in self.nets],
+        }
 
 
 @dataclass
@@ -1460,6 +1613,8 @@ class MeanderPlanningProfile:
     final_planner_calls: int = 0
     final_planner_elapsed_s: float = 0.0
     commit_elapsed_s: float = 0.0
+    #: seconds the kernel's room report took
+    room_elapsed_s: float = 0.0
     setup_profile: dict[str, float] = field(default_factory=dict)
     selection_setup_profile: dict[str, float] = field(default_factory=dict)
     final_setup_profile: dict[str, float] = field(default_factory=dict)
@@ -1480,6 +1635,7 @@ class MeanderPlanningProfile:
             "final_planner_calls": int(self.final_planner_calls),
             "final_planner_elapsed_s": float(self.final_planner_elapsed_s),
             "commit_elapsed_s": float(self.commit_elapsed_s),
+            "room_elapsed_s": float(self.room_elapsed_s),
             "setup_profile": dict(self.setup_profile),
             "selection_setup_profile": dict(self.selection_setup_profile),
             "final_setup_profile": dict(self.final_setup_profile),
@@ -1500,6 +1656,9 @@ class MeanderInsertionReport:
     requirement a shared candidate satisfied); ``realized_extra_by_edge`` is
     the bookkeeping by physical edge (2026-10-05): the meander actually drawn
     on each edge, which the realized arrivals and spreads are computed from.
+    ``room`` is the kernel's room report of the nets that may take length,
+    read before the first meander is planned (None when no requirement was
+    handed to the planner).
     ``to_info_dict`` is the GDS meta info (``meander_insertion_report``) and
     carries the profile only when one was built.
     """
@@ -1514,14 +1673,16 @@ class MeanderInsertionReport:
     minimum_insertable_extra_length_um: float
     final_planning_mode: str = "none"
     profile: MeanderPlanningProfile | None = None
+    room: MeanderRoomReport | None = None
 
     def to_info_dict(self) -> dict[str, object]:
         """The report as the GDS meta info dict (``meander_insertion_report``).
 
         Lengths are floats in um. ``realized_extra_by_edge`` is written as the
         list ``realized_extra_length_um_by_edge`` of ``edge`` and
-        ``extra_length_um`` entries. When a profile was built, its entries
-        are merged into the top level of the dict.
+        ``extra_length_um`` entries. ``room`` is present when the room was
+        read. When a profile was built, its entries are merged into the
+        top level of the dict.
         """
         info: dict[str, object] = {
             "results": [entry.to_info_dict() for entry in self.results],
@@ -1545,6 +1706,8 @@ class MeanderInsertionReport:
             "minimum_insertable_extra_length_um": float(self.minimum_insertable_extra_length_um),
             "final_planning_mode": self.final_planning_mode,
         }
+        if self.room is not None:
+            info["room"] = self.room.to_info_dict()
         if self.profile is not None:
             info.update(self.profile.to_info_dict())
         return info

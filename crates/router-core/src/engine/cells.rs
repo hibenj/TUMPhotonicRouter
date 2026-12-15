@@ -225,32 +225,53 @@ where
     (route_cell_sets, route_cell_refcounts, unique_route_cells)
 }
 
+/// What `build_registered_open_sets` makes of the routes' cell sets.
+pub struct RegisteredOpenSets {
+    /// Per registered route the cells its own meanders may use.
+    pub open_cells: Vec<FxHashSet<CellKey>>,
+    /// The size of each set of `open_cells`.
+    pub open_counts: Vec<usize>,
+    /// The cells more than one route holds, each with the index of every
+    /// route that holds it, sorted. The room report names the routes
+    /// beside a strip from them.
+    pub shared_route_cells: Vec<(CellKey, usize)>,
+}
+
 /// For each registered route the cells its own meanders may use: those no
 /// other route holds (a count of 1 in `route_cell_refcounts`) that are not
-/// base static cells. Returns the sets and their sizes.
+/// base static cells. With them their sizes and the cells more than one
+/// route holds.
 pub fn build_registered_open_sets(
     route_cell_sets: Vec<FxHashSet<CellKey>>,
     route_cell_refcounts: &FxHashMap<CellKey, u32>,
     base_static_keys: &FxHashSet<CellKey>,
     profile: &mut MeanderRegistrationProfile,
-) -> (Vec<FxHashSet<CellKey>>, Vec<usize>) {
-    let mut registered_open_sets: Vec<FxHashSet<CellKey>> =
-        Vec::with_capacity(route_cell_sets.len());
+) -> RegisteredOpenSets {
+    let mut open_cells: Vec<FxHashSet<CellKey>> = Vec::with_capacity(route_cell_sets.len());
     let mut open_counts = Vec::with_capacity(route_cell_sets.len());
+    let mut shared_route_cells: Vec<(CellKey, usize)> = Vec::new();
     let open_set_build_start = Instant::now();
-    for route_cells in route_cell_sets {
-        let open_cells: FxHashSet<CellKey> = route_cells
+    for (route_index, route_cells) in route_cell_sets.into_iter().enumerate() {
+        let open: FxHashSet<CellKey> = route_cells
             .into_iter()
             .filter(|key| {
-                route_cell_refcounts.get(key).copied().unwrap_or(0) == 1
-                    && !base_static_keys.contains(key)
+                let holders = route_cell_refcounts.get(key).copied().unwrap_or(0);
+                if holders > 1 {
+                    shared_route_cells.push((*key, route_index));
+                }
+                holders == 1 && !base_static_keys.contains(key)
             })
             .collect();
-        open_counts.push(open_cells.len());
-        registered_open_sets.push(open_cells);
+        open_counts.push(open.len());
+        open_cells.push(open);
     }
+    shared_route_cells.sort_unstable();
     profile.open_set_build_s += open_set_build_start.elapsed().as_secs_f64();
-    (registered_open_sets, open_counts)
+    RegisteredOpenSets {
+        open_cells,
+        open_counts,
+        shared_route_cells,
+    }
 }
 
 /// One `SparseCellIndex` per open-cell set, built against the base

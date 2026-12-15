@@ -872,6 +872,11 @@ def test_meander_planner_rejects_partial_bundle_candidate(monkeypatch):
     assert report.profile is not None
     assert report.profile.planner_calls == 2
     assert all(record.meander_auto_plan is None for record in updated)
+    # the kernel was asked once for the room of the nets that may take the
+    # length; the requirement's own net has no routed record
+    assert backend.planners[0].room_requests == [[0, 1]]
+    assert report.room is not None
+    assert [net.edge for net in report.room.nets] == [edge_a, edge_b]
 
 
 def test_main_meander_report_uses_auto_multi_bump_path():

@@ -1,7 +1,9 @@
 # 0011: The rework of the path-length matching
 
 Status: **Direction chosen 2026-12-14: alternative B, built as A first
-(record 0021). Nothing is built.** The record is
+(record 0021). Built 2026-12-15: of slice R1 the room report in the
+kernel and in the meander report (section 6); the lines it adds to the
+failure message are not built. Nothing else is built.** The record is
 [0021](../adr/0021-the-matching-may-claim-room-back-from-the-routing.md);
 questions 2 to 4 of section 7 are open.
 
@@ -32,6 +34,13 @@ How a statement is marked:
 - **[measured, record]**: a number held in a file of the repository or
   in a decision record.
 - **[read]**: read in the code, a document, the paper or ELITE's
+  repository.
+- **[measured, R1]**: measured on 2026-12-15 with the room report of
+  slice R1 (the kernel's, `crates/router-core/src/meander/room.rs`) on
+  `main` at `e5323147` with that slice, one run each, electrical routing
+  off where a pitch was replaced, `BROWSER=/bin/true`, no
+  `--debug-svgs`. A value the tree does not hold (the column pitch, the
+  order of the nets) was replaced at run time by a script outside the
   repository.
 - **[supposed]**: a conclusion. Not shown.
 
@@ -114,6 +123,9 @@ and of the records switched one by one].
   At depth 80 the gap is too shallow. At depth 40 the comb needs 319
   U-turns and is 6410 um wide, on a straight of 6180 um. No amplitude
   between 40 and 80 is ever tried.
+- The kernel's room report and the planner's own counters for the
+  second net bear this out [measured, R1]; the numbers are in 4.1. The
+  gap takes a comb of up to 56.44 um amplitude.
 
 **`heater_s_mod` in netlist order is a failure of room.** [measured,
 probe and survey]
@@ -557,9 +569,10 @@ already carries). In um:
 
 - In all seven runs the room model has more room than requested on both
   nets of this candidate, also with one comb per net. The planner
-  reports `no_candidate` at the second net (B), with `candidate_runs=3,
-  candidate_intervals=0, rejected_box_blocked=0,
-  rejected_planning_failed=13`.
+  reports `no_candidate` at the second net (B). The counters the run
+  prints with it, `candidate_runs=3, candidate_intervals=0,
+  rejected_box_blocked=0, rejected_planning_failed=13`, are not those of
+  B: see "What the kernel's room report shows" below.
 - The other five candidates each have a net with 0 um in the room model
   (at 16 modes and 700 um, nets of 115.29 to 155.29 um), or the
   requirement's own net with 0.10 to 0.18 of the need.
@@ -581,9 +594,70 @@ What M1 decides, and its doubts:
   389.91 um), and it does not know the requirements that would be
   planned after the one looked at. Each net is computed alone: two nets
   that need the same strip both count it.
-- Why the planner fails at the second net was not measured. The
-  explanation of 1.2 is supposed and was not checked against the
-  counters above.
+
+What the kernel's room report shows at 700 um, 16 modes [measured, R1].
+The report is read before the first meander is planned; the planner was
+then asked for single nets on the same registration, by a script
+outside the repository.
+
+| net | longest straight um | U-turns allowed | asked um | one comb takes um | that comb | bounded by |
+|---|---|---|---|---|---|---|
+| A, right side | 5544 | 275 | 9649.92 | 19710.5 | 275 U-turns of 80 um | the limit of 80 um |
+| A, left side | 5544 | 275 | 9649.92 | 12168.9 | 255 U-turns of 56.12 um | B |
+| B, right side | 6180 | 307 | 10039.82 | 14643.9 | 305 U-turns of 56.441 um | A and `heater_extra_0_o2_to_mmi_extra_1_o2` |
+| B, left side | 6180 | 307 | 10039.82 | 8846.4 | 305 U-turns of 37.495 um | a fixed obstacle |
+
+- The kernel's numbers agree with the room model in size (A: 19710.5
+  against 19710.8 um; B: 14643.9 against 14509.3 um). The room is
+  there, by the planner's own checks: every length of the table was
+  accepted by the step of the depth sweep that accepts a comb.
+- **Why the planner fails at B.** Asked for B alone, it answers
+  `no_candidate` with `candidate_runs=1, candidate_intervals=0,
+  rejected_box_blocked=2, rejected_planning_failed=12`; the first
+  rejection is `projected_strip_blocked_or_too_short` on the left side
+  at a strip depth of 79.320 um for a stretch of 2850 um. That is the
+  explanation of 1.2, now with the counters: at the depth 80 the comb
+  of fewest U-turns has 141 of them at 79.29 um amplitude, and the
+  planner rejects its strip on both sides of B (the two strip
+  rejections; the room report's combs are 37.495 um deep on the left
+  and 56.441 um on the right); at each of the twelve
+  shallower depths no comb is formed at all (at 40 um the length needs
+  319 U-turns, B is allowed 307). In the sequence A is planned first, on
+  its right side with 135 U-turns, away from B; B fails there with the
+  same counters, so A's comb is not what takes B's room.
+- **The planner places the comb when the depth is right.** B alone,
+  asked for its 10039.82 um under a limit of 56.441 um on the
+  amplitude (the room report's), plans on the right side with 209
+  U-turns. Asked for the room itself, 14643.904 um, it plans with 305
+  U-turns; asked for 0.01 um more, it does not.
+- **The counters quoted for B before were those of another candidate.**
+  The message of a failed requirement carries the reason of the first
+  candidate the kernel refused (`_first_failure_reason` in
+  `plm/meander_planning.py`), not of the candidate that came nearest.
+  Here the first candidate is `recursive_transparent_serial_upstream`
+  on `mmi_extra_26_o3_to_heater_extra_21_o1` and
+  `mmi_extra_26_o4_to_mmi_extra_34_o1`; its first net has a longest
+  straight of 52.49 um and is allowed one U-turn, which by the comb's
+  length adds at most 142.8 um at 80 um amplitude, so none of the 13
+  depths forms a comb for 9649.92 um: `candidate_runs=3`,
+  `rejected_planning_failed=13`, no strip looked at.
+- The other candidates [measured, R1]: each has a net on which one comb
+  takes 0 um (its longest straight is 32.49 or 36.49 um, under the
+  50 um of the narrowest comb, or 52.49 um with a free depth of 0 um
+  on both sides), or it is
+  `mmi_extra_26_o4_to_mmi_extra_34_o1` with 1571.1 um (3723.1 um without
+  the limit of 80 um), or the requirement's own net with 571.3 um
+  (906.8 um without the limit).
+- `heater_s_mod` in netlist order [measured, R1; held by
+  `tests/e2e/test_the_matching_reports_the_room.py`]: the net that
+  misses 149.92 um takes 0 um, with the limit and without. Its one
+  straight of 120 um has 17.527 um free on the left, up to its group
+  partner, and 16.473 um on the right, up to
+  `MMI_B_1_LOWER_TO_MMI_EXTRA_2_LOWER_IN`; the smallest comb needs a
+  strip of 21.032 um. The net of its upstream candidate has no straight
+  over 32.493 um.
+- Not measured with the kernel's report: the six other failing runs of
+  the sweep.
 
 ### 4.2 M5: the linear program on all thirteen
 
@@ -714,8 +788,20 @@ Doubts:
   planner are about half again as large (19.6 to 20.2 s against 12.4 s;
   1.44 to 1.51 s against 1.05 s). No run without any load was made.
 
-So M7 does not answer its question. The threshold of section 7 stays,
-and is measured on the kernel's room report when slice R1 exists.
+So M7 does not answer its question. The kernel's room report answers
+it [measured, R1; one run each, the machine shared with one other
+check]: for the 101 nets of the 64 requirements of
+`cascade_16_diagonal` it takes 0.370 s (three calls: 0.372, 0.370,
+0.369 s), in a matching phase of 1.551 s without it and 1.957 s with
+it on the same machine (pinned `plm_phase_s` in
+`docs/plm_baseline.json`: 1.604 s). On `heater_s_mod`: 0.038 s for 45
+nets, in a phase of 0.542 s without it and 0.582 s with it. On
+`cascade_16_folded_compact` at 700 um: 0.127 s. That is under half of
+the matching phase, so by the threshold of section 7 the room is read
+in every matching run. Where the time goes was not measured [supposed,
+from the code read: to strips that are free up to the edge of the grid,
+because the free depth is searched without the limit of 80 um and a
+count of opened cells walks every row of such a strip].
 
 ### 4.5 Left open, and of no weight for the choice
 
@@ -780,7 +866,7 @@ of note 0010 (4.4a, 4.4b); neither is in the tree.
 
 | # | change | verifies | pinned numbers it may move |
 |---|---|---|---|
-| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
+| R1 | **The room report.** The kernel computes, per requirement and candidate net, the largest extra length it can take and who holds the rest. It goes into the meander report and into the failure message. No plan changes. Its time is measured against `plm_phase_s` (4.4). **Built 2026-12-15, except the failure message:** the kernel's report (`registered_room`) and the entry `room` of the meander report are in the tree, the cases 8 and 9 were read with it (4.1) and the time is measured (4.4); the message of a failed matching does not carry the room yet. | unit tests on built strips; case 8 shows room over need on the candidate that fails; case 9 shows 0 and names the two nets | none |
 | R1b | **A failed matching ends as an `ok=no` run:** SUMMARY with its matching fields, the report, no traceback. | the forced-failure test; case 9 | none; tests of the SUMMARY text |
 | R2 | **The comb is chosen from the room:** fewest U-turns whose exact amplitude fits, over all straights and both sides. The depth list leaves the binding. Built so that a requirement that plans today keeps its comb unless a deeper one with fewer U-turns fits. | kernel tests; the thirteen: verdict, nets, groups, over-tolerance unchanged, `meander_inserted_um` unchanged to 0.01 um, U-turns not more per net (counted per drawn comb, 4.3); case 8 expected to flip to matched | `gds_length_um` of the thirteen (area by width follows a comb; expected under 1 um); the two spreads (within 2 nm). Shown before and after. Case 8 re-pinned. |
 | R3 | **One ordered pass:** tightest requirement first, contested room last; the selection pass, the final pass and the edge-by-edge retry go. | the thirteen as in R2; a test with two nets that want one gap (the pattern of case 8); the gap of `ARCHITECTURE.md` 2.17 closed | as R2 |
@@ -842,7 +928,8 @@ and not on its candidates.
   a gate.
 - The room report runs in every matching run if it costs under half of
   today's `plm_phase_s`; otherwise only on failure. M7 did not settle
-  this (4.4); it is measured on the kernel's report in R1.
+  this; measured on the kernel's report in R1 (4.4), it costs 0.04 to
+  0.37 s, under a third of the phase, and runs in every matching run.
 - A claim rips up the net, the holders of its strip and its group
   partner; three rounds at most; a round that does not lower the unmet
   count ends the run with a report.
@@ -866,10 +953,11 @@ and not on its candidates.
   this net" and "far more than the need on that net" are safe in size;
   a number near the need would not be. The smallest ratio of room to
   request in M1 is 1.40.
-- The explanation of why case 8 fails at its second net is arithmetic
-  on code that was read, matched to counters; the kernel was not
-  traced, and the explanation was not checked against the counters M1
-  reports for that net (4.1).
+- The explanation of why case 8 fails at its second net was arithmetic
+  on code that was read. It is measured since R1 at 700 um, 16 modes
+  (4.1): the kernel's room report and the planner's counters for that
+  net alone agree with it. For the six other failing runs of M1 it
+  still rests on the room model.
 - That a changed search alone matches a fold was shown by a run at
   700 um, 16 modes, only; for the six other failing runs of M1 it rests
   on the room model.
@@ -877,8 +965,9 @@ and not on its candidates.
 - The linear program ran on all thirteen circuits in one formulation,
   which is this note's (4.2). It did not run on a yardstick case.
 - The U-turns of 4.3 were counted in memory, not in the written files.
-- M7 timed a Python probe under load; what a room report costs in the
-  kernel is not known.
+- M7 timed a Python probe under load. The kernel's room report was
+  timed in R1 (4.4) with one run per circuit on a machine that another
+  check shared; no run without load was made.
 - The statements marked [measured, survey] were taken as written,
   except where the case was run again (the two failures) or the code
   named here was read (`default_meander_box_depths_um`, `at_depth`,

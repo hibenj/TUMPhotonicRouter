@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from photonic_router.plm.meander_planning import _MeanderSearchConfig
+from photonic_router.plm.meander_room import KernelRoom
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
@@ -124,8 +125,9 @@ class FakeRouter:
 
 class FakePlanner:
     """The `MeanderPlanner` stand-in: registration answers index lists,
-    `reserve_rect` records the rectangles, the two planning calls record
-    their arguments and answer from `plan_requests`/`plan_final`."""
+    `reserve_rect` records the rectangles, `room` records the asked
+    geometries and answers that none has a strip, the two planning calls
+    record their arguments and answer from `plan_requests`/`plan_final`."""
 
     def __init__(
         self,
@@ -137,6 +139,7 @@ class FakePlanner:
         self.router = router
         self.calls: list[dict[str, object]] = []
         self.reserved_rects: list[tuple[int, int, int, int]] = []
+        self.room_requests: list[list[int]] = []
         self._plan_requests = plan_requests
         self._plan_final = plan_final
 
@@ -164,6 +167,25 @@ class FakePlanner:
     def reserve_rect(self, min_x: int, max_x: int, min_y: int, max_y: int) -> int:
         self.reserved_rects.append((min_x, max_x, min_y, max_y))
         return (max_x - min_x + 1) * (max_y - min_y + 1)
+
+    def room(self, geometry_indices: list[int], **kwargs: object) -> KernelRoom:
+        """No straight takes a comb: every asked geometry has no strip."""
+        self.room_requests.append(list(geometry_indices))
+        return {
+            "narrowest_comb_um": 50.0,
+            "shallowest_comb_depth_um": 21.032,
+            "smallest_comb_extra_um": 24.83,
+            "nets": [
+                {
+                    "geometry_index": index,
+                    "longest_run_um": 0.0,
+                    "placeable_extra_um": 0.0,
+                    "placeable_extra_without_height_limit_um": 0.0,
+                    "strips": [],
+                }
+                for index in geometry_indices
+            ],
+        }
 
     def plan_requests(
         self,
