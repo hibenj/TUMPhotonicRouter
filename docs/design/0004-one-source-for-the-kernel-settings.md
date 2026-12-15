@@ -3,8 +3,10 @@
 Status: **agreed by the repository owner on 2026-12-09**, with the
 decisions written in section 4: the crate `serde`, no environment
 variables, and three classes of settings. Written from
-[issue 48](https://github.com/hibenj/TUMPhotonicRouter/issues/48). Nothing
-of the design is on `main`.
+[issue 48](https://github.com/hibenj/TUMPhotonicRouter/issues/48). Slices
+1 to 5 of section 7 are on `main` (pull requests 109, 113, 117 to 124 and
+126); slices 6 and 7 are not built. Section 1 describes the state before
+them: the overlay of the environment (`env_overlay.py`) is gone.
 
 ## 1. Context
 
