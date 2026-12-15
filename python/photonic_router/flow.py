@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import time
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -447,14 +448,24 @@ def route_file(
     The call from Python: `route_benchmark` with the circuit put into
     `options.loading`, which `FlowOptions()` leaves at the default benchmark.
     `config` and `options` default to `RoutingConfig()` and `FlowOptions()`,
-    the defaults of the command line. A `.toml` beside the file is not read:
-    its flags and settings are the command line's.
+    the defaults of the command line. The `[flags]` and `[config]` of a
+    `.toml` beside the file are the command line's and are not applied
+    here: a `UserWarning` names them, since the same circuit may route
+    differently from the command line.
 
     Raises:
         CircuitError: there is no such file, or it is not a circuit.
         RunNotInOrderError: as `route_benchmark`.
     """
     found = find_circuit(str(path))
+    if found.flags or found.settings:
+        warnings.warn(
+            f"route_file does not apply the .toml beside '{path}'; the command line would apply "
+            f"flags: {', '.join(found.flags) or 'none'}; "
+            f"settings: {', '.join(found.settings) or 'none'}",
+            UserWarning,
+            stacklevel=2,
+        )
     loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
     return route_benchmark(
         config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)

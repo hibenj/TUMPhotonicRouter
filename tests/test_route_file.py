@@ -42,3 +42,15 @@ def test_a_file_that_is_not_there_is_a_circuit_error(
     monkeypatch.chdir(tmp_path)
     with pytest.raises(photonic_router.CircuitError, match=r"mine\.py"):
         photonic_router.route_file("mine.py")
+
+
+def test_a_toml_beside_the_file_that_is_not_applied_is_named(tmp_path, monkeypatch):
+    (tmp_path / "mine.py").write_text("def build_schematic():\n    raise ZeroDivisionError\n")
+    (tmp_path / "mine.toml").write_text('[flags]\ncrossing-mode = "tiles"\n')
+    monkeypatch.chdir(tmp_path)
+
+    with (
+        pytest.warns(UserWarning, match="the command line would apply flags: crossing-mode"),
+        pytest.raises(ZeroDivisionError),
+    ):
+        photonic_router.route_file("mine.py")

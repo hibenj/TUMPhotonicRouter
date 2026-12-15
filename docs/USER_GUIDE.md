@@ -501,8 +501,10 @@ gdsfactory `Component`; a run that returns is `ok=yes`. `config` is a
 `photonic_router.RoutingConfig` and `options` a
 `photonic_router.FlowOptions`; left out, both are the defaults of the
 command line, and `FlowOptions.from_names(enable_path_length_matching=True)`
-sets single options. A `.toml` beside the file is not read: it holds
-flags of the command line.
+sets single options. The `[flags]` and `[config]` of a `.toml` beside
+the file are applied by the command line only: `route_file` warns in one
+line that names them, since the same circuit may then route differently
+from the command line.
 
 It raises `photonic_router.CircuitError` when the file is not there or is
 not a circuit, and `photonic_router.RunNotInOrderError` when the run
