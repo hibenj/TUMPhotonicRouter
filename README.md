@@ -134,7 +134,7 @@ equals the bound everywhere except ADEPT 64x64 under `discover` (+2), which
 ## Reproducing the numbers
 
 ```bash
-scripts/results/gate_short.sh                    # nine smallest cells, about two minutes
+scripts/results/gate_short.sh                    # nine smallest cells, about two minutes (up to six when too slow)
 scripts/results/reproduce_paper.sh            # all 27 cells, about 2.5 h, into results_paper/
 .venv/bin/python scripts/results/compare_results.py results_paper \
   docs/routed_results.json --with-bounds
@@ -144,7 +144,10 @@ scripts/results/plm_baseline.sh                  # all thirteen PLM cells, into 
 
 `gate_short.sh` ends with `all reproduced cells match` when every run says
 `ok=yes`, crossings and GDS length are exact and the verifier reports no
-error. An archive written before 2026-12-02 has no verdict; comparing one
+error. It then holds the count of search attempts of the nine cells and,
+on the machine the time was pinned on, their routing time together to
+15 % above the pinned value; cells that were too slow are run again, up
+to three runs. An archive written before 2026-12-02 has no verdict; comparing one
 needs `compare_results.py ... --archives-without-verdict`. The comparison is
 with [`docs/routed_results.json`](docs/routed_results.json), the numbers
 `main` is held to; seven of its cells moved on purpose after the paper,

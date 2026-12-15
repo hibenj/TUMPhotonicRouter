@@ -94,7 +94,10 @@ It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 --all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
 checks, the Rust tests and the fast Python suite on every push, and for every
 pull request `scripts/check.sh --full` as a job of its own (about 25 minutes;
-without the private circuits, which no runner has).
+without the private circuits, which no runner has), followed there by
+`scripts/check_installation.sh`: the wheel, installed into a fresh
+environment, routes a circuit. That step needs the network and is no part
+of `scripts/check.sh`.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)
@@ -115,7 +118,9 @@ scripts/results/plm_gate.sh      # two PLM cells    -> "all PLM cells match"
 
 `gate_short.sh` compares the verdict of the run (`ok` of its SUMMARY line),
 crossings, GDS length and verifier errors of the
-nine smallest paper cells with `docs/routed_results.json`;
+nine smallest paper cells with `docs/routed_results.json`, and holds their
+count of search attempts and, on the machine of the pin, their routing
+time together to 15 % above its pinned value;
 `plm_gate.sh` compares the path-length-matching quantities of `heater_s_mod`
 and `cascade_8_compact` with `docs/plm_baseline.json`. The full runs behind
 them are `scripts/results/reproduce_paper.sh` (27 cells, about 2.5 h) and

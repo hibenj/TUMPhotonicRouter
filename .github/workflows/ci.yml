@@ -104,3 +104,5 @@ jobs:
       # The check of the generated stubs reads the installed kernel.
       - run: .venv/bin/maturin develop --release
       - run: scripts/check.sh --full
+      # The wheel, installed into a fresh environment, routes a circuit.
+      - run: scripts/check_installation.sh
