@@ -14,9 +14,11 @@ from pathlib import Path
 import pytest
 from photonic_router import cli
 from photonic_router import flow as routing_flow
+from photonic_router.circuit_error import CircuitContentError, CircuitError
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
 from photonic_router.routing.dispatch import NoRoomAtChipEdgeError, NoRouteError
+from photonic_router.routing.route_jobs import refuse_a_port_in_two_nets
 
 from tests.fixtures.circuits import circuit_of
 from tests.fixtures.path_length import FakeLayout, schematic_from_links
@@ -92,6 +94,29 @@ def test_a_net_without_a_route_ends_the_program_with_a_code_of_its_own(capsys):
     assert capsys.readouterr().err == (
         "error: No route found for n0\nPort a,o1 faces the top chip edge\n"
     )
+
+
+def test_a_circuit_that_says_what_cannot_be_ends_the_program_as_a_wrong_input(capsys):
+    assert issubclass(CircuitContentError, CircuitError)
+    assert issubclass(CircuitContentError, ValueError)
+
+    def entry():
+        raise CircuitContentError("Net 'n0': Instance 'zz' not found in component")
+
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(entry)
+
+    assert ended.value.code == 2
+    assert capsys.readouterr().err == "error: Net 'n0': Instance 'zz' not found in component\n"
+
+
+def test_a_port_that_is_an_end_of_two_nets_is_refused():
+    def nets(*links):
+        return {f"n{i}": dict([link]) for i, link in enumerate(links)}
+
+    refuse_a_port_in_two_nets(nets(("a,o2", "b,o1"), ("b,o2", "c,o1")))
+    with pytest.raises(ValueError, match="Port 'b,o1' is an end of two nets, 'n0' and 'n1'"):
+        refuse_a_port_in_two_nets(nets(("a,o2", "b,o1"), ("b,o1", "c,o1")))
 
 
 @pytest.mark.e2e  # each case starts the program in a process of its own, 2.5 s

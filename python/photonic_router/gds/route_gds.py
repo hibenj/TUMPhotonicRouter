@@ -5,6 +5,8 @@ from __future__ import annotations
 from gdsfactory.component import Component
 from gdsfactory.typings import Port
 
+from photonic_router.circuit_error import CircuitContentError
+
 
 def get_port_from_instance(component: Component, instance_name: str, port_name: str) -> Port:
     """Extract a physical port from an instance in a component.
@@ -21,7 +23,7 @@ def get_port_from_instance(component: Component, instance_name: str, port_name: 
         The already-transformed Port with correct coordinates and orientation.
 
     Raises:
-        ValueError: If instance or port not found.
+        CircuitContentError: If instance or port not found (a `ValueError`).
     """
     # Get the instance by name
     inst = None
@@ -31,14 +33,14 @@ def get_port_from_instance(component: Component, instance_name: str, port_name: 
             break
 
     if inst is None:
-        raise ValueError(f"Instance '{instance_name}' not found in component")
+        raise CircuitContentError(f"Instance '{instance_name}' not found in component")
 
     # Get the transformed port from the instance
     # The ports accessed through inst.ports are already transformed
     # (position, rotation, mirror all applied)
     if port_name not in inst.ports:
         available = [p.name for p in inst.ports]
-        raise ValueError(
+        raise CircuitContentError(
             f"Port '{port_name}' not found in instance '{instance_name}'. "
             f"Available ports: {available}"
         )

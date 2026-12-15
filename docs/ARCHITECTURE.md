@@ -1060,7 +1060,14 @@ written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
 1 with one line on standard error (`cli.run_as_program`). A circuit that
 cannot be read as it was given (`circuits.CircuitError`) ends there with
-exit code 2 and one line. A net that finds no route
+exit code 2 and one line. So does a circuit that was read and says what
+cannot be (its subclass `circuit_error.CircuitContentError`, a
+`ValueError` too): a net at an instance or a port the layout does not
+have (`gds/route_gds.py`, with the net named by `routing/route_jobs.py`),
+and a port that is an end of two links of the optical netlist
+(`route_jobs.refuse_a_port_in_two_nets`, before the jobs are built). A
+setting of `--set` that is not known or does not fit ends `cli.main` with
+exit code 2 as well. A net that finds no route
 (`routing.dispatch.NoRouteError`) ends there with exit code 3
 (`cli.EXIT_NO_ROUTE_FOUND`) and its message; when one of its ports faces
 the chip edge without room to turn (the subclass `NoRoomAtChipEdgeError`)
