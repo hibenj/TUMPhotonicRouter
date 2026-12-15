@@ -778,6 +778,53 @@ def chip_boundary_keepout_rects(grid: GridSpec, routable_bbox: BBox) -> tuple[Gr
     return tuple(rects)
 
 
+@dataclass(frozen=True)
+class ChipEdgeRoom:
+    """A port that faces a chip edge with less room than a route needs to turn away."""
+
+    #: "left", "right", "bottom" or "top"
+    edge: str
+    #: "x" or "y": the `--chip-add-<axis>-um` switch that moves this edge
+    axis: str
+    #: both as the router counts them: whole cells from the port's cell to the last routable one
+    room_um: float
+    needed_um: float
+
+
+def missing_room_at_chip_edge(
+    grid: GridSpec,
+    routable_bbox: BBox,
+    port_xy: Point,
+    heading: int,
+    needed_cells: int,
+) -> ChipEdgeRoom | None:
+    """The room a port lacks towards the chip edge it faces; None when it has enough.
+
+    `heading` is the port's outward direction in eighths of a turn (0 east,
+    2 north); a diagonal one faces no edge. The room is counted in cells
+    from the port's cell to the last cell inside `routable_bbox`, snapped
+    like `chip_boundary_keepout_rects` snaps it. `needed_cells` is what the
+    caller's router needs there: with fewer cells no route leaves the port.
+    """
+    if heading % 2:
+        return None
+    axis = (heading // 2) % 2
+    outward = heading % 8 in (0, 2)
+    edge_um = routable_bbox[axis + (2 if outward else 0)]
+    size = grid.grid_size_um
+    edge_cell = floor_snap_to_grid(edge_um, grid.origin[axis], size)
+    port_cell = floor_snap_to_grid(port_xy[axis], grid.origin[axis], size)
+    room_cells = max(0, edge_cell - port_cell if outward else port_cell - edge_cell)
+    if room_cells >= needed_cells:
+        return None
+    return ChipEdgeRoom(
+        edge=(("left", "right"), ("bottom", "top"))[axis][outward],
+        axis="xy"[axis],
+        room_um=room_cells * size,
+        needed_um=needed_cells * size,
+    )
+
+
 def _validate_nonnegative_margin(value: float, name: str) -> float:
     value = float(value)
     if not math.isfinite(value) or value < 0.0:

@@ -93,6 +93,7 @@ from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import RipupRerouteConfig
 from photonic_router.reporting import show_reports
+from photonic_router.routing.dispatch import NoRoomAtChipEdgeError
 from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
@@ -1022,7 +1023,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     with the traceback of an error that is none of the program. A run
     whose path-length matching fails its acceptance (`MatchingFailedError`)
     ends the same way, with the text of the failure: the groups, and what
-    the room report measured for the requirements without a plan. A circuit
+    the room report measured for the requirements without a plan. So does a
+    net that is not routed because a port of it faces the chip edge without
+    room to turn (`NoRoomAtChipEdgeError`, issue 180). A circuit
     that cannot be read as it was given (`CircuitError`) ends it the same
     way with exit code 2, the code argparse gives a wrong flag (design
     note 0009, section 8). The three entry points (`routing_flow.py`, `python -m photonic_router`,
@@ -1035,6 +1038,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
         raise SystemExit(1) from None
     except MatchingFailedError as not_matched:
         sys.stderr.write(f"error: {not_matched}\n")
+        raise SystemExit(1) from None
+    except NoRoomAtChipEdgeError as no_room:
+        sys.stderr.write(f"error: {no_room}\n")
         raise SystemExit(1) from None
     except CircuitError as unreadable:
         sys.stderr.write(f"error: {unreadable}\n")

@@ -36,8 +36,10 @@ from photonic_router.routing.diagnostics import (
     write_failed_log,
 )
 from photonic_router.routing.job_diagnostics import write_route_diagnostics
+from photonic_router.routing.route_jobs import orientation_to_angle
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
+from photonic_router.static_obstacle_builder import missing_room_at_chip_edge
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -447,6 +449,57 @@ def _record_batch_attempts(
             )
 
 
+#: cells a port needs towards the chip edge beyond the bend radius (measured, issue 180)
+_CELLS_BEYOND_THE_BEND = 2
+
+
+class NoRoomAtChipEdgeError(RuntimeError):
+    """A net is not routed and one of its ports faces the chip edge without room to turn.
+
+    The command line ends such a run like one that is not in order: the
+    message and exit code 1, no traceback (`cli.run_as_program`).
+    """
+
+
+def _port_without_room_at_chip_edge(state: SessionState, job: RouteJob) -> str | None:
+    """The sentence on a port of `job` that faces the chip edge too closely, or None.
+
+    A route leaves a port one cell in front of it (`port_to_grid_state`)
+    and turns within the bend radius. Measured, a port routes from the bend
+    radius plus two cells of room on and never below (issue 180: ten
+    settings of grid, bend radius, clearance and 45 degree turns); the
+    second cell is measured, not derived from the kernel. A port with a
+    fan-out stub starts elsewhere and is not judged.
+    """
+    routable_bbox = getattr(state.obstacles.obstacle_map, "routable_bbox", None)
+    if routable_bbox is None:
+        return None
+    needed_cells = int(state.kernel.radii.bend_radius_cells) + _CELLS_BEYOND_THE_BEND
+    for instance, name, port in (
+        (job.inst1, job.port1, job.source_port),
+        (job.inst2, job.port2, job.target_port),
+    ):
+        spec = f"{instance},{name}"
+        if spec in state.fanout.anchor_by_port_spec:
+            continue
+        lacks = missing_room_at_chip_edge(
+            state.obstacles.grid,
+            routable_bbox,
+            (float(port.center[0]), float(port.center[1])),
+            orientation_to_angle(port.orientation),
+            needed_cells,
+        )
+        if lacks is not None:
+            add_um = lacks.needed_um - lacks.room_um
+            return (
+                f"Port {spec} faces the {lacks.edge} chip edge with {lacks.room_um:g} um of "
+                f"room in front of it; a route needs {lacks.needed_um:g} um there to turn "
+                f"away (the bend radius and {_CELLS_BEYOND_THE_BEND} cells of the grid). "
+                f"`--chip-add-{lacks.axis}-um` adds room: {add_um:g} um more is enough for this port."
+            )
+    return None
+
+
 def _raise_for_unrouted_net(
     settings: SessionSettings,
     state: SessionState,
@@ -458,7 +511,8 @@ def _raise_for_unrouted_net(
 
     Raises ``RuntimeError`` with the net, its two grid states and the
     kernel's error; with the kernel's error alone when the batch names no
-    net that has a job.
+    net that has a job. When a port of the net faces the chip edge without
+    room to turn, the error is a ``NoRoomAtChipEdgeError`` that says so.
     """
 
     failed_net_id = int(batch_result.get("failed_net_id", -1))
@@ -488,7 +542,7 @@ def _raise_for_unrouted_net(
         error_text=error_text,
     )
     write_failed_log(settings, state, failed_job, openings, error_text)
-    raise RuntimeError(
+    message = (
         f"No route found for {failed_job.net_name}: "
         f"{failed_job.inst1},{failed_job.port1} -> {failed_job.inst2},{failed_job.port2}. "
         f"source=({source_state.x}, {source_state.y}, {source_state.angle}), "
@@ -496,6 +550,10 @@ def _raise_for_unrouted_net(
         f"allow_45_degree_turns={settings.allow_45_degree_turns}. "
         f"error={error_text}"
     )
+    no_room = _port_without_room_at_chip_edge(state, failed_job)
+    if no_room is not None:
+        raise NoRoomAtChipEdgeError(f"{message}\n{no_room}")
+    raise RuntimeError(message)
 
 
 def dispatch_native_routing(
