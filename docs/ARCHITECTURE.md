@@ -472,7 +472,8 @@ stage, `flow_optical.py`, calls) continues after the session when
    requiring edge, found by structure.
 3. `plm/meander_planning.py` turns that into request vectors for one
    `MeanderPlanner` (`crates/router-py/src/meander_py.rs`): `register` /
-   `register_geometries` once per pass, `plan_requests` per requirement,
+   `register_geometries` once per pass, `room` once before the first
+   requirement, `plan_requests` per requirement,
    `plan_final` once, `reserve_rect` per committed plan. Rust
    (`src/meander/plan.rs`) decides every plan: which candidate bundle, the
    per-edge direct plan, or the same-edge split; `src/meander/geometry.rs` is
@@ -485,6 +486,70 @@ stage, `flow_optical.py`, calls) continues after the session when
    legs (`leg_point_indices`: per leg, the indices of its two end points
    in the plan's points; a leg ends on the point at which the next arc
    begins).
+
+   The room report (`src/meander/room.rs`, `registered_room`; design note
+   0011, slice R1) is read before the selection pass, from the routes and
+   the fixed obstacles, for every net that may take a requirement's
+   length: the requirement's own net and the nets of its candidates. Per
+   straight run that is long enough for the narrowest comb and per side
+   it holds
+
+   * the two ends of the run, which locate the strip;
+   * the free depth: how deep the strip beside the run may be so that the
+     strip check still leaves a stretch for the narrowest comb, and who
+     holds the cells that end it (`free_depth_holders`);
+   * one comb that is accepted there with an amplitude within
+     `max_meander_height_um`, and what keeps it from being deeper
+     (`comb_holders`): the limit alone when the comb's amplitude is the
+     limit, so that no net is named where none is at fault, else who
+     holds the cells just beyond the comb;
+   * one comb that is accepted without that limit.
+
+   A holder is another route (an open cell of it, or a cell it shares,
+   read from `shared_route_cells`), a fixed obstacle, the box of a
+   meander planned before, or the edge of the grid; it is decided cell by
+   cell. Nothing is named for what bounds a comb along the run.
+
+   It is not a second model of the occupancy. The free stretches come
+   from `projected_free_interval_segments`, the strip check of the depth
+   sweep, asked at the deepest strip of each row of cells. Every comb the
+   report names is the one `depth_sweep_selects_on_run` selected, which
+   is the sweep's own step for one run and one depth (strip check, box
+   check, analytic plan of the exact length); its length, amplitude and
+   U-turns are those of the step's plan. The width of the narrowest comb,
+   the smallest amplitude and the number of U-turns a stretch takes are
+   computed by `geometry.rs`, where the planner computes them.
+
+   What a reported length is, and what it is not. It is the length of
+   ONE comb that the acceptance step takes when it is asked for that
+   length at that depth, read before any comb of the run is planned. So:
+
+   * One comb adds at least this much. Per row of cells the report asks
+     for the deepest amplitude with the most U-turns the longest free
+     stretch takes (short of the row's deepest by at most 1e-7 um per
+     leg, `ROOM_LEVEL_MARGIN_UM`), the longest first, and reports the
+     first that is accepted. When the step refuses a comb, a comb with
+     fewer U-turns in the same row is not asked for. On `heater_s_mod`
+     and `cascade_16_diagonal` no comb was refused (2026-12-15).
+   * It is not what the net can take. Several combs on one net add more;
+     design note 0011, section 3.1, defines the room "in one comb and in
+     several", and the figure for several is not built. On `heater_s_mod`
+     7 of the 28 requirements, and on `cascade_16_diagonal` 15 of 64, are
+     planned although they ask for more than one comb adds to their own
+     net: the length goes to a net upstream.
+   * It does not say what is left after the combs of other requirements:
+     it is read before any is planned.
+   * It does not say that today's sweep finds the comb: the sweep tries a
+     fixed list of depths
+     (`test_the_planners_depth_list_misses_a_reported_comb_below_the_height_limit`
+     in `tests/test_meander_room.py` holds a case; slice R2 of the note
+     is to close it).
+
+   The report plans nothing and reserves nothing, and no plan reads it.
+   Measured 2026-12-15: 0.04 s on `heater_s_mod` and 0.37 s on
+   `cascade_16_diagonal`, of a matching phase of 0.49 s and 1.58 s
+   without it; being under half of the phase, it is read in every
+   matching run.
 4. A planned meander is spliced into the centerline of its record
    (`with_meander` in `records/route_records.py`: the plan's run of points
    is replaced by the comb's, a repeated point dropped, and the line is
@@ -536,7 +601,18 @@ stage, `flow_optical.py`, calls) continues after the session when
    SUMMARY's `meander_inserted_um` stays the sum of the credited requests.
 6. The report is a
    `MeanderInsertionReport` of `MeanderEdgeReport`s, stored in the GDS meta
-   info as `meander_insertion_report`. `plm/path_length_diagnostics.py` and
+   info as `meander_insertion_report`. It holds the room report as
+   `room` (`MeanderRoomReport`, booked by net in `plm/meander_room.py`):
+   the smallest comb (the straight it replaces, the depth of strip it
+   needs, the length it adds), the limit on the amplitude, and per net
+   its longest straight, the two lengths one comb adds at least
+   (`one_comb_extra_um`, `one_comb_extra_without_height_limit_um`: the
+   longest comb of its strips, not what the net can take, see step 3) and
+   its strips, each with the two ends of its straight, its free depth,
+   its two combs (`MeanderRoomComb`: length, amplitude, U-turns) and the
+   names of its holders. `plm/meander_room.py` refuses an answer of the
+   kernel that is not that of the request or that names a holder it does
+   not know. `plm/path_length_diagnostics.py` and
    `flow_plm.py` check acceptance: a group's realized spread, on the grid
    lengths, is at most 2 nm, the limit included
    (`REALIZED_PATH_LENGTH_TOLERANCE_UM`; a spread may read 1e-6 um more,
@@ -551,7 +627,8 @@ stage, `flow_optical.py`, calls) continues after the session when
    every stable configuration runs crossings off, and the flow warns when
    both are requested.
 
-The timers and per-candidate attempts (`MeanderPlanningProfile`) exist only
+The timers and per-candidate attempts (`MeanderPlanningProfile`; the room
+report's time is its `room_elapsed_s`) exist only
 under `--debug-meanders`; no SUMMARY token or acceptance decision depends on
 that flag.
 
@@ -1218,7 +1295,7 @@ re-exports the public names; it contains no logic.
 | `engine/endpoint_correction.rs` | 1,060 | the checked grid-to-port correction pass |
 | `engine/diagnostics.rs` | 250 | trace records and batch timers |
 | `engine/negotiation/` | 4,120 | the loop (`loop_.rs`, 1,200 with its tests) and its rules: `budget.rs`, `crossing_free.rs`, `ripup.rs`, `queue.rs`, `attempt.rs`, `probe.rs`, `braid.rs` (930), `trace.rs` |
-| `meander/` | 5,240 | `geometry.rs` (1,150, analytic comb and its legs), `search.rs` (1,850, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision); `mod.rs` re-exports |
+| `meander/` | 6,620 | `geometry.rs` (1,150, analytic comb and its legs), `search.rs` (1,850, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (2,220, the registered PLM planner and every plan decision), `room.rs` (1,380 with its tests, the room report: free depth, one accepted comb and holders per strip); `mod.rs` re-exports |
 
 Test fixtures live in `search/test_support.rs` and `engine/test_support.rs`
 (`#[cfg(test)]`); production code does not use them.
@@ -1274,9 +1351,9 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 21, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,170, `detour_pass`, `verify_repair` 1,110, `realize`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 6, 4,690 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,150), `grid_closing.py` (460, the groups closed on the grid of the file) |
+| `plm/` | 7, 4,980 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (2,250), `meander_room.py` (190, the kernel's room report checked and booked by net), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
-| `records/` | 13, 4,120 | `route_types.py` (1,620, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
+| `records/` | 13, 4,330 | `route_types.py` (1,790, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
 | `electrical/` | 28, 10,600 | the heater-metal pipeline (2.15); `__init__.py` is its public surface |
 

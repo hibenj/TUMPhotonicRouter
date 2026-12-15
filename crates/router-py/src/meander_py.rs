@@ -29,6 +29,9 @@ use router_core::meander::plan::{
     MeanderPlanningProfileTotals, MeanderWrapperProfileTotals, RegisteredMeanderGeometry,
     RegisteredPlmContext, RegisteredRequirementResult, SplitFallbackRequest,
 };
+use router_core::meander::room::{
+    registered_room, NetRoom, RoomComb, RoomConfig, RoomHolder, StripRoom,
+};
 use router_core::meander::search::{
     plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix as plan_auto_analytic_meander_for_centerline_depth_sweep_with_prefix_rs,
     AutoMeanderConfig, AutoMeanderPlanningProfile, AutoMeanderSidePolicy,
@@ -604,6 +607,78 @@ fn extract_route_results<'py>(
     Ok(out)
 }
 
+/// One comb of the room report as a dict, `None` for none.
+fn room_comb_to_py(py: Python<'_>, comb: Option<RoomComb>) -> PyResult<PyObject> {
+    let Some(comb) = comb else {
+        return Ok(py.None());
+    };
+    let d = PyDict::new_bound(py);
+    d.set_item("extra_um", comb.extra_um)?;
+    d.set_item("amplitude_um", comb.amplitude_um)?;
+    d.set_item("u_turns", comb.u_turns)?;
+    Ok(d.into())
+}
+
+/// The holders of the room report as `(kind, route index)`.
+fn room_holders_to_py(holders: &[RoomHolder]) -> Vec<(&'static str, Option<usize>)> {
+    holders
+        .iter()
+        .map(|holder| match holder {
+            RoomHolder::Route(route) => ("route", Some(*route)),
+            RoomHolder::FixedObstacle => ("fixed_obstacle", None),
+            RoomHolder::ReservedComb => ("reserved_comb", None),
+            RoomHolder::GridEdge => ("grid_edge", None),
+            RoomHolder::HeightLimit => ("height_limit", None),
+        })
+        .collect()
+}
+
+/// One strip of the room report as a dict.
+fn strip_room_to_dict(py: Python<'_>, strip: &StripRoom) -> PyResult<PyObject> {
+    let d = PyDict::new_bound(py);
+    d.set_item("run_start_um", strip.run_start_um)?;
+    d.set_item("run_end_um", strip.run_end_um)?;
+    d.set_item("run_length_um", strip.run_length_um)?;
+    d.set_item(
+        "side",
+        match strip.side {
+            MeanderSide::Left => "left",
+            MeanderSide::Right => "right",
+        },
+    )?;
+    d.set_item("free_depth_um", strip.free_depth_um)?;
+    d.set_item(
+        "free_depth_holders",
+        room_holders_to_py(&strip.free_depth_holders),
+    )?;
+    d.set_item("comb", room_comb_to_py(py, strip.comb_within_limit)?)?;
+    d.set_item("comb_holders", room_holders_to_py(&strip.comb_holders))?;
+    d.set_item(
+        "comb_without_height_limit",
+        room_comb_to_py(py, strip.comb_without_limit)?,
+    )?;
+    Ok(d.into())
+}
+
+/// The room of one net as a dict.
+fn net_room_to_dict(py: Python<'_>, net: &NetRoom) -> PyResult<PyObject> {
+    let d = PyDict::new_bound(py);
+    d.set_item("geometry_index", net.geometry_index)?;
+    d.set_item("longest_run_um", net.longest_run_um)?;
+    let extra = |comb: Option<RoomComb>| comb.map_or(0.0, |comb| comb.extra_um);
+    d.set_item("one_comb_extra_um", extra(net.largest_within_limit()))?;
+    d.set_item(
+        "one_comb_extra_without_height_limit_um",
+        extra(net.largest_without_limit()),
+    )?;
+    let strips = PyList::empty_bound(py);
+    for strip in &net.strips {
+        strips.append(strip_room_to_dict(py, strip)?)?;
+    }
+    d.set_item("strips", strips)?;
+    Ok(d.into())
+}
+
 /// The path-length-matching planner of one router: the routes registered
 /// as occupied cells with each
 /// route's own cells open to its meanders, the route geometries, the cells
@@ -686,12 +761,15 @@ impl PyMeanderPlanner {
                 router.inner.grid.height as i32,
                 &mut profile,
             );
-        let (registered_open_sets, open_counts) = build_registered_open_sets(
+        let open_sets = build_registered_open_sets(
             route_cell_sets,
             &route_cell_refcounts,
             &base_static_keys,
             &mut profile,
         );
+        let registered_open_sets = open_sets.open_cells;
+        let open_counts = open_sets.open_counts;
+        let shared_route_cells = open_sets.shared_route_cells;
 
         let route_cell_list_start = Instant::now();
         let route_cell_list: Vec<(i32, i32)> =
@@ -718,6 +796,7 @@ impl PyMeanderPlanner {
             build_registered_open_indices(base_prefix, &registered_open_sets);
         self.context.open_cells = registered_open_sets;
         self.context.open_indices = registered_open_indices;
+        self.context.shared_route_cells = shared_route_cells;
         profile.registered_store_s += registered_store_start.elapsed().as_secs_f64();
         profile.total_s = total_start.elapsed().as_secs_f64();
         self.profile = Some(profile);
@@ -775,12 +854,15 @@ impl PyMeanderPlanner {
                 router.inner.grid.height as i32,
                 &mut profile,
             );
-        let (registered_open_sets, open_counts) = build_registered_open_sets(
+        let open_sets = build_registered_open_sets(
             route_cell_sets,
             &route_cell_refcounts,
             &base_static_keys,
             &mut profile,
         );
+        let registered_open_sets = open_sets.open_cells;
+        let open_counts = open_sets.open_counts;
+        let shared_route_cells = open_sets.shared_route_cells;
 
         let route_cell_list_start = Instant::now();
         let route_cell_list: Vec<(i32, i32)> =
@@ -807,6 +889,7 @@ impl PyMeanderPlanner {
             build_registered_open_indices(base_prefix, &registered_open_sets);
         self.context.open_cells = registered_open_sets;
         self.context.open_indices = registered_open_indices;
+        self.context.shared_route_cells = shared_route_cells;
         profile.registered_store_s += registered_store_start.elapsed().as_secs_f64();
         profile.total_s = total_start.elapsed().as_secs_f64();
         self.profile = Some(profile);
@@ -853,12 +936,15 @@ impl PyMeanderPlanner {
                 router.inner.grid.height as i32,
                 &mut profile,
             );
-        let (registered_open_sets, open_counts) = build_registered_open_sets(
+        let open_sets = build_registered_open_sets(
             route_cell_sets,
             &route_cell_refcounts,
             base_static_keys,
             &mut profile,
         );
+        let registered_open_sets = open_sets.open_cells;
+        let open_counts = open_sets.open_counts;
+        let shared_route_cells = open_sets.shared_route_cells;
 
         let route_cell_list_start = Instant::now();
         let unique_route_cell_count = unique_route_cells.len();
@@ -887,6 +973,7 @@ impl PyMeanderPlanner {
             build_registered_open_indices(base_prefix, &registered_open_sets);
         self.context.open_cells = registered_open_sets;
         self.context.open_indices = registered_open_indices;
+        self.context.shared_route_cells = shared_route_cells;
         profile.registered_store_s += registered_store_start.elapsed().as_secs_f64();
         profile.total_s = total_start.elapsed().as_secs_f64();
         self.profile = Some(profile);
@@ -1216,6 +1303,84 @@ impl PyMeanderPlanner {
         py_result_dict.set_item("planning_mode", requests_result.planning_mode)?;
         py_result_dict.set_item("split_part_count", requests_result.split_part_count)?;
         Ok(py_result)
+    }
+
+    /// The room of the registered geometries `geometry_indices`: per
+    /// straight run (`run_start_um`, `run_end_um`) and side the free
+    /// depth beside it with who holds the cells that end it
+    /// (`free_depth_holders`), one comb the planner's acceptance step
+    /// takes there (`comb`, within `max_meander_height_um`, with what
+    /// keeps it from being deeper as `comb_holders`;
+    /// `comb_without_height_limit`, without the limit). Holders are
+    /// `(kind, route index)` with the kinds `route`, `fixed_obstacle`,
+    /// `reserved_comb`, `grid_edge` and `height_limit`. Per net,
+    /// `one_comb_extra_um` and `one_comb_extra_without_height_limit_um`
+    /// are the longest of its strips' combs (0.0 when none was
+    /// accepted): one comb adds at least that much, read from the
+    /// occupancy as it stands. Nothing is planned or reserved. The
+    /// keywords are those of `plan_requests`; of the endpoint insets the
+    /// smallest is used.
+    #[pyo3(signature=(geometry_indices,min_bend_radius_um=None,min_straight_um=0.0,max_meander_height_um=20.0,min_segment_length_um=10.0,auto_endpoint_inset_um=None,clearance_radius_cells=0,side_policy="both",planning_mode="fill_box_multi_bump"))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the planner's keywords, as plan_requests takes them"
+    )]
+    fn room(
+        &mut self,
+        py: Python<'_>,
+        geometry_indices: Vec<usize>,
+        min_bend_radius_um: Option<f64>,
+        min_straight_um: f64,
+        max_meander_height_um: f64,
+        min_segment_length_um: f64,
+        auto_endpoint_inset_um: Option<f64>,
+        clearance_radius_cells: i32,
+        side_policy: &str,
+        planning_mode: &str,
+    ) -> PyResult<PyObject> {
+        let router = self.router.bind(py).try_borrow()?;
+        self.sync_with_router(&router);
+        let bend_radius_um = router
+            .inner
+            .effective_bend_radius_um(min_bend_radius_um)
+            .map_err(py_err)?;
+        let endpoint_inset_um = default_endpoint_insets_um(
+            bend_radius_um,
+            min_segment_length_um,
+            auto_endpoint_inset_um,
+        )?
+        .into_iter()
+        .fold(f64::INFINITY, f64::min);
+        let config = RoomConfig {
+            bend_radius_um,
+            min_straight_um,
+            max_meander_height_um,
+            min_segment_length_um,
+            endpoint_inset_um,
+            clearance_radius_cells,
+            side_policy: parse_auto_meander_side_policy(side_policy)?,
+            mode: parse_meander_planning_mode(planning_mode)?,
+        };
+        let grid = GeometryGridSpec::new(
+            router.inner.grid.grid_size_um,
+            router.inner.grid.origin_x_um,
+            router.inner.grid.origin_y_um,
+        )
+        .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        self.ensure_base_prefix(&router);
+        self.ensure_reserved_index(&router);
+        let report = registered_room(&self.context, &geometry_indices, &grid, &config)
+            .map_err(PyValueError::new_err)?;
+        let out = PyDict::new_bound(py);
+        out.set_item("narrowest_comb_um", report.narrowest_comb_um)?;
+        out.set_item("shallowest_comb_depth_um", report.shallowest_comb_depth_um)?;
+        out.set_item("smallest_comb_extra_um", report.smallest_comb_extra_um)?;
+        let nets = PyList::empty_bound(py);
+        for net in &report.nets {
+            nets.append(net_room_to_dict(py, net)?)?;
+        }
+        out.set_item("nets", nets)?;
+        Ok(out.into())
     }
 
     /// Plan every physical edge's total in one call: the whole sequence,

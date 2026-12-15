@@ -152,6 +152,15 @@ pub struct MeanderTurnModel {
 }
 
 impl MeanderTurnModel {
+    /// The smallest comb: one excursion, one U-turn.
+    pub(crate) fn smallest() -> Self {
+        Self {
+            visual_bumps: 1,
+            u_turns: 1,
+            quarter_turns: 4,
+        }
+    }
+
     /// The comb with `visual_bumps` excursions; `None` for 0 or when a
     /// count overflows.
     pub fn from_visual_bumps(visual_bumps: usize) -> Option<Self> {
@@ -243,6 +252,13 @@ pub enum MeanderPlanningError {
     MaxBumpsTooSmall,
 }
 
+/// The smallest amplitude in um a comb can have: the two arcs of a leg and
+/// the straight part the leg keeps between them (a negative
+/// `min_straight_um` counts as 0).
+pub(crate) fn min_comb_amplitude_um(bend_radius_um: f64, min_straight_um: f64) -> f64 {
+    2.0 * bend_radius_um + min_straight_um.max(0.0)
+}
+
 /// The footprint of the comb that adds exactly `requested_extra_length_um`:
 /// the fewest U-turns (at most `max_bumps`) whose amplitude falls between
 /// `2 * radius + min_straight_um` and `max_meander_height_um`. No segment
@@ -271,7 +287,7 @@ pub fn plan_fill_box_multi_bump_footprint(
         return Err(MeanderPlanningError::MaxBumpsTooSmall);
     }
     let r = min_bend_radius_um;
-    let min_height = 2.0 * r + min_straight_um.max(0.0);
+    let min_height = min_comb_amplitude_um(r, min_straight_um);
     if max_meander_height_um + EPS < min_height {
         return Err(MeanderPlanningError::AvailableBoxTooSmall);
     }
@@ -568,7 +584,7 @@ fn validate_fill_box_inputs(
 
 /// The largest number of U-turns of radius `r` that `max_bumps` allows and
 /// that fit along a segment of `segment_length_um`; 0 when none does.
-fn max_feasible_u_turns(max_bumps: usize, r: f64, segment_length_um: f64) -> usize {
+pub(crate) fn max_feasible_u_turns(max_bumps: usize, r: f64, segment_length_um: f64) -> usize {
     let mut max_feasible_u_turns = 0usize;
     for visual_bumps in 1..=max_bumps.div_ceil(2) {
         let Some(model) = MeanderTurnModel::from_visual_bumps(visual_bumps) else {
@@ -593,10 +609,9 @@ pub fn plan_fill_box_multi_bump_meander(
     validate_fill_box_inputs(segment, available_box, config)?;
     let (orientation, segment_length_um) = orientation_and_length(segment)?;
     let r = config.min_bend_radius_um;
-    let min_straight = config.min_straight_um.max(0.0);
     let depth = side_capacity_um(segment, orientation, available_box, config.side)
         .min(config.max_meander_height_um);
-    if depth + EPS < 2.0 * r + min_straight {
+    if depth + EPS < min_comb_amplitude_um(r, config.min_straight_um) {
         return Err(MeanderPlanningError::AvailableBoxTooSmall);
     }
     if segment_length_um + EPS < 2.0 * r {
@@ -1153,6 +1168,16 @@ mod analytic_tests {
             let p = plan.centerline[first];
             assert!((p.y_um - r).abs() < 1.0e-9);
         }
+    }
+
+    #[test]
+    fn the_smallest_comb_is_the_comb_of_one_excursion() {
+        assert_eq!(
+            Some(MeanderTurnModel::smallest()),
+            MeanderTurnModel::from_visual_bumps(1)
+        );
+        assert_eq!(min_comb_amplitude_um(10.0, 1.0), 21.0);
+        assert_eq!(min_comb_amplitude_um(10.0, -1.0), 20.0);
     }
 
     #[test]
