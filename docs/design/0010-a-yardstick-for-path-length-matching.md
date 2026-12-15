@@ -6,7 +6,12 @@ by the owner on that day (records
 [0016](../adr/0016-the-elite-cases-are-vendored-as-they-are.md),
 [0017](../adr/0017-the-yardstick-cases-have-a-table-of-their-own.md),
 [0018](../adr/0018-the-booked-length-is-the-length-of-the-written-centre-line.md)).
-Built: slice 1 (pull request 162), the measure from polygon sides.
+Built: slice 1 (pull request 162), the measure from polygon sides, and
+slice 1a: the booked length is the grid length and the groups close on
+the grid, the path layer (pull request 189), and the reading side (the
+length of a net from its path, the polygon against its path, in the view
+of slice 1 and in the command `lengths`; what it measures on routed
+files is in section 8). Not built: slice 2, the check in the run.
 Written from
 [issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40) (the
 rework of the matching, which is not part of this note) and
@@ -555,6 +560,30 @@ count a lower bound, after which an added test moves no pin.
 | 3 | The measured spread in `plm_table.py` and in the gate | `plm_baseline.sh`, all 13 | no | `plm_baseline.json` gains a column |
 | 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
 | 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
+
+**Slice 1a, the reading side, as built** (2026-12-15;
+`verify/gds_lengths.py`, measured on files routed for it, one run each):
+
+| file | nets | measured by path | largest path length minus record, um | drawings equal / unequal / not checked |
+|---|---|---|---|---|
+| `heater_s_mod` | 81 | 81 | 7e-11 | 81 / 0 / 0 |
+| `cascade_8_compact` | 81 | 81 | 1e-10 | 81 / 0 / 0 |
+| `cascade_16_folded` | 177 | 177 | 3e-9 | 177 / 0 / 0 |
+| `benes_4x4_flat` | 40 | 40 | 3e-13 | 36 / 0 / 4 |
+| `benes_4x4_flat`, `--configuration tiles` | 40 | 36, and 8 of 8 pieces | 2e-13 | 44 / 0 / 0 (nets and pieces) |
+| `benes_8x8_flat` | 128 | 128 | 7e-13 | 108 / 0 / 20 |
+| `clements_8x8` | 79 | 79 | 2e-12 | 79 / 0 / 0 |
+
+Every "not checked" is a net through a crossing component (a whole path,
+a polygon cut at the component). With `--configuration tiles` the four
+nets through a tile are not measured as a whole: the file holds two
+paths per net, port to tile and tile to port, and no line for the way
+through the tile; the eight pieces are measured and checked between the
+ports they join. The tolerance of the drawing is fixed at "nothing left
+after a shrink by one database unit"; no routed net needed more. A file
+without paths is measured from the sides as in slice 1 and says so; the
+name of that fallback in `records/fallbacks.py` comes with slice 2, when
+a run takes it.
 
 Later, each its own work: the pieces at crossings; the other sources of
 4.5; the remaining clauses of issue 55 on the view of slice 1.
