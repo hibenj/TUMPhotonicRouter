@@ -4,7 +4,11 @@
   than was asked. The rule (`plm/room_claim.py`) names the net itself,
   the nets that hold the strips beside its straights and the other nets
   that enter the same node, the largest need first and each net once;
-  more than twelve nets are named and marked as over the bound. The
+  more than twelve nets are named and marked as over the bound. A net
+  into an output of the circuit names no partner (its group is the other
+  outputs, which the rule leaves out), and the claim says so
+  (`partners_named`), as it says when the room of a net was not read
+  (`room_read`). The
   failure carries the claim (`MatchingFailedError.room_claim`), the log
   has one line for it, and the report
   `build/verification/<benchmark>_failed_matching.json` writes it as

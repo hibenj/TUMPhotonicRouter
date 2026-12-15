@@ -24,7 +24,8 @@ from photonic_router.plm.meander_room import (
     HEIGHT_LIMIT_HOLDER,
     PLANNED_MEANDER_HOLDER,
 )
-from photonic_router.plm.room_claim import RoomClaim
+from photonic_router.plm.path_length_requirements import edge_identity_from_info
+from photonic_router.plm.room_claim import EdgeIdentity, RoomClaim
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
@@ -137,6 +138,27 @@ def group_by_failed_net(acceptance: AcceptanceInfo, groups: frozenset[str]) -> d
             if net_name is not None:
                 group_by_net.setdefault(str(net_name), name)
     return group_by_net
+
+
+def group_by_failed_edge(
+    acceptance: AcceptanceInfo, groups: frozenset[str]
+) -> dict[EdgeIdentity, str]:
+    """Per net that keeps a residual over the tolerance, its group; of `groups` only.
+
+    As `group_by_failed_net`, with the net by its `edge_identity` (name
+    and both ends): a name alone does not say which net it is. A failure
+    whose edge cannot be read is left out.
+    """
+    group_by_edge: dict[EdgeIdentity, str] = {}
+    for group in acceptance.get("failed_groups", []):
+        name = str(group.get("node_name", ""))
+        if name not in groups:
+            continue
+        for failure in group.get("failures", []):
+            identity = edge_identity_from_info(failure.get("edge"))
+            if identity is not None:
+                group_by_edge.setdefault(identity, name)
+    return group_by_edge
 
 
 class MatchingFailedError(RuntimeError):

@@ -16,6 +16,7 @@ from photonic_router.plm.matching_failure import (
     MatchingFailedError,
     failed_group_names,
 )
+from photonic_router.plm.room_claim import RoomClaim
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -125,6 +126,27 @@ def _report_groups(
     )
 
 
+def _room_claim_line(claim: RoomClaim) -> str:
+    """The log line of the claim the rule names: its nets, and what the rule did not name."""
+    line = (
+        f"      - Room claim by rule (no net is routed again): {len(claim.edges)} net(s) "
+        f"for {len(claim.requirements)} requirement(s) without room for one comb on any "
+        f"way: {', '.join(edge.net_name for edge in claim.edges)}"
+    )
+    if not claim.within_bound:
+        line += "; more nets than one claim may take"
+    unread = [item.edge.net_name for item in claim.requirements if not item.room_read]
+    if unread:
+        line += f"; the room of {', '.join(unread)} was not read, so who holds it is not named"
+    outputs = [item.edge.net_name for item in claim.requirements if not item.partners_named]
+    if outputs:
+        line += (
+            f"; the group partners of {', '.join(outputs)} are not named "
+            "(a net into an output: its group is the other outputs)"
+        )
+    return line
+
+
 def failed_matching_report_file(benchmark_name: str) -> Path:
     """Where a run whose matching fails writes the report of the matching."""
     return Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
@@ -188,12 +210,7 @@ def report_failed_path_length_matching(
     _report_meander_insertion(meander_report, debug_meanders=debug_meanders, drawn=False)
     claim = failure.room_claim
     if claim is not None:
-        _LOGGER.info(
-            f"      - Room claim by rule (no net is routed again): {len(claim.edges)} net(s) "
-            f"for {len(claim.requirements)} requirement(s) without room for one comb on any "
-            f"way: {', '.join(edge.net_name for edge in claim.edges)}"
-            + ("" if claim.within_bound else "; more nets than one claim may take")
-        )
+        _LOGGER.info(_room_claim_line(claim))
     report = failed_matching_report_file(benchmark_name)
     text = json.dumps(
         {

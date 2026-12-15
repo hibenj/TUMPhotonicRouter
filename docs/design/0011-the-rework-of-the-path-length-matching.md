@@ -426,6 +426,21 @@ planned; none is in the code.
   routing and that function). The claim calls the same function; what
   the record asks for, that the matching reroutes through the one batch
   entry point, holds.
+  **Limit, direction of 2026-12-15, not a decision:** "its group
+  partner" is built as the other nets that enter the node the net
+  enters. A net into an output of the circuit enters its node alone;
+  its group is the group of the outputs, and the rule names none of
+  the other outputs, because such a group can be sixteen nets and a
+  claim is bounded at twelve. The claim says so per requirement
+  (`partners_named`), as it says when the room of a net was not read
+  (`room_read`), and the log line repeats both. The limit is not rare:
+  the three ELITE cases that end routed and not matched with a claim
+  (`elite_opa4`, `elite_odl6`, `elite_opa9`) all fail in the group of
+  the outputs, so their claims hold the net and its holders only (3, 4
+  and 5 nets). A spike outside the tree, 2026-12-15, routed those
+  claims again and none of the three matched (unmet 1 to 1, 2 to 2,
+  3 to 1 and then 1 to 1). Whether the other outputs in the claim
+  would match them is not measured.
 - **Cost:** A plus a medium step in the routing interface.
 - **Risk:** the loop may not settle on some circuit; the bound and the
   report hold that. The thirteen cannot move by it: none of them makes

@@ -204,6 +204,7 @@ def test_the_rule_of_the_claim_names_the_net_its_partner_and_the_net_below(
     # the partner holds one side of the straight and enters the same component
     assert [edge.net_name for edge in requirement.holders] == [partner, below]
     assert [edge.net_name for edge in requirement.partners] == [partner]
+    assert requirement.room_read and requirement.partners_named
     written = (
         tmp_path / "build" / "verification" / "heater_s_mod_netlist_order_failed_matching.json"
     )

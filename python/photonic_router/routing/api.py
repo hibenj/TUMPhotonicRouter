@@ -28,7 +28,7 @@ from photonic_router.plm.matching_failure import (
     MatchingFailedError,
     failed_group_names,
     failed_matching_text,
-    group_by_failed_net,
+    group_by_failed_edge,
 )
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
@@ -246,7 +246,7 @@ def _judge_matching(
                 room_claim=room_claim_of(
                     meander_report,
                     analysis,
-                    group_by_failed_net(acceptance, frozenset(undeclared)),
+                    group_by_failed_edge(acceptance, frozenset(undeclared)),
                 ),
             )
         # Decision 11 (2026-11-05): the benchmark declares the groups it
