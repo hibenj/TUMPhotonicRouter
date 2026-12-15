@@ -24,6 +24,7 @@ from photonic_router.plm.meander_room import (
     HEIGHT_LIMIT_HOLDER,
     PLANNED_MEANDER_HOLDER,
 )
+from photonic_router.plm.room_claim import RoomClaim
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
@@ -145,7 +146,11 @@ class MatchingFailedError(RuntimeError):
     is drawn: a run that ends by it writes no layout. `analysis_info` is
     the analysis with its diagnostics per group and its acceptance, in the
     form the GDS meta info takes, and `meander_report` the planner's report
-    with the room report. The run that reports the failure sets two more:
+    with the room report. `room_claim` is the claim the rule of
+    `plm/room_claim.py` makes for this failure: the nets that would be
+    routed again to make room; None when no requirement is without room
+    on every way. No net is routed again by it yet. The run that reports
+    the failure sets two more:
     `layout_note`, what it says about the layout it did not write, and
     `report_file`, where it wrote the report of the matching (None when
     the file could not be written). The text of the error ends with both
@@ -158,10 +163,12 @@ class MatchingFailedError(RuntimeError):
         *,
         analysis_info: MatchingAnalysisInfo,
         meander_report: MeanderInsertionReport,
+        room_claim: RoomClaim | None = None,
     ) -> None:
         super().__init__(message)
         self.analysis_info = analysis_info
         self.meander_report = meander_report
+        self.room_claim = room_claim
         self.layout_note: str | None = None
         self.report_file: Path | None = None
 

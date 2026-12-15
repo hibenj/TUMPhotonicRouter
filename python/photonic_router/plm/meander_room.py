@@ -5,7 +5,8 @@ straight of a registered net and per side the free depth beside it, one
 comb its own acceptance step takes there and who holds the cells that
 bound them. This module names the kernel's answer (`KernelRoom`), checks
 that it is the answer to what was asked, and books it by net
-(`room_report_from_kernel`). It decides nothing.
+(`room_report_from_kernel`): a holder by its name and, when it is a net,
+by the net's key too. It decides nothing.
 """
 
 from __future__ import annotations
@@ -107,6 +108,24 @@ def _holder_names(
     return tuple(names)
 
 
+def _holder_edges(
+    raw: Sequence[KernelRoomHolder], edge_by_route_index: Mapping[int, RoutedEdgeKey]
+) -> tuple[RoutedEdgeKey, ...]:
+    """The nets among the holders by their key, each once, in the kernel's order.
+
+    Read after `_holder_names`, which refuses a route the registration
+    does not know.
+    """
+    edges: list[RoutedEdgeKey] = []
+    for kind, route_index in raw:
+        if kind != "route" or route_index is None:
+            continue
+        edge = edge_by_route_index[int(route_index)]
+        if edge not in edges:
+            edges.append(edge)
+    return tuple(edges)
+
+
 def _comb(raw: KernelRoomComb | None) -> MeanderRoomComb | None:
     if raw is None:
         return None
@@ -136,6 +155,8 @@ def _strip_room(
         comb=_comb(raw["comb"]),
         comb_holders=_holder_names(raw["comb_holders"], edge_by_route_index),
         comb_without_height_limit=_comb(raw["comb_without_height_limit"]),
+        free_depth_holder_edges=_holder_edges(raw["free_depth_holders"], edge_by_route_index),
+        comb_holder_edges=_holder_edges(raw["comb_holders"], edge_by_route_index),
     )
 
 

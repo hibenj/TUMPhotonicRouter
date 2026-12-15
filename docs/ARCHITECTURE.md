@@ -779,7 +779,22 @@ the session still open (2.12), when `--path-length-matching true`:
    reported (`plm_over_tolerance` in the SUMMARY) instead of failing the run;
    a residual in any other group fails it, before the layout is drawn:
    `routing/api.py` raises `MatchingFailedError`
-   (`plm/matching_failure.py`), which carries the analysis and the report.
+   (`plm/matching_failure.py`), which carries the analysis, the report
+   and the claim (`room_claim`). The claim is what the rule of
+   `plm/room_claim.py` names for
+   [decision 0021](adr/0021-the-matching-may-claim-room-back-from-the-routing.md):
+   for every requirement without a plan whose slack is below zero (no
+   way has a net with one comb for what is asked; the planner keeps the
+   slack on such a requirement), in a group that is not declared
+   unmatched, the net itself, the nets that hold the strips beside its
+   straights (the room report gives a holder that is a net by its key
+   too) and the other nets that enter the node it enters. The
+   requirements stand by need, the larger first, then by
+   `edge_identity`, and a net is named once; more than twelve nets
+   (`MAX_CLAIM_NETS`, the number of the crossing repair, not measured
+   for a claim) are named and marked as over the bound. A requirement
+   with room on a way makes no claim. No net is routed again by it: the
+   rule is built, the rounds are not.
    Its text (`failed_matching_text`) names the groups and then says what
    the room report measured for each requirement without a plan
    (`room_lines_of_failed_requirements`): the group, the need, and per way
@@ -1128,8 +1143,11 @@ that was not drawn. What the layout's info would have carried
 `meander_insertion_report` with the room report as `room`) is written
 with the text of the failure, and with what the planner asked of each
 candidate of a requirement without a plan (`candidate_requests`, which
-the GDS meta info of no run carries), to
-`build/verification/<benchmark>_failed_matching.json`. The line
+the GDS meta info of no run carries) and the claim the rule names
+(`room_claim`: its nets and, per requirement, the need, the slack, the
+holders and the partners; null when the rule names none), to
+`build/verification/<benchmark>_failed_matching.json`. The log names
+the nets of the claim in one line that says no net is routed again. The line
 `gds length check: not run (the run ended before a GDS was written)`
 follows, then the SUMMARY line with `ok=no`. `cli.run_as_program` turns
 the error into exit code 1 and its text on standard error, without a
@@ -1597,7 +1615,7 @@ Sub-packages:
 | --- | --- | --- |
 | `routing/` | 22, 9,520 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 8, 5,120 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,770), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (570, the error of a failed matching, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
+| `plm/` | 9, 5,350 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (200, the rule that names the nets a requirement without room would have routed again), `matching_failure.py` (580, the error of a failed matching with the claim it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
 | `records/` | 13, 4,410 | `route_types.py` (1,850, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 8, 2,780 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |

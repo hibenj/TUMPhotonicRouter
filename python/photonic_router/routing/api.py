@@ -28,6 +28,7 @@ from photonic_router.plm.matching_failure import (
     MatchingFailedError,
     failed_group_names,
     failed_matching_text,
+    group_by_failed_net,
 )
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
@@ -47,6 +48,7 @@ from photonic_router.plm.path_length_requirements import (
     minimum_four_bend_extra_length_um,
     requirement_to_dict,
 )
+from photonic_router.plm.room_claim import room_claim_of
 from photonic_router.records.centerline_paths import shape_count_on_layer
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 from photonic_router.records.file_grid import layout_database_unit_um
@@ -206,7 +208,8 @@ def _judge_matching(
             unmatched. Its text names the groups and, per requirement
             without a plan, what the room report measured
             (`matching_failure.failed_matching_text`); it carries
-            `analysis_info` and the report.
+            `analysis_info`, the report and the claim the rule of
+            `plm/room_claim.py` makes for it (no net is routed again).
     """
     matching_group_diagnostics = matching_group_diagnostics_to_info(
         analysis,
@@ -230,15 +233,21 @@ def _judge_matching(
         undeclared = _undeclared_failed_groups(acceptance_summary, declared)
         analysis_info["path_length_declared_unmatched_groups"] = sorted(declared)
         if undeclared:
+            acceptance = cast("AcceptanceInfo", acceptance_summary)
             raise MatchingFailedError(
                 failed_matching_text(
                     format_path_length_acceptance_failure(acceptance_summary, reasons=False),
                     undeclared,
                     meander_report,
-                    cast("AcceptanceInfo", acceptance_summary),
+                    acceptance,
                 ),
                 analysis_info=analysis_info,
                 meander_report=meander_report,
+                room_claim=room_claim_of(
+                    meander_report,
+                    analysis,
+                    group_by_failed_net(acceptance, frozenset(undeclared)),
+                ),
             )
         # Decision 11 (2026-11-05): the benchmark declares the groups it
         # leaves unmatched on purpose; the run finishes and reports them

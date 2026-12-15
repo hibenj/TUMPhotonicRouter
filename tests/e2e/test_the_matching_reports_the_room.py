@@ -12,12 +12,14 @@ it wrote before the failure had a report.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
 from gdsfactory.schematic import Net, Schematic
 from photonic_router import cli
 from photonic_router.circuits import read_circuit
+from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_types import MeanderInsertionReport
 from photonic_router.routing import api as routing_api
 
@@ -175,6 +177,44 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     assert upstream.strips == ()
     assert upstream.longest_straight_um == pytest.approx(32.493)
     assert upstream.one_comb_extra_without_height_limit_um == 0.0
+
+
+def test_the_rule_of_the_claim_names_the_net_its_partner_and_the_net_below(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The ninth yardstick case, `heater_s_mod_netlist_order`: the rule names by itself the
+    three nets that were picked by hand when the case was first repaired (design note 0011,
+    section 1.2). No net is routed again: the failure carries the claim and the report of
+    the matching writes it."""
+    monkeypatch.chdir(tmp_path)
+    caplog.set_level(logging.INFO)
+    net, partner, below = NET.lower(), PARTNER.lower(), BELOW.lower()
+
+    with pytest.raises(MatchingFailedError) as failed:
+        cli.main(["heater_s_mod_netlist_order", "--electrical-routing", "false"])
+
+    claim = failed.value.room_claim
+    assert claim is not None and claim.within_bound
+    assert [edge.net_name for edge in claim.edges] == [net, partner, below]
+    (requirement,) = claim.requirements
+    assert (requirement.edge.net_name, requirement.group) == (net, "mmi_extra_0")
+    # on both ways one comb adds nothing where 149.92 um were asked
+    assert requirement.need_um == pytest.approx(149.92, abs=0.005)
+    assert requirement.slack_um == pytest.approx(-requirement.need_um)
+    # the partner holds one side of the straight and enters the same component
+    assert [edge.net_name for edge in requirement.holders] == [partner, below]
+    assert [edge.net_name for edge in requirement.partners] == [partner]
+    written = (
+        tmp_path / "build" / "verification" / "heater_s_mod_netlist_order_failed_matching.json"
+    )
+    booked = json.loads(written.read_text(encoding="utf-8"))["room_claim"]
+    assert [edge["net_name"] for edge in booked["nets"]] == [net, partner, below]
+    assert booked == json.loads(json.dumps(claim.to_info_dict()))
+    assert (
+        "- Room claim by rule (no net is routed again): 3 net(s) for 1 requirement(s) "
+        f"without room for one comb on any way: {net}, {partner}, {below}"
+    ) in [record.getMessage().strip() for record in caplog.records]
+    assert not list(tmp_path.glob("build/**/*.gds"))
 
 
 def test_the_same_circuit_with_the_group_declared_passes_and_writes_what_it_wrote_before(

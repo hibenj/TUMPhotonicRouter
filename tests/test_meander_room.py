@@ -117,6 +117,12 @@ def test_the_report_holds_the_room_of_the_net_and_names_the_net_beside_it() -> N
     assert right.comb_holders == ("height limit",)
     assert right.comb.extra_um > left.comb.extra_um > 0.0
     assert room.one_comb_extra_um == right.comb.extra_um
+    # a holder that is a net is also given by its key, and nothing else is
+    assert (left.free_depth_holder_edges, left.comb_holder_edges) == ((BESIDE,), (BESIDE,))
+    assert (right.free_depth_holder_edges, right.comb_holder_edges) == ((), ())
+    # the slack the pass read: what one comb adds to the net less what was asked of it
+    assert report.results[0].slack_um == pytest.approx(room.one_comb_extra_um - 5000.0)
+    assert "slack_um" not in report.results[0].to_info_dict()  # the meta info is what it was
     deep = right.comb_without_height_limit
     assert deep is not None and deep.amplitude_um > HEIGHT_UM
     assert room.one_comb_extra_without_height_limit_um == deep.extra_um > right.comb.extra_um
@@ -268,6 +274,8 @@ def test_the_kernels_answer_is_booked_by_net_with_its_holders_named() -> None:
     assert right.free_depth_holders == ("planned meander", "grid edge")
     assert right.comb == MeanderRoomComb(extra_um=142.83, amplitude_um=80.0, u_turns=1)
     assert right.comb_holders == ("height limit",)
+    assert (left.free_depth_holder_edges, left.comb_holder_edges) == ((BESIDE,), ())
+    assert (right.free_depth_holder_edges, right.comb_holder_edges) == ((), ())
     assert right.comb_without_height_limit == MeanderRoomComb(
         extra_um=300.5, amplitude_um=89.9, u_turns=3
     )
@@ -278,6 +286,7 @@ def test_the_kernels_answer_is_booked_by_net_with_its_holders_named() -> None:
     written_left, written_right = info["nets"][0]["strips"]
     assert written_left["run_start_um"] == [10.0, 5.0]
     assert written_left["free_depth_holders"] == ["beside", "fixed obstacle"]
+    assert "free_depth_holder_edges" not in written_left  # the meta info is what it was
     assert written_left["comb"] is None
     assert written_right["comb"] == {"extra_um": 142.83, "amplitude_um": 80.0, "u_turns": 1}
     assert written_right["comb_holders"] == ["height limit"]

@@ -1486,7 +1486,10 @@ class MeanderStripRoom:
     is at fault then), else who holds the cells just beyond it.
     ``comb_without_height_limit`` is the same comb read without the limit.
     A holder is a net's name, ``fixed obstacle``, ``planned meander``,
-    ``grid edge`` or ``height limit``.
+    ``grid edge`` or ``height limit``. ``free_depth_holder_edges`` and
+    ``comb_holder_edges`` are the nets among the holders by their key,
+    each once and in the order of the names: a net's name alone does not
+    say which net it is. They are no part of the GDS meta info.
     """
 
     run_start_um: tuple[float, float]
@@ -1498,6 +1501,8 @@ class MeanderStripRoom:
     comb: MeanderRoomComb | None
     comb_holders: tuple[str, ...]
     comb_without_height_limit: MeanderRoomComb | None
+    free_depth_holder_edges: tuple[RoutedEdgeKey, ...] = ()
+    comb_holder_edges: tuple[RoutedEdgeKey, ...] = ()
 
     def to_info_dict(self) -> MeanderStripRoomInfo:
         """The strip as a dict for the GDS meta info."""
@@ -1647,6 +1652,12 @@ class MeanderEdgeReport:
     of its candidates in ``candidate_requests``. The message of a failed
     matching reads them (`plm/matching_failure.py`) and the report of a
     failed matching writes them; they are no part of the GDS meta info.
+    Such a requirement also carries its ``slack_um``, as the ordered pass
+    read it before the first comb: over its ways the largest, over the
+    nets of a way the smallest, of what one comb adds to the net less
+    what the way asks of it. Below zero no way has a net with one comb
+    for what is asked; the rule of `plm/room_claim.py` reads it. It is no
+    part of the GDS meta info either.
     """
 
     edge: RoutedEdgeKey
@@ -1663,6 +1674,7 @@ class MeanderEdgeReport:
     existing_physical_extra_length_um: float = 0.0
     plan: Mapping[str, object] | None = None
     candidate_requests: tuple[MeanderCandidateRequest, ...] = ()
+    slack_um: float | None = None
 
     def to_info_dict(self) -> dict[str, object]:
         """The result as a dict for the GDS meta info.
@@ -1672,8 +1684,9 @@ class MeanderEdgeReport:
         ``selected_candidate_reason``. ``satisfied_by_requirement_edge`` is
         present only when set, and of ``plan`` only the scalars named in
         ``MEANDER_PLAN_INFO_KEYS`` that the plan has.
-        ``candidate_requests`` is not written: a run that passes with a
-        group declared unmatched writes the meta info it wrote before.
+        ``candidate_requests`` and ``slack_um`` are not written: a run
+        that passes with a group declared unmatched writes the meta info
+        it wrote before.
         """
         info: dict[str, object] = {
             "edge": edge_key_to_dict(self.edge),
