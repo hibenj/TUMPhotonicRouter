@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
 
@@ -27,7 +27,6 @@ from photonic_router.plm.meander_room import (
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
-    SPLIT_OVER_RUNS,
     EdgeKeyInfo,
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -267,49 +266,24 @@ class _Way:
     nets: tuple[tuple[RoutedEdgeKey, float], ...]
     #: what this requirement asked of each net, in um
     for_requirement_um: float
-    #: the selection pass chose this way and the final pass did not place it
-    final_pass: bool = False
-    #: the way is the length as one meander on the net
-    single: bool = True
-    #: the way is the length split over several straights of the net (`SPLIT_OVER_RUNS`)
-    split: bool = False
 
-    def key(self) -> tuple[tuple[tuple[RoutedEdgeKey, float], ...], bool, bool]:
+    def key(self) -> tuple[tuple[RoutedEdgeKey, float], ...]:
         """What makes two ways of two requirements the same way."""
-        nets = tuple((edge, round(asked_um, 6)) for edge, asked_um in self.nets)
-        return nets, self.single, self.split
+        return tuple((edge, round(asked_um, 6)) for edge, asked_um in self.nets)
 
     def names(self) -> str:
         return ", ".join(edge.net_name for edge, _ in self.nets)
 
 
 def _ways(entry: MeanderEdgeReport) -> list[_Way]:
-    """The ways the planner tried for the requirement, in its order; none when none is recorded.
-
-    The split over several straights of a net is no way of its own when
-    the same length was asked of that net as one meander: the two are one
-    way, on the same net, and its head says both.
-    """
-    ways: list[_Way] = []
-    for request in entry.candidate_requests:
-        way = _Way(
+    """The ways the planner tried for the requirement, in its order; none when none is recorded."""
+    return [
+        _Way(
             nets=tuple(zip(request.edges, request.requested_total_um, strict=True)),
             for_requirement_um=float(request.requested_for_requirement_um),
-            final_pass=request.final_pass,
-            single=request.reason != SPLIT_OVER_RUNS,
-            split=request.reason == SPLIT_OVER_RUNS,
         )
-        other_form = [
-            index
-            for index, earlier in enumerate(ways)
-            if earlier.key()[0] == way.key()[0]
-            and (earlier.single, earlier.split) == (way.split, way.single)
-        ]
-        if other_form:
-            ways[other_form[0]] = replace(ways[other_form[0]], single=True, split=True)
-        else:
-            ways.append(way)
-    return ways
+        for request in entry.candidate_requests
+    ]
 
 
 def _short_of(room: MeanderRoomReport, way: _Way) -> list[tuple[RoutedEdgeKey, float, bool]]:
@@ -362,11 +336,7 @@ def _way_verdict(room: MeanderRoomReport, way: _Way) -> str:
 
 def _way_head(way: _Way, own_edge: RoutedEdgeKey) -> str:
     if all(edge == own_edge for edge, _ in way.nets):
-        if not way.split:
-            return "on the net itself"
-        if way.single:
-            return "on the net itself, as one meander or split over several of its straights"
-        return "on the net itself, split over several of its straights"
+        return "on the net itself"
     if len(way.nets) == 1:
         return "on a net upstream"
     return f"on {len(way.nets)} nets upstream that must each take it"
@@ -433,12 +403,7 @@ def _requirement_lines(
             head + "no way the planner tried is recorded for it. Read on the net itself:",
             *_net_lines(room, entry.edge, described.nets),
         ]
-    if any(way.final_pass for way in ways):
-        head += (
-            "the planner had chosen a way for it, and its final pass, which plans the whole "
-            "length of each net at once, did not place it:"
-        )
-    elif len(ways) > MAX_WAYS_PER_REQUIREMENT:
+    if len(ways) > MAX_WAYS_PER_REQUIREMENT:
         head += (
             f"the planner tried {len(ways)} ways, the {MAX_WAYS_PER_REQUIREMENT} that come "
             "closest in one comb follow:"

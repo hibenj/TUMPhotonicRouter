@@ -1232,6 +1232,44 @@ pub fn plan_auto_analytic_meander_for_centerline_with_prefix(
     extra_blocked_overlay_index: Option<&SparseCellIndex>,
     config: &AutoMeanderConfig,
 ) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
+    plan_auto_analytic_meander_for_centerline_contested_last(
+        centerline,
+        grid,
+        base_prefix,
+        opened_cells,
+        opened_index,
+        extra_blocked_cells,
+        extra_blocked_index,
+        extra_blocked_overlay_index,
+        config,
+        &[],
+    )
+}
+
+/// A place the search tries: a straight run, named by the index of the
+/// centerline point at which it starts, and a side of it.
+pub type MeanderPlace = (usize, MeanderSide);
+
+/// `plan_auto_analytic_meander_for_centerline_with_prefix` with the places
+/// `contested` tried last: for each number of U-turns the search first
+/// tries every other place in its order, then these in its order. A
+/// contested place is still taken before any place with more U-turns.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the arguments of the search it extends, and the contested places"
+)]
+pub fn plan_auto_analytic_meander_for_centerline_contested_last(
+    centerline: &[(f64, f64)],
+    grid: &GeometryGridSpec,
+    base_prefix: &DenseOccupancyPrefix,
+    opened_cells: Option<&FxHashSet<CellKey>>,
+    opened_index: Option<&SparseCellIndex>,
+    extra_blocked_cells: Option<&FxHashSet<CellKey>>,
+    extra_blocked_index: Option<&SparseCellIndex>,
+    extra_blocked_overlay_index: Option<&SparseCellIndex>,
+    config: &AutoMeanderConfig,
+    contested: &[MeanderPlace],
+) -> Result<AutoRouteAnalyticMeanderPlan, GeometryError> {
     let total_start = Instant::now();
     validate_search_inputs(centerline, config)?;
     let mut search = CombSearch::new(
@@ -1246,6 +1284,7 @@ pub fn plan_auto_analytic_meander_for_centerline_with_prefix(
             extra_blocked_overlay_index,
         ),
     );
+    search.contested = contested;
 
     let run_extraction_start = Instant::now();
     let runs = extract_axis_aligned_straight_runs(centerline, config.min_segment_length_um);
@@ -1406,6 +1445,8 @@ struct CombSearch<'a> {
     rejected_too_short: usize,
     candidate_intervals: usize,
     first_rejection: Option<AutoMeanderRejectionDetail>,
+    /// The places tried after all others of the same number of U-turns.
+    contested: &'a [MeanderPlace],
 }
 
 impl<'a> CombSearch<'a> {
@@ -1426,6 +1467,7 @@ impl<'a> CombSearch<'a> {
             rejected_too_short: 0,
             candidate_intervals: 0,
             first_rejection: None,
+            contested: &[],
         }
     }
 
@@ -1455,7 +1497,8 @@ impl<'a> CombSearch<'a> {
 
     /// The first meander that plans, trying at most `most_combs` numbers
     /// of U-turns for the requested length from the fewest on, each on the
-    /// runs in the given order and on each side of a run. The numbers are
+    /// runs in the given order and on each side of a run, the places of
+    /// `contested` after the others. The numbers are
     /// the entries of `fill_box_multi_bump_footprints`: those whose
     /// amplitude is within the limits. An entry that misses the length at
     /// a limit (`RequestedExtraLengthDoesNotFit`) is one of the numbers
@@ -1503,11 +1546,23 @@ impl<'a> CombSearch<'a> {
                     return None;
                 }
             };
-            for &run in run_order {
-                for &side in side_order {
-                    let selected = self.beside(run, side, footprint);
-                    if selected.is_some() {
-                        return selected;
+            let contested = self.contested;
+            let is_contested = |run: CenterlineStraightRun, side: MeanderSide| {
+                contested.contains(&(run.start_index, side))
+            };
+            for contested_turn in [false, true] {
+                if contested_turn && contested.is_empty() {
+                    break;
+                }
+                for &run in run_order {
+                    for &side in side_order {
+                        if is_contested(run, side) != contested_turn {
+                            continue;
+                        }
+                        let selected = self.beside(run, side, footprint);
+                        if selected.is_some() {
+                            return selected;
+                        }
                     }
                 }
             }
