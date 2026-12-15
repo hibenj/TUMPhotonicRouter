@@ -108,11 +108,12 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 
 A `-` means that the stage did not run. It is never a guessed zero.
 
-`ok=no` has one of four reasons: the run ended by an error; the photonic
+`ok=no` has one of five reasons: the run ended by an error; the photonic
 verification counted an error or did not run although there are nets;
-path-length matching was asked for and did not finish; heater wiring was
-asked for and its own verification did not pass
-(`ARCHITECTURE.md` section 2.16).
+path-length matching was asked for and did not finish; the written layout
+of a run with path-length matching does not hold the matched lengths
+(section 5); heater wiring was asked for and its own verification did not
+pass (`ARCHITECTURE.md` section 2.16).
 
 A layout that fails the photonic verification is not written, unless the setting
 `write_gds_on_photonic_verification_failure` is set
@@ -158,6 +159,46 @@ A group that cannot be matched makes the run `ok=no`, unless the benchmark
 declares the group unmatched on purpose
 (`--path-length-declared-unmatched-groups`); such a group is counted in
 `plm_over_tolerance` and does not fail the run.
+
+A run with path-length matching checks the layout it wrote. After the
+file is written it is read back from disk, and the run says in one line
+what it found:
+
+```text
+gds length check: passed=yes nets=81 measured=81 groups=26 largest_spread_um=0.000422 output_spread_um=0.000377 spreads=judged over_tolerance=0 declared_unmatched=0 largest_length_difference_um=1.13e-10 drawings_equal=81 drawings_unequal=0 drawings_not_checked=0 measure=path failures=0 gds_length_check_s=0.32
+```
+
+| Field | What it says |
+| --- | --- |
+| `passed` | Whether the file holds what the run booked. `no` makes the run `ok=no`. |
+| `nets`, `measured` | The nets of the circuit, and how many have a length in the file. A net that is not measured fails the check. |
+| `groups`, `largest_spread_um` | The matching groups, and the largest difference of the arrivals in one group, computed from the lengths of the file. |
+| `output_spread_um` | The same over the outputs that are matched with each other; `-` without `--path-length-match-outputs true`. |
+| `spreads` | `judged`: a spread over 2 nm fails the check. `reported_not_judged`: see below. |
+| `over_tolerance`, `declared_unmatched` | Groups over 2 nm, and how many of them the benchmark declared unmatched; those do not fail. |
+| `largest_length_difference_um` | The largest difference between the length of a net in the file and the length the run booked for it. More than 1e-6 um fails the check. |
+| `drawings_equal`, `drawings_unequal`, `drawings_not_checked` | Whether the waveguide of a net is its centre-line path widened (section 2). An unequal one fails the check; a net through a crossing component is not checked. |
+| `measure` | `path`: the lengths were read from the centre-line paths. `sides`: from the sides of the polygons. |
+| `failures`, `gds_length_check_s` | How many statements do not hold, and the time of the check in seconds. |
+
+A failed check ends the run with `ok=no` and exit code 1; the message
+names the first three nets or groups with their numbers, every failure is
+a warning in the output, and
+`build/verification/<benchmark>_gds_verification.json` lists every net
+and every group. The layout is written all the same.
+
+With `--centerline-paths false` the file has no paths and the check
+measures every net from the sides of its polygon (`measure=sides`). That
+measure is good to about 5 nm + 5 ppm per net, which is what each net is
+held to; a group cannot be held to 2 nm that way, so the spreads are
+printed and not judged (`spreads=reported_not_judged`), and no drawing is
+compared. Write the paths when the check of the 2 nm matters.
+
+With `--show-klayout` no file is written and nothing is checked; the run
+says `gds length check: not run (...)`. So does a run with matching that
+ends by an error before the layout is written. A run without path-length
+matching does not check its file; `python -m photonic_router lengths`
+(section 2) measures any written layout.
 
 Path-length matching together with the crossing-aware search is not a
 supported combination; the benchmarks that use it run with

@@ -78,3 +78,25 @@ def test_the_path_length_comparison_refuses_a_name_the_baseline_does_not_hold(
 
     assert code == 2
     assert "no_such" in capsys.readouterr().err
+
+
+def test_the_path_length_table_reads_the_time_of_the_check_of_the_file_and_does_not_compare_it(
+    tmp_path: Path,
+) -> None:
+    table = _load("plm_table")
+    log = tmp_path / "run.log"
+    log.write_text(
+        "      - gds length check: passed=yes nets=81 measured=81 failures=0 "
+        "gds_length_check_s=0.32\n" + _LINE.format(ok="yes") + "\n"
+    )
+
+    assert table.log_cells(log)["gds_length_check_s"] == 0.32
+    assert "gds_length_check_s" in table.INFO_KEYS
+    assert "gds_length_check_s" not in (*table.EXACT_KEYS, *table.LENGTH_KEYS)
+    assert "gds_length_check_s" not in table.log_cells(_without_the_check(tmp_path))
+
+
+def _without_the_check(tmp_path: Path) -> Path:
+    log = tmp_path / "other.log"
+    log.write_text(_LINE.format(ok="yes") + "\n")
+    return log

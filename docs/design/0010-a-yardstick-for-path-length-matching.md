@@ -11,7 +11,10 @@ slice 1a: the booked length is the grid length and the groups close on
 the grid, the path layer (pull request 189), and the reading side (the
 length of a net from its path, the polygon against its path, in the view
 of slice 1 and in the command `lengths`; what it measures on routed
-files is in section 8). Not built: slice 2, the check in the run.
+files is in section 8), and slice 2, the check in the run (2026-12-15;
+what it does where this note left a choice, and what it measures on the
+thirteen matching circuits, is in sections 3.4 and 8). Not built: slices
+3 to 5.
 Written from
 [issue 40](https://github.com/hibenj/TUMPhotonicRouter/issues/40) (the
 rework of the matching, which is not part of this note) and
@@ -289,6 +292,36 @@ SUMMARY line and with the GDS written.
 A subcommand checks a written file against a circuit without routing,
 for the reference of section 4.3 and for a file routed earlier.
 
+**As built in slice 2** (2026-12-15; `verify/gds_length_check.py`,
+`flow_gds_check.py`, `ARCHITECTURE.md` 2.14 and 2.16), where it differs
+from the paragraphs above or settles what they leave open:
+
+- The SUMMARY line gets **no** field. The result is one line of the log
+  before it (`gds length check: passed=... nets=... measured=...
+  groups=... largest_spread_um=... output_spread_um=... measure=...
+  failures=... gds_length_check_s=...`), the report file named above, and the phrase
+  of the verdict, which names the first three failures with their
+  numbers. `gds_length_errors` and `plm_measured_spread_um` are not
+  printed; a run that writes no file says `gds length check: not run
+  (...)` instead of two `-`. Reason: the line is held as text by tests,
+  three documents and the scripts of another strand, and the two numbers
+  enter the tables with slice 3. *(A choice of the slice, to be
+  confirmed.)*
+- The tolerance of a group is 2 nm (decision 0019), by the predicate of
+  the acceptance, not the 1 nm this note names in places.
+- On polygon sides (a file without paths) statement 3 is held to 5 nm +
+  5 ppm as 3.3 says, and statement 2 is **reported and not judged**: 3.3
+  says only that its tolerance "cannot be under the uncertainty measured
+  there" and names no number, and none is invented. Such a run takes the
+  fallback `verify.lengths_from_polygon_sides`. *(To be confirmed: a
+  number for this case, or that the case stays unjudged.)*
+- The spreads are walked with the function of the acceptance
+  (`realized_arrivals` and the new `arrivals_with_net_lengths` are one
+  walk), on the graph of the run's analysis; of the analysis no routed
+  length is read.
+- The second reading of an internal delay (the distance between two
+  ports of a cell) is not built.
+
 ### 3.5 Room for the rest
 
 - The file with the routes added (`circuits/gds_result.py::_add` on
@@ -513,7 +546,8 @@ for the reason issue 40 names: no room is made for a meander.
   anything is merged.
 - Added, with no existing number moved: one compared column in
   `docs/plm_baseline.json` (slice 3), two fields in the SUMMARY line
-  (slice 2; tests that hold its text change there), 24 entries in
+  (slice 2; as built the line is unchanged and no test that holds its
+  text changed, 3.4), 24 entries in
   `tests/baselines/logic_findings.json` (slice 4). The pinned test
   count: section 8.
 
@@ -556,7 +590,7 @@ count a lower bound, after which an added test moves no pin.
 |---|---|---|---|---|
 | 1 | The view of a written file and the length of a net from its polygon sides, as a library and a subcommand; nothing in the flow calls it. Built in pull request 162, without the path measure, which waited for record 0018 | unit tests of section 7; the probe numbers of 3.1 as tests | yes, 23 | none |
 | 1a | The centre line rounded to the grid before it is booked and tuned (kernel and realization); the grid line written as a `PATH` per net on a layer that can be switched off; the length of a net from its path and the polygon-against-path check in the view of slice 1 | the 13 matching circuits and the 27 cells, before and after; the spread on the grid line measured | yes, few | lengths move by nanometres; any pinned number that moves is shown with its `Pin:` paragraph |
-| 2 | The check in the run: report, two SUMMARY fields, the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17 | full check; `heater_s_mod` and the 13 measured first | yes, 2 to 3 (the forced failure); 2 changed | none moves |
+| 2 | The check in the run: report, one line of the log (no SUMMARY field, 3.4), the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17. Built 2026-12-15 | the 13 measured first and after (below); the two gates | yes: 26 fast and 4 end-to-end (the forced failure among them); 2 changed (`test_path_length_realized_gds.py`) | none moves |
 | 3 | The measured spread in `plm_table.py` and in the gate | `plm_baseline.sh`, all 13 | no | `plm_baseline.json` gains a column |
 | 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
 | 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
@@ -584,6 +618,43 @@ after a shrink by one database unit"; no routed net needed more. A file
 without paths is measured from the sides as in slice 1 and says so; the
 name of that fallback in `records/fallbacks.py` comes with slice 2, when
 a run takes it.
+
+**Slice 2, the check in the run, as built** (2026-12-15; one run per
+circuit with the check on, in one process each; "as pinned" compares
+`ok`, `verifier_errors`, `plm_groups`, `plm_over_tolerance` and
+`meander_inserted_um` of the SUMMARY line with `docs/plm_baseline.json`,
+and the two spreads read from the file with its `group_spread_um` and
+`output_spread_um`, to 1e-6 um):
+
+| circuit | as pinned | nets measured by path / not | largest path length minus record, um | largest group spread, nm | output spread, nm | drawings equal / unequal / not checked | check, s | of the run |
+|---|---|---|---|---|---|---|---|---|
+| `heater_s_mod` | yes | 81 / 0 | 7e-11 | 0.967 | 1.776 | 81 / 0 / 0 | 0.84 | 15 % |
+| `cascade_8_compact` | yes | 81 / 0 | 1e-10 | 0.422 | 0.377 | 81 / 0 / 0 | 0.34 | 7 % |
+| `cascade_8_diagonal` | yes | 81 / 0 | 2e-10 | 0.888 | 1.185 | 81 / 0 / 0 | 0.33 | 7 % |
+| `cascade_8_folded` | yes | 81 / 0 | 7e-11 | 0.994 | 1.749 | 81 / 0 / 0 | 0.86 | 15 % |
+| `cascade_8_folded_compact` | yes | 81 / 0 | 2e-10 | 0.994 | 1.749 | 81 / 0 / 0 | 0.73 | 13 % |
+| `cascade_12_compact` | yes | 129 / 0 | 8e-11 | 0.981 | 1.018 | 129 / 0 / 0 | 0.64 | 6 % |
+| `cascade_12_diagonal` | yes | 129 / 0 | 9e-11 | 0.986 | 1.154 | 129 / 0 / 0 | 0.80 | 6 % |
+| `cascade_12_folded` | yes | 129 / 0 | 1e-9 | 0.994 | 1.731 | 129 / 0 / 0 | 2.02 | 15 % |
+| `cascade_12_folded_compact` | yes | 129 / 0 | 1e-9 | 0.994 | 1.731 | 129 / 0 / 0 | 2.03 | 16 % |
+| `cascade_16_compact` | yes | 177 / 0 | 2e-10 | 0.912 | 1.919 | 177 / 0 / 0 | 1.07 | 6 % |
+| `cascade_16_diagonal` | yes | 177 / 0 | 6e-10 | 0.986 | 1.231 | 177 / 0 / 0 | 1.23 | 5 % |
+| `cascade_16_folded` | yes | 177 / 0 | 3e-9 | 0.994 | 1.320 | 177 / 0 / 0 | 3.62 | 14 % |
+| `cascade_16_folded_compact` | yes | 177 / 0 | 3e-9 | 0.994 | 1.320 | 177 / 0 / 0 | 3.55 | 15 % |
+
+Every check passes. Of the time, on `cascade_16_folded` (three runs, 3.6
+to 3.7 s): reading and merging the file 1.5 s, the drawings 2.0 s, the
+lengths by path 0.06 s, the spreads under 0.001 s. The 1.0 s of 3.1 was
+a probe without paths and without the drawings.
+
+Written with `--centerline-paths false` and measured from the sides
+(the fallback `verify.lengths_from_polygon_sides`; each net within 5 nm +
+5 ppm of its record, the spreads reported and not judged):
+`cascade_8_compact` largest length difference 2.9 nm, group spread
+2.0 nm, outputs 2.5 nm; `heater_s_mod` 12.8 nm, 5.5 nm, 6.0 nm;
+`cascade_12_diagonal` 3.3 nm, 6.5 nm, 5.0 nm; `cascade_16_compact`
+6.9 nm, 6.0 nm, 4.5 nm; `cascade_16_folded` 41.8 nm, 22.5 nm, 26.5 nm
+(its longest net allows 98 nm). The other eight were not run this way.
 
 Later, each its own work: the pieces at crossings; the other sources of
 4.5; the remaining clauses of issue 55 on the view of slice 1.

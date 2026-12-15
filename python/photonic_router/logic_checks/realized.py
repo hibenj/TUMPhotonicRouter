@@ -34,7 +34,10 @@ Errors:
   components
 - `realized.length_not_the_record`: the length of a net's polygons, their
   area divided by the route width, is not the length of the centerline
-  inside them (to `LENGTH_TOLERANCE`, relative)
+  inside them (to `LENGTH_TOLERANCE`, relative). It catches a wrong
+  width and a missing or doubled piece; the length to the nanometre is
+  held by the check of the written file in a run with matching
+  (`verify.gds_length_check`)
 - `realized.nets_overlap`: polygons of two nets overlap
 
 Note:
