@@ -32,8 +32,39 @@ def test_summary_line_lists_every_field_and_marks_skipped_stages():
     assert line == (
         "SUMMARY benchmark=cascade_8_folded ok=yes nets=81 failed_attempts=0 detours=- "
         "verifier_errors=0 verifier_warnings=0 plm_groups=26 plm_over_tolerance=0 "
-        "meander_inserted_um=23536.4 electrical_heaters=21 electrical_pads=22 "
+        "meander_inserted_um=23536.4 gds_length_errors=- plm_measured_spread_um=- "
+        "electrical_heaters=21 electrical_pads=22 "
         "electrical_failed_wires=0 electrical_ok=yes total_s=4.9"
+    )
+    assert stats.as_dict()["gds_measured_spread_um"] is None
+
+
+def test_the_check_of_the_written_file_has_two_fields_after_the_meander_length():
+    """`-` when the check did not run; the count of its failures and the measured spread else."""
+    stats = _a_run_in_order()
+    stats.meander_inserted_um = 10.0
+    between = " meander_inserted_um=10.0 {} electrical_heaters=- "
+
+    not_run = "gds_length_errors=- plm_measured_spread_um=-"
+    assert between.format(not_run) in format_flow_summary_line(stats)
+
+    stats.gds_length_failures = ()
+    stats.gds_measured_spread_um = 0.00042212217431369936
+    held = "gds_length_errors=0 plm_measured_spread_um=0.000422"
+    assert between.format(held) in format_flow_summary_line(stats)
+    assert stats.as_dict()["gds_measured_spread_um"] == 0.00042212217431369936
+
+    stats.gds_length_failures = ("net n1: one", "group g: two")
+    stats.gds_measured_spread_um = 0.0035
+    line = format_flow_summary_line(stats)
+    assert between.format("gds_length_errors=2 plm_measured_spread_um=0.003500") in line
+    assert " ok=no " in line
+
+    # the check ran and no group is held to the tolerance (all declared unmatched)
+    stats.gds_length_failures = ()
+    stats.gds_measured_spread_um = None
+    assert between.format("gds_length_errors=0 plm_measured_spread_um=-") in (
+        format_flow_summary_line(stats)
     )
 
 
@@ -236,6 +267,7 @@ def test_summary_line_prints_dashes_for_stages_that_did_not_run():
 
     assert "verifier_errors=- " in line
     assert "plm_groups=- " in line
+    assert "gds_length_errors=- plm_measured_spread_um=- " in line
     assert "electrical_heaters=- " in line
     assert "electrical_ok=-" in line
     assert format_flow_summary_line(None) == "SUMMARY stats=off"

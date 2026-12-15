@@ -305,8 +305,7 @@ from the paragraphs above or settles what they leave open:
   printed; a run that writes no file says `gds length check: not run
   (...)` instead of two `-`. Reason: the line is held as text by tests,
   three documents and the scripts of another strand, and the two numbers
-  enter the tables with slice 3. *(A choice of the slice, to be
-  confirmed.)*
+  enter the tables with slice 3. Slice 3 adds the two fields (below).
 - The tolerance of a group is 2 nm (decision 0019), by the predicate of
   the acceptance, not the 1 nm this note names in places.
 - On polygon sides (a file without paths) statement 3 is held to 5 nm +
@@ -321,6 +320,47 @@ from the paragraphs above or settles what they leave open:
   length is read.
 - The second reading of an internal delay (the distance between two
   ports of a cell) is not built.
+
+**As built in slice 3** (2026-12-15; `flow_stats.py`,
+`scripts/results/plm_table.py`, `ARCHITECTURE.md` 2.16 and 8.1):
+
+- The SUMMARY line has the two fields, directly after
+  `meander_inserted_um`: `gds_length_errors`, the number of failures of
+  the check (every statement of 3.3, not only 1 and 3 as the second
+  paragraph of this section says: a group over the tolerance is a
+  failure too, and the verdict reads the same list), and
+  `plm_measured_spread_um`, the largest spread measured in the file over
+  the groups and the outputs that are held to the tolerance, to six
+  decimals of a micrometre. Both print `-` when the check did not run.
+- A group declared unmatched enters neither field: it is no failure, and
+  its spread is left out of the largest one, which a declared group
+  would otherwise set unseen. It stays in `plm_over_tolerance` and in
+  `over_tolerance=`, `declared_unmatched=` and `largest_spread_um=` of
+  the line of the check. When every group and the outputs are declared,
+  the spread prints `-` beside `gds_length_errors=0`. No public circuit
+  declares a group; the case is held by a test on a made-up file
+  (`tests/test_gds_length_check.py`).
+- For a file measured from the sides the field shows the measured
+  number, which is reported and not judged there.
+- `docs/plm_baseline.json` gains four compared quantities, not one:
+  `gds_length_errors` and `measure` (exact), `measured_group_spread_um`
+  and `measured_output_spread_um` (to 1e-6 um, a tolerance of their own;
+  the 0.01 um of the lengths sees nothing at 2 nm). A compared quantity
+  an entry of the baseline does not hold is a mismatch.
+- Where a float enters the measured number: the points of a path are
+  whole database units, the length of a segment is `math.hypot` of two
+  integers (irrational for every chord of a bend), the segments are
+  summed in the order of the file (`sum`, compensated since Python
+  3.12), the sum is multiplied by the database unit, and the walk adds
+  the declared delays. A spread is therefore no whole number of
+  nanometres (0.422 nm on `cascade_8_compact`) and is equal between
+  machines to the noise of these steps, not bit for bit by
+  construction. Seen: three runs of `cascade_8_compact` in three
+  processes give every net length and every spread bit-equal
+  (difference 0.0); the same lengths summed another way, by the records
+  of the router, are at most 3e-9 um away (slice 2, below). The
+  comparison at 1e-6 um is 300 times that. Not measured: another
+  machine, another Python.
 
 ### 3.5 Room for the rest
 
@@ -544,10 +584,11 @@ for the reason issue 40 names: no room is made for a meander.
   fails. With the paths in the file its tolerance is that of the
   matching; all thirteen circuits are measured in slice 1a and 2 before
   anything is merged.
-- Added, with no existing number moved: one compared column in
-  `docs/plm_baseline.json` (slice 3), two fields in the SUMMARY line
-  (slice 2; as built the line is unchanged and no test that holds its
-  text changed, 3.4), 24 entries in
+- Added, with no existing number moved: four compared quantities in
+  `docs/plm_baseline.json` (slice 3; every quantity compared before is
+  equal to the last digit in the file written again, 3.4 and section
+  8), two fields in the SUMMARY line (slice 3; the tests and documents
+  that hold its text follow), 24 entries in
   `tests/baselines/logic_findings.json` (slice 4). The pinned test
   count: section 8.
 
@@ -591,7 +632,7 @@ count a lower bound, after which an added test moves no pin.
 | 1 | The view of a written file and the length of a net from its polygon sides, as a library and a subcommand; nothing in the flow calls it. Built in pull request 162, without the path measure, which waited for record 0018 | unit tests of section 7; the probe numbers of 3.1 as tests | yes, 23 | none |
 | 1a | The centre line rounded to the grid before it is booked and tuned (kernel and realization); the grid line written as a `PATH` per net on a layer that can be switched off; the length of a net from its path and the polygon-against-path check in the view of slice 1 | the 13 matching circuits and the 27 cells, before and after; the spread on the grid line measured | yes, few | lengths move by nanometres; any pinned number that moves is shown with its `Pin:` paragraph |
 | 2 | The check in the run: report, one line of the log (no SUMMARY field, 3.4), the verdict; the end-to-end test moved; `PURPOSE.md` section 2 and `ARCHITECTURE.md` 2.14, 2.16, 2.17. Built 2026-12-15 | the 13 measured first and after (below); the two gates | yes: 26 fast and 4 end-to-end (the forced failure among them); 2 changed (`test_path_length_realized_gds.py`) | none moves |
-| 3 | The measured spread in `plm_table.py` and in the gate | `plm_baseline.sh`, all 13 | no | `plm_baseline.json` gains a column |
+| 3 | The two fields of the SUMMARY line; the measured spreads, the failures of the check and its measure in `plm_table.py` and in the gate. Built 2026-12-15 | `plm_baseline.sh`, all 13 (below); the two gates | yes, fast ones, and the end-to-end tests of slice 2 read the two fields | `plm_baseline.json` gains four compared quantities; none that was compared moves |
 | 4 | The vendored files, `benchmarks/elite.py`, seven modules and `.toml`; `cascade_16_folded_compact_700` (4.4a); `heater_s_mod` in netlist order (4.4b) | each routed once; the state of each written into the module | 36 by parametrisation (9 `.toml`, 27 harness runs) | `logic_findings.json` gains 27 entries |
 | 5 | The yardstick table, its script and `docs/reproduction/PLM_YARDSTICK.md` with the first capture and the reference line | the capture | no, or 1 | `plm_yardstick.json` is new |
 
@@ -655,6 +696,30 @@ Written with `--centerline-paths false` and measured from the sides
 `cascade_12_diagonal` 3.3 nm, 6.5 nm, 5.0 nm; `cascade_16_compact`
 6.9 nm, 6.0 nm, 4.5 nm; `cascade_16_folded` 41.8 nm, 22.5 nm, 26.5 nm
 (its longest net allows 98 nm). The other eight were not run this way.
+
+**Slice 3, the measured spread in the gate, as built** (2026-12-15;
+`plm_baseline.sh all`, one run per circuit, compared with the file as
+it was before it was written again: the only differences are the four
+quantities it did not hold):
+
+| circuit | `gds_length_errors` | `measure` | `measured_group_spread_um` | `measured_output_spread_um` | `plm_measured_spread_um` of the SUMMARY line |
+|---|---|---|---|---|---|
+| `heater_s_mod` | 0 | path | 0.000967 | 0.001776 | 0.001776 |
+| `cascade_8_compact` | 0 | path | 0.000422 | 0.000377 | 0.000422 |
+| `cascade_8_diagonal` | 0 | path | 0.000888 | 0.001185 | 0.001185 |
+| `cascade_8_folded` | 0 | path | 0.000994 | 0.001749 | 0.001749 |
+| `cascade_8_folded_compact` | 0 | path | 0.000994 | 0.001749 | 0.001749 |
+| `cascade_12_compact` | 0 | path | 0.000981 | 0.001018 | 0.001018 |
+| `cascade_12_diagonal` | 0 | path | 0.000986 | 0.001154 | 0.001154 |
+| `cascade_12_folded` | 0 | path | 0.000994 | 0.001731 | 0.001731 |
+| `cascade_12_folded_compact` | 0 | path | 0.000994 | 0.001731 | 0.001731 |
+| `cascade_16_compact` | 0 | path | 0.000912 | 0.001919 | 0.001919 |
+| `cascade_16_diagonal` | 0 | path | 0.000986 | 0.001231 | 0.001231 |
+| `cascade_16_folded` | 0 | path | 0.000994 | 0.001320 | 0.001320 |
+| `cascade_16_folded_compact` | 0 | path | 0.000994 | 0.001320 | 0.001320 |
+
+The measured spreads are the booked ones of the same file
+(`group_spread_um`, `output_spread_um`) to the six decimals.
 
 Later, each its own work: the pieces at crossings; the other sources of
 4.5; the remaining clauses of issue 55 on the view of slice 1.

@@ -784,7 +784,10 @@ the declared ones included), a warning per failure, the report
 group and per net under `groups` and `nets`), the entry
 `gds_length_check` of the layout's info in memory (the file is written
 before the check, so it does not hold it), and
-`RoutingFlowStats.gds_length_failures`, which the verdict reads (2.16).
+`RoutingFlowStats.gds_length_failures`, which the verdict reads, with
+`RoutingFlowStats.gds_measured_spread_um`
+(`GdsLengthCheck.largest_judged_spread_um`); the SUMMARY line prints the
+two as `gds_length_errors` and `plm_measured_spread_um` (2.16).
 A run with matching that writes no file logs `gds length check: not run
 (...)` with the reason: the layout was shown (`--show-klayout`), or the
 run ended by an error before the GDS (a failed photonic verification, a
@@ -798,7 +801,11 @@ the file. Measuring by path and walking the arrivals take under 0.1 s. The time
 is the last field of the line (`gds_length_check_s`), the entry
 `gds_length_check` of `RoutingFlowStats.step_times_s`, and a cell of
 `scripts/results/plm_table.py` beside `plm_phase_s`, for information and
-not compared.
+not compared. What the table does compare of the check
+(`docs/plm_baseline.json`, the PLM gate of 8.1): `gds_length_errors` and
+`measure` exactly, and the largest spread of a group and of the outputs
+measured in the file (`measured_group_spread_um`,
+`measured_output_spread_um`, read from the line) to 1e-6 um.
 
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
@@ -848,6 +855,7 @@ with a `CircuitError` that names the layer and the switch. Every run, a failed o
 ```text
 SUMMARY benchmark=... ok=... nets=... failed_attempts=... detours=... verifier_errors=...
 verifier_warnings=... plm_groups=... plm_over_tolerance=... meander_inserted_um=...
+gds_length_errors=... plm_measured_spread_um=...
 electrical_heaters=... electrical_pads=... electrical_failed_wires=... electrical_ok=... total_s=...
 ```
 
@@ -865,8 +873,21 @@ group declared unmatched does not enter. The check of the written file
 is no part of its own: "the path-length matching is in order" rests on
 the booked acceptance and on the file
 ([decision 0015](adr/0015-the-written-gds-is-checked-in-every-matching-run.md)),
-and the SUMMARY line has no field for it; the numbers are in the line
-`gds length check:` above it. The exit code follows the
+and the SUMMARY line shows it in two fields that enter no verdict of
+their own: `gds_length_errors`, the number of failures of the check
+(`len(RoutingFlowStats.gds_length_failures)`), and
+`plm_measured_spread_um`, the largest spread measured in the file over
+the matching groups and the matched outputs that are held to the
+tolerance (`RoutingFlowStats.gds_measured_spread_um`, printed to 1e-6 um
+as in the line `gds length check:` above it, which has the rest). A group
+declared unmatched enters neither: it is no failure, its spread is left
+out of the largest one, and it stays visible in `plm_over_tolerance` and
+in `over_tolerance=` and `declared_unmatched=` of the line of the check.
+For a file measured from the polygon sides the spread is the measured
+number, reported and not judged. Both print `-` when the check did not
+run (no matching, `--show-klayout`, a run that ended before the GDS);
+the spread prints `-` too when no group is held to the tolerance. The
+exit code follows the
 field: a run that finishes without an error and is `ok=no` ends with
 `flow.RunNotInOrderError`, raised after the line is printed and the GDS is
 written, and the two entry points (`routing_flow.py`, `python -m
@@ -1392,7 +1413,11 @@ result runs them.
   routes `heater_s_mod` and `cascade_8_compact` and compares GDS length,
   meander length, group count, groups over tolerance, realized spreads, nets,
   rc, the verdict of the run (`ok`) and verifier errors against `docs/plm_baseline.json` (`plm_table.py
-  --compare`), ending with `all PLM cells match`. The full thirteen cells are
+  --compare`), ending with `all PLM cells match`. Of the check of the
+  written file (2.14) it compares the number of failures and the measure
+  (`path`) exactly, and the two spreads measured in the file to 1e-6 um
+  (the booked spreads and the lengths to 0.01 um); a quantity an entry of
+  the baseline does not hold is a mismatch. The full thirteen cells are
   `plm_baseline.sh`; see [`docs/reproduction/PLM.md`](reproduction/PLM.md).
 
 Beside them: `scripts/test_baseline.sh` (the failure list of both suites,

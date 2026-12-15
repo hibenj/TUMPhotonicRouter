@@ -51,9 +51,130 @@ def test_the_path_length_table_reads_the_verdict_and_compares_it(tmp_path: Path)
     log.write_text(_LINE.format(ok="yes") + "\n...\n" + _LINE.format(ok="no") + "\n")
 
     assert table.log_cells(log)["ok"] == "no"  # the last line, as in `summarize_run.py`
-    pinned = dict.fromkeys(table.EXACT_KEYS, 0) | {"ok": "yes"}
+    pinned = _pinned(table)
     assert table.mismatches(pinned | {"ok": "no"}, pinned) == ["ok yes->no"]
     assert table.mismatches(dict(pinned), pinned) == []
+
+
+def _pinned(table: ModuleType) -> dict:
+    """An entry of a baseline with every compared quantity."""
+    compared = (*table.EXACT_KEYS, *table.LENGTH_KEYS, *table.MEASURED_SPREAD_KEYS)
+    return dict.fromkeys(compared, 0) | {
+        "ok": "yes",
+        "measure": "path",
+        "stamp": "s",
+        "measured_group_spread_um": 0.000422,
+        "measured_output_spread_um": 0.000377,
+    }
+
+
+_CHECK = (
+    "      - gds length check: passed=yes nets=81 measured=81 groups=26 "
+    "largest_spread_um=0.000422 output_spread_um=0.000377 spreads=judged over_tolerance=0 "
+    "declared_unmatched=0 largest_length_difference_um=1.13e-10 drawings_equal=81 "
+    "drawings_unequal=0 drawings_not_checked=0 measure=path failures=0 gds_length_check_s=0.31\n"
+)
+
+
+def test_the_path_length_table_reads_what_the_check_of_the_file_measured(tmp_path: Path) -> None:
+    table = _load("plm_table")
+    log = tmp_path / "run.log"
+    summary = _LINE.format(ok="yes").replace(
+        " electrical_failed_wires",
+        " gds_length_errors=0 plm_measured_spread_um=0.000422 electrical_failed_wires",
+    )
+    log.write_text(_CHECK + summary + "\n")
+
+    cells = table.log_cells(log)
+    assert cells["gds_length_errors"] == 0
+    assert cells["measure"] == "path"
+    assert cells["measured_group_spread_um"] == 0.000422
+    assert cells["measured_output_spread_um"] == 0.000377
+
+    # a run without the check, and one whose outputs are not matched
+    assert table.log_cells(_without_the_check(tmp_path)).get("gds_length_errors") is None
+    assert "measure" not in table.log_cells(_without_the_check(tmp_path))
+    log.write_text(_CHECK.replace("output_spread_um=0.000377", "output_spread_um=-"))
+    assert table.log_cells(log)["measured_output_spread_um"] is None
+
+
+def test_the_measured_spreads_are_compared_to_a_tolerance_of_their_own() -> None:
+    table = _load("plm_table")
+    assert table.MEASURED_SPREAD_TOL_UM == 1e-6
+    assert table.TOL_UM == 0.01  # the lengths and the booked spreads, as before
+    assert set(table.MEASURED_SPREAD_KEYS).isdisjoint(table.LENGTH_KEYS)
+    pinned = _pinned(table)
+
+    def with_group_spread(um: float) -> list[str]:
+        return table.mismatches(pinned | {"measured_group_spread_um": um}, pinned)
+
+    assert with_group_spread(0.000423) == []  # 1e-6 um apart: the last printed digit
+    assert with_group_spread(0.000424) == [
+        "measured_group_spread_um 0.000422->0.000424"  # 2e-6 um apart
+    ]
+    assert with_group_spread(0.000420) == ["measured_group_spread_um 0.000422->0.000420"]
+    assert table.mismatches(pinned | {"measured_output_spread_um": None}, pinned) == [
+        "measured_output_spread_um 0.000377->--"
+    ]
+    # the booked spread keeps its 0.01 um
+    assert table.mismatches(pinned | {"group_spread_um": 0.009}, pinned) == []
+
+
+def test_the_failures_of_the_check_and_its_measure_are_compared_exactly() -> None:
+    table = _load("plm_table")
+    pinned = _pinned(table)
+
+    assert table.mismatches(pinned | {"gds_length_errors": 1}, pinned) == ["gds_length_errors 0->1"]
+    assert table.mismatches(pinned | {"gds_length_errors": None}, pinned) == [
+        "gds_length_errors 0->--"
+    ]
+    assert table.mismatches(pinned | {"measure": "sides"}, pinned) == ["measure path->sides"]
+
+
+def test_a_compared_quantity_the_baseline_does_not_hold_is_a_mismatch() -> None:
+    """An entry written before the check of the file entered the table does not pass unseen."""
+    table = _load("plm_table")
+    pinned = _pinned(table)
+    new = ("gds_length_errors", "measure", *table.MEASURED_SPREAD_KEYS)
+    before = {key: value for key, value in pinned.items() if key not in new}
+
+    assert table.mismatches(dict(pinned), before) == [
+        f"{key} missing in the baseline" for key in new
+    ]
+    # also when the run has no value either (it ended before the check)
+    assert table.mismatches(dict(before), before) == [
+        f"{key} missing in the baseline" for key in new
+    ]
+    assert table.mismatches(dict(pinned), {}) == [
+        f"{key} missing in the baseline"
+        for key in (*table.EXACT_KEYS, *table.LENGTH_KEYS, *table.MEASURED_SPREAD_KEYS)
+    ]
+
+
+def test_the_gate_fails_on_a_measured_spread_2e_6_um_off_and_on_one_failure_of_the_check(
+    capsys,
+) -> None:
+    """`plm_gate.sh` is `compare` on two named cells: its exit code and what it prints."""
+    table = _load("plm_table")
+    pinned = _pinned(table) | {"rc": 0}
+    baseline = {"heater_s_mod": pinned, "cascade_8_compact": pinned}
+    named = set(baseline)
+
+    assert table.compare({name: dict(pinned) for name in baseline}, baseline, named) == 0
+    assert "all PLM cells match" in capsys.readouterr().out
+
+    off = pinned | {"measured_output_spread_um": pinned["measured_output_spread_um"] + 2e-6}
+    assert table.compare({"heater_s_mod": dict(pinned), "cascade_8_compact": off}, baseline, named)
+    out = capsys.readouterr().out
+    assert "| cascade_8_compact | MISMATCH measured_output_spread_um 0.000377->0.000379 |" in out
+    assert "1 PLM cell(s) missing or mismatched" in out
+
+    failed = pinned | {"gds_length_errors": 1}
+    assert table.compare(
+        {"heater_s_mod": failed, "cascade_8_compact": dict(pinned)}, baseline, named
+    )
+    out = capsys.readouterr().out
+    assert "| heater_s_mod | MISMATCH gds_length_errors 0->1 |" in out
 
 
 def test_the_path_length_comparison_misses_a_named_benchmark_without_a_run(capsys) -> None:
@@ -92,7 +213,11 @@ def test_the_path_length_table_reads_the_time_of_the_check_of_the_file_and_does_
 
     assert table.log_cells(log)["gds_length_check_s"] == 0.32
     assert "gds_length_check_s" in table.INFO_KEYS
-    assert "gds_length_check_s" not in (*table.EXACT_KEYS, *table.LENGTH_KEYS)
+    assert "gds_length_check_s" not in (
+        *table.EXACT_KEYS,
+        *table.LENGTH_KEYS,
+        *table.MEASURED_SPREAD_KEYS,
+    )
     assert "gds_length_check_s" not in table.log_cells(_without_the_check(tmp_path))
 
 
