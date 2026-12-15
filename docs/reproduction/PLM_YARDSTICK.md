@@ -168,7 +168,7 @@ or `height limit`. A status `below_minimum_bump` is a need under the
 smallest comb, which the matching disregards. For a case that is not
 routed the last line of its log is shown as it is.
 
-Routed and not matched: per net that keeps a residual over the tolerance, from the report of the matching in the archive. The room is what the room report measured before the first meander was planned, per net for ONE comb beside one straight. It is not all a net can take: several combs on a net add more, and a meander planned earlier in the run can have taken the room. The planner takes the comb with the fewest U-turns at the exact height the length asked needs, and that can be a comb of another height than the one read here. The report has no upper bound.
+Routed and not matched: per net that keeps a residual over the tolerance, from the report of the matching in the archive. The room is what the room report measured before the first meander was planned, per net for ONE comb beside one straight. It is not all a net can take: several combs on a net add more, and a meander planned earlier in the run can have taken the room. The planner tries the endpoint insets largest first; within one inset it takes the comb with the fewest U-turns at the exact height the length asked needs, and that can be a comb of another height than the one read here. The report has no upper bound.
 
 The smallest comb adds 24.83 um, replaces 50.00 um of straight and needs a strip 21.03 um deep; the height limit is 80.00 um (elite_opa4, elite_opa9, elite_odl6, heater_s_mod_netlist_order).
 

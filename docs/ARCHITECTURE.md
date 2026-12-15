@@ -496,10 +496,12 @@ stage, `flow_optical.py`, calls) continues after the session when
    left side before the right, and the first place where the comb plans
    is taken. So the comb has the fewest U-turns for which a place is
    found over all straights and both sides, at the exact amplitude the
-   length needs; no list of depths is involved. A side that leaves no
-   stretch for a comb has its free depth read once (`free_depth_um` of
-   `room.rs`, the room report's reading), and a comb deeper than that is
-   not tried there again. The search is run per endpoint inset, the
+   length needs; no list of depths is involved. Every comb is checked
+   beside every straight and side by the strip check; the search reads
+   nothing from the room report. A number of U-turns whose amplitude
+   lies on a limit and misses the length there has no comb: it counts
+   as one failed planning and the search goes on to the next number.
+   The search is run per endpoint inset, the
    largest first, and the first inset that plans ends it: fewest U-turns
    holds within one inset.
 

@@ -196,9 +196,11 @@ with what its numbers come to. A way can read "every net reads at least
 what was asked ... and the plan failed all the same": a meander planned
 earlier in the run can hold the room that was read, or the length asked
 can need a meander of another height than the strip takes. For a length
-on a net the router takes the meander with the fewest U-turns that fits
-beside one of its straights, on either side, at the exact height the
-length needs within the height limit.
+on a net the router tries distances kept free at the ends of a straight,
+the largest first. Within one such distance it takes the meander with
+the fewest U-turns that fits beside one of the net's straights, on
+either side, at the exact height the length needs within the height
+limit.
 What can be changed with what the tool offers:
 
 - the placement of the components that a named net connects, so that

@@ -819,6 +819,11 @@ impl PyPhotonicRouter {
         .map_err(|err| PyValueError::new_err(err.to_string()))
     }
 
+    /// Route one net, place one meander of `requested_extra_length_um` on
+    /// it and commit the result. `box_depth_um` is an upper bound, like
+    /// `max_meander_height_um`: the comb has the fewest U-turns that fit,
+    /// at an amplitude of at most the smaller of the two. Until design
+    /// note 0011, slice R2, it was the one depth tried.
     #[pyo3(signature=(net_id,source,target,width_um,requested_extra_length_um,min_bend_radius_um=None,min_straight_um=0.0,max_bumps=8,max_meander_height_um=20.0,box_depth_um=20.0,min_segment_length_um=10.0,route_block_radius_cells=0,meander_clearance_radius_cells=0,side_policy="both",opened_cells=None,planning_mode="fill_box_multi_bump"))]
     #[expect(
         clippy::too_many_arguments,

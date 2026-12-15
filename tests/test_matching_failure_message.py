@@ -177,8 +177,9 @@ def test_the_head_says_what_the_figure_is_and_the_end_what_a_user_can_change() -
     assert "several combs on a net add more" in lines[0]
     # how the planner chooses: no list of heights (design note 0011, slice R2)
     assert lines[0].endswith(
-        "The planner takes the comb with the fewest U-turns that fits beside a straight, at "
-        "the exact height the length needs within the height limit."
+        "The planner tries the endpoint insets largest first; within one inset it takes the "
+        "comb with the fewest U-turns that fits beside a straight, at the exact height the "
+        "length needs within the height limit."
     )
     assert "list" not in lines[0]
     assert lines[1].startswith(

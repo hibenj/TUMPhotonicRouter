@@ -509,8 +509,9 @@ def room_lines_of_failed_requirements(
             "  What the room report measured before the first meander was planned, per net "
             "for ONE comb beside one straight. It is not all a net can take: several combs "
             "on a net add more, and a meander planned earlier in the run can have taken the "
-            "room. The planner takes the comb with the fewest U-turns that fits beside a "
-            "straight, at the exact height the length needs within the height limit."
+            "room. The planner tries the endpoint insets largest first; within one inset it "
+            "takes the comb with the fewest U-turns that fits beside a straight, at the exact "
+            "height the length needs within the height limit."
         ),
         (
             f"  The smallest comb adds {_um(room.smallest_comb_extra_um)} um, replaces "
