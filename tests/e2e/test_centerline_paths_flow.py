@@ -1,7 +1,10 @@
 """A routed file holds the centre line of every net as a path (decision 0018), end to end.
 
-`cascade_8_compact` is matched: its nets carry meanders, and one line has
-more points than a GDS record holds. `benes_4x4_flat` routes through
+`cascade_8_folded` is matched: its nets carry meanders, and five lines
+have more points than a GDS record holds (the longest 9047, a comb of 77
+U-turns). `cascade_8_compact` stood here until the comb was chosen from
+the room (design note 0011, slice R2): its longest line then fell from
+4529 points to 3173 and is no longer cut. `benes_4x4_flat` routes through
 crossings, where a polygon is cut and the line is not. Each is routed
 with the paths and without, and the written files are read with KLayout
 alone.
@@ -29,6 +32,8 @@ from tests.fixtures.gds_circuits import write_gds_and_netlist
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
 
 ROUTE_LAYER = (1, 0)
+#: the matched circuit: the smallest of the thirteen with lines over the vertex limit
+MATCHED = "cascade_8_folded"
 
 
 def _read(gds_file: Path) -> kdb.Layout:
@@ -67,7 +72,7 @@ def _lines_by_net(
     return lines
 
 
-@pytest.fixture(scope="module", params=["cascade_8_compact", "benes_4x4_flat"])
+@pytest.fixture(scope="module", params=[MATCHED, "benes_4x4_flat"])
 def run(request, tmp_path_factory):
     name = request.param
     seen = {}
@@ -133,7 +138,10 @@ def test_no_path_holds_more_points_than_a_record_and_the_matched_circuit_has_a_c
 
     assert max(shape.path.num_points() for shape in shapes) <= GDS_MAX_VERTEX_COUNT
     cut = len(shapes) > len(run["records"])
-    assert cut == (run["name"] == "cascade_8_compact")
+    assert cut == (run["name"] == MATCHED)
+    if run["name"] == MATCHED:
+        # not by a margin a change of one comb takes away: several nets are cut
+        assert len(shapes) >= len(run["records"]) + 5
 
 
 def test_klayout_reads_the_file_without_a_warning(run, capfd: pytest.CaptureFixture[str]) -> None:
