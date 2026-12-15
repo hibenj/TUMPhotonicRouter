@@ -38,6 +38,12 @@ pub struct RegisteredPlmContext {
     /// The cells of `open_cells` as one sparse index per route, for
     /// counting them in a rectangle.
     pub open_indices: Vec<SparseCellIndex>,
+    /// The cells more than one registered route holds (the keep-out
+    /// included), each with the index of every route that holds it, in no
+    /// order. No open set has these cells; the room report names their
+    /// routes from here and sorts a copy per call, so a registration no
+    /// room is read from does not pay for the order.
+    pub shared_route_cells: Vec<(CellKey, usize)>,
     /// The registered centerlines; the planning calls name them by index.
     pub geometries: Vec<RegisteredMeanderGeometry>,
     /// Cells reserved for meanders already planned; blocked for every later
@@ -79,6 +85,7 @@ impl RegisteredPlmContext {
     pub fn clear_registered_routes(&mut self) {
         self.open_cells.clear();
         self.open_indices.clear();
+        self.shared_route_cells.clear();
         self.geometries.clear();
     }
 

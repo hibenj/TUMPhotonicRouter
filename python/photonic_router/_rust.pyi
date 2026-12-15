@@ -175,6 +175,19 @@ class MeanderPlanner:
         self, /, centerlines: Any, registered_opened_cell_indices: Any, max_bumps_by_edge: Any
     ) -> Any: ...
     def reserve_rect(self, /, min_x: Any, max_x: Any, min_y: Any, max_y: Any) -> Any: ...
+    def room(
+        self,
+        /,
+        geometry_indices: Any,
+        min_bend_radius_um: Any = None,
+        min_straight_um: Any = 0.0,
+        max_meander_height_um: Any = 20.0,
+        min_segment_length_um: Any = 10.0,
+        auto_endpoint_inset_um: Any = None,
+        clearance_radius_cells: Any = 0,
+        side_policy: Any = "both",
+        planning_mode: Any = "fill_box_multi_bump",
+    ) -> Any: ...
 
 class PrimitiveLibraryConfig:
     def __init__(

@@ -12,6 +12,10 @@
 //!   requirement requests (candidate bundles, the same-edge split) and the
 //!   final sequence planned against the shared reserved cells.
 //!
+//! * `room` -- the room report: per straight run of a registered route
+//!   and per side, the free depth, the longest comb the planner's own
+//!   checks take there, and who holds the rest.
+//!
 //! Every public item is re-exported here, so `crate::meander::X` names
 //! any of them; the bindings and `geometry_realization` reach the
 //! crate-private helpers through the submodule paths.
@@ -20,8 +24,11 @@
 pub mod geometry;
 /// The registered planner the path-length-matching stage drives.
 pub mod plan;
+/// The room beside a registered route.
+pub mod room;
 pub mod search;
 
 pub use geometry::*;
 pub use plan::*;
+pub use room::*;
 pub use search::*;

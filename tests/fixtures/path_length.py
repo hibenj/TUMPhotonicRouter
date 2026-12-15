@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from photonic_router.plm.meander_planning import _MeanderSearchConfig
+from photonic_router.plm.meander_room import KernelRoom
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
@@ -124,8 +125,9 @@ class FakeRouter:
 
 class FakePlanner:
     """The `MeanderPlanner` stand-in: registration answers index lists,
-    `reserve_rect` records the rectangles, the two planning calls record
-    their arguments and answer from `plan_requests`/`plan_final`."""
+    `reserve_rect` records the rectangles, `room` records the asked
+    geometries and answers that none has a strip, the two planning calls
+    record their arguments and answer from `plan_requests`/`plan_final`."""
 
     def __init__(
         self,
@@ -137,6 +139,8 @@ class FakePlanner:
         self.router = router
         self.calls: list[dict[str, object]] = []
         self.reserved_rects: list[tuple[int, int, int, int]] = []
+        self.room_requests: list[list[int]] = []
+        self.room_keywords: list[tuple[object, ...]] = []
         self._plan_requests = plan_requests
         self._plan_final = plan_final
 
@@ -164,6 +168,54 @@ class FakePlanner:
     def reserve_rect(self, min_x: int, max_x: int, min_y: int, max_y: int) -> int:
         self.reserved_rects.append((min_x, max_x, min_y, max_y))
         return (max_x - min_x + 1) * (max_y - min_y + 1)
+
+    def room(
+        self,
+        geometry_indices: list[int],
+        *,
+        min_bend_radius_um: float | None = None,
+        min_straight_um: float = 0.0,
+        max_meander_height_um: float = 20.0,
+        min_segment_length_um: float = 10.0,
+        auto_endpoint_inset_um: float | None = None,
+        clearance_radius_cells: int = 0,
+        side_policy: str = "both",
+        planning_mode: str = "fill_box_multi_bump",
+    ) -> KernelRoom:
+        """No straight takes a comb: every asked geometry has no strip.
+
+        The keywords are those of the kernel's `MeanderPlanner.room`; the
+        asked geometries go to `room_requests` and the keywords, in the
+        order of the signature, to `room_keywords`.
+        """
+        self.room_requests.append(list(geometry_indices))
+        self.room_keywords.append(
+            (
+                min_bend_radius_um,
+                min_straight_um,
+                max_meander_height_um,
+                min_segment_length_um,
+                auto_endpoint_inset_um,
+                clearance_radius_cells,
+                side_policy,
+                planning_mode,
+            )
+        )
+        return {
+            "narrowest_comb_um": 50.0,
+            "shallowest_comb_depth_um": 21.032,
+            "smallest_comb_extra_um": 24.83,
+            "nets": [
+                {
+                    "geometry_index": index,
+                    "longest_run_um": 0.0,
+                    "one_comb_extra_um": 0.0,
+                    "one_comb_extra_without_height_limit_um": 0.0,
+                    "strips": [],
+                }
+                for index in geometry_indices
+            ],
+        }
 
     def plan_requests(
         self,
