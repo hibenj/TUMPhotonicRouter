@@ -6,14 +6,20 @@
 # its netlist. Each is routed once under its own `[flags]`
 # (benchmarks/<case>.toml; `routing_flow.py <case>` applies them) and
 # archived under RESULTS_ROOT (default results_plm_yardstick/) with the
-# config label `plm`. A case whose run does not end `ok=yes` is routed a
-# second time with `--path-length-matching false`, config label `routed`:
-# the state of a case is read from the verdicts of the two runs and from
-# nothing else (scripts/results/plm_yardstick_table.py), so it does not
-# depend on how a failed matching ends. The runs are made through
-# scripts/results/run_counting_combs.py, which is routing_flow.py with one
-# more line in the log: the combs the run drew, for the U-turns and the
-# box area of scripts/results/plm_yardstick_report.py.
+# config label `plm`. The state of a case is read from that one run, its
+# exit code and its SUMMARY line (scripts/results/plm_yardstick_table.py):
+# a run whose matching fails fills `plm_groups` and `plm_over_tolerance`
+# there and a run whose routing fails leaves them `-`. The runs are made
+# through scripts/results/run_counting_combs.py, which is routing_flow.py
+# with one more line in the log: the combs the run drew, for the U-turns
+# and the box area of scripts/results/plm_yardstick_report.py. A run whose
+# matching fails archives the report of its matching
+# (<case>_failed_matching.json), which that script reads.
+#
+# This script reads no run. It holds one thing about the archive: a run
+# that leaves no log of its own under RESULTS_ROOT is said in the log and
+# makes the exit code 1, because in a root that is used again the table
+# would otherwise show the older run of the case as this one.
 #
 # Usage: plm_yardstick.sh [all|<case>...]      (default all, sequential)
 #        plm_yardstick.sh --list                prints the case names
@@ -32,19 +38,20 @@ export RESULTS_ROOT="${RESULTS_ROOT:-$R/results_plm_yardstick}"; mkdir -p "$RESU
 export ROUTING_ENTRY=scripts/results/run_counting_combs.py
 timeout_s="${PLM_TIMEOUT_S:-3600}"
 log="$RESULTS_ROOT/reproduce.txt"; say() { echo "$(date -Is) $*" >> "$log"; }
-archive() { # <config> <case> [routing_flow args...]
-  local out
-  out=$(timeout -s TERM -k 30 "$timeout_s" scripts/results/run_and_archive.sh "$@" 2>&1 | tail -2 | tr '\n' ' ')
-  say "$1 $2 | $out"
-}
+not_archived=0
 one() { # <case>
   [ -f "$RESULTS_ROOT/STOP" ] && { say "STOP: skipped $1"; return; }
-  archive plm "$1"
-  local latest
+  local out before latest
+  before=$(mktemp "$RESULTS_ROOT/.before_$1_XXXX")
+  out=$(timeout -s TERM -k 30 "$timeout_s" scripts/results/run_and_archive.sh plm "$1" 2>&1 | tail -2 | tr '\n' ' ')
+  say "plm $1 | $out"
+  # the newest archive of the case must hold a log written after `before`
   latest=$(ls -d "$RESULTS_ROOT/$1/plm"/*/ 2>/dev/null | tail -1)
-  if ! grep -q '^SUMMARY .* ok=yes ' "${latest}run.log" 2>/dev/null; then
-    archive routed "$1" --path-length-matching false
+  if [ ! "${latest}run.log" -nt "$before" ]; then
+    say "plm $1 | NO LOG OF THIS RUN in the archive; a table of this root would show an older run of the case or none"
+    not_archived=1
   fi
+  rm -f "$before"
 }
 if [ $# -eq 0 ] || [ "$1" = all ]; then set -- $YARDSTICK_CASES; fi
 say "PLM yardstick ($*) start commit=$(git rev-parse --short HEAD) host=$(hostname) kernel=$(stat -c %y python/photonic_router/_rust.abi3.so | cut -c1-19)"
@@ -55,3 +62,4 @@ for b in "$@"; do
   esac
 done
 say "PLM yardstick ($*) done"
+exit $not_archived
