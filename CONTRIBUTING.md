@@ -94,7 +94,10 @@ It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 --all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
 checks, the Rust tests and the fast Python suite on every push, and for every
 pull request `scripts/check.sh --full` as a job of its own (about 25 minutes;
-without the private circuits, which no runner has).
+without the private circuits, which no runner has), followed there by
+`scripts/check_installation.sh`: the wheel, installed into a fresh
+environment, routes a circuit. That step needs the network and is no part
+of `scripts/check.sh`.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)

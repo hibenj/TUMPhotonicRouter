@@ -16,6 +16,16 @@ The steps are in the [`README`](../README.md), section "Install": a stable
 Rust toolchain, Python 3.12, one virtual environment in the repository
 root. All commands below are run from the repository root.
 
+Without the checkout: `.venv/bin/maturin build --release` writes a wheel
+and names its file, and `pip install` of that file into any Python
+3.12 environment gives `python -m photonic_router route <file>`, where
+the file is a circuit of your own (section 7): a Python file with
+`build_schematic()` or a GDS with its netlist. The run writes into
+`build/` of the directory it is started in. The circuits under
+`benchmarks/` are not in the wheel, and the wheel fits the platform it was
+built on. `scripts/check_installation.sh` does all of this in a temporary
+folder and says whether it works.
+
 After a change under `crates/` the kernel has to be rebuilt:
 
 ```bash
