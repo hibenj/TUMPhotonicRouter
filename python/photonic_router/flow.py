@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import time
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -31,7 +32,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.circuits import Circuit, CircuitError, read_circuit
+from photonic_router.circuits import Circuit, CircuitError, find_circuit, read_circuit
 from photonic_router.circuits.description import entries, short_report
 from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
@@ -56,6 +57,7 @@ from photonic_router.flow_optical import (
 )
 from photonic_router.flow_options import (
     FlowOptions,
+    LoadingOptions,
 )
 from photonic_router.flow_plm import (
     attach_and_report_path_length_matching,
@@ -436,6 +438,38 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
                 routed_layout=routed_layout,
             )
     return routed_layout
+
+
+def route_file(
+    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
+) -> Component:
+    """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
+
+    The call from Python: `route_benchmark` with the circuit put into
+    `options.loading`, which `FlowOptions()` leaves at the default benchmark.
+    `config` and `options` default to `RoutingConfig()` and `FlowOptions()`,
+    the defaults of the command line. The `[flags]` and `[config]` of a
+    `.toml` beside the file are the command line's and are not applied
+    here: a `UserWarning` names them, since the same circuit may route
+    differently from the command line.
+
+    Raises:
+        CircuitError: there is no such file, or it is not a circuit.
+        RunNotInOrderError: as `route_benchmark`.
+    """
+    found = find_circuit(str(path))
+    if found.flags or found.settings:
+        warnings.warn(
+            f"route_file does not apply the .toml beside '{path}'; the command line would apply "
+            f"flags: {', '.join(found.flags) or 'none'}; "
+            f"settings: {', '.join(found.settings) or 'none'}",
+            UserWarning,
+            stacklevel=2,
+        )
+    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
+    return route_benchmark(
+        config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)
+    )
 
 
 def _check_grids_stand_alone(*, crossing_mode: str, enable_crossings: bool) -> None:
