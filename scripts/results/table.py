@@ -44,6 +44,8 @@ def read(run: Path) -> dict:
     out["rc"] = m.group(1) if m else "?"
     m = re.search(r"wall=(\d+)s", txt)
     out["wall_s"] = int(m.group(1)) if m else None
+    m = re.search(r"peak_rss_kb=(\d+)", txt)
+    out["peak_rss_kb"] = int(m.group(1)) if m else None
     if (run / "metrics.json").exists():
         out.update(json.loads((run / "metrics.json").read_text()))
     for key, pat in (

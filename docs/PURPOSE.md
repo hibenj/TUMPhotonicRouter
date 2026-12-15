@@ -128,17 +128,17 @@ and gives the reason.
    worst outcome.
 2. **The required cells keep their pinned numbers.**
 3. **Quality of the routing**: fewer crossings, then shorter waveguides.
-4. **Run time.** No check holds it: the comparison with the pinned
-   results prints the routing-loop time of each cell as a ratio and does
-   not compare it, and `tests/baselines/photonic_perf_baseline.json` is
-   read by `scripts/benchmark_photonic.py` only, which no check runs.
-   The scenario (owner, 2026-12-08), not yet built
-   ([issue 50](https://github.com/hibenj/TUMPhotonicRouter/issues/50)):
-   on the workstation, in every full check, the routing time of the nine
-   cells of the paper gate together is at most 15 % above its pinned
-   value (the spread from run to run is about 2 %); on the server, for a
+4. **Run time.** The scenario (owner, 2026-12-08): on the workstation, in
+   every full check, the routing time of the nine cells of the paper gate
+   together is at most 15 % above its pinned value; on the server, for a
    change of the kernel, the 27 cells are at most 10 % slower and the
-   memory of the largest cell does not rise.
+   memory of the largest cell does not rise. The first half is built: the
+   paper gate holds it (`scripts/results/run_time.py`), runs the cells
+   again when the sum is above the limit and takes the smallest, because
+   the spread from run to run, about 2 % on a quiet machine, was 16.5 %
+   with a full check beside the runs. The second half is not built.
+   `tests/baselines/photonic_perf_baseline.json` is read by
+   `scripts/benchmark_photonic.py` only, which no check runs.
 5. **Code a second person can read and change**: the coding standards.
    The scenario (owner, 2026-12-08), not yet built: a second strategy for
    the planning of the meanders is added by writing one new file and
