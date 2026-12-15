@@ -44,6 +44,7 @@ import math
 from collections import Counter
 from typing import Any
 
+from photonic_router.gds.instance_boxes import box_of, shared_area
 from photonic_router.logic_checks.findings import ERROR, NOTE, Finding
 
 TOLERANCE_UM = 1e-3
@@ -115,7 +116,7 @@ def check_layout(schematic: Any, layout: Any) -> list[Finding]:
         findings.append(Finding("reading.layout_instances_differ", ERROR, "layout", difference))
 
     # an instance without ports (the frame of a GDS circuit) is no component: it may lie over others
-    boxes = {name: _box(instance) for name, instance in placed.items() if list(instance.ports)}
+    boxes = {name: box_of(instance) for name, instance in placed.items() if list(instance.ports)}
     findings.extend(_overlaps(boxes))
 
     ports = {
@@ -202,34 +203,12 @@ def _overlaps(boxes: dict[str, tuple[float, float, float, float]]) -> list[Findi
         for other in names[index + 1 :]:
             if boxes[other][0] >= right - TOLERANCE_UM:
                 break
-            shared = _shared_area((left, bottom, right, top), boxes[other])
+            shared = shared_area((left, bottom, right, top), boxes[other])
             if shared is not None:
                 findings.append(
                     Finding("reading.instances_overlap", NOTE, f"{name} / {other}", shared)
                 )
     return findings
-
-
-def _shared_area(
-    box: tuple[float, float, float, float], other: tuple[float, float, float, float]
-) -> str | None:
-    """The area two bounding boxes share as `<width> x <height> um`, or None when they share none."""
-    width = min(box[2], other[2]) - max(box[0], other[0])
-    height = min(box[3], other[3]) - max(box[1], other[1])
-    if width > TOLERANCE_UM and height > TOLERANCE_UM:
-        return f"{width:.3f} x {height:.3f} um"
-    return None
-
-
-def overlap_of_instances(first: Any, second: Any) -> str | None:
-    """The area the bounding boxes of two placed instances share, or None: the test of
-    `reading.instances_overlap` for one pair."""
-    return _shared_area(_box(first), _box(second))
-
-
-def _box(instance: Any) -> tuple[float, float, float, float]:
-    box = instance.dbbox()
-    return (float(box.left), float(box.bottom), float(box.right), float(box.top))
 
 
 def _layer(port: Any) -> tuple[int, int] | None:
