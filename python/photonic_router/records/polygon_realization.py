@@ -12,6 +12,12 @@ from typing import Protocol, cast
 import klayout.db as kdb
 from gdsfactory.component import Component
 
+from photonic_router.records.centerline_paths import (
+    CenterlinePaths,
+    route_width_units,
+    write_centerline_path,
+)
+from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.route_records import format_port_endpoint_correction_error
 from photonic_router.records.route_types import (
     RoutedNetRecord,
@@ -64,6 +70,8 @@ class RealizationGeometry:
     """(width, height, cell size in um, origin x, origin y)."""
     route_width_um: float = 0.5
     route_layer: tuple[int, int] = (1, 0)
+    centerline_paths: CenterlinePaths | None = None
+    """Where each record's line on the grid is written as a path; None writes none."""
 
 
 def realize_routed_net_records(
@@ -74,12 +82,36 @@ def realize_routed_net_records(
     crossing_plan_info: Mapping[str, object] | None = None,
     router: RealizationRouter | None = None,
 ) -> None:
-    """Phase B: realize routed records into polygons on the target layout."""
+    """Phase B: realize routed records into polygons on the target layout.
+
+    With ``geometry.centerline_paths`` every record also gets its line on
+    the grid of the layout as a path (`centerline_paths.write_centerline_path`),
+    whether or not the record was matched or carries a meander.
+
+    Raises:
+        ValueError: the route width is not positive; or, with the paths,
+            their layer is the route layer or the width is no whole number
+            of database units.
+        RuntimeError: a record without a corrected centerline, or one whose
+            line the kernel refuses to widen; with the paths, a record
+            whose line is one point on the grid.
+    """
     route_width_um = geometry.route_width_um
     route_layer = geometry.route_layer
     realization_grid_spec = geometry.realization_grid_spec
+    centerline_paths = geometry.centerline_paths
     if route_width_um <= 0:
         raise ValueError("route_width_um must be > 0")
+    if centerline_paths is not None and centerline_paths.layer == route_layer:
+        raise ValueError(
+            f"the centre-line paths cannot be on the route layer {route_layer}: a path is "
+            "as wide as the waveguide and would be read as one"
+        )
+    path_width_units = (
+        route_width_units(route_width_um, layout_database_unit_um(routed_layout))
+        if centerline_paths is not None
+        else None
+    )
 
     if router is None:
         router = realization_router()
@@ -107,6 +139,10 @@ def realize_routed_net_records(
             route_layer=route_layer,
             clip_region=clip_region,
         )
+        if centerline_paths is not None and path_width_units is not None:
+            write_centerline_path(
+                routed_layout, record, paths=centerline_paths, width_units=path_width_units
+            )
 
 
 def _record_realized_polygon(

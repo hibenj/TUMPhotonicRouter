@@ -194,13 +194,18 @@ class DebugArtifactOptions:
 
 @dataclass(frozen=True)
 class OutputOptions:
-    """`write_or_show_routed_layout`: where the routed layout goes.
+    """`write_or_show_routed_layout`: where the routed layout goes, and what it holds
+    beside the routes.
 
     `show_routed` and `show_unrouted` are the legacy aliases
     `resolve_legacy_display_options` folds into `show_klayout`.
     """
 
     show_klayout: bool = False
+    #: write each net's centre line on the grid of the file as a path on
+    #: the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its
+    #: polygon; the length of a path is the length the net books
+    write_centerline_paths: bool = True
     show_routed: bool | None = None
     show_unrouted: bool | None = None
 

@@ -39,6 +39,15 @@ takes a few seconds and leaves three things:
 
 `--show-klayout` also opens the layout in KLayout.
 
+Beside the waveguides on layer 1/0 the layout holds the centre line of
+every net as a path on layer 201/0: its points are whole database units,
+its width is the waveguide width, its ends are flush, and its property 0
+is the net's name. The length of that path is the length the run reports
+for the net. A line of more than 4000 points is written as several paths
+that each begin where the one before ends; property 1 is the number of
+the piece, from 0. `--centerline-paths false` writes the layout without
+that layer; the waveguides are the same either way.
+
 The length of every net in a written layout, measured in the file:
 
 ```bash
@@ -267,7 +276,11 @@ under `[instances.<name>]` in the `.toml` says it for one instance.
 
 The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
 (section 3) and writes `build/routed_chip.gds`: your file with the
-waveguides added in its top cell, your cells untouched.
+waveguides added in its top cell, your cells untouched. The result has
+one layer more than your file, 201/0, with the centre line of every net
+as a path named by the net (section 2); `--centerline-paths false`
+leaves it out, and a file that draws on 201/0 itself is refused with
+that flag named until it is set.
 
 **6. Path-length matching.** The report of step 4 ends with what
 matching would lack:

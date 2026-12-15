@@ -38,7 +38,7 @@ Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
 section below has a command-line column only, like `FlowOptions`.
 See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 
-Totals: 71 `RoutingConfig` fields, 52 `FlowOptions` fields (41 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 160 in total.
+Totals: 71 `RoutingConfig` fields, 53 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -301,11 +301,12 @@ Debug artifacts and verbosity: SVGs, timings, per-net prints. `show_debug_svgs` 
 
 ### `output` -- `OutputOptions`
 
-`write_or_show_routed_layout`: where the routed layout goes. `show_routed` and `show_unrouted` are the legacy aliases `resolve_legacy_display_options` folds into `show_klayout`.
+`write_or_show_routed_layout`: where the routed layout goes, and what it holds beside the routes. `show_routed` and `show_unrouted` are the legacy aliases `resolve_legacy_display_options` folds into `show_klayout`.
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
 | `show_klayout` | `bool` | `False` | `--show-klayout` | -- |
+| `write_centerline_paths` | `bool` | `True` | `--centerline-paths` | write each net's centre line on the grid of the file as a path on the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its polygon; the length of a path is the length the net books |
 | `show_routed` | `bool \| None` | `None` | -- | -- |
 | `show_unrouted` | `bool \| None` | `None` | -- | -- |
 

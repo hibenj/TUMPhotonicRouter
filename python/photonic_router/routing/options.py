@@ -115,6 +115,9 @@ class RealizationOptions:
 
     route_width_um: float = 0.5
     route_layer: tuple[int, int] = (1, 0)
+    #: the layer each net's centre line is written on as a path
+    #: (`records/centerline_paths.py`); None writes no path
+    centerline_layer: tuple[int, int] | None = None
     #: minimum bend radius, rounded up to whole cells; None uses the default
     bend_radius_um: float | None = None
     #: True keeps the routes and skips the polygons, for transforms that run
