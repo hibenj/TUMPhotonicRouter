@@ -1874,6 +1874,14 @@ branch. `docs/routed_results.json` holds the numbers this branch is held to:
 crossings and GDS length of the 27 cells, read by `compare_results.py` and
 changed by hand, with the reason in the same commit.
 
+The reference of the code is generated and not kept:
+`scripts/build_reference.py` writes one page per module of the package
+from its docstrings (`pydoc` of the standard library, under
+`build/reference/python/`) and runs `cargo doc` for the two crates
+(`target/doc/`). `scripts/lint.sh` holds the doc comments of the kernel
+free of warnings; nothing checks the pages of the package beyond their
+being written (`tests/test_build_reference.py`).
+
 
 ## 9. Switches for experiments
 
