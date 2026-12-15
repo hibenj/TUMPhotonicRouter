@@ -135,6 +135,17 @@ reach the result, the cells of the file do.
 Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
 reads the environment.
 
+**Why this way.** A circuit is read from Python with gdsfactory or from a
+GDS because these are the forms users normally have; a netlist file as a
+third source and a format of the router's own were not taken for that
+reason ([decision 0009](adr/0009-a-circuit-is-read-from-python-or-a-gds.md)).
+The nets of a GDS are a SPICE netlist because that pair is what a
+comparison of layout and schematic uses and photonic tools write. Not
+taken: the nets in the `.toml` (a spelling no other tool writes), LEF/DEF
+(it holds the placement itself and knows turns of 90 degrees only),
+gdsfactory's netlist in YAML (it repeats the placements of the GDS)
+([decision 0010](adr/0010-the-nets-of-a-gds-are-a-spice-netlist-beside-it.md)).
+
 ### 2.2 Layout from schematic
 
 `records/layout_from_schematic.py` turns the `Schematic` into an unrouted
@@ -220,6 +231,14 @@ it stays outside the band model and gets no events yet. On the non-paper
 benchmarks (cascades, Clements, the heater circuits) 10 to 35 % of the
 nets pass a column and are the reason the graph exists.
 
+**Why this way.** The analysis is one stage with a typed result because
+it was built twice before, inside the session's crossing-plan code and
+again by the pre-placed crossing grids; the flow now runs it once per
+placed design and hands the result on (commit `2e1d364d`). The demand is
+counted per band because that count is exact for a routing that keeps
+every net in its band, and a lower bound otherwise (the module text of
+`crossings/crossing_demand.py`).
+
 ### 2.4 Phase 1: the static obstacle map
 
 `routing/obstacle_context.py` calls `static_obstacle_builder.build_static_obstacle_map`:
@@ -268,6 +287,14 @@ its slot of the state before the next step reads it there: `EndpointIndex`
 (`apply_long_straight_fanout_exemption`) marks the nets that the tile router
 searches without the long-straight congestion penalty.
 
+**Why this way.** A dense target port gets a straight stub, staggered in
+length only, and not the two-bend stub of the source side: with that
+geometry the net `n_24` of `multiportmmi_8x8` failed to route, because
+target stubs on different lateral lanes gave adjacent nets near-duplicate
+diagonal paths that collided illegally (the comment at
+`_build_static_fanout_target_anchors` in `routing/route_jobs.py`). A stub
+at every port, dense or not, was measured and not adopted (2.10).
+
 ### 2.7 Phase 4: the crossing plan
 
 `routing/crossing_plan_stage.py` takes the crossing plan when crossings are
@@ -300,6 +327,14 @@ rank) is the older plan, kept as the test oracle
 (`tests/e2e/test_crossing_demand_equality.py` holds both equal on the 17
 paper benchmarks); the flow does not read it.
 
+**Why this way.** The plan guides the search by price: a crossing of a
+planned pair costs 0 and one nobody planned 200 (`docs/COST_WEIGHTS.md`,
+section 3; the sweep behind the 200 is not kept). A limit of one
+free crossing per planned pair was tried and left off: it changed no
+route on any benchmark and cost 7.5 % more search on `benes_32x32`
+(quoted from `docs/adr/EARLIER.md`, 2026-09-04, and the comment at
+`SINGLE_DISCOUNTED_CROSSING_PER_PAIR` in `crossings/crossing_plan_record.py`).
+
 ### 2.8 Phase 5: the static handoff
 
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
@@ -316,6 +351,16 @@ kernel (the obstacle map, the port reservations, the die keep-out) and
 precomputes each net's endpoint states and opened cells. Its two frozen
 records are `StaticHandoffCells` (`state.static_cells`) and `RunPlan`
 (`state.run`).
+
+**Why this way.** The default orders rest on findings noted in
+`records/route_order.py`, quoted here and not measured again. The stubs
+of the tile router have to nest planarly around the grids: `benes_16x16`
+and `benes_32x32` fail with tiles under the order of declaration and
+complete under the span order (2026-08-27). For the guided router "most
+planned crossings first" won on every layer of up to 16 nets and stalled
+the 32-net middle stage of `benes_32x32`, so the hybrid applies it to
+layers of at most 16 nets; it is recorded as better or equal on every
+benchmark (`docs/adr/EARLIER.md`, 2026-09-08).
 
 ### 2.9 Phase 6: dispatch to the kernel
 
@@ -339,6 +384,17 @@ history, congestion, crossing events and reservations in
 `src/engine/crossing_reservation.rs`). The loop's result comes back as a
 dictionary; the per-attempt records and trace lines land in the session
 state (`routing/diagnostics.py` writes them up under the debug options).
+
+**Why this way.** The crossing hook reads a grid of its own, the physical
+occupancy only, and not the kernel's search grid: with the kernel's grid
+eleven of the 27 paper cells got shorter by up to one percent and two
+failed, because crossing candidates were placed over port-open cells
+(`experiments/crossing-hook-kernel-grid/README.md`, not adopted
+2026-11-06). A search runs in its first window only, without the ladder
+of larger windows and the full-grid search after it: without them 24 of
+the 27 cells stayed identical at 0.91 of the wall time
+(`experiments/window-ladder/README.md`, adopted 2026-11-05). The numbers
+are quoted from the two records.
 
 ### 2.10 Phase 7: route records and endpoint correction
 
@@ -386,6 +442,16 @@ every net whose recorded length exceeds `F` times its free lower bound
 set is routed again in one negotiated batch, shortest first, up to three
 passes while the set shrinks (SUMMARY `detours=`).
 
+**Why this way.** The endpoint correction exists because no port of the
+nine gate cells lies on the axis of a cell centre, so a route is either
+corrected after the search or led onto the grid before it. The second, a
+static stub with two shallow arcs at every port, was built and run on
+the 27 paper cells: all routed and verified, at +0.5 to +1.1 % GDS
+length on Benes, +0.1 to +0.6 % on ADEPT, two more crossings on one
+cell and four shallow arcs per net. It was not adopted on 2026-11-09 and
+the correction stays (`experiments/port-runways/README.md`, the numbers
+quoted from it).
+
 ### 2.11 Phase 8: final repair and verification of the crossings
 
 `routing/verify_repair.py` checks the realized crossings of the records
@@ -394,6 +460,17 @@ final crossing repair, which closes a square around each, rips up the nets
 of the crossing and routes them again with the same negotiated loop, for up
 to twelve rounds; no paper cell reaches it. What stays illegal is handed to
 phase 9 and reported.
+
+**Why this way.** The step stays although no paper cell takes it: that no
+benchmark takes a path is not a reason to remove it when it has a role
+in the pipeline, and it gets a test that forces it
+([decision 0003](adr/0003-final-crossing-repair.md),
+[decision 0005](adr/0005-unused-paths-and-dead-code.md)). Decision 0003
+names the other reading, the repair as a mask over a kernel bug (the
+kernel is meant to commit no crossing its own check rejects, invariant
+7 of section 10), and keeps the step. It calls the kernel's negotiated
+loop; a repair loop of its own is gone since 2026-09-24
+(`docs/adr/EARLIER.md`).
 
 ### 2.12 Phase 9: realization
 
@@ -454,6 +531,18 @@ obstacles from those lists, so no stage takes a path for a waveguide. A
 circuit that draws on (201, 0) itself is refused before routing while the
 paths are on (`routing/api.py::route_match_and_realize`,
 `CircuitError`). No stage reads the paths yet; the command `lengths` does (2.14).
+
+**Why this way.** The file carries the centre line because a check that
+reads polygons cannot be tighter than tens of nanometres: on
+`cascade_16_folded` the polygon sides of the longest net differ from the
+rounded line by 38 nm (quoted from
+[decision 0018](adr/0018-the-booked-length-is-the-length-of-the-written-centre-line.md)).
+Not taken: rounding before the length is booked without a layer (the
+file could still be read from the polygon sides only), and changing
+nothing (a check to 0.1 um). The polygon is drawn from the stored points
+and not from the grid points because the second needs a change of the
+kernel and moves pinned lengths; it is put off as a step of its own
+([decision 0020](adr/0020-the-grid-length-is-booked-now-and-the-polygons-follow-later.md)).
 
 ### 2.13 Path-length matching (PLM)
 
@@ -872,6 +961,18 @@ not compared. What the table does compare of the check
 measured in the file (`measured_group_spread_um`,
 `measured_output_spread_um`, read from the line) to 1e-6 um.
 
+**Why this way.** The written file is checked in every run with matching
+because the acceptance compares booked lengths with booked lengths. Not
+taken: the check in the gates and the logic harness only (a run outside
+the gates would keep a verdict that rests on booked lengths), and a flag
+that is off by default (the check would be missing where nobody thinks
+of it)
+([decision 0015](adr/0015-the-written-gds-is-checked-in-every-matching-run.md)).
+The verifier takes the polygon of a record straight from the kernel and
+not through a scratch component: that round trip was 12 s of 26 s on
+Benes 64x64 with the tile router (measured 2026-09-25, quoted from the
+comment at `_realized_record_region` in `verify/photonic_verification.py`).
+
 ### 2.15 Heater electrical routing: the heater-metal pipeline as stages
 
 With `--electrical-routing true` (off by default; the files of thirteen
@@ -1001,6 +1102,13 @@ matching removes the one of an earlier run when it starts
 (`flow_plm.forget_failed_matching_report`), so it does not lie beside
 the result of a later run that passes. `scripts/results/run_and_archive.sh`
 copies it into the archive with the run log.
+
+**Why this way.** The verdict is one field because a run said it with
+four fields that had to be read together: a heater whose pad wire failed
+gave `electrical_ok=no` and an exit code of 0. Not taken: keeping the
+four as named parts (whoever reads one field still misses the other
+three), and the exit code alone (a run that is read later from its log
+has no exit code) ([decision 0006](adr/0006-the-verdict-of-a-run.md)).
 
 
 ### 2.17 What a stage does when it cannot do its work
