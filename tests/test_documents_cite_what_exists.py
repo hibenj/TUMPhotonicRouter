@@ -35,6 +35,7 @@ NOT_IN_THE_REPOSITORY = {
     ".cargo/config.toml": "a file of the user's toolchain (WINDOWS_RUST_TOOLCHAIN.md)",
     "benchmarks/private/": "confidential, kept out by .gitignore",
     "build/": "written by a run",
+    "build/reference/python/": "written by scripts/build_reference.py",
     "build/verification/": "written by a run",
     "private/": "benchmarks/private/, confidential and kept out by .gitignore",
     "results_paper/": "written by a run",
@@ -43,6 +44,7 @@ NOT_IN_THE_REPOSITORY = {
     "docs/design/NNNN-short-title.md": "the pattern of a design note's name",
     "EXPERIMENTS_TABLE_SOURCES.json": "a file next to the paper's sources",
     "reproduce.txt": "written by a run",
+    "target/doc/": "written by cargo doc",
 }
 
 #: A name with an underscore a living document may cite although no code has it.

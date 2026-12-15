@@ -481,6 +481,21 @@ The run ends with `No route found for <net>: <instance,port> ->
 <instance,port>` and `ok=no`. The loop has then given up on that net after
 its rounds of removing and re-routing other nets.
 
+The chip is the box of the components with no margin, and no route
+leaves it. A port that looks at a chip edge needs room in front of it to
+turn away: the bend radius and two cells of the grid, 10 um with the
+defaults. When a port of the failed net has less, the message names it
+and the run ends with exit code 1 and no traceback:
+
+```
+Port up,o2 faces the top chip edge with 0 um of room in front of it; a route
+needs 10 um there to turn away (the bend radius and 2 cells of the grid).
+`--chip-add-y-um` adds room: 10 um more is enough for this port.
+```
+
+`--chip-add-y-um` moves the top and the bottom edge, `--chip-add-x-um` the
+left and the right one.
+
 What can be looked at:
 
 - `--attempt-diagnostics` writes a file per failed net,
