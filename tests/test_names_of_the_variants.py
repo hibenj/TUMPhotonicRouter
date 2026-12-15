@@ -44,6 +44,7 @@ MAY_HOLD_AN_OLDER_NAME = {
     "scripts/results/paper_table.py": "builds the paper's table from its archives",
     "scripts/results/lidar_12h.sh": "a run of the paper",
     "scripts/results/lidar_12h_adept64.sh": "a run of the paper",
+    "scripts/results/lidar_12h_adept128.sh": "a run for the paper's table, made later",
     "scripts/lidar_bridge/": "the bridge to the reference router of the paper",
     "README.md": "one sentence that names the aliases",
     "docs/ARCHITECTURE.md": "one sentence that names the aliases",
