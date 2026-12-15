@@ -163,7 +163,7 @@ when an output differs from a fresh generation.
 
 | file | regenerate with | when |
 | --- | --- | --- |
-| `docs/CONFIGURATION.md` | `.venv/bin/python scripts/generate_config_reference.py` | a configuration field, overlay variable or flag changes |
+| `docs/CONFIGURATION.md` | `.venv/bin/python scripts/generate_config_reference.py` | a configuration field or flag changes |
 | `python/photonic_router/_rust.pyi` | `.venv/bin/python scripts/generate_rust_stubs.py` (after `maturin develop`) | a binding in `crates/router-py/` changes |
 | `docs/paper_crossing_bounds.json` | `.venv/bin/python scripts/results/crossing_lower_bound.py --all-paper-cells --json docs/paper_crossing_bounds.json` | a paper benchmark's placement changes |
 | `docs/plm_baseline.json` | `.venv/bin/python scripts/results/plm_table.py results_plm --json docs/plm_baseline.json` | a PLM number moves on purpose |
@@ -229,6 +229,6 @@ A confidential circuit is described in an issue and never attached.
 | A search engine or negotiation policy | `docs/ARCHITECTURE.md` sections 4 and 5 |
 | A routing phase | `python/photonic_router/routing/`, typed by a Protocol in `stages.py` |
 | An electrical stage | `python/photonic_router/electrical/`, typed by a Protocol in `stages.py` |
-| A configuration field | both config trees, the overlay table, then regenerate `docs/CONFIGURATION.md` |
+| A configuration field | `python/photonic_router/config.py` or `flow_options.py`, then regenerate `docs/CONFIGURATION.md`. A field the kernel reads is also written in `crates/router-py/src/types.rs` and `crates/router-core/src/config.rs`; `tests/test_router_config_to_rust.py` holds the three defaults together |
 | An idea for later, whose changes are not yet known | an issue with the label `idea` (`docs/standards/DESIGN_NOTES.md` section 3) |
 | An experiment and its record | `experiments/<name>/` (`experiments/README.md`) |
