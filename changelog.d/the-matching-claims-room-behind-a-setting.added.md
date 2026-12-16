@@ -23,4 +23,8 @@
   the yardstick) is matched after one round of three nets and its
   written file passes the check of the circuit and of the lengths; the
   three ELITE cases with a claim end as before. With the setting at 0
-  no result moves.
+  no result moves. The stages `records` and `verified` that a reroute
+  reports again replace the earlier reports for the logic harness, so a
+  note of the records is counted once; a matching after a round that
+  ends by another error than a failed matching keeps that error and
+  says the rounds in its text.

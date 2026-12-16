@@ -690,7 +690,10 @@ def _reroute_a_claim(
                 record.net_name,
                 float(record.total_length_um),
                 float(after.total_length_um),
-                tuple(after.corrected_centerline_um) != tuple(record.corrected_centerline_um),
+                # a record without a centre line (checked endpoint correction off)
+                # says nothing of its line: it counts as moved, so the matching runs
+                not after.corrected_centerline_um
+                or tuple(after.corrected_centerline_um) != tuple(record.corrected_centerline_um),
             )
         )
     return RerouteReport(routed=True, nets=tuple(nets)), rerouted

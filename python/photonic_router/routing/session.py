@@ -136,6 +136,8 @@ class RouteNetsRustSession:
         made from the routes is then made again from the bookkeeping: the
         records (stage `records`), phase 8 (stage `verified`) and the
         artifacts of phase 9, which replace those `run` returned. The
+        two stages are reported as replacements of the earlier reports, so
+        an observer that counts findings counts the records once. The
         search summary and the attempt records in them still describe the
         first routing; a reroute records no attempts.
 
@@ -166,11 +168,11 @@ class RouteNetsRustSession:
             detour_pass_reroutes=self._routed.detour_pass_reroutes,
         )
         self._routed = routed
-        stage_observer.notify("records", settings, routed)
+        stage_observer.notify("records", settings, routed, replaces=True)
         verified = verify_repair.repair_and_verify_final_geometry(
             settings, state, routed.routed_net_records
         )
-        stage_observer.notify("verified", settings, verified)
+        stage_observer.notify("verified", settings, verified, replaces=True)
         debug_artifacts = realize.realize_and_assemble_debug_artifacts(
             settings, state, self._route_jobs, routed, verified
         )

@@ -538,9 +538,13 @@ the nets are ripped up and routed in one batch by `rip_up_and_reroute`
 bookkeeping: the records (stage `records` is reported again), phase 8
 (stage `verified` again) and the artifacts of phase 9, which replace those
 `run` returned; `routing/api.py` makes the port alignment diagnostics again
-from them. The search summary and the attempt records still describe the
-first routing, because a reroute records no attempts, and stage `routed`
-is not reported again. A session with crossings on routes no net again
+from them. The search summary, the attempt records and the list of route
+SVGs of a debug run still describe the first routing, because a reroute
+records no attempts (its time is the timing `path_length_claim_reroute`),
+and stage `routed` is not reported again. The two stages that are
+reported again are marked as replacements (`replaces_earlier_report`), so
+the logic harness counts the findings of the records once
+(`logic_checks/stages.py::StageFindings`). A session with crossings on routes no net again
 (`why_no_reroute`): a rerouted net with a crossing is not corrected at its
 ports (2.10) and the cells a crossing repair closed stay closed. When the
 batch does not route every net, the session closes itself, so that nothing
@@ -857,7 +861,9 @@ the session still open (2.12), when `--path-length-matching true`:
    rounds as `MatchingFailedError.claim_rounds` and as a paragraph of
    its text after the planner's reasons. Nothing is restored after a
    failed round: the session holds the routes of that round, and the
-   run ends there without a layout. Every round is one line of the log;
+   run ends there without a layout. A matching after a round that
+   raises another error (`GridClosingError`) ends the run by that error
+   with the paragraph of the rounds added to its text. Every round is one line of the log;
    a run that made a round has them as the entry `room_claims` of
    `path_length_analysis` (in the GDS meta info of a matched run and in
    the report of a failed one), and a run that made none has no such
