@@ -184,7 +184,7 @@ def test_a_file_changed_before_the_check_ends_the_run_not_in_order_and_names_the
     assert error.routed_layout.info["gds_length_check"]["passed"] is False
 
 
-def test_a_run_without_matching_is_not_checked(tmp_path: Path) -> None:
+def test_a_run_without_matching_is_not_checked_for_its_lengths(tmp_path: Path) -> None:
     run = _run("cascade_8_compact", tmp_path, "--path-length-matching", "false")
 
     assert run["error"] is None
@@ -193,4 +193,5 @@ def test_a_run_without_matching_is_not_checked(tmp_path: Path) -> None:
     assert " gds_length_errors=- plm_measured_spread_um=- " in run["summary"]
     assert run["check"] == []
     assert "gds_length_check" not in run["layout"].info
-    assert not run["report"].exists()
+    # the report of the file has the check of the circuit only (decision 0023)
+    assert list(json.loads(run["report"].read_text(encoding="utf-8"))) == ["connectivity"]

@@ -53,6 +53,11 @@ name it) is a route shape of no net.
 
 A file without paths is checked from its polygons alone; the two
 comparisons with the paths are then not made (`paths=no`).
+
+A file that cannot be read, or a circuit with a net that cannot be named
+by its two ports, ends the command by an error. A run has no such end
+after its file is written: `not_checked` gives the reason as the one
+finding of a check that was not made.
 """
 
 from __future__ import annotations
@@ -97,6 +102,7 @@ FindingKind = Literal[
     "meet_without_crossing",
     "route_on_instance",
     "route_shape_of_no_net",
+    "not_checked",
 ]
 
 _Port = tuple[str, str]
@@ -604,6 +610,12 @@ def check_connectivity(
         ),
         times_s,
     )
+
+
+def not_checked(gds_file: Path | str, reason: str, read_s: float = 0.0) -> GdsConnectivityCheck:
+    """The result for a file the rules could not be applied to: `reason` is its one finding."""
+    finding = FileFinding("not_checked", f"the file was not checked: {reason}")
+    return GdsConnectivityCheck(str(gds_file), False, (), {}, (finding,), times_s={"read": read_s})
 
 
 def check_written_connectivity(

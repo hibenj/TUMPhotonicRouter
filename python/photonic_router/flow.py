@@ -734,14 +734,16 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
         except Exception:
             fallbacks.take("plm.failure_not_reported")
             _LOGGER.warning("the failed path-length matching was not reported", exc_info=True)
-        report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+        report_gds_not_checked(ENDED_BEFORE_THE_GDS, matching=True)
         raise
     except Exception:
-        if options.path_length.enable_path_length_matching and not reached_the_write:
+        if not reached_the_write:
             # no GDS was written (a failed photonic verification, a net
             # without a route): nothing to check. An error after the write,
             # the check's own included, is not this.
-            report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+            report_gds_not_checked(
+                ENDED_BEFORE_THE_GDS, matching=options.path_length.enable_path_length_matching
+            )
         raise
 
 
@@ -916,10 +918,12 @@ def _route_circuit(
     reached_the_write.append(True)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
-    # A run with matching reads the file it wrote back and checks it
-    # (decision 0015); what does not hold enters the verdict of the run.
+    # The run reads the file it wrote back and checks it: the circuit as it
+    # was given in every run (decision 0023), the lengths in a run with
+    # matching (decision 0015). What does not hold enters the verdict.
     check_written_gds(
         run=run,
+        given=circuit.schematic,
         schematic=schematic,
         route_result=route_result,
         routed_layout=routed_layout,

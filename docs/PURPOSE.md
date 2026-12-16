@@ -46,7 +46,8 @@ The verdict on a run is `ok=yes` in its SUMMARY line, and an exit code of
 0: the photonic verification counted no error, and path-length matching
 and heater wiring, where asked for, are in order
 (decision [0006](adr/0006-the-verdict-of-a-run.md), `ARCHITECTURE.md`
-section 2.16). `verifier_errors=0` is the photonic part of it
+section 2.16), and the GDS the run wrote holds the circuit (decision
+[0023](adr/0023-the-circuit-is-checked-in-every-written-gds.md)). `verifier_errors=0` is the photonic part of it
 (`ARCHITECTURE.md` section 2.14). The path-length matching is in order
 when its acceptance on the booked lengths passed and the written GDS
 holds it (decision
@@ -63,9 +64,27 @@ What that verdict rests on, and what it does not:
 - That a route meets its two ports is checked against the port centres in
   the router's record of the net, not against the ports of the layout. The
   missing, extra and duplicate routes are found by comparing the records
-  with the netlist.
+  with the netlist. The check of the written file (below) reads the
+  contact from the file: a route polygon has to end at the port as the
+  file has it.
 - The crossing report judges the crossings the kernel recorded, with the
-  kernel's data on each; it does not find crossings in the geometry.
+  kernel's data on each; it does not find crossings in the geometry. The
+  check of the written file does: two nets may meet only in an instance
+  the circuit does not name, each on a way of its own through it.
+- Every run that writes a GDS reads that file back from disk and checks
+  the circuit in it (`verify/gds_connectivity.py`, `ARCHITECTURE.md`
+  section 2.14), from the circuit as the run was given it and without a
+  record of the routing: every net is drawn from its one port to its
+  other, through crossing components and tiles straight across; two nets
+  meet only there; no route lies on a component it does not belong to;
+  no route shape belongs to no net; and, in a file with centre-line
+  paths, the polygons of every net are its paths widened, to under 2 nm,
+  the nets through crossings included. A finding turns the verdict to
+  `ok=no` with the first three named. Not covered: the distance between
+  shapes that do not touch (clearance); that a crossing is perpendicular
+  with straight run-outs; which two ports of a crossing component its
+  shapes join inside; the heater wiring; a run that writes no GDS, which
+  says so.
 - The acceptance of a matched group compares lengths booked per route, before
   the layout is drawn. A run with matching that writes a GDS then reads
   that file back from disk (`verify/gds_length_check.py`, `ARCHITECTURE.md`
@@ -95,9 +114,9 @@ What that verdict rests on, and what it does not:
   written file; the crossing count and the error counts are read from the
   router's reports.
 
-Of the written GDS a run reads back the lengths of a matched run, as
-above. The other statements (clearance, overlaps, crossings, that every
-net is connected) are not read from the file
+Of the written GDS a run reads back the circuit (that every net is
+connected, crossings, overlaps) and, in a matched run, the lengths, as
+above. Clearance is not read from the file
 ([issue 55](https://github.com/hibenj/TUMPhotonicRouter/issues/55)).
 
 ## 3. What the router has to route

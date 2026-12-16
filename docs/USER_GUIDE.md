@@ -81,7 +81,26 @@ port to port, every two nets that meet outside a crossing, every route
 that lies on a component it does not belong to and every route shape
 that belongs to no net, and a last line `CONNECTIVITY ...` with the
 counts. The exit code is 0 without a finding, 1 with one, and 2 when the
-file or the circuit cannot be read. A run does not make this check yet.
+file or the circuit cannot be read.
+
+Every run that writes a layout makes this check on its own file and
+prints one line:
+
+```text
+gds connectivity check: passed=yes nets=40 connected=40 crossings=2 nets_through_a_crossing=4 findings=0 paths=yes gds_connectivity_check_s=0.13
+```
+
+A finding ends the run with `ok=no` and exit code 1. The message says
+"the written GDS does not hold the circuit" and names the first three
+findings; every finding is a warning in the output, and
+`build/verification/<benchmark>_gds_verification.json` lists them all
+under `connectivity`, with every net and every crossing. The layout is
+written all the same. The SUMMARY line has no field for this check: read
+`ok` and the line above. A run that writes no layout (`--show-klayout`,
+a run that ended by an error) prints `gds connectivity check: not run
+(...)` with the reason. `paths=no` (`--centerline-paths false`) says
+that the comparison of each waveguide with its centre-line path was not
+made; the rest was.
 
 In a file with centre-line paths (`measure=path` in the last line) the
 length of a net is the length of the path that has its name; the path has
@@ -121,7 +140,7 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 
 | Field | What it says |
 | --- | --- |
-| `ok` | The verdict of the run. `yes` when every part that was asked for is in order. The exit code is 0 exactly then. |
+| `ok` | The verdict of the run. `yes` when every part that was asked for is in order and the written layout holds the circuit (section 2). The exit code is 0 exactly then. |
 | `nets` | The number of nets of the circuit. |
 | `failed_attempts` | Searches that failed and that the loop repaired afterwards. A run in which every net is routed can have some. |
 | `verifier_errors`, `verifier_warnings` | What the photonic verification counted on the routed layout. |
@@ -279,7 +298,7 @@ A failed check ends the run with `ok=no` and exit code 1; the message
 names the first three nets or groups with their numbers, every failure is
 a warning in the output, and
 `build/verification/<benchmark>_gds_verification.json` lists every net
-and every group. The layout is written all the same.
+and every group under `lengths`. The layout is written all the same.
 
 With `--centerline-paths false` the file has no paths and the check
 measures every net from the sides of its polygon (`measure=sides`). That

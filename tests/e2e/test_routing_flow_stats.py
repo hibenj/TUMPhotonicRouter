@@ -66,7 +66,13 @@ from photonic_router.verify.photonic_verification import (
 
 from tests.fixtures.benchmark_tables import load_benchmark_metadata
 from tests.fixtures.circuits import circuit_of
-from tests.fixtures.flows import NOT_VERIFIED, NOT_WIRED, leave_out_of_the_verdict, run_flow
+from tests.fixtures.flows import (
+    NOT_VERIFIED,
+    NOT_WIRED,
+    leave_out_of_the_verdict,
+    leave_the_written_file_unchecked,
+    run_flow,
+)
 from tests.fixtures.sessions import route_electrical_benchmark_result, session_options
 from tests.fixtures.synthetic_layouts import path_length_schematic
 
@@ -822,6 +828,7 @@ def test_component_internal_delay_reads_kfactory_info_attributes():
 
 
 def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
+    leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     captured = {}
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -916,6 +923,7 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
 
 
 def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
+    leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED)  # the fake routing below verifies nothing
 
     def fake_load_benchmark(_benchmark_name: str):
@@ -1255,6 +1263,7 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
 
 
 def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
+    leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED)  # the fake routing below verifies nothing
     captured = {}
 
@@ -1494,6 +1503,7 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
 
 
 def test_the_flow_can_append_electrical_routing(monkeypatch):
+    leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     # the fake routing below verifies nothing, and a fake stands in for the wiring
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED, NOT_WIRED)
     captured = {}
