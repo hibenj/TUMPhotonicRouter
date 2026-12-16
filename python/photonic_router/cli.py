@@ -67,6 +67,7 @@ from photonic_router.flow_config import (
     SCRIPT_INCLUDE_HEATER_OBSTACLES,
     SCRIPT_MAX_ITERATIONS,
     SCRIPT_OBSTACLE_MODE,
+    SCRIPT_PATH_LENGTH_CLAIM_ROUNDS,
     SCRIPT_PATH_LENGTH_MATCH_OUTPUTS,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
@@ -93,7 +94,10 @@ from photonic_router.flow_options import (
 from photonic_router.flow_verification import ResultRefusedError
 from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
-from photonic_router.records.route_types import RipupRerouteConfig
+from photonic_router.records.route_types import (
+    MAX_PATH_LENGTH_CLAIM_ROUNDS,
+    RipupRerouteConfig,
+)
 from photonic_router.reporting import show_reports
 from photonic_router.routing.dispatch import NoRouteError
 from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
@@ -395,6 +399,20 @@ def _add_layout_and_matching_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "Maximum meander height used for path-length matching "
             f"(default: {SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM})."
+        ),
+    )
+    parser.add_argument(
+        "--path-length-claim-rounds",
+        type=int,
+        choices=range(MAX_PATH_LENGTH_CLAIM_ROUNDS + 1),
+        default=SCRIPT_PATH_LENGTH_CLAIM_ROUNDS,
+        metavar="N",
+        help=(
+            "How many rounds path-length matching may rip up and route again the nets "
+            "of a claim when a net has no room for a comb: the net itself, the nets that "
+            "hold the room beside it and the nets of its group. A round must lower the "
+            f"number of unmet requirements. 0 to {MAX_PATH_LENGTH_CLAIM_ROUNDS}; 0 makes "
+            f"no round (default: {SCRIPT_PATH_LENGTH_CLAIM_ROUNDS})."
         ),
     )
 
@@ -998,6 +1016,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
             ),
             path_length_output_scope=args.path_length_output_scope,
             path_length_meander_height_um=args.path_length_meander_height_um,
+            path_length_claim_rounds=args.path_length_claim_rounds,
         ),
         electrical=ElectricalOptions(
             enable_electrical_routing=args.electrical_routing,

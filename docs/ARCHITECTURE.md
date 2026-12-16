@@ -530,9 +530,22 @@ router with every committed route, until `RouteNetsRustSession.close`.
 `route_nets_rust` closes its session before it returns.
 `route_match_and_realize` keeps its session open through the path-length
 matching (2.13) and closes it before `api._realize` draws, also when the
-routing or the matching raises; nothing reads the open session yet (the
-claim of [decision 0021](adr/0021-the-matching-may-claim-room-back-from-the-routing.md)
-will). Its cost is memory while the lengths are matched: the peak of
+routing or the matching raises. The open session routes nets again when
+the matching asks (`RouteNetsRustSession.reroute`, for the claim of
+[decision 0021](adr/0021-the-matching-may-claim-room-back-from-the-routing.md)):
+the nets are ripped up and routed in one batch by `rip_up_and_reroute`
+(2.10), and everything `run` made from the routes is made again from the
+bookkeeping: the records (stage `records` is reported again), phase 8
+(stage `verified` again) and the artifacts of phase 9, which replace those
+`run` returned; `routing/api.py` makes the port alignment diagnostics again
+from them. The search summary and the attempt records still describe the
+first routing, because a reroute records no attempts, and stage `routed`
+is not reported again. A session with crossings on routes no net again
+(`why_no_reroute`): a rerouted net with a crossing is not corrected at its
+ports (2.10) and the cells a crossing repair closed stay closed. When the
+batch does not route every net, the session closes itself, so that nothing
+is read from a kernel that holds fewer routes than the records. The cost
+of the open session is memory while the lengths are matched: the peak of
 `cascade_16_diagonal` went from 799 MB to 861 MB (one run each). A run
 without matching closes the session right after the routing.
 
@@ -818,8 +831,40 @@ the session still open (2.12), when `--path-length-matching true`:
    enters an output of the circuit alone, whose group is the other
    outputs: the rule leaves them out (an outputs group can be sixteen
    nets), which is narrower than the "group partner" of decision 0021
-   (design note 0011, 3.2). The log line says both. No net is routed
-   again by it: the rule is built, the rounds are not.
+   (design note 0011, 3.2). The log line says both.
+   The rule routes nothing. The rounds that act on the claim are
+   `plm/claim_rounds.py::match_with_room_claims`, called by
+   `routing/api.py::_match_with_room_claims` with the matching and the
+   reroute of the open session (2.12) as two callables, and only when
+   `--path-length-claim-rounds` is above 0 (`path_length_claim_rounds`,
+   at most 3; the default is 0, and then the first failure ends the run
+   as it is). A round takes the claim of the failure that is left, has
+   its nets ripped up and routed again together, in the claim's order
+   (the named second way `plm.room_claim`, counted per round), and
+   matches again from scratch on the new records: analysis,
+   requirements, planner with its room report, closing on the grid,
+   acceptance. A round must lower the number of nets that keep a
+   residual in a group that is not declared unmatched
+   (`MatchingFailedError.unmet_count`). The loop ends matched; or
+   without a further round when the failure names no claim, the claim
+   is over the bound of twelve nets, the session routes no net again
+   (crossings on) or the bound of rounds is reached; or with a round
+   that fails: its batch did not route every net, every net came back
+   on the line it had (the matching is then not run again), or the
+   matching after it left as many nets unmet or more. The run then ends
+   by the failure of the last matching that was not worse than the one
+   before it (the first, when no round lowered the count), with the
+   rounds as `MatchingFailedError.claim_rounds` and as a paragraph of
+   its text after the planner's reasons. Nothing is restored after a
+   failed round: the session holds the routes of that round, and the
+   run ends there without a layout. Every round is one line of the log;
+   a run that made a round has them as the entry `room_claims` of
+   `path_length_analysis` (in the GDS meta info of a matched run and in
+   the report of a failed one), and a run that made none has no such
+   entry. The SUMMARY line has no field for the rounds. The timings of
+   the matchings are added up over the rounds and the reroutes are
+   `path_length_claim_reroute`; the static map of the meander planning
+   is built again for every matching.
    Its text (`failed_matching_text`) names the groups and then says what
    the room report measured for each requirement without a plan
    (`room_lines_of_failed_requirements`): the group, the need, and per way
@@ -1352,7 +1397,8 @@ the GDS meta info of no run carries) and the claim the rule names
 (`room_claim`: its nets and, per requirement, the need, the slack, the
 holders and the partners; null when the rule names none), to
 `build/verification/<benchmark>_failed_matching.json`. The log names
-the nets of the claim in one line that says no net is routed again. The line
+the nets of the claim in one line that says no net is routed again, or,
+when the rounds of the claim ran (2.13), that it is the claim they left. The line
 `gds length check: not run (the run ended before a GDS was written)`
 follows, then the SUMMARY line with `ok=no`. `cli.run_as_program` turns
 the error into exit code 1 and its text on standard error, without a
@@ -1400,7 +1446,7 @@ way; a case that is in neither column is a defect
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build; for the centre-line paths (`records/centerline_paths.py`): a route width that is no whole number of database units, a record whose line is one point on the grid, a path layer equal to the route layer, and, before anything is routed, a circuit that draws on the layer of the paths itself (`routing/api.py`, `CircuitError`) |
-| path-length matching (2.13) | `matching.py` | for a matching that failed its acceptance, `plm.failure_room_not_worded`: the text of the failure with one line in place of the room, when the room cannot be put into words, and `plm.failure_not_reported`: the run ends by the failure without the rest of its report, when the reporting raises an error (2.16) | a residual over the tolerance in a group the benchmark did not declare unmatched (`MatchingFailedError`, before the layout is drawn: the run writes its report of the matching and no GDS, 2.16); in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
+| path-length matching (2.13) | `matching.py` | `plm.room_claim`: with `--path-length-claim-rounds` above 0, a round that rips up and routes again the nets of the claim of a matching that failed for lack of room, and matches again (per round); for a matching that failed its acceptance, `plm.failure_room_not_worded`: the text of the failure with one line in place of the room, when the room cannot be put into words, and `plm.failure_not_reported`: the run ends by the failure without the rest of its report, when the reporting raises an error (2.16) | a residual over the tolerance in a group the benchmark did not declare unmatched (`MatchingFailedError`, before the layout is drawn: the run writes its report of the matching and no GDS, 2.16); in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
 | photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set): `ResultRefusedError`, exit code 1 without a traceback |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
 | check of the written GDS (2.14; with a written file: the circuit in every run, the lengths only with path-length matching) | none: the check is the statement | `verify.lengths_from_polygon_sides`: a file without centre-line paths is measured from the sides of its polygons, each net to 5 nm + 5 ppm, the spreads of the groups reported and not judged. A file without centre-line paths is checked for connectivity, crossings and overlaps from its polygons alone; the comparison of the drawing with the paths is then not made, and the check says `paths=no` (no fallback: the three statements are made) | nothing here: a net that is not measured, a length off its record, a group over the tolerance that is not declared unmatched, a drawing that is not its path, a net that is not connected, two nets that meet outside a crossing, a route on a foreign instance, a route shape of no net and a file that cannot be read are failures of the check, and the run ends `ok=no` (next row) |
@@ -1818,9 +1864,9 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 22, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 22, 9,650 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass, the crossing repair and the session's `reroute`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
-| `plm/` | 9, 5,400 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (230, the rule that names the nets a requirement without room would have routed again), `matching_failure.py` (600, the error of a failed matching with the claim it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
+| `plm/` | 10, 5,770 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (230, the rule that names the nets a requirement without room has routed again), `claim_rounds.py` (340, the rules of the rounds that act on the claim, given the matching and the reroute as callables), `matching_failure.py` (620, the error of a failed matching with the claim and the rounds it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 6, 4,680 | `photonic_verification.py` (1,740, the geometry verifier), `endpoint_correction.py` (820), `gds_lengths.py` (930, the view of a written GDS, `GdsFileView`: the length of every net measured from its centre-line path or its polygon sides, the polygon compared with the path, the instances by the name of `gds/instance_names.py`, what the top cell of a given GDS drew on the route layer set aside, and the report of the command `lengths`), `gds_length_check.py` (490, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching), `gds_connectivity.py` (700, the check of the circuit in a written GDS: connectivity, crossings, overlaps, a route on what the given top cell drew, the finding `not_checked` for a file the rules could not be applied to, and the report of the command `connectivity`) |
 | `records/` | 13, 4,410 | `route_types.py` (1,850, the shared records), `route_keys.py` (`PortRef`, `RoutedEdgeKey`), `route_records.py`, `file_grid.py` (points and lengths on the grid of the file, the database unit of a layout), `grid_geometry.py`, `polygon_realization.py`, `centerline_paths.py` (the centre line of a net as GDS paths on (201, 0)), `obstacle_config.py`, `route_order.py` (`NET_ORDERS`), `layout_from_schematic.py`, `fallbacks.py` (the named fallbacks and their counts) |
 | `gds/` | 9, 2,870 | GDS write options, the routes overview SVG, debug artifacts, the port lookup of a placed instance (`route_gds.py`), the name of an instance of a GDS from the file alone (`instance_names.py`, one rule for the reader of a GDS circuit and the view of a written file), the rules of the internal delay of a kind (`gds_circuit_components.py`, asked by the reader of a GDS too), and circuit extraction and rebuild from a foundry GDS (`gds_circuit_extraction.py`, `gds_circuit_rebuild.py`, `gds_circuit_components.py`) |
@@ -2218,7 +2264,9 @@ the sources can decide and runs with the fast tests.
    the rip-up, the batch, the record of each new route, the endpoint
    correction of a net without a crossing and the stub of a target
    fan-out anchor (a rerouted net with a crossing is not corrected,
-   2.10). *Checked by*
+   2.10). The claim of the path-length matching reaches it through the
+   open session (`RouteNetsRustSession.reroute`, 2.12): the matching
+   hands over the nets as a value and calls no binding. *Checked by*
    `tests/test_architecture_invariants.py`: the bindings call
    `run_negotiated_batch` in one place, two modules call the binding (the
    first routing and that function), each packs with `native_route_jobs`,

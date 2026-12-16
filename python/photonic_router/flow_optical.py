@@ -137,6 +137,7 @@ def build_optical_routing_stage_config(
         path_length_declared_unmatched_groups=path_length.path_length_declared_unmatched_groups,
         path_length_output_scope=path_length.path_length_output_scope,
         path_length_meander_height_um=path_length.path_length_meander_height_um,
+        path_length_claim_rounds=path_length.path_length_claim_rounds,
         debug_meanders=debug.debug_meanders,
     )
     return OpticalRoutingStageConfig(

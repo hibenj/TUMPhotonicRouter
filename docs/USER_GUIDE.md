@@ -268,6 +268,27 @@ What can be changed with what the tool offers:
 - `--path-length-declared-unmatched-groups`, where it is acceptable that
   the group stays unequal.
 
+The router can make room itself when a net has none:
+`--path-length-claim-rounds N`, with N from 1 to 3 (the default is 0, no
+round). When a net cannot take one meander on any way the router tried,
+the router then rips up that net, the nets that hold the room beside its
+straights and the other nets that enter the same component, routes these
+again together, and matches all lengths again. That is one round. A
+round must leave fewer nets without their length than the one before;
+otherwise the run ends as a failed matching, and the text of the failure
+has one more paragraph with the rounds: the nets that were routed again
+with their lengths before and after, and why no further round was made.
+What that text reports is then the matching before the round that did
+not help. The log has one line per round (`Room claim round 1: ...`), and
+the layout of a run that made a round carries the rounds in its meta
+info (`room_claims` in `path_length_analysis`). At most twelve nets are
+routed again in a round; a run that routes with crossings makes no round
+and says so. On `heater_s_mod` with its nets in the order of its netlist
+(`heater_s_mod_netlist_order`), which fails without it, one round of
+three nets ends with every group matched. On the three cases after ELITE
+that end routed and not matched (`elite_opa4`, `elite_opa9`,
+`elite_odl6`) the rounds change no result.
+
 A higher height limit (`--path-length-meander-height-um`) is not among
 them. Where the limit is the bound, the message says how high a meander
 would be without it and how much it would add. Whether a run with the

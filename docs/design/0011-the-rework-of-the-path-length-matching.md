@@ -441,6 +441,59 @@ planned; none is in the code.
   claims again and none of the three matched (unmet 1 to 1, 2 to 2,
   3 to 1 and then 1 to 1). Whether the other outputs in the claim
   would match them is not measured.
+  **The rounds as built (slice R6d), directions of 2026-12-16, not
+  decisions.** Where this section or record 0021 words it otherwise,
+  the code does this:
+  (1) *The matching calls no binding.* The rules of the rounds are
+  `plm/claim_rounds.py::match_with_room_claims`, which is given the
+  matching and the reroute as callables; the routing stage
+  (`routing/api.py`) hands it the open session's `reroute`, which calls
+  `rip_up_and_reroute`. The matching hands over the nets as a value.
+  (2) *No net is routed "first".* The nets go into the batch in the
+  claim's order (the net that needs the length, its holders, its
+  partners). All six orders of the three nets of 1.2 gave the same
+  routes [measured by the spike of 2026-12-15]; what repairs the case
+  is that the net and its partner are routed again together once every
+  other net lies.
+  (3) *No box is reserved.* The kernel can close cells for every net,
+  the claimed one too, and cannot give single cells back; the case does
+  not need it.
+  (4) *"With the records of the last good round"* is built as: the run
+  ends by the failure of the last matching that was not worse than the
+  one before it, with its analysis, its report and its claim, and the
+  rounds added to its text. The kernel map is not restored after a
+  failed round; the run ends there and draws nothing, so no layout can
+  come from that state. A batch that does not route every net closes
+  the session.
+  (5) *A round whose nets all come back on their lines* ends the loop
+  without another matching (it would be the same).
+  (6) *No claim with crossings on.* A rerouted net with a crossing is
+  not corrected at its ports (issue 224), and the cells a crossing
+  repair closed stay closed in the open kernel. The log and the text
+  of the failure say so. Every configuration with matching in the
+  yardstick and the thirteen routes with crossings off.
+  (7) *No field in the SUMMARY line.* The rounds are in the log (one
+  line per round), in the count of the fallback `plm.room_claim`, in
+  the text of a failure and as `room_claims` in `path_length_analysis`.
+  A field would have moved every pinned SUMMARY text for a number that
+  is 0 on every pinned circuit but one.
+  (8) *The paragraph of the rounds stands after the planner's reasons*
+  in the text of a failure, not before the advice: the text of the
+  matching is made when it fails, before a round is made.
+  (9) *The static map of the meander planning is built for every
+  matching*, not once: a round is rare and the map is a small part of
+  one.
+  (10) *The setting* `--path-length-claim-rounds` (0 to 3) is 0 in
+  slice R6d, so that no result moves with it; R6e sets it to 3.
+  Measured 2026-12-16 with the setting at 3, one run each:
+  `heater_s_mod_netlist_order` makes one round of three nets (212.830
+  to 190.000, 798.040 to 789.455, 1485.290 to 1516.705 um) and ends
+  `ok=yes`, 26 groups, 0 over the tolerance, 25166.4 um of meander,
+  measured spread 1.375 nm, the circuit and the lengths of the written
+  file checked; `elite_opa4` and `elite_odl6` make one round whose nets
+  come back on their lines; `elite_opa9` goes from 3 unmet to 1 in
+  round 1 and its second round brings every line back; the three end
+  routed and not matched as before.
 - **Cost:** A plus a medium step in the routing interface.
 - **Risk:** the loop may not settle on some circuit; the bound and the
   report hold that. The thirteen cannot move by it: none of them makes
@@ -1041,7 +1094,7 @@ with their states pinned in `docs/plm_yardstick.json`.
 | R3 | **One ordered pass:** tightest requirement first, contested room last; the selection pass, the final pass and the edge-by-edge retry go. **Built 2026-12-15.** One kernel function (`plan_registered_requirements_in_order` in `crates/router-core/src/meander/plan.rs`, one binding `plan_in_order`) reads the room once, takes the requirements by slack (least first, then the larger need, then what names the net, the place in the list only for a full tie), reserves each comb for what follows, and plans a net that is asked again for its total with its own comb left out. A place whose strip is held by a net that still waits for a comb (a net in a way of a requirement not yet taken, or a later net of the same bundle) is tried after the other places of the same number of U-turns. The same-edge split is not asked for and its kernel code is removed with the two passes, its fallback key with it. **Slack is read from one comb per net (direction of 2026-12-15, not a decision):** several combs on one net are R4, and until then a net with two places reads as free as its better place, so a net that needs more and has a second place with more U-turns is taken before a net that has the one place only, and can take it. **Three points as they are.** (1) The gap of `ARCHITECTURE.md` 2.17 is closed by construction: each requirement takes its own endpoint inset, so no sequence at one inset is left to fail; no request that reached the gap is known, so no test fails before and passes after. (2) The test of two nets and one gap is a built pattern, not case 8: case 8 matches since R2 and its combs do not depend on the order. (3) The order moves nothing on the thirteen [measured 2026-12-15, one run each]: with the pass alone every comb of the thirteen and of the nine lies where it lay, U-turn for U-turn. The contested rule moves 92 combs on the twenty circuits run (1 to 12 per circuit, each to another place of the same number of U-turns), makes no requirement plan that did not, and gives no net more U-turns; `gds_length_um` of `cascade_12_compact` reads 124965.813 where it read 124965.812, the other fields are equal. | the thirteen as in R2; a test with two nets that want one gap (the pattern of case 8); the gap of `ARCHITECTURE.md` 2.17 closed | none moved |
 | R4 | **Several combs on one net:** the record carries a list; the length is divided into unequal parts by room, designed anew (the equal same-edge split went with R3); the closing pass, the harness statements on legs, the GDS check and the `PATH` layer take the list; its fallback key gets a name that says what was taken (issue 40, second comment of 2026-12-08). | a test that forces two combs; the fallback test; the thirteen unchanged (none needs it today) | none expected; a move is shown |
 | R5 | **One interface for "add this length to this net"**, the comb its first strategy, registered in one place. | the test of `PURPOSE.md` goal 5: a stand-in strategy added by one file and one registration | none |
-| R6 | **The claim** (record 0021): the session stays open through the matching; the matching hands a claim to the routing; bounded rounds; a named, counted fallback. **Built 2026-12-15 in three slices that move no result:** R6a, one function rips nets up and routes them again (3.2); R6b, the session stays open through the matching and is closed before a route is drawn; R6c, the rule names the claim (the planner keeps the slack of a requirement without a plan, the room report gives a holder that is a net by its key, the failure carries the claim and the report of a failed matching writes it as `room_claim`). No net is routed again yet. **Still to build:** R6d, the rounds with the reroute through the open session, the fallback `plm.room_claim` and the setting `--path-length-claim-rounds` (0 is off), off by default; R6e, on by default with case 9 pinned anew. | case 9 flips to matched; a forced test; on the thirteen the fallback count is 0, so nothing can move; invariant 4 and its test name the fourth caller | none of the thirteen; case 9 re-pinned |
+| R6 | **The claim** (record 0021): the session stays open through the matching; the matching hands a claim to the routing; bounded rounds; a named, counted fallback. **Built 2026-12-15 in three slices that move no result:** R6a, one function rips nets up and routes them again (3.2); R6b, the session stays open through the matching and is closed before a route is drawn; R6c, the rule names the claim (the planner keeps the slack of a requirement without a plan, the room report gives a holder that is a net by its key, the failure carries the claim and the report of a failed matching writes it as `room_claim`). **R6d, built 2026-12-16, moves no result either:** the rounds (`plm/claim_rounds.py`) with the reroute through the open session (`RouteNetsRustSession.reroute`), the fallback `plm.room_claim` and the setting `--path-length-claim-rounds` (0 to 3), which is 0, off; with it at 3 case 9 matches after one round of three nets (3.2 lists where the build parts from the wording of this note and of record 0021). **Still to build:** R6e, on by default with case 9 pinned anew. | case 9 flips to matched; a forced test; on the thirteen the fallback count is 0, so nothing can move; invariant 4 and its test name the fourth caller | none of the thirteen; case 9 re-pinned |
 | R7 | **Close:** `ARCHITECTURE.md` 2.13 and 2.17, the note marked implemented, the sweep of the compact fold run again. | the sweep | none, unless the pitch is moved (section 7, question 3) |
 
 Not a slice now, and why: an assignment of the delay that takes the

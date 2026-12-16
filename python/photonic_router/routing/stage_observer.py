@@ -23,7 +23,10 @@ Stages reported so far, with their product:
 - `"records"`: the `RoutedRecords` after phase 7 and the optional detour
   pass: the routed net records with their ends corrected to the ports
 - `"verified"`: the `VerifiedRecords` after phase 8: the records after the
-  repair loops and the realized crossings that are still illegal
+  repair loops and the realized crossings that are still illegal. A session
+  that routes nets again after `run` (`RouteNetsRustSession.reroute`, for a
+  room claim of the path-length matching) reports `"records"` and
+  `"verified"` again with the new records; `"routed"` is the first batch only
 - `"realized"`: the `RealizedNets` of `route_match_and_realize`, after the
   session, the path-length matching and the realization into polygons;
   reported without session settings (`None`)

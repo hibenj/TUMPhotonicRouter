@@ -32,6 +32,7 @@ from photonic_router.flow_config import (
     SCRIPT_HEATER_CLEARANCE_UM,
     SCRIPT_INCLUDE_HEATER_OBSTACLES,
     SCRIPT_MAX_ITERATIONS,
+    SCRIPT_PATH_LENGTH_CLAIM_ROUNDS,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
     SCRIPT_PROACTIVE_CONGESTION_WEIGHT,
@@ -158,6 +159,10 @@ class PathLengthMatchingOptions:
     #: (every output to the latest) or ``depth`` (only outputs of the same depth)
     path_length_output_scope: str = "all"
     path_length_meander_height_um: float = SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM
+    #: how many rounds a matching that fails for lack of room may rip up and route
+    #: again the nets of its claim (the net without room for a comb, the nets
+    #: that hold the room beside it, the nets of its group), 0 to 3; 0 makes no round
+    path_length_claim_rounds: int = SCRIPT_PATH_LENGTH_CLAIM_ROUNDS
 
 
 @dataclass(frozen=True)

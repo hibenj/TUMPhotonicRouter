@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,6 +23,12 @@ from photonic_router.crossings.crossing_plan_record import (
 )
 from photonic_router.gds.gds_write_options import centerline_paths_on
 from photonic_router.plm import meander_planning as _meander_impl
+from photonic_router.plm.claim_rounds import (
+    ClaimRounds,
+    ReroutedNet,
+    RerouteReport,
+    match_with_room_claims,
+)
 from photonic_router.plm.grid_closing import close_groups_on_the_grid
 from photonic_router.plm.matching_failure import (
     AcceptanceInfo,
@@ -29,6 +36,7 @@ from photonic_router.plm.matching_failure import (
     failed_group_names,
     failed_matching_text,
     group_by_failed_edge,
+    unmet_edge_count,
 )
 from photonic_router.plm.meander_planning import MeanderPlanningSpace
 from photonic_router.plm.path_length_diagnostics import (
@@ -48,7 +56,8 @@ from photonic_router.plm.path_length_requirements import (
     minimum_four_bend_extra_length_um,
     requirement_to_dict,
 )
-from photonic_router.plm.room_claim import room_claim_of
+from photonic_router.plm.room_claim import RoomClaim, room_claim_of
+from photonic_router.records import fallbacks
 from photonic_router.records.centerline_paths import shape_count_on_layer
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 from photonic_router.records.file_grid import layout_database_unit_um
@@ -61,6 +70,7 @@ from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realize_routed_net_records,
 )
+from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_records import build_port_alignment_diagnostics
 from photonic_router.records.route_types import (
     MeanderInsertionConfig,
@@ -208,8 +218,10 @@ def _judge_matching(
             unmatched. Its text names the groups and, per requirement
             without a plan, what the room report measured
             (`matching_failure.failed_matching_text`); it carries
-            `analysis_info`, the report and the claim the rule of
-            `plm/room_claim.py` makes for it (no net is routed again).
+            `analysis_info`, the report, the number of nets that keep a
+            residual in those groups and the claim the rule of
+            `plm/room_claim.py` makes for it. No net is routed again
+            here; `_match_with_room_claims` acts on the claim.
     """
     matching_group_diagnostics = matching_group_diagnostics_to_info(
         analysis,
@@ -234,6 +246,7 @@ def _judge_matching(
         analysis_info["path_length_declared_unmatched_groups"] = sorted(declared)
         if undeclared:
             acceptance = cast("AcceptanceInfo", acceptance_summary)
+            undeclared_groups = frozenset(undeclared)
             raise MatchingFailedError(
                 failed_matching_text(
                     format_path_length_acceptance_failure(acceptance_summary, reasons=False),
@@ -246,8 +259,9 @@ def _judge_matching(
                 room_claim=room_claim_of(
                     meander_report,
                     analysis,
-                    group_by_failed_edge(acceptance, frozenset(undeclared)),
+                    group_by_failed_edge(acceptance, undeclared_groups),
                 ),
+                unmet_count=unmet_edge_count(acceptance, undeclared_groups),
             )
         # Decision 11 (2026-11-05): the benchmark declares the groups it
         # leaves unmatched on purpose; the run finishes and reports them
@@ -555,13 +569,7 @@ def _run_the_session(
     debug = options.debug
     routed_layout, debug_artifacts = session.run()
     pipeline_timings_s["route_nets"] = time.perf_counter() - t_route_nets_start
-    route_nets_timings = getattr(debug_artifacts, "route_nets_timings_s", {})
-    if isinstance(route_nets_timings, dict):
-        for name, elapsed_s in route_nets_timings.items():
-            try:
-                pipeline_timings_s[f"route_nets.{name}"] = float(elapsed_s)
-            except (TypeError, ValueError):
-                continue
+    _take_route_nets_timings(debug_artifacts, pipeline_timings_s)
     if debug.debug_timing and debug.verbose_route_diagnostics:
         _LOGGER.info(
             "      - Optical net routing phase "
@@ -570,24 +578,187 @@ def _run_the_session(
 
     if options.realization.enable_checked_endpoint_correction:
         t_endpoint_correction_start = time.perf_counter()
-        # Endpoint correction is part of the live routing phase above, where the
-        # router still owns the committed dynamic obstacle map. Do not run a
-        # second correction pass here: the realization-only router built for
-        # debug artifacts has no committed nets and cannot safely validate bump
-        # candidates against neighboring routes.
-        if debug_artifacts.realization_grid_spec is None:
-            raise RuntimeError("Missing realization grid spec from routing phase.")
-        debug_artifacts = replace(
-            debug_artifacts,
-            port_alignment_diagnostics=build_port_alignment_diagnostics(
-                debug_artifacts.routed_net_records,
-                realization_grid_spec=debug_artifacts.realization_grid_spec,
-            ),
-        )
+        debug_artifacts = _with_port_alignment_diagnostics(debug_artifacts)
         pipeline_timings_s["route_endpoint_correction"] = (
             time.perf_counter() - t_endpoint_correction_start
         )
     return routed_layout, debug_artifacts
+
+
+def _take_route_nets_timings(
+    debug_artifacts: RustRouteDebugArtifacts, pipeline_timings_s: dict[str, float]
+) -> None:
+    """Copy the session's own timings into the pipeline's, as ``route_nets.<name>``."""
+    route_nets_timings = getattr(debug_artifacts, "route_nets_timings_s", {})
+    if isinstance(route_nets_timings, dict):
+        for name, elapsed_s in route_nets_timings.items():
+            try:
+                pipeline_timings_s[f"route_nets.{name}"] = float(elapsed_s)
+            except (TypeError, ValueError):
+                continue
+
+
+def _with_port_alignment_diagnostics(
+    debug_artifacts: RustRouteDebugArtifacts,
+) -> RustRouteDebugArtifacts:
+    """The artifacts with the port alignment diagnostics of their records.
+
+    Raises:
+        RuntimeError: the session left no realization grid.
+    """
+    # Endpoint correction is part of the live routing phase, where the
+    # router still owns the committed dynamic obstacle map. Do not run a
+    # second correction pass here: the realization-only router built for
+    # debug artifacts has no committed nets and cannot safely validate bump
+    # candidates against neighboring routes.
+    if debug_artifacts.realization_grid_spec is None:
+        raise RuntimeError("Missing realization grid spec from routing phase.")
+    return replace(
+        debug_artifacts,
+        port_alignment_diagnostics=build_port_alignment_diagnostics(
+            debug_artifacts.routed_net_records,
+            realization_grid_spec=debug_artifacts.realization_grid_spec,
+        ),
+    )
+
+
+def _record_edge(record: RoutedNetRecord) -> RoutedEdgeKey:
+    return RoutedEdgeKey(net_name=record.net_name, source=record.source, target=record.target)
+
+
+def _reroute_a_claim(
+    session: RouteNetsRustSession,
+    claim: RoomClaim,
+    debug_artifacts: RustRouteDebugArtifacts,
+    options: SessionOptions,
+    pipeline_timings_s: dict[str, float],
+) -> tuple[RerouteReport, RustRouteDebugArtifacts | None]:
+    """Route the nets of a claim again; what came of it and the artifacts after it.
+
+    The session rips the nets up and routes them in one batch, in the
+    claim's order, and makes its records, phase 8 and its artifacts again
+    (`RouteNetsRustSession.reroute`); the port alignment diagnostics and
+    the session's timings are taken from the new artifacts. This is the
+    named second way `plm.room_claim`, counted once per call. The time
+    goes into `pipeline_timings_s` as ``path_length_claim_reroute``, added
+    up over the rounds. No artifacts are returned (None) when the batch
+    did not route every net.
+    """
+    record_by_edge = {_record_edge(record): record for record in debug_artifacts.routed_net_records}
+    before = [record_by_edge[edge] for edge in claim.edges]
+    net_ids = [-1 if record.net_id is None else int(record.net_id) for record in before]
+    if -1 in net_ids:
+        raise RuntimeError("a net of the room claim has a record without a net id")
+    fallbacks.take("plm.room_claim")
+    t_start = time.perf_counter()
+    outcome, rerouted = session.reroute(net_ids)
+    if rerouted is not None:
+        _take_route_nets_timings(rerouted, pipeline_timings_s)
+        if options.realization.enable_checked_endpoint_correction:
+            rerouted = _with_port_alignment_diagnostics(rerouted)
+    pipeline_timings_s["path_length_claim_reroute"] = pipeline_timings_s.get(
+        "path_length_claim_reroute", 0.0
+    ) + (time.perf_counter() - t_start)
+    if rerouted is None:
+        failed = next(
+            (
+                record.net_name
+                for record, net_id in zip(before, net_ids, strict=True)
+                if net_id == outcome.failed_net_id
+            ),
+            None,
+        )
+        return (
+            RerouteReport(
+                routed=False,
+                nets=tuple(
+                    ReroutedNet(record.net_name, float(record.total_length_um), None, True)
+                    for record in before
+                ),
+                failure=(
+                    f"{outcome.failure_text()}" + ("" if failed is None else f", the net {failed}")
+                ),
+            ),
+            None,
+        )
+    after_by_edge = {_record_edge(record): record for record in rerouted.routed_net_records}
+    nets: list[ReroutedNet] = []
+    for record in before:
+        after = after_by_edge[_record_edge(record)]
+        nets.append(
+            ReroutedNet(
+                record.net_name,
+                float(record.total_length_um),
+                float(after.total_length_um),
+                tuple(after.corrected_centerline_um) != tuple(record.corrected_centerline_um),
+            )
+        )
+    return RerouteReport(routed=True, nets=tuple(nets)), rerouted
+
+
+def _match_with_room_claims(
+    session: RouteNetsRustSession,
+    match_on: Callable[[RustRouteDebugArtifacts, dict[str, float]], _Matching],
+    debug_artifacts: RustRouteDebugArtifacts,
+    options: SessionOptions,
+    *,
+    max_rounds: int,
+    pipeline_timings_s: dict[str, float],
+) -> tuple[_Matching, RustRouteDebugArtifacts]:
+    """Match the path lengths, and let a matching without room claim it back from the routing.
+
+    `match_on` is one matching (`_match_path_lengths`) on the artifacts it
+    is given, with its timings into the dict it is given. When it fails
+    and names a claim (`plm/room_claim.py`), the session routes the
+    claim's nets again and the lengths are matched again from scratch on
+    the new records, for at most `max_rounds` rounds
+    (`MatchingOptions.path_length_claim_rounds`) and by the rules of
+    `plm/claim_rounds.py`. With `max_rounds` at 0 it is one call of
+    `match_on` and nothing else.
+
+    Returns the matching that passed and the artifacts it read: those
+    given, or those of the last reroute. The timings of the matchings are
+    added up over the rounds. When a round was made, the rounds are the
+    entry ``room_claims`` of the analysis, of the passing matching and of
+    the failure alike.
+
+    Raises:
+        MatchingFailedError: the failure the loop ends by
+            (`claim_rounds.match_with_room_claims`).
+    """
+    held = [debug_artifacts]
+
+    def match() -> _Matching:
+        timings_s: dict[str, float] = {}
+        try:
+            return match_on(held[0], timings_s)
+        finally:
+            for name, elapsed_s in timings_s.items():
+                pipeline_timings_s[name] = pipeline_timings_s.get(name, 0.0) + elapsed_s
+
+    def reroute(claim: RoomClaim) -> RerouteReport:
+        answer, rerouted = _reroute_a_claim(session, claim, held[0], options, pipeline_timings_s)
+        if rerouted is not None:
+            held[0] = rerouted
+        return answer
+
+    rounds: ClaimRounds | None
+    try:
+        matched, rounds = match_with_room_claims(
+            match,
+            reroute,
+            max_rounds=max_rounds,
+            # a run that makes no round asks nothing of the session
+            refusal=session.why_no_reroute() if max_rounds > 0 else None,
+        )
+    except MatchingFailedError as failure:
+        rounds = failure.claim_rounds
+        if rounds is not None and rounds.rounds:
+            failure.analysis_info["room_claims"] = rounds.to_info_dict()
+        raise
+    if rounds is not None:
+        matched.analysis_info["room_claims"] = rounds.to_info_dict()
+    return matched, held[0]
 
 
 def route_match_and_realize(
@@ -605,7 +776,8 @@ def route_match_and_realize(
     meander insertion when `matching.enable_path_length_matching` is set,
     and the realization of the routes into polygons. The session is open
     from the first step to the end of the second and closed before the
-    third.
+    third: a matching that fails for lack of room may have the session
+    route nets again (`_match_with_room_claims`).
 
     Args:
         unrouted_layout: the component with placed instances and no routes.
@@ -655,13 +827,20 @@ def route_match_and_realize(
         matching_result: _Matching | None = None
         records_for_realization = debug_artifacts.routed_net_records
         if matching.enable_path_length_matching:
-            matching_result = _match_path_lengths(
-                unrouted_layout,
-                schematic,
+            matching_result, debug_artifacts = _match_with_room_claims(
+                session,
+                lambda artifacts, timings_s: _match_path_lengths(
+                    unrouted_layout,
+                    schematic,
+                    artifacts,
+                    options,
+                    matching=matching,
+                    metadata=metadata,
+                    pipeline_timings_s=timings_s,
+                ),
                 debug_artifacts,
                 options,
-                matching=matching,
-                metadata=metadata,
+                max_rounds=matching.path_length_claim_rounds,
                 pipeline_timings_s=pipeline_timings_s,
             )
             records_for_realization = matching_result.records

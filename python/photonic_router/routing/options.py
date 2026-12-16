@@ -26,6 +26,7 @@ from photonic_router.placement_analysis import PlacementAnalysis
 from photonic_router.records.obstacle_config import ObstacleConfigInput
 from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MAX_HEIGHT_UM,
+    DEFAULT_PATH_LENGTH_CLAIM_ROUNDS,
     RipupRerouteConfig,
 )
 
@@ -157,6 +158,10 @@ class MatchingOptions:
     #: "all" (every output to the latest) or "depth" (per depth)
     path_length_output_scope: str = "all"
     path_length_meander_height_um: float = DEFAULT_MEANDER_MAX_HEIGHT_UM
+    #: how many rounds a matching that fails for lack of room may rip up and
+    #: route again the nets of its claim (`plm/claim_rounds.py`), at most
+    #: `MAX_PATH_LENGTH_CLAIM_ROUNDS`; 0 makes no round
+    path_length_claim_rounds: int = DEFAULT_PATH_LENGTH_CLAIM_ROUNDS
     #: True makes the meander planner build its profile (timers, counters,
     #: per-candidate attempts); the plans do not depend on it
     debug_meanders: bool = False

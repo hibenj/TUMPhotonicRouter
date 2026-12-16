@@ -40,7 +40,7 @@ See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 The switches a run is traced and debugged with are the last part of this
 document, apart from the settings.
 
-Totals: 71 `RoutingConfig` fields, 53 `FlowOptions` fields (42 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 161 in total.
+Totals: 71 `RoutingConfig` fields, 54 `FlowOptions` fields (43 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 162 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -225,6 +225,7 @@ No fields of its own.
 | `path_length_declared_unmatched_groups` | `tuple[str, ...]` | `()` | `--path-length-declared-unmatched-groups` | node names of groups the design leaves unmatched on purpose (decision 11, 2026-11-05): a residual there is reported (SUMMARY plm_over_tolerance), a residual in any other group fails the run; default none (strict) |
 | `path_length_output_scope` | `str` | `'all'` | `--path-length-output-scope` | which outputs `--path-length-match-outputs` aligns with each other: ``all`` (every output to the latest) or ``depth`` (only outputs of the same depth) |
 | `path_length_meander_height_um` | `float` | `80.0` | `--path-length-meander-height-um` | -- |
+| `path_length_claim_rounds` | `int` | `0` | `--path-length-claim-rounds` | how many rounds a matching that fails for lack of room may rip up and route again the nets of its claim (the net without room for a comb, the nets that hold the room beside it, the nets of its group), 0 to 3; 0 makes no round |
 
 ### `electrical` -- `ElectricalOptions`
 
