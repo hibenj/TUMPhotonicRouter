@@ -4,8 +4,9 @@
 yardstick, `scripts/results/plm_yardstick.sh`, run under its own flags) is
 the case of design note 0011, section 1.2: one net into `mmi_extra_0`
 misses 149.92 um and lies between two nets about 17 um away on either
-side. With claim rounds allowed, the three nets of the claim are routed
-again once and every group is matched; the written file holds the circuit.
+side. By default (`--path-length-claim-rounds 3`) the three nets of the
+claim are routed again once and every group is matched; the written file
+holds the circuit.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ def test_the_claim_routes_three_nets_again_and_the_run_is_matched_and_in_order(
     monkeypatch.chdir(tmp_path)
 
     with caplog.at_level(logging.INFO):
-        layout = cli.main(["heater_s_mod_netlist_order", "--path-length-claim-rounds", "3"])
+        layout = cli.main(["heater_s_mod_netlist_order"])
 
     output = capsys.readouterr().out.splitlines()
     (summary,) = [line for line in output if line.startswith("SUMMARY ")]

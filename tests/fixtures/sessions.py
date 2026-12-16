@@ -331,6 +331,9 @@ def session_stand_in(layout: Any, artifacts: Any, events: list[str] | None = Non
             log.append("run")
             return layout, artifacts
 
+        def why_no_reroute(self) -> str | None:
+            return None
+
         def close(self) -> None:
             log.append("close")
 

@@ -504,14 +504,17 @@
   },
   "elite_odl6": {
     "discover": {
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "guided": {
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "tiles": {
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 2
     }
@@ -537,17 +540,20 @@
   "elite_opa4": {
     "discover": {
       "crossing_plan.net_outside_band_model": 3,
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 3,
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 3,
       "fallback.flow.standard_router": 1,
+      "fallback.plm.room_claim": 1,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     }
@@ -555,17 +561,20 @@
   "elite_opa9": {
     "discover": {
       "crossing_plan.net_outside_band_model": 8,
+      "fallback.plm.room_claim": 2,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 8,
+      "fallback.plm.room_claim": 2,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 8,
       "fallback.flow.standard_router": 1,
+      "fallback.plm.room_claim": 2,
       "flow.run_failed": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1
     }
@@ -622,22 +631,25 @@
   "heater_s_mod_netlist_order": {
     "discover": {
       "crossing_plan.net_outside_band_model": 26,
-      "flow.run_failed": 1,
+      "fallback.plm.room_claim": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 42
+      "reading.port_recessed": 42,
+      "realized.net_with_meander": 26
     },
     "guided": {
       "crossing_plan.net_outside_band_model": 26,
-      "flow.run_failed": 1,
+      "fallback.plm.room_claim": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 42
+      "reading.port_recessed": 42,
+      "realized.net_with_meander": 26
     },
     "tiles": {
       "crossing_plan.net_outside_band_model": 26,
       "fallback.flow.standard_router": 1,
-      "flow.run_failed": 1,
+      "fallback.plm.room_claim": 1,
       "obstacle_map.routable_cell_outside_routable_box": 1,
-      "reading.port_recessed": 42
+      "reading.port_recessed": 42,
+      "realized.net_with_meander": 26
     }
   },
   "heater_single": {
