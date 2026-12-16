@@ -86,6 +86,9 @@ from photonic_router.routing_layers import CENTERLINE_LAYER
 if TYPE_CHECKING:
     from gdsfactory.schematic import Schematic
 
+#: the layer of the route polygons where a caller names no other
+ROUTE_LAYER: tuple[int, int] = (1, 0)
+
 #: how far the mid-point of a cap may lie from its port, in database units
 #: per axis (the two are rounded to the grid independently)
 CAP_TOLERANCE_DBU = 1.0
@@ -257,14 +260,14 @@ class GdsFileView:
         for key, port in self.ports.items():
             self._ports_by_place.setdefault((port.x_dbu, port.y_dbu), []).append(key)
         #: the layer of the route polygons; `read` sets it to the layer it read
-        self.route_layer: tuple[int, int] = (1, 0)
+        self.route_layer: tuple[int, int] = ROUTE_LAYER
         self._caps_inside: dict[str, dict[tuple[str, str], list[_Cap]]] = {}
 
     @classmethod
     def read(
         cls,
         gds_file: Path | str,
-        route_layer: tuple[int, int] = (1, 0),
+        route_layer: tuple[int, int] = ROUTE_LAYER,
         centerline_layer: tuple[int, int] = CENTERLINE_LAYER,
     ) -> GdsFileView:
         """Read `gds_file`.
