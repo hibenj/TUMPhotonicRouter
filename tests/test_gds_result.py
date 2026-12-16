@@ -11,9 +11,11 @@ import pytest
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.circuits import read_circuit
 from photonic_router.circuits.gds_result import _on_the_grid_of_the_file, write_file_with_routes
+from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 from photonic_router.gds.instance_names import name_of_instance
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.verify.gds_lengths import GdsFileView
+from photonic_router.verify.gds_connectivity import check_connectivity
+from photonic_router.verify.gds_lengths import GdsFileView, given_top_shapes
 
 from tests.fixtures.gds_circuits import remove_instance_names, write_gds_and_netlist
 
@@ -392,3 +394,67 @@ def test_a_file_whose_instances_have_no_name_is_read_back_under_the_names_of_the
     for end in (net.p1, net.p2):
         instance, port = str(end).split(",")
         assert (instance, port) in view.ports
+
+
+def _kinds_with_a_top_cell_that_draws_a_waveguide(
+    tmp_path: Path, routes: list[list[tuple[float, float]]], *, set_aside: bool = True
+) -> list[tuple[str, tuple[str, ...]]]:
+    """The findings on the result of a GDS circuit whose top cell draws a strip on the route
+    layer from (100, 100) to (160, 100.5) um, with `routes` added as route polygons."""
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_polygon([(100, 100), (160, 100), (160, 100.5), (100, 100.5)], layer=(1, 0))
+    gds_file = tmp_path / "own.gds"
+    top.write_gds(gds_file)
+    gds_file.with_suffix(".cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top n1 n2 n3 n4\nXa n1 n2 n3 n4 mmi\n.ends\n",
+        encoding="utf-8",
+    )
+    schematic = read_circuit(str(gds_file)).schematic
+    assert OWN_SHAPES_INSTANCE in schematic.netlist.instances
+    layout = layout_from_schematic(schematic)
+    for route in routes:
+        layout.add_polygon(route, layer=(1, 0))
+    out_file = tmp_path / "out.gds"
+    assert write_file_with_routes(gds_file, layout, out_file)
+    given_top = given_top_shapes(gds_file, OWN_SHAPES_INSTANCE) if set_aside else None
+    view = GdsFileView.read(out_file, given_top=given_top)
+    check = check_connectivity(view, {}, set(schematic.netlist.instances))
+    return [(finding.kind, finding.instances) for finding in check.findings]
+
+
+def test_what_the_top_cell_of_a_gds_circuit_draws_on_the_route_layer_is_no_route(
+    tmp_path: Path,
+) -> None:
+    """It is part of the circuit as given; read without the given file it is a stray route."""
+    assert _kinds_with_a_top_cell_that_draws_a_waveguide(tmp_path, []) == []
+    assert _kinds_with_a_top_cell_that_draws_a_waveguide(tmp_path, [], set_aside=False) == [
+        ("route_shape_of_no_net", ())
+    ]
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        [(130, 90), (130.5, 90), (130.5, 110), (130, 110)],
+        [(160, 100), (200, 100), (200, 100.5), (160, 100.5)],
+        [(100, 100), (160, 100), (160, 100.5), (100, 100.5)],
+    ],
+    ids=["across", "abutting, where the two would merge", "the same strip a second time"],
+)
+def test_a_route_on_what_the_top_cell_draws_is_reported_and_does_not_vanish(
+    tmp_path: Path, route: list[tuple[float, float]]
+) -> None:
+    assert _kinds_with_a_top_cell_that_draws_a_waveguide(tmp_path, [route]) == [
+        ("route_on_instance", (OWN_SHAPES_INSTANCE,)),
+        ("route_shape_of_no_net", ()),
+    ]
+
+
+def test_a_stray_route_polygon_beside_what_the_top_cell_draws_is_still_reported(
+    tmp_path: Path,
+) -> None:
+    stray = [(100, 300), (160, 300), (160, 300.5), (100, 300.5)]
+    assert _kinds_with_a_top_cell_that_draws_a_waveguide(tmp_path, [stray]) == [
+        ("route_shape_of_no_net", ())
+    ]

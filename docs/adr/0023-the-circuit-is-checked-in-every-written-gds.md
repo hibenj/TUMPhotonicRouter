@@ -93,5 +93,8 @@ consequences.
     result. The view of the written file names it by the function the
     reader names it by (`gds/instance_names.py`), so the checks find the
     instances of the netlist in such a file.
+  - What the top cell of a given GDS draws on the route layer itself is
+    read from the given file and counts as a foreign instance, not as a
+    route.
 - `docs/PURPOSE.md` section 2 and `docs/ARCHITECTURE.md` 2.14 and 2.16
   say what is read from the file; clearance is not.

@@ -919,6 +919,7 @@ def _route_circuit(
     reached_the_write.append(True)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
+    given_gds = options.loading.circuit_file
     # The run reads the file it wrote back and checks it: the circuit as it
     # was given in every run (decision 0023), the lengths in a run with
     # matching (decision 0015). What does not hold enters the verdict.
@@ -933,6 +934,7 @@ def _route_circuit(
             paths_written=options.output.write_centerline_paths,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,
         ),
+        given_gds=given_gds if given_gds is not None and given_gds.suffix == ".gds" else None,
     )
 
     return routed_layout

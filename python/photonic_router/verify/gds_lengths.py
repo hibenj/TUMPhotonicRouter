@@ -264,6 +264,10 @@ class GdsFileView:
         #: the layer of the route polygons; `read` sets it to the layer it read
         self.route_layer: tuple[int, int] = ROUTE_LAYER
         self._caps_inside: dict[str, dict[tuple[str, str], list[_Cap]]] = {}
+        #: what the top cell of the given file drew on the route layer and
+        #: `read` set aside (`GivenTopShapes`); empty without one
+        self.given_top_instance = ""
+        self.given_top_shapes = kdb.Region()
 
     @classmethod
     def read(
@@ -271,8 +275,16 @@ class GdsFileView:
         gds_file: Path | str,
         route_layer: tuple[int, int] = ROUTE_LAYER,
         centerline_layer: tuple[int, int] = CENTERLINE_LAYER,
+        given_top: GivenTopShapes | None = None,
     ) -> GdsFileView:
         """Read `gds_file`.
+
+        With `given_top` (a circuit read from a GDS whose top cell draws
+        on the route layer) each shape of the top cell that is one of
+        those shapes, point for point and once per shape, is no route
+        polygon: it is kept as `given_top_shapes` under the instance name
+        of `given_top`. Every other shape is a route polygon as before,
+        one that overlaps or touches such a shape included.
 
         Raises:
             ValueError: the file cannot be read as a layout, or it does not
@@ -288,13 +300,24 @@ class GdsFileView:
             raise ValueError(f"{gds_file}: {len(tops)} top cells, expected one")
         top = tops[0]
         layer_index = layout.find_layer(*route_layer)
-        region = kdb.Region() if layer_index is None else kdb.Region(top.shapes(layer_index))
+        region, aside = kdb.Region(), kdb.Region()
+        same_grid = given_top is not None and math.isclose(given_top.dbu, layout.dbu)
+        left = Counter(given_top.shapes if given_top is not None and same_grid else ())
+        for shape in () if layer_index is None else top.shapes(layer_index).each():
+            polygon = shape.polygon
+            if polygon is not None and left[polygon] > 0:
+                left[polygon] -= 1
+                aside.insert(polygon)
+            elif polygon is not None:
+                region.insert(polygon)
         region.merge()
         ports, named_twice = _instance_ports(top)
         paths_index = layout.find_layer(*centerline_layer)
         paths = FilePaths({}) if paths_index is None else _read_paths(top.shapes(paths_index))
         view = cls(float(layout.dbu), ports, list(region.each()), named_twice, paths, layout)
         view.route_layer = route_layer
+        if given_top is not None:
+            view.given_top_instance, view.given_top_shapes = given_top.instance, aside
         return view
 
     @property
@@ -763,6 +786,35 @@ def _caps_at_ports(
             for key in keys:
                 caps.setdefault(key, []).append(_Cap(index, float(edge.length())))
     return caps
+
+
+@dataclass(frozen=True)
+class GivenTopShapes:
+    """What the top cell of a given GDS draws itself on the route layer."""
+
+    #: the name the circuit has for these shapes (the reader's instance for them)
+    instance: str
+    #: the shapes as polygons, in database units of the given file
+    shapes: tuple[kdb.Polygon, ...]
+    dbu: float
+
+
+def given_top_shapes(
+    gds_file: Path | str, instance: str, route_layer: tuple[int, int] = ROUTE_LAYER
+) -> GivenTopShapes | None:
+    """The shapes the top cell of `gds_file` draws on `route_layer`; None when it has none
+    or the file cannot be read with one top cell."""
+    layout = kdb.Layout()
+    try:
+        layout.read(str(gds_file))
+    except RuntimeError:
+        return None
+    index = layout.find_layer(*route_layer)
+    if len(layout.top_cells()) != 1 or index is None:
+        return None
+    shapes = (shape.polygon for shape in layout.top_cell().shapes(index).each())
+    polygons = tuple(polygon for polygon in shapes if polygon is not None)
+    return GivenTopShapes(instance, polygons, float(layout.dbu)) if polygons else None
 
 
 def net_ends_of_schematic(schematic: Schematic) -> dict[str, NetEnds]:

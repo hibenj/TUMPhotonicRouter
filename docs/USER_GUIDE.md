@@ -467,7 +467,10 @@ router writes itself, so that the check of section 2 can tell it from
 your components. Your own cells and instances get neither; an instance
 of yours without a name stays without one and is known to the router
 and its checks as `<cell>_<x>_<y>` (the place in database units, with
-`_A<angle>` when rotated and `_M` when mirrored). The result has
+`_A<angle>` when rotated and `_M` when mirrored). A waveguide your top
+cell draws itself on layer 1/0 is taken as part of your circuit, not as
+a route: the check of section 2 reports a route that lies on it or
+touches it. The result has
 one layer more than your file, 201/0, with the centre line of every net
 as a path named by the net (section 2); `--centerline-paths false`
 leaves it out, and a file that draws on 201/0 itself is refused with

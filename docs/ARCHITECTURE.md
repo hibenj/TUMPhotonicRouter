@@ -1125,6 +1125,16 @@ makes three statements, each finding a
 
 A file without paths is checked from its polygons alone (`paths=no`).
 
+For a circuit read from a GDS whose top cell draws on the route layer
+itself, those shapes are part of the circuit as given: the check reads
+them from the given file (`given_top_shapes`), sets aside each shape of
+the result's top cell that is one of them, point for point, and treats
+them as the foreign instance `shapes_of_the_top_cell`, so a route that
+overlaps or touches one is a `route_on_instance` finding and every other
+shape of the route layer is still a route polygon (a direction of
+2026-12-16; a result written on another database unit than the given
+file sets nothing aside).
+
 In a run the check gets the circuit as the run was given it
 (`Circuit.schematic`, before the pre-placed grids replace the design),
 and no record of the routing: a net that was routed again and ends short

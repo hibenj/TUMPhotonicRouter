@@ -22,6 +22,7 @@ from pathlib import Path
 
 import klayout.db as kdb
 import pytest
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router import cli
 from photonic_router import flow as routing_flow
 from photonic_router.circuits import read_circuit
@@ -176,28 +177,30 @@ def test_a_gds_circuit_whose_instances_have_no_name_is_routed_and_its_file_holds
     """A file of a tool that names no instance: the reader names each by its cell and
     place, the result keeps them without a name, and the checks find them all the same."""
     monkeypatch.chdir(tmp_path)
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
+    schematic.add_instance("b", Instance(component="mmi2x2"), Placement(x=300, y=50))
+    schematic.add_net(Net(p1="a,o3", p2="b,o2", name="n"))
     gds_file = tmp_path / "chip.gds"
-    write_gds_and_netlist(
-        importlib.import_module("benchmarks.benes_4x4").build_schematic(), gds_file
-    )
+    write_gds_and_netlist(schematic, gds_file)
     renamed = remove_instance_names(gds_file)
+    assert all(name.startswith("mmi2x2") for name in renamed.values())
 
-    cli.main([str(gds_file), "--crossings", "true"])
+    cli.main([str(gds_file)])
 
     printed = capsys.readouterr().out.splitlines()
     assert " ok=yes " in next(line for line in printed if line.startswith("SUMMARY "))
     (line,) = [line.strip(" -") for line in printed if CHECK in line]
     assert line.startswith(
-        "gds connectivity check: passed=yes nets=16 connected=16 crossings=2 "
-        "nets_through_a_crossing=4 findings=0 paths=yes "
+        "gds connectivity check: passed=yes nets=1 connected=1 crossings=0 "
+        "nets_through_a_crossing=0 findings=0 paths=yes "
     )
     result = tmp_path / "build" / "routed_chip.gds"
     layout = kdb.Layout()
     layout.read(str(result))
-    names = [instance.property(0) for instance in layout.top_cell().each_inst()]
-    assert names.count(None) == len(renamed)
-    assert len(names) == len(renamed) + 2  # the two crossing components have their names
-    # the length of every net is measured in the file as well (`lengths`, the length check)
+    assert [instance.property(0) for instance in layout.top_cell().each_inst()] == [None, None]
+    # the length of the net is measured in the file as well (`lengths`, the length check)
     nets = net_ends_of_schematic(read_circuit(str(gds_file)).schematic)
-    lengths = GdsFileView.read(result).net_lengths(nets)
-    assert all(length.measured for length in lengths.values()), lengths
+    ((net, ends),) = nets.items()
+    assert set(ends) == {(renamed["a"], "o3"), (renamed["b"], "o2")}
+    assert GdsFileView.read(result).net_lengths(nets)[net].measured

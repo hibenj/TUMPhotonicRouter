@@ -37,6 +37,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
+from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 from photonic_router.flow_stats import FlowRun
 from photonic_router.records.route_types import RouteRustPipelineResult
 from photonic_router.routing.products import MatchedLengths
@@ -50,7 +51,11 @@ from photonic_router.verify.gds_length_check import (
     MatchingToCheck,
     check_read_lengths,
 )
-from photonic_router.verify.gds_lengths import GdsFileView, net_ends_of_schematic
+from photonic_router.verify.gds_lengths import (
+    GdsFileView,
+    given_top_shapes,
+    net_ends_of_schematic,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -184,6 +189,7 @@ def check_written_gds(
     route_result: RouteRustPipelineResult,
     routed_layout: Component,
     written: WrittenFile,
+    given_gds: Path | None = None,
 ) -> WrittenGdsChecks:
     """Check the file a run wrote; nothing is checked when the run has no file.
 
@@ -193,7 +199,9 @@ def check_written_gds(
     of exactly those nets) and which runs only with matching. The file
     is read once; its time is counted with the check of the circuit. With
     `written.debug_stop_after_route_index` set the check of the circuit
-    is not made (module docstring). The
+    is not made (module docstring). `given_gds` is the file of a circuit
+    read from a GDS: what its top cell draws on the route layer is part
+    of the circuit as given and no route (`GdsFileView.read`). The
     verdict reads `stats.gds_connectivity_failures` and
     `stats.gds_length_failures`, the SUMMARY line the latter and
     `stats.gds_measured_spread_um`; what does not hold is also logged as
@@ -216,7 +224,8 @@ def check_written_gds(
     started = time.perf_counter()
     view: GdsFileView | str
     try:
-        view = GdsFileView.read(gds_file)
+        given_top = None if given_gds is None else given_top_shapes(given_gds, OWN_SHAPES_INSTANCE)
+        view = GdsFileView.read(gds_file, given_top=given_top)
     except ValueError as error:
         view = str(error)
     read_s = time.perf_counter() - started
