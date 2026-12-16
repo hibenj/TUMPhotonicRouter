@@ -16,6 +16,7 @@ from translation.crossing_verification_report import (
     build_crossing_verification_report,
     route_cost_terms_from_mapping,
 )
+from translation.net_loss_terms import write_net_loss_terms
 from translation.photonic_verification import verify_photonic_routing
 
 
@@ -47,6 +48,15 @@ def verify_and_attach_photonic_reports(
     if extra_report_metadata:
         verification_status = {**verification_status, **dict(extra_report_metadata)}
     routed_info = component_info(routed_layout)
+    # Counting only (lengths, bends, crossings per net for the insertion-loss
+    # evaluation); written before the gates so a failed gate still leaves it.
+    write_net_loss_terms(
+        benchmark_name=benchmark_name,
+        schematic=schematic,
+        unrouted_layout=unrouted_layout,
+        routed_records=routed_records,
+        crossing_plan_info=crossing_plan_info,
+    )
     if isinstance(crossing_plan_info, Mapping):
         routed_info["crossing_plan"] = dict(crossing_plan_info)
         if bool(crossing_plan_info.get("enabled", False)):

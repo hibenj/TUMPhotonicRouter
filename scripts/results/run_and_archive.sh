@@ -27,6 +27,7 @@ start=$(date +%s)
 rc=$?; wall=$(( $(date +%s) - start ))
 echo "rc=$rc wall=${wall}s end=$(date -Is)" >> "$out/run.txt"
 cp "$wd"/build/verification/"$bench"_*_verification.json "$out/" 2>/dev/null
+cp "$wd"/build/verification/"$bench"_net_loss_terms.json "$out/net_loss_terms.json" 2>/dev/null
 cp "$wd"/build/routed_"$bench"*.gds "$out/" 2>/dev/null
 "$R/.venv/bin/python" "$R/scripts/results/summarize_run.py" "$out" >> "$out/run.txt" 2>/dev/null
 rm -rf "$wd"
