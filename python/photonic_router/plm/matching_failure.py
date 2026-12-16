@@ -16,7 +16,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from photonic_router.plm.meander_room import (
     FIXED_OBSTACLE_HOLDER,
@@ -36,6 +36,9 @@ from photonic_router.records.route_types import (
     MeanderRoomReport,
     MeanderStripRoom,
 )
+
+if TYPE_CHECKING:
+    from photonic_router.plm.claim_rounds import ClaimRounds, ClaimRoundsInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,6 +105,8 @@ class MatchingAnalysisInfo(TypedDict, total=False):
     #: the groups before the diagnostics were made, read where those are missing
     matching_groups: list[GroupDiagnosticInfo]
     path_length_acceptance: AcceptanceInfo
+    #: the rounds of the claim, only when one was made (`plm/claim_rounds.py`)
+    room_claims: ClaimRoundsInfo
 
 
 def failed_group_names(acceptance: AcceptanceInfo) -> list[str]:
@@ -140,6 +145,20 @@ def group_by_failed_net(acceptance: AcceptanceInfo, groups: frozenset[str]) -> d
     return group_by_net
 
 
+def unmet_edge_count(acceptance: AcceptanceInfo, groups: frozenset[str]) -> int:
+    """How many nets keep a residual over the tolerance in `groups`.
+
+    The acceptance's `failed_edge_count` without the groups that are
+    declared unmatched: the number a round of the claim must lower
+    (`plm/claim_rounds.py`).
+    """
+    return sum(
+        len(group.get("failures", []))
+        for group in acceptance.get("failed_groups", [])
+        if str(group.get("node_name", "")) in groups
+    )
+
+
 def group_by_failed_edge(
     acceptance: AcceptanceInfo, groups: frozenset[str]
 ) -> dict[EdgeIdentity, str]:
@@ -171,8 +190,13 @@ class MatchingFailedError(RuntimeError):
     with the room report. `room_claim` is the claim the rule of
     `plm/room_claim.py` makes for this failure: the nets that would be
     routed again to make room; None when no requirement is without room
-    on every way. No net is routed again by it yet. The run that reports
-    the failure sets two more:
+    on every way. `unmet_count` is the number of nets that keep a residual
+    in a group that is not declared unmatched. `claim_rounds` is set by
+    the loop that acts on the claim (`plm/claim_rounds.py`): the rounds it
+    made and why none followed; None when it made none and had no reason
+    to give (the setting at 0, or a first failure without a claim). The
+    text of the error holds its paragraph after the planner's reasons.
+    The run that reports the failure sets two more:
     `layout_note`, what it says about the layout it did not write, and
     `report_file`, where it wrote the report of the matching (None when
     the file could not be written). The text of the error ends with both
@@ -186,16 +210,21 @@ class MatchingFailedError(RuntimeError):
         analysis_info: MatchingAnalysisInfo,
         meander_report: MeanderInsertionReport,
         room_claim: RoomClaim | None = None,
+        unmet_count: int = 0,
     ) -> None:
         super().__init__(message)
         self.analysis_info = analysis_info
         self.meander_report = meander_report
         self.room_claim = room_claim
+        self.unmet_count = int(unmet_count)
+        self.claim_rounds: ClaimRounds | None = None
         self.layout_note: str | None = None
         self.report_file: Path | None = None
 
     def __str__(self) -> str:
         lines = [super().__str__()]
+        if self.claim_rounds is not None:
+            lines.extend(self.claim_rounds.text_lines())
         if self.layout_note is not None:
             lines.append(f"  {self.layout_note}")
         if self.report_file is not None:

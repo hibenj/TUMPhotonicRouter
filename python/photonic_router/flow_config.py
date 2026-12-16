@@ -9,7 +9,10 @@ from photonic_router.electrical import (
     DEFAULT_PAD_PITCH_UM,
     DEFAULT_WIRE_WIDTH_UM,
 )
-from photonic_router.records.route_types import DEFAULT_MEANDER_MAX_HEIGHT_UM
+from photonic_router.records.route_types import (
+    DEFAULT_MEANDER_MAX_HEIGHT_UM,
+    DEFAULT_PATH_LENGTH_CLAIM_ROUNDS,
+)
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DebugSvgSelector = bool | int | str | range | set[int] | list[int] | tuple[int, ...]
@@ -27,6 +30,7 @@ SCRIPT_BEND_RADIUS_UM = 5.0
 SCRIPT_ENABLE_PATH_LENGTH_MATCHING = False
 SCRIPT_PATH_LENGTH_MATCH_OUTPUTS = False
 SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM = DEFAULT_MEANDER_MAX_HEIGHT_UM
+SCRIPT_PATH_LENGTH_CLAIM_ROUNDS = DEFAULT_PATH_LENGTH_CLAIM_ROUNDS
 SCRIPT_ENABLE_CROSSINGS = True
 SCRIPT_FANOUT_ACCESS_MODE = "static-stubs"
 SCRIPT_PROACTIVE_CONGESTION_WEIGHT = 0.0

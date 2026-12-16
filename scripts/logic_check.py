@@ -56,7 +56,7 @@ if str(REPO_ROOT) not in sys.path:
 from photonic_router import cli
 from photonic_router.circuits import CircuitError
 from photonic_router.logic_checks import ERROR, NOTE, Finding, count_by_check
-from photonic_router.logic_checks.stages import stage_findings
+from photonic_router.logic_checks.stages import StageFindings
 from photonic_router.records import fallbacks
 from photonic_router.routing.dispatch import NoRouteError
 from photonic_router.routing.settings import SessionSettings
@@ -160,12 +160,13 @@ def findings_for_benchmark(
 
 def _findings_of_run(benchmark: str, configuration: str, last: str) -> list[Finding]:
     """The findings of the stages of one run that is ended after stage `last`."""
-    findings: list[Finding] = []
+    kept = StageFindings()
+    findings = kept.findings
     seen: list[str] = []
 
     def observer(stage: str, settings: SessionSettings | None, product: object) -> None:
         seen.append(stage)
-        findings.extend(stage_findings(stage, settings, product))
+        kept.take(stage, settings, product)
         if stage == last:
             raise StopAfterStage
 

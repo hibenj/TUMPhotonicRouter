@@ -126,10 +126,16 @@ def _report_groups(
     )
 
 
-def _room_claim_line(claim: RoomClaim) -> str:
-    """The log line of the claim the rule names: its nets, and what the rule did not name."""
+def _room_claim_line(claim: RoomClaim, *, acted_on: bool = False) -> str:
+    """The log line of the claim the rule names: its nets, and what the rule did not name.
+
+    `acted_on` says that the loop of the claim made a round
+    (`plm/claim_rounds.py`) and this is the claim it left; its own lines
+    say why. A loop that was refused before its first round made none.
+    """
+    said = "left by the rounds of the claim" if acted_on else "no net is routed again"
     line = (
-        f"      - Room claim by rule (no net is routed again): {len(claim.edges)} net(s) "
+        f"      - Room claim by rule ({said}): {len(claim.edges)} net(s) "
         f"for {len(claim.requirements)} requirement(s) without room for one comb on any "
         f"way: {', '.join(edge.net_name for edge in claim.edges)}"
     )
@@ -183,8 +189,10 @@ def report_failed_path_length_matching(
     `meander_insertion_report` (the room report is its `room`), and as
     `candidate_requests` what the planner asked of each candidate of a
     requirement it could not place, and as `room_claim` the nets the rule
-    of `plm/room_claim.py` would have routed again to make room (null
-    when it names none; no net is routed again). The groups are logged and counted in
+    of `plm/room_claim.py` names for this failure (null when it names
+    none): the claim that was not acted on, or the one the rounds left.
+    The rounds that were made are the entry `room_claims` of
+    `path_length_analysis`. The groups are logged and counted in
     `stats` as for a matching that passed; the groups over the tolerance
     are those the acceptance failed, the group of the outputs included.
     `meander_inserted_um` stays unset, because no meander was drawn.
@@ -210,7 +218,12 @@ def report_failed_path_length_matching(
     _report_meander_insertion(meander_report, debug_meanders=debug_meanders, drawn=False)
     claim = failure.room_claim
     if claim is not None:
-        _LOGGER.info(_room_claim_line(claim))
+        _LOGGER.info(
+            _room_claim_line(
+                claim,
+                acted_on=failure.claim_rounds is not None and bool(failure.claim_rounds.rounds),
+            )
+        )
     report = failed_matching_report_file(benchmark_name)
     text = json.dumps(
         {

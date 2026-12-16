@@ -23,7 +23,11 @@ Stages reported so far, with their product:
 - `"records"`: the `RoutedRecords` after phase 7 and the optional detour
   pass: the routed net records with their ends corrected to the ports
 - `"verified"`: the `VerifiedRecords` after phase 8: the records after the
-  repair loops and the realized crossings that are still illegal
+  repair loops and the realized crossings that are still illegal. A session
+  that routes nets again after `run` (`RouteNetsRustSession.reroute`, for a
+  room claim of the path-length matching) reports `"records"` and
+  `"verified"` again with the new records, as replacements of its earlier
+  reports (`replaces_earlier_report`); `"routed"` is the first batch only
 - `"realized"`: the `RealizedNets` of `route_match_and_realize`, after the
   session, the path-length matching and the realization into polygons;
   reported without session settings (`None`)
@@ -51,6 +55,7 @@ if TYPE_CHECKING:
 StageObserver = Callable[[str, "SessionSettings | None", object], None]
 
 _OBSERVER: ContextVar[StageObserver | None] = ContextVar("stage_observer", default=None)
+_REPLACES: ContextVar[bool] = ContextVar("stage_report_replaces", default=False)
 
 
 class StopAfterStage(Exception):
@@ -67,8 +72,34 @@ def observe_stages(observer: StageObserver) -> Iterator[None]:
         _OBSERVER.reset(token)
 
 
-def notify(stage: str, settings: SessionSettings | None, product: object) -> None:
-    """Hand a phase's product to the observer of the current context, if there is one."""
+def notify(
+    stage: str, settings: SessionSettings | None, product: object, *, replaces: bool = False
+) -> None:
+    """Hand a phase's product to the observer of the current context, if there is one.
+
+    `replaces` says that the same session reported this stage before and
+    this product takes the place of that one: the records and the
+    verified records after a reroute. The observer reads it with
+    `replaces_earlier_report` while it is called.
+    """
     observer = _OBSERVER.get()
-    if observer is not None:
+    if observer is None:
+        return
+    token = _REPLACES.set(replaces)
+    try:
         observer(stage, settings, product)
+    finally:
+        _REPLACES.reset(token)
+
+
+def replaces_earlier_report() -> bool:
+    """Whether the stage an observer is being called for replaces its last report.
+
+    True inside an observer called for a stage the same session reported
+    before with a product that is now out of date
+    (`RouteNetsRustSession.reroute`). What an observer kept of the earlier
+    report of that stage is then to be dropped, not added to. False
+    outside an observer and for a session that runs a second time (the
+    tile router's probe session): that is another run of the stage.
+    """
+    return _REPLACES.get()

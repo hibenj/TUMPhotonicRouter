@@ -11,17 +11,19 @@ module-level functions. The session validates the options
 A session that ran is open: it holds its state, and with it the kernel's
 router with every committed route, until `close`. `route_nets_rust` opens
 and closes one in a single call; `api.route_match_and_realize` keeps its
-session open through the path-length matching.
+session open through the path-length matching, which may ask it to route
+nets again (`reroute`).
 """
 
 from __future__ import annotations
 
 import importlib
+from collections.abc import Sequence
 
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.records.route_types import RustRouteDebugArtifacts
+from photonic_router.records.route_types import RouteJob, RustRouteDebugArtifacts
 from photonic_router.routing import (
     crossing_plan_stage,
     detour_pass,
@@ -38,6 +40,8 @@ from photonic_router.routing import (
     route_jobs as route_jobs_stage,  # `route_jobs` is a local name in `run`
 )
 from photonic_router.routing.options import SessionOptions
+from photonic_router.routing.products import RoutedRecords
+from photonic_router.routing.reroute import RerouteOutcome, rip_up_and_reroute
 from photonic_router.routing.settings import (
     SessionSettings,
 )
@@ -80,6 +84,10 @@ class RouteNetsRustSession:
 
         self._rust_backend = rust_backend
         self._state: SessionState | None = None
+        # what `reroute` needs of the run beside the state: the jobs phase 9
+        # counts and phase 7's product (the search time, the detour count)
+        self._route_jobs: list[RouteJob] | None = None
+        self._routed: RoutedRecords | None = None
 
     @property
     def state(self) -> SessionState:
@@ -100,6 +108,75 @@ class RouteNetsRustSession:
         does not depend on the state and stays valid.
         """
         self._state = None
+        self._route_jobs = None
+        self._routed = None
+
+    def why_no_reroute(self) -> str | None:
+        """Why this session routes no net again after `run`; None when it does.
+
+        With crossings on it does not: a net that is routed again and
+        crosses another is not corrected at its endpoints
+        (`reroute.rip_up_and_reroute`), and the cells a crossing repair
+        closed stay closed in the kernel.
+        """
+        if self.settings.enable_crossings:
+            return (
+                "the routing runs with crossings on, and a net that is routed again and "
+                "crosses another is not corrected at its ports"
+            )
+        return None
+
+    def reroute(
+        self, net_ids: Sequence[int]
+    ) -> tuple[RerouteOutcome, RustRouteDebugArtifacts | None]:
+        """Rip up nets of the run and route them again together; the artifacts after it.
+
+        The nets are routed in one negotiated batch against every other
+        committed route (`reroute.rip_up_and_reroute`). Everything `run`
+        made from the routes is then made again from the bookkeeping: the
+        records (stage `records`), phase 8 (stage `verified`) and the
+        artifacts of phase 9, which replace those `run` returned. The
+        two stages are reported as replacements of the earlier reports, so
+        an observer that counts findings counts the records once. The
+        search summary and the attempt records in them still describe the
+        first routing; a reroute records no attempts.
+
+        When the batch does not route every net, the nets stay ripped up,
+        no artifacts are returned (None) and the session closes itself: no
+        result may be read or drawn from a kernel that holds fewer routes
+        than the records.
+
+        Raises:
+            RuntimeError: the session is not open, `run` did not get as
+                far as its records, or the session routes no net again
+                (`why_no_reroute`).
+        """
+        state = self.state
+        refusal = self.why_no_reroute()
+        if refusal is not None:
+            raise RuntimeError(f"the routing session routes no net again: {refusal}")
+        if self._route_jobs is None or self._routed is None:
+            raise RuntimeError("the routing session has no records yet: `run` did not finish")
+        settings = self.settings
+        outcome = rip_up_and_reroute(settings, state, [int(net_id) for net_id in net_ids])
+        if not outcome.routed:
+            self.close()
+            return outcome, None
+        routed = RoutedRecords(
+            state.search.bookkeeping.ordered_records(),
+            self._routed.astar_elapsed_s,
+            detour_pass_reroutes=self._routed.detour_pass_reroutes,
+        )
+        self._routed = routed
+        stage_observer.notify("records", settings, routed, replaces=True)
+        verified = verify_repair.repair_and_verify_final_geometry(
+            settings, state, routed.routed_net_records
+        )
+        stage_observer.notify("verified", settings, verified, replaces=True)
+        debug_artifacts = realize.realize_and_assemble_debug_artifacts(
+            settings, state, self._route_jobs, routed, verified
+        )
+        return outcome, debug_artifacts
 
     def prepare(self) -> SessionState:
         """Run phases 1 and 2 and return the state the later phases share.
@@ -162,6 +239,7 @@ class RouteNetsRustSession:
         )
         if settings.detour_pass_factor > 0:
             routed = detour_pass.run_detour_pass(settings, state, routed)
+        self._route_jobs, self._routed = final.route_jobs, routed
         stage_observer.notify("records", settings, routed)
         verified = verify_repair.repair_and_verify_final_geometry(
             settings, state, routed.routed_net_records
