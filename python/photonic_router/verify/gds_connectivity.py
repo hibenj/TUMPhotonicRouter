@@ -9,27 +9,39 @@ the command `python -m photonic_router connectivity <circuit> <gds file>`).
 Terms. *At a port*: the mid-point of a polygon edge, or an end of a path,
 within `CAP_TOLERANCE_DBU` per axis. *Added instance*: a named instance
 of the top cell that the circuit does not name (a crossing component, a
-crossing tile). *Straight across*: the port of the same instance with
-the opposite heading (to `THROUGH_ANGLE_TOLERANCE_DEG`) on the line
-through the port, off it by at most `THROUGH_OFFSET_DBU`. *Left over*: an
-area that is not empty after a shrink by `LEFT_OVER_SHRINK_DBU` on every
-side.
+crossing tile, a bend or a straight piece between tiles). *Straight
+across*: the port of the same instance with the opposite heading (to
+`THROUGH_ANGLE_TOLERANCE_DEG`) on the line through the port, off it by at
+most `THROUGH_OFFSET_DBU`. *The way through* an added instance from one
+of its ports: to the port straight across; where there is none, to the
+one other port of the instance that has none either (the two ports of a
+bend; the bend in a tile whose other two ports are straight across). No
+such port, or two, is no way. *Abut*: a port of another added instance
+at the same place (`CAP_TOLERANCE_DBU` per axis) with the opposite
+heading. *Left over*: an area that is not empty after a shrink by
+`LEFT_OVER_SHRINK_DBU` on every side.
 
 **(a) Connectivity** (`not_connected`). From a net's first port: exactly
 one merged route polygon has a cap there; it is one strip and ends at
 exactly two port places; the other is the net's second port (done) or a
-port of an added instance, from whose port straight across the walk goes
-on. In a file with paths also: the polygons of the walk XOR the net's
-paths widened to their width, less the strips between each pair of ports
-the net runs through, leave nothing over.
+port of an added instance. The walk then takes the way through the
+instance. It is a finding when the instance's own shapes on the route
+layer, merged, have no one polygon with a cap at both ports, and when
+another net took the port. At the port it leaves by, the walk goes on
+with the one route polygon that has a cap there or, where there is none,
+with the way through the one added instance whose port abuts; both, or
+neither, is a finding. In a file with paths also: the polygons of the
+walk XOR the net's paths widened to their width, less the strips between
+each pair of ports straight across the net runs through, leave nothing
+over. No path may lie on a way that is not straight across.
 
 **(b) Crossings** (`meet_without_crossing`). Two nets may meet only in an
-added instance, each through a pair of ports straight across. Findings:
-a merged polygon that ends at ports of two nets (the polygons of two
-nets that touch merge), and, in a file with paths, an area covered by
-two widened paths that is left over and not inside an added instance
-both nets run through. An added instance with ports that carries fewer
-than two nets is a note.
+added instance, each on a way of its own through it. Findings: a merged
+polygon that ends at ports of two nets (the polygons of two nets that
+touch merge), and, in a file with paths, an area covered by two widened
+paths that is left over and not inside an added instance both nets run
+through. An added instance that carries fewer nets than it has pairs of
+ports is a note.
 
 **(c) Overlaps** (`route_on_instance`, `route_shape_of_no_net`). The
 route polygons AND the shapes of the top cell's instances, on every
@@ -111,6 +123,7 @@ class NetInFile:
     net: str
     connected: bool
     #: the added instances the net runs through, in the order of the walk
+    #: (an instance twice when the net runs through it twice)
     through: tuple[str, ...] = ()
 
 
@@ -122,7 +135,7 @@ class GdsConnectivityCheck:
     #: False for a file without paths: the comparisons with the paths were not made
     has_paths: bool
     nets: tuple[NetInFile, ...]
-    #: per added instance with ports, the nets that run through it
+    #: per added instance with ports, the nets that run through it, each once
     crossings: Mapping[str, tuple[str, ...]]
     findings: tuple[FileFinding, ...]
     notes: tuple[str, ...] = ()
@@ -198,11 +211,14 @@ class GdsConnectivityCheck:
 
 @dataclass(frozen=True)
 class _Step:
-    """One polygon of a net's walk, from the port it was entered at to the port it ends at."""
+    """One polygon of a net's walk, from the port it was entered at to the port it ends at,
+    and the ways through the added instances that follow it."""
 
     polygon: int
     entered: _Port
     left: _Port
+    #: per added instance between this polygon and the next: the port entered, the port left
+    ways: tuple[tuple[_Port, _Port], ...] = ()
 
 
 def _at(port: _Port) -> str:
@@ -227,6 +243,62 @@ def _straight_across(view: GdsFileView, port: _Port) -> _Port | None:
         if turned <= THROUGH_ANGLE_TOLERANCE_DEG and behind > 0 and beside <= THROUGH_OFFSET_DBU:
             found.append((behind, other))
     return min(found)[1] if found else None
+
+
+def _way_through(view: GdsFileView, port: _Port) -> _Port | None:
+    """The port the way through the instance of `port` leaves by (module docstring)."""
+    across = _straight_across(view, port)
+    if across is not None:
+        return across
+    alone = [
+        other
+        for other in view.ports
+        if other[0] == port[0] and other != port and _straight_across(view, other) is None
+    ]
+    return alone[0] if len(alone) == 1 else None
+
+
+def _abutting(view: GdsFileView, port: _Port, added: Collection[str]) -> list[_Port]:
+    """The ports of other added instances that abut `port` (module docstring)."""
+    here = view.ports[port]
+    return [
+        other
+        for other in view.ports_at(here.x_dbu, here.y_dbu)
+        if other[0] != port[0]
+        and other[0] in added
+        and abs((view.ports[other].angle_deg - here.angle_deg) % 360.0 - 180.0)
+        <= THROUGH_ANGLE_TOLERANCE_DEG
+    ]
+
+
+def _ways_from(
+    view: GdsFileView, net: str, via: _Port, added: Collection[str], net_of_port: dict[_Port, str]
+) -> tuple[tuple[_Port, _Port], ...] | str:
+    """The ways through the added instances that follow each other from the port `via`, up
+    to a port a route polygon ends at; or why there is none."""
+    ways: list[tuple[_Port, _Port]] = []
+    while True:
+        out = _way_through(view, via)
+        if out is None:
+            return f"{_at(via)} has no port straight across and no one other port without one"
+        if not view.instance_joins(via, out):
+            return f"the shapes of {via[0]} do not join its ports {via[1]} and {out[1]}"
+        for port in (via, out):
+            if net_of_port.setdefault(port, net) != net:
+                return f"its way through {_at(via)} is also the way of {net_of_port[port]}"
+            if any(port in way for way in ways):
+                return "the walk through its added instances does not end"
+        ways.append((via, out))
+        abutting = _abutting(view, out, added)
+        caps = len(view.caps_at(*out))
+        if caps and not abutting:
+            return tuple(ways)
+        if caps or len(abutting) != 1:
+            return (
+                f"{caps} route polygon(s) end at port {_at(out)} and {len(abutting)} port(s) "
+                "of other added instances abut it, expected one of the two"
+            )
+        via = abutting[0]
 
 
 def _polygon_from(
@@ -258,6 +330,7 @@ def _walk(
     ends: NetEnds,
     added: Collection[str],
     net_of_polygon: dict[int, str],
+    net_of_port: dict[_Port, str],
 ) -> list[_Step] | str:
     """Rule (a) on the polygons: the steps from the first port to the second, or why not."""
     for end in ends:
@@ -280,11 +353,11 @@ def _walk(
                 f"the polygon from {_at(port)} ends at {_at(others[0])}, which is no port of "
                 "the net and no port of an added instance"
             )
-        across = _straight_across(view, via)
-        if across is None:
-            return f"{_at(via)} has no port straight across"
-        steps.append(_Step(index, port, via))
-        port = across
+        ways = _ways_from(view, net, via, added, net_of_port)
+        if isinstance(ways, str):
+            return ways
+        steps.append(_Step(index, port, via, ways))
+        port = ways[-1][1]
     return "the walk over its polygons does not end"
 
 
@@ -312,10 +385,12 @@ def _drawing_differs(view: GdsFileView, net: str, ends: NetEnds, steps: list[_St
     drawn, lined, through = kdb.Region(), kdb.Region(), kdb.Region()
     for path in lines:
         lined.insert(_widened(path))
-    for step, after in zip(steps, [*steps[1:], None], strict=True):
+    for step in steps:
         drawn.insert(view.polygons[step.polygon])
-        if after is not None:
-            a, b = view.ports[step.left], view.ports[after.entered]
+        for entered, out in step.ways:
+            if _straight_across(view, entered) != out:
+                continue
+            a, b = view.ports[entered], view.ports[out]
             between = [kdb.Point(a.x_dbu, a.y_dbu), kdb.Point(b.x_dbu, b.y_dbu)]
             through.insert(kdb.Path(between, lines[0].width_dbu).polygon())
     left = (drawn ^ (lined - through)).sized(-LEFT_OVER_SHRINK_DBU)
@@ -479,8 +554,10 @@ def check_connectivity(
 
     added = set(view.instances) - set(circuit_instances)
     net_of_polygon: dict[int, str] = {}
+    net_of_port: dict[_Port, str] = {}
     walks = {
-        name: _walk(view, name, ends, added, net_of_polygon) for name, ends in sorted(nets.items())
+        name: _walk(view, name, ends, added, net_of_polygon, net_of_port)
+        for name, ends in sorted(nets.items())
     }
     timed("walk")
     problems = {name: walk for name, walk in walks.items() if isinstance(walk, str)}
@@ -496,14 +573,15 @@ def check_connectivity(
         for name, reason in sorted(problems.items())
     ]
     through = {
-        name: tuple(step.left[0] for step in walk[:-1])
+        name: tuple(entered[0] for step in walk for entered, _ in step.ways)
         for name, walk in walks.items()
         if not isinstance(walk, str)
     }
+    port_count = {name: sum(1 for port in view.ports if port[0] == name) for name in added}
     crossings = {
         name: tuple(net for net, instances in through.items() if name in instances)
         for name in sorted(added)
-        if any(port[0] == name for port in view.ports)
+        if port_count[name]
     }
     findings += _polygons_of_two_nets(view, nets)
     if view.has_paths:
@@ -519,9 +597,10 @@ def check_connectivity(
         crossings,
         tuple(findings),
         tuple(
-            f"the added instance {name} carries {len(of_instance)} net(s)"
+            f"the added instance {name} with {port_count[name]} ports carries "
+            f"{len(of_instance)} net(s)"
             for name, of_instance in crossings.items()
-            if len(of_instance) < 2
+            if len(of_instance) < max(port_count[name] // 2, 1)
         ),
         times_s,
     )

@@ -256,6 +256,9 @@ class GdsFileView:
         self._ports_by_place: dict[tuple[int, int], list[tuple[str, str]]] = {}
         for key, port in self.ports.items():
             self._ports_by_place.setdefault((port.x_dbu, port.y_dbu), []).append(key)
+        #: the layer of the route polygons; `read` sets it to the layer it read
+        self.route_layer: tuple[int, int] = (1, 0)
+        self._caps_inside: dict[str, dict[tuple[str, str], list[_Cap]]] = {}
 
     @classmethod
     def read(
@@ -285,7 +288,9 @@ class GdsFileView:
         ports, named_twice = _instance_ports(top)
         paths_index = layout.find_layer(*centerline_layer)
         paths = FilePaths({}) if paths_index is None else _read_paths(top.shapes(paths_index))
-        return cls(float(layout.dbu), ports, list(region.each()), named_twice, paths, layout)
+        view = cls(float(layout.dbu), ports, list(region.each()), named_twice, paths, layout)
+        view.route_layer = route_layer
+        return view
 
     @property
     def has_paths(self) -> bool:
@@ -320,6 +325,33 @@ class GdsFileView:
     def caps_at(self, instance: str, port: str) -> list[_Cap]:
         """The caps that lie at a port (one for a net that is drawn to it)."""
         return self._caps.get((instance, port), [])
+
+    def ports_at(self, x_dbu: int, y_dbu: int) -> list[tuple[str, str]]:
+        """The ports within `CAP_TOLERANCE_DBU` per axis of a place, sorted."""
+        reach = int(CAP_TOLERANCE_DBU)
+        return sorted(
+            key
+            for dx in range(-reach, reach + 1)
+            for dy in range(-reach, reach + 1)
+            for key in self._ports_by_place.get((x_dbu + dx, y_dbu + dy), [])
+        )
+
+    def instance_joins(self, port: tuple[str, str], other: tuple[str, str]) -> bool:
+        """Whether one polygon of an instance's own shapes has a cap at both of its ports.
+
+        The shapes are those of the instance of `port` on the route layer,
+        merged; `other` is a port of the same instance.
+        """
+        name = port[0]
+        if name not in self._caps_inside:
+            shapes = self.instance_shapes(name, self.route_layer).merged()
+            own = {key: value for key, value in self.ports.items() if key[0] == name}
+            self._caps_inside[name] = _caps_at_ports(list(shapes.each()), own)
+        inside = self._caps_inside[name]
+        return bool(
+            {cap.polygon for cap in inside.get(port, [])}
+            & {cap.polygon for cap in inside.get(other, [])}
+        )
 
     def net_length(self, net: str, ends: NetEnds) -> NetLength:
         """The length of the net `net` between the two ports of `ends`.
@@ -442,13 +474,7 @@ class GdsFileView:
             return path.reason
         found: list[tuple[str, str]] = []
         for x, y in (path.points[0], path.points[-1]):
-            reach = int(CAP_TOLERANCE_DBU)
-            here = sorted(
-                key
-                for dx in range(-reach, reach + 1)
-                for dy in range(-reach, reach + 1)
-                for key in self._ports_by_place.get((x + dx, y + dy), [])
-            )
+            here = self.ports_at(x, y)
             if not here:
                 return f"the path ends at ({x * self.dbu:g}, {y * self.dbu:g}) um, where the file has no port"
             found.append(next((key for key in here if key in prefer), here[0]))
