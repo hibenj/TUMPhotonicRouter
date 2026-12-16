@@ -175,6 +175,10 @@ pub struct Router {
     /// Physical waveguide width in um for the parallel-overlap check of the
     /// crossing validation; 0.5 unless set.
     pub route_width_um: f64,
+    /// The box the chip gives the routes, in um (`x_min, y_min, x_max,
+    /// y_max`); `None` until `set_routable_bbox_um` tells it. The second
+    /// try of the endpoint correction keeps its line inside.
+    pub routable_bbox_um: Option<(f64, f64, f64, f64)>,
     // Wall-clock instant the negotiated repair loop
     // (`route_many_with_negotiated_repair_and_commit`) started, `None`
     // outside it. Used only to timestamp `router.diagnostics.native_repair_diag`
@@ -293,6 +297,7 @@ impl Router {
             commit_history_increment: 0,
             commit_history_block_radius_cells: 0,
             route_width_um: 0.5,
+            routable_bbox_um: None,
             negotiated_batch_start: None,
             long_straight_exempt_net_ids: FxHashSet::default(),
             last_search_expanded_states: 0,

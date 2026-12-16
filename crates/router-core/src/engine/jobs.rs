@@ -294,6 +294,9 @@ pub struct NativeEndpointCorrection {
     /// correction of a centerline segment, `None` for the correction of a
     /// route without bump candidates.
     pub candidate_label: Option<String>,
+    /// True when the first chain of the correction failed and the second
+    /// try gave the centerline (`geometry_realization/second_try.rs`).
+    pub second_try: bool,
 }
 
 pub(crate) const LONG_STRAIGHT_CONGESTION_MIN_UM: f64 = 200.0;

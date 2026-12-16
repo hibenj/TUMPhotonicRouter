@@ -12,6 +12,7 @@ from typing import Any, TypedDict, cast
 from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
+from photonic_router.records import fallbacks
 from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.grid_geometry import (
     compress_centerline,
@@ -23,7 +24,6 @@ from photonic_router.records.route_records import (
     append_centerline_points,
     center_of_port_um,
     centerline_tuple,
-    endpoint_correction_reason,
     with_centerline,
 )
 from photonic_router.records.route_types import (
@@ -298,7 +298,26 @@ def _checked_correction_failure(
     return (
         f"Checked grid-to-port endpoint correction skipped for net {job.net_name!r} "
         f"({job.inst1},{job.port1} -> {job.inst2},{job.port2}): "
-        f"{endpoint_correction_reason(reason)}.{_how_the_ends_lie(state, job, record)}"
+        f"{reason}.{_how_the_ends_lie(state, job, record)}"
+    )
+
+
+def _note_second_try(job: RouteJob) -> None:
+    """Count and log a correction of the kernel's second try that the flow has taken.
+
+    The kernel takes the second try only after its chain of corrections
+    has found no straight run for the route; each correction the flow
+    takes from it is the fallback `endpoint.pieces_inside_turns`. Called
+    where a correction has become the centerline of its record, so a
+    correction the flow could not take is not counted; a net that is
+    corrected again after a reroute is counted again.
+    """
+    fallbacks.take("endpoint.pieces_inside_turns")
+    _LOGGER.info(
+        f"Endpoint correction of net {job.net_name!r}: "
+        "no straight run of the route takes up the offset between the grid and the "
+        "port; the second try took it up with the straight pieces inside and between "
+        "the turns (fallback endpoint.pieces_inside_turns)."
     )
 
 
@@ -346,6 +365,8 @@ def _take_checked_corrections(
             with_centerline(record, centerline, layout_database_unit_um(state.routed_layout)),
             endpoint_correction_error=None,
         )
+        if correction["second_try"]:
+            _note_second_try(job)
     return failed_net_ids
 
 
@@ -588,7 +609,7 @@ def _take_fanout_stub_corrections(
             None
             if error is None
             else "Checked fanout-stub endpoint correction skipped for net "
-            f"{job.net_name!r}: {endpoint_correction_reason(error)}"
+            f"{job.net_name!r}: {error}"
         )
         merged_centerline: tuple[tuple[float, float], ...] = ()
         if error is None:
@@ -634,6 +655,8 @@ def _take_fanout_stub_corrections(
             ),
             endpoint_correction_error=None,
         )
+        if correction["second_try"]:
+            _note_second_try(job)
     return failed_net_ids
 
 

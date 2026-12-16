@@ -22,6 +22,25 @@ impl Router {
         Ok(())
     }
 
+    /// Tells the router the box the chip gives the routes, in um (`x_min,
+    /// y_min, x_max, y_max`): the box whose outside the static keep-out
+    /// band at the chip boundary covers. Errors unless the four values are
+    /// finite and the box has a width and a height.
+    pub fn set_routable_bbox_um(
+        &mut self,
+        bbox_um: (f64, f64, f64, f64),
+    ) -> Result<(), RouterError> {
+        let (x_min, y_min, x_max, y_max) = bbox_um;
+        let finite = [x_min, y_min, x_max, y_max].iter().all(|v| v.is_finite());
+        if !finite || x_max <= x_min || y_max <= y_min {
+            return Err(RouterError::Config(format!(
+                "the routable box must be finite with a width and a height, got {bbox_um:?}"
+            )));
+        }
+        self.routable_bbox_um = Some(bbox_um);
+        Ok(())
+    }
+
     /// Replaces the set of nets the negotiated loop searches without the
     /// long-straight congestion penalty.
     pub fn set_long_straight_exempt_net_ids(&mut self, net_ids: Vec<u64>) {

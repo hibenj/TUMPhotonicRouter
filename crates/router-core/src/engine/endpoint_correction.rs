@@ -8,9 +8,10 @@ use crate::geometry_realization::{
     full_straight_offset_bump_candidates as full_straight_offset_bump_candidates_rs,
     full_straight_offset_bump_candidates_for_centerline as full_straight_offset_bump_candidates_for_centerline_rs,
     generate_waveguide_polygon as generate_waveguide_polygon_rs,
+    route_to_port_corrected_centerline_second_try,
     route_to_port_corrected_centerline_with_options_and_collision_check,
     route_to_primitive_centerline as route_to_primitive_centerline_rs, GeometryError,
-    GeometryGridSpec, OffsetBumpCandidate,
+    GeometryGridSpec, OffsetBumpCandidate, SecondTryLimits, SecondTryRefusal,
 };
 use crate::obstacle_map::{pack_xy, unpack_xy, CellKey};
 use crate::search::astar::crossing_rules::{TerminalBumpAxis, TerminalBumpGuard};
@@ -75,6 +76,12 @@ pub(crate) fn compact_bump_portion(
         &centerline[1..]
     }
 }
+
+/// Added to the half cell a line of the second try may lie beyond the
+/// routable box, as the photonic verification adds it
+/// (`_verify_routes_inside_routable_bbox`): a line on the centre of the
+/// cell that holds the bound is inside whatever the rounding says.
+const CHIP_TOLERANCE_ROUNDING_UM: f64 = 1.0e-6;
 
 /// What the checks of one correction candidate read.
 struct CandidateChecks<'a> {
@@ -230,14 +237,30 @@ impl Router {
     /// The correction of a route that has no full-straight offset bump (a
     /// diagonal or already-bent baseline): the corrected centerline, checked
     /// against the static cells and the other nets and, when asked,
-    /// committed in place of the route.
+    /// committed in place of the route. When the chain of the correction
+    /// gives no centerline because no straight piece of the route takes up
+    /// an offset (`GeometryError::NoStraightPieceForPortOffset`), and only
+    /// then, the second try is taken (`second_try_corrected_centerline`);
+    /// when that gives none either, the error is the chain's with the
+    /// second try's reason behind it. Any other error of the chain is
+    /// returned as it is.
     fn correct_endpoint_without_bump(
         &mut self,
         correction: &EndpointCorrection<'_>,
         allow_unchecked_fallback: bool,
     ) -> Result<NativeEndpointCorrection, String> {
-        let centerline =
-            self.collision_checked_corrected_centerline(correction, allow_unchecked_fallback)?;
+        let (centerline, second_try) = match self
+            .collision_checked_corrected_centerline(correction, allow_unchecked_fallback)
+        {
+            Ok(centerline) => (centerline, false),
+            Err(first @ GeometryError::NoStraightPieceForPortOffset) => {
+                match self.second_try_corrected_centerline(correction) {
+                    Ok(centerline) => (centerline, true),
+                    Err(refusal) => return Err(format!("{first} (second try: {refusal})")),
+                }
+            }
+            Err(other) => return Err(other.to_string()),
+        };
         let corrected_cells =
             centerline_core_cells(&centerline, correction.width_um, &correction.static_grid)
                 .map_err(|err| err.to_string())?;
@@ -246,6 +269,7 @@ impl Router {
             committed_bump: false,
             candidate_index: None,
             candidate_label: None,
+            second_try,
         };
         if corrected_cells.occupied.is_empty() {
             return Ok(unbumped(centerline));
@@ -268,7 +292,7 @@ impl Router {
         &self,
         correction: &EndpointCorrection<'_>,
         allow_unchecked_fallback: bool,
-    ) -> Result<Vec<(f64, f64)>, String> {
+    ) -> Result<Vec<(f64, f64)>, GeometryError> {
         let net_id = correction.net_id;
         // Give any candidate-trying strategy inside this call
         // (currently only try_apply_45_degree_endpoint_delta_correction)
@@ -323,7 +347,55 @@ impl Router {
             allow_unchecked_fallback,
             Some(&candidate_collision_check),
         )
-        .map_err(|err| err.to_string())
+    }
+
+    /// The second try of the correction of a route: a centerline that only
+    /// changes the lengths of the route's straight pieces, the pieces
+    /// inside its turns and between two turns among them, and that stays
+    /// in the chip, off the static cells and off the other nets. A router
+    /// that was not told its chip (`set_routable_bbox_um`) takes no second
+    /// try. A point may lie half a cell beyond the box, as the photonic
+    /// verification allows: the keep-out band at the chip boundary starts
+    /// at the cell that holds the bound.
+    fn second_try_corrected_centerline(
+        &self,
+        correction: &EndpointCorrection<'_>,
+    ) -> Result<Vec<(f64, f64)>, SecondTryRefusal> {
+        let chip_box_um = self
+            .routable_bbox_um
+            .ok_or(SecondTryRefusal::ChipNotKnown)?;
+        let is_free = |line: &[(f64, f64)]| -> bool {
+            let Ok(cells) =
+                centerline_core_cells(line, correction.width_um, &correction.static_grid)
+            else {
+                return false;
+            };
+            self.check_corrected_cells_static(correction, &cells)
+                .is_ok()
+                && self
+                    .realized_dynamic_blockers(
+                        correction.net_id,
+                        line,
+                        &cells,
+                        &correction.clearance_exempt_keys,
+                        correction.width_um,
+                        &correction.static_grid,
+                    )
+                    .blockers
+                    .is_empty()
+        };
+        route_to_port_corrected_centerline_second_try(
+            correction.route,
+            &self.primitives,
+            &correction.grid,
+            correction.source_port_um,
+            correction.target_port_um,
+            &SecondTryLimits {
+                chip_box_um,
+                chip_tolerance_um: 0.5 * self.grid.grid_size_um + CHIP_TOLERANCE_ROUNDING_UM,
+                is_free: &is_free,
+            },
+        )
     }
 
     /// A corrected centerline stays on the map and off the static cells,
@@ -647,6 +719,7 @@ impl Router {
                     committed_bump: correction.commit_to_router,
                     candidate_index: Some(candidate_index),
                     candidate_label: Some(candidate_label),
+                    second_try: false,
                 });
             }
             reject(self.commit_rejection_reason(
@@ -962,6 +1035,7 @@ impl Router {
             committed_bump: false,
             candidate_index: None,
             candidate_label: Some("normal_segment".to_string()),
+            second_try: false,
         }))
     }
 
@@ -1129,6 +1203,7 @@ impl Router {
                     committed_bump: false,
                     candidate_index: Some(candidate_index),
                     candidate_label: Some(candidate_label),
+                    second_try: false,
                 });
             }
         }
@@ -1164,6 +1239,8 @@ impl Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::test_support::{commit_centerline, empty_test_route};
+    use crate::primitives::{Primitive, PrimitiveGeometry};
 
     #[test]
     fn effective_bend_radius_defaults_to_primitive_radius() {
@@ -1197,5 +1274,193 @@ mod tests {
         );
         let eff = router.effective_bend_radius_um(Some(1.1)).unwrap();
         assert!((eff - 1.5).abs() < 1.0e-9);
+    }
+
+    const NO_STRAIGHT_PIECE: &str =
+        "no straight piece of the route can take up the offset between the grid and the port";
+
+    /// A router on a grid of 0.5 um with turns of 1 um, and a route on it
+    /// that runs one cell east, turns north, turns east again at once and
+    /// runs one more cell: from (2.25, 2.25) to (5.25, 4.25) um.
+    fn two_turns_back_to_back() -> (Router, RouteResult) {
+        let grid = GridSpec::new(30, 30, 0.5, 0.0, 0.0).unwrap();
+        let router = Router::new(
+            grid,
+            PrimitiveLibraryConfig::new(0.5, 1, 4, 2, true),
+            AStarParams::default(),
+            RouterConfig::default(),
+        );
+        let is_straight = |p: &&Primitive| {
+            matches!(p.geometry, PrimitiveGeometry::Straight { .. }) && p.dx.abs() == 1
+        };
+        let turns_by = |by: i8| move |p: &&Primitive| matches!(p.geometry, PrimitiveGeometry::Bend { angle_delta, .. } if angle_delta == by);
+        let mut state = State::new(4, 4, 0);
+        let mut states = vec![state];
+        let mut primitives = Vec::new();
+        for turn in [None, Some(2), Some(-2), None] {
+            let moves = router.primitives.get_primitives_for_angle(state.angle);
+            let primitive = match turn {
+                None => moves.iter().find(is_straight),
+                Some(by) => moves.iter().find(turns_by(by)),
+            }
+            .expect("the library has the move");
+            state = State::new(
+                state.x + primitive.dx,
+                state.y + primitive.dy,
+                primitive.end_angle,
+            );
+            states.push(state);
+            primitives.push(primitive.id);
+        }
+        let route = RouteResult {
+            states,
+            primitives,
+            requested_target: state,
+            reached_target: state,
+            ..empty_test_route()
+        };
+        (router, route)
+    }
+
+    fn corrected_to(
+        router: &mut Router,
+        route: &RouteResult,
+        source_port_um: (f64, f64),
+        target_port_um: (f64, f64),
+    ) -> Result<NativeEndpointCorrection, String> {
+        router.route_port_corrected_centerline_checked_native(
+            &EndpointCorrectionRequest {
+                net_id: 1,
+                width_um: 0.2,
+                core_radius_cells: 0,
+                opened_cells: &[],
+                clearance_exempt_cells: &[],
+                source_port_um: Some(source_port_um),
+                target_port_um: Some(target_port_um),
+            },
+            route,
+            true,
+        )
+    }
+
+    #[test]
+    fn a_route_the_chain_corrects_does_not_reach_the_second_try() {
+        let (mut router, route) = two_turns_back_to_back();
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 15.0)).unwrap();
+
+        // On the ports; then one port beside its line, which the chain
+        // takes up with a dogleg between the turns.
+        for target in [(5.25, 4.25), (5.25, 4.55)] {
+            let correction = corrected_to(&mut router, &route, (2.25, 2.25), target).unwrap();
+            assert!(!correction.second_try);
+            assert_eq!(correction.centerline.last().copied(), Some(target));
+        }
+    }
+
+    #[test]
+    fn the_second_try_corrects_what_the_chain_cannot() {
+        let (mut router, route) = two_turns_back_to_back();
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 15.0)).unwrap();
+
+        // Both ports beside their lines: the chain has one dogleg.
+        let correction = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.55)).unwrap();
+
+        assert!(correction.second_try);
+        assert!(!correction.committed_bump);
+        assert_eq!(correction.centerline.first().copied(), Some((2.25, 2.15)));
+        assert_eq!(correction.centerline.last().copied(), Some((5.25, 4.55)));
+    }
+
+    #[test]
+    fn a_router_that_does_not_know_its_chip_takes_no_second_try() {
+        let (mut router, route) = two_turns_back_to_back();
+
+        let error = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.55))
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error,
+            format!("{NO_STRAIGHT_PIECE} (second try: the chip is not known to the kernel)")
+        );
+    }
+
+    #[test]
+    fn a_second_try_that_leaves_the_chip_fails_with_the_error_of_the_chain() {
+        let (mut router, route) = two_turns_back_to_back();
+        // The target port lies 0.3 um above the box; a point may lie
+        // half a cell, 0.25 um, beyond it.
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 4.25)).unwrap();
+
+        let error = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.55))
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error,
+            format!("{NO_STRAIGHT_PIECE} (second try: its line would leave the chip)")
+        );
+    }
+
+    #[test]
+    fn a_second_try_over_a_static_cell_fails_with_the_error_of_the_chain() {
+        let (mut router, route) = two_turns_back_to_back();
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 15.0)).unwrap();
+        // The target port lies one cell above the route's end. The static
+        // check reads the cells whose centre the guide covers: the route
+        // does not cover the centre of the cell above the end of its
+        // second turn, the corrected line does.
+        router.add_static_cells(vec![(9, 9)]);
+
+        let error = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75))
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error,
+            format!("{NO_STRAIGHT_PIECE} (second try: its line would not be free)")
+        );
+        router.set_static_cells(vec![]);
+        let free = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75)).unwrap();
+        assert!(free.second_try);
+    }
+
+    #[test]
+    fn a_second_try_into_the_line_of_another_net_fails_with_the_error_of_the_chain() {
+        let (mut router, route) = two_turns_back_to_back();
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 15.0)).unwrap();
+        // The target port lies one cell above the route's end. Another
+        // net runs east 0.1 um above the height of the port: 0.6 um above
+        // the route and so clear of it, and along the last piece of the
+        // line of the second try, closer than the width of 0.2 um.
+        commit_centerline(
+            &mut router,
+            2,
+            vec![(9, 9), (16, 9)],
+            vec![(4.75, 4.85), (8.25, 4.85)],
+        );
+
+        let error = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75))
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error,
+            format!("{NO_STRAIGHT_PIECE} (second try: its line would not be free)")
+        );
+        router.committed_centerlines.remove(&2);
+        let free = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75)).unwrap();
+        assert!(free.second_try);
+    }
+
+    #[test]
+    fn the_routable_box_must_be_a_box() {
+        let (mut router, _route) = two_turns_back_to_back();
+
+        assert!(router.set_routable_bbox_um((0.0, 0.0, 0.0, 5.0)).is_err());
+        assert!(router
+            .set_routable_bbox_um((0.0, f64::NAN, 5.0, 5.0))
+            .is_err());
+        assert_eq!(router.routable_bbox_um, None);
     }
 }
