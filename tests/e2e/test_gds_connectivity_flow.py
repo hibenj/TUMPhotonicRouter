@@ -175,16 +175,19 @@ def test_a_gds_circuit_whose_instances_have_no_name_is_routed_and_its_file_holds
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A file of a tool that names no instance: the reader names each by its cell and
-    place, the result keeps them without a name, and the checks find them all the same."""
+    place, one of them a negative place, the result keeps them without a name, and the
+    checks find them all the same."""
     monkeypatch.chdir(tmp_path)
     schematic = Schematic()
-    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=-300, y=-50))
     schematic.add_instance("b", Instance(component="mmi2x2"), Placement(x=300, y=50))
     schematic.add_net(Net(p1="a,o3", p2="b,o2", name="n"))
     gds_file = tmp_path / "chip.gds"
     write_gds_and_netlist(schematic, gds_file)
     renamed = remove_instance_names(gds_file)
     assert all(name.startswith("mmi2x2") for name in renamed.values())
+    # a negative place puts a minus sign into the name (issue 228)
+    assert renamed["a"].endswith("_-300000_-50000")
 
     cli.main([str(gds_file)])
 

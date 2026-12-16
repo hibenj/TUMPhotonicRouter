@@ -17,6 +17,7 @@ from photonic_router.routing_layers import HEATER_METAL_OBSTACLE_LAYERS, OPTICAL
 
 from tests.fixtures.gds_circuits import (
     components_in_a_row,
+    remove_instance_names,
     remove_shapes,
     write_gds_and_netlist,
 )
@@ -455,9 +456,40 @@ def test_a_file_the_reader_refuses_gets_no_netlist_to_fill_in(tmp_path: Path) ->
         describe(find_circuit(str(gds_file)))
 
 
-def test_a_name_a_netlist_cannot_hold_is_said_instead_of_a_netlist(tmp_path: Path) -> None:
+def test_a_name_that_is_no_word_of_a_netlist_is_printed_in_quotes_and_read(
+    tmp_path: Path,
+) -> None:
+    """A minus sign in a given name, and in the name of an instance the file gives none,
+    at a negative place (issue 228): the printed netlist is read as it is."""
     top = gf.Component()
     top.add_ref(gf.get_component("straight"), name="a-b")
+    top.add_ref(gf.get_component("straight"), name="c").move((-942, -7))
+    gds_file = tmp_path / "minus.gds"
+    top.write_gds(gds_file)
+    remove_instance_names(gds_file, only=("c",))
+
+    printed = netlist_to_fill_in(gds_file)
+
+    lines = printed.splitlines()
+    assert "X'a-b' 'a-b_o1' 'a-b_o2' straight" in lines
+    (unnamed,) = (line.split()[0] for line in lines if line.startswith("X'straight_"))
+    assert unnamed.endswith("_-942000_-7000'")
+    pins = [word for line in lines if line.startswith("+ ") for word in line.split()[1:]]
+    assert pins[-2:] == ["'a-b_o1'", "'a-b_o2'"]
+    netlist = gds_file.with_suffix(".cir")
+    netlist.write_text(printed, encoding="utf-8")
+    assert read_circuit(str(gds_file)).schematic.nets == []
+    name = unnamed[2:-1]
+    netlist.write_text(
+        printed.replace("'a-b_o2'", "joined").replace(f"'{name}_o1'", "joined"), encoding="utf-8"
+    )
+    (net,) = read_circuit(str(gds_file)).schematic.nets
+    assert {net.p1, net.p2} == {"a-b,o2", f"{name},o1"}
+
+
+def test_a_name_a_netlist_cannot_hold_is_said_instead_of_a_netlist(tmp_path: Path) -> None:
+    top = gf.Component()
+    top.add_ref(gf.get_component("straight"), name="a'b")
     top.add_ref(gf.get_component("straight"), name="c").movex(100)
     gds_file = tmp_path / "odd.gds"
     top.write_gds(gds_file)

@@ -7,6 +7,7 @@ from pathlib import Path
 import kfactory as kf
 import klayout.db as kdb
 from gdsfactory.schematic import Instance, Placement, Schematic
+from photonic_router.circuits.gds_source import spice_word
 from photonic_router.gds.instance_names import NAME_PROPERTY, name_of_instance
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
@@ -74,26 +75,32 @@ def remove_shapes(gds_file: Path, layer: tuple[int, int]) -> None:
     layout.write(gds_file)
 
 
-def remove_instance_names(gds_file: Path) -> dict[str, str]:
-    """Rewrite `gds_file` with no instance of its top cell named, as a file of a tool
-    that names none, and the netlist beside it with the names the reader then gives.
+def remove_instance_names(gds_file: Path, only: tuple[str, ...] | None = None) -> dict[str, str]:
+    """Rewrite `gds_file` with no instance of its top cell named (or none of `only`), as a
+    file of a tool that names none, and the netlist beside it, when there is one, with the
+    names the reader then gives.
 
     Returns the new name of each instance by its old one. Cells, ports
-    and shapes stay.
+    and shapes stay. A name that is no word of a netlist (a minus sign,
+    of a negative place) is written in quotes.
     """
     layout = kdb.Layout()
     layout.read(str(gds_file))
     renamed: dict[str, str] = {}
     for instance in layout.top_cell().each_inst():
         old = str(instance.property(NAME_PROPERTY))
+        if only is not None and old not in only:
+            continue
         instance.delete_property(NAME_PROPERTY)
         renamed[old] = name_of_instance(instance)
     layout.write(str(gds_file))
     netlist_file = gds_file.with_suffix(".cir")
+    if not netlist_file.is_file():
+        return renamed
     lines = netlist_file.read_text(encoding="utf-8").splitlines()
     for index, line in enumerate(lines):
         words = line.split()
         if words and words[0].startswith("X") and words[0][1:] in renamed:
-            lines[index] = " ".join([f"X{renamed[words[0][1:]]}", *words[1:]])
+            lines[index] = " ".join([f"X{spice_word(renamed[words[0][1:]])}", *words[1:]])
     netlist_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return renamed
