@@ -129,8 +129,9 @@ def _report_groups(
 def _room_claim_line(claim: RoomClaim, *, acted_on: bool = False) -> str:
     """The log line of the claim the rule names: its nets, and what the rule did not name.
 
-    `acted_on` says that the loop of the claim ran (`plm/claim_rounds.py`)
-    and this is the claim it left; its own lines say why.
+    `acted_on` says that the loop of the claim made a round
+    (`plm/claim_rounds.py`) and this is the claim it left; its own lines
+    say why. A loop that was refused before its first round made none.
     """
     said = "left by the rounds of the claim" if acted_on else "no net is routed again"
     line = (
@@ -217,7 +218,12 @@ def report_failed_path_length_matching(
     _report_meander_insertion(meander_report, debug_meanders=debug_meanders, drawn=False)
     claim = failure.room_claim
     if claim is not None:
-        _LOGGER.info(_room_claim_line(claim, acted_on=failure.claim_rounds is not None))
+        _LOGGER.info(
+            _room_claim_line(
+                claim,
+                acted_on=failure.claim_rounds is not None and bool(failure.claim_rounds.rounds),
+            )
+        )
     report = failed_matching_report_file(benchmark_name)
     text = json.dumps(
         {

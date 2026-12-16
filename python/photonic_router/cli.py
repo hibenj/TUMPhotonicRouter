@@ -410,7 +410,7 @@ def _add_layout_and_matching_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "How many rounds path-length matching may rip up and route again the nets "
             "of a claim when a net has no room for a comb: the net itself, the nets that "
-            "hold the room beside it and the nets of its group. A round must lower the "
+            "hold the room beside it and the other nets into the same node. A round must lower the "
             f"number of unmet requirements. 0 to {MAX_PATH_LENGTH_CLAIM_ROUNDS}; 0 makes "
             f"no round (default: {SCRIPT_PATH_LENGTH_CLAIM_ROUNDS})."
         ),
