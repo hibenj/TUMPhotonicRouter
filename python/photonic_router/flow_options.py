@@ -161,7 +161,8 @@ class PathLengthMatchingOptions:
     path_length_meander_height_um: float = SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM
     #: how many rounds a matching that fails for lack of room may rip up and route
     #: again the nets of its claim (the net without room for a comb, the nets
-    #: that hold the room beside it, the nets of its group), 0 to 3; 0 makes no round
+    #: that hold the room beside it, the other nets into the same node), 0 to 3; 0 makes
+    #: no round
     path_length_claim_rounds: int = SCRIPT_PATH_LENGTH_CLAIM_ROUNDS
 
 

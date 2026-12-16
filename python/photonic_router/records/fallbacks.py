@@ -37,7 +37,8 @@ FALLBACKS: dict[str, str] = {
     ),
     "plm.room_claim": (
         "a requirement of the path-length matching had no room for one comb on any of its "
-        "ways, and its net, the nets that hold the room beside it and the nets of its group "
+        "ways, and its net, the nets that hold the room beside it and the other nets into the "
+        "same node "
         "were ripped up and routed again (per round)"
     ),
     "plm.failure_room_not_worded": (
