@@ -76,5 +76,14 @@ consequences.
     counts, lost centre-line paths are a failure of the length check
     only, and an added instance that carries fewer nets than it has
     pairs of ports is a note.
+  - A run stopped after one route for debugging
+    (`debug_stop_after_route_index`) is not checked and says so: its
+    file holds only the nets routed up to the stop and is no result. No
+    other setting turns the check off.
+  - In the result of a circuit read from a GDS, the instances the router
+    added carry their name and their cell its port records, as in the
+    router's own file (`circuits/gds_result.py`). Before, the check
+    could not see a crossing there; the writer was changed and not the
+    rule.
 - `docs/PURPOSE.md` section 2 and `docs/ARCHITECTURE.md` 2.14 and 2.16
   say what is read from the file; clearance is not.

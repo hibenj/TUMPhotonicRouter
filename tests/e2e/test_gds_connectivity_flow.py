@@ -5,11 +5,17 @@ of the three crossing modes its run reads the file back, finds every net
 connected and the two crossings, and writes the report under
 `connectivity`. A file that loses a route polygon between the writing
 and the check ends the run with `ok=no`, the net by name and exit code 1.
+
+A circuit read from a GDS gets its own file back with the routes added
+(`circuits/gds_result.py`). The crossing components the router adds
+stand in it with their names and port records, so the check finds the
+crossings there too, and a copy without one of them is reported.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import json
 from pathlib import Path
@@ -18,7 +24,12 @@ import klayout.db as kdb
 import pytest
 from photonic_router import cli
 from photonic_router import flow as routing_flow
+from photonic_router.circuits import read_circuit
 from photonic_router.gds.gds_write_options import gds_save_options
+from photonic_router.verify.gds_connectivity import check_written_connectivity
+from photonic_router.verify.gds_lengths import net_ends_of_schematic
+
+from tests.fixtures.gds_circuits import write_gds_and_netlist
 
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
 
@@ -110,3 +121,50 @@ def test_a_file_that_lost_a_route_ends_the_run_not_in_order_with_exit_code_1(
     assert warning.startswith(f"gds connectivity check: not_connected: {net}: ")
     assert error.startswith("error: ")
     assert f"the written GDS does not hold the circuit: not_connected: {net}: " in run["stderr"]
+
+
+def test_the_result_of_a_gds_circuit_with_crossings_holds_the_circuit_and_a_copy_without_one_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    gds_file = tmp_path / "chip.gds"
+    write_gds_and_netlist(
+        importlib.import_module("benchmarks.benes_4x4").build_schematic(), gds_file
+    )
+
+    cli.main([str(gds_file), "--crossings", "true"])
+
+    printed = capsys.readouterr().out.splitlines()
+    assert " ok=yes " in next(line for line in printed if line.startswith("SUMMARY "))
+    (line,) = [line.strip(" -") for line in printed if CHECK in line]
+    assert line.startswith(
+        "gds connectivity check: passed=yes nets=16 connected=16 crossings=2 "
+        "nets_through_a_crossing=4 findings=0 paths=yes "
+    )
+
+    # the same file without one of the two crossing components the router added
+    result = tmp_path / "build" / "routed_chip.gds"
+    schematic = read_circuit(str(gds_file)).schematic
+    nets, named = net_ends_of_schematic(schematic), set(schematic.netlist.instances)
+    layout = kdb.Layout()
+    layout.read(str(result))
+    added = [
+        instance
+        for instance in layout.top_cell().each_inst()
+        if isinstance(instance.property(0), str) and instance.property(0) not in named
+    ]
+    assert len(added) == 2
+    place = added[0].bbox().center()
+    layout.top_cell().erase(added[0])
+    damaged = tmp_path / "damaged.gds"
+    layout.write(str(damaged), gds_save_options())
+
+    check = check_written_connectivity(damaged, nets, named)
+    assert sorted({finding.kind for finding in check.findings}) == [
+        "meet_without_crossing",
+        "not_connected",
+    ]
+    (meeting,) = [f for f in check.findings if f.kind == "meet_without_crossing"]
+    assert meeting.at_um == pytest.approx((place.x * layout.dbu, place.y * layout.dbu), abs=0.01)
+    assert sum(1 for net in check.nets if not net.connected) == 2
+    assert check_written_connectivity(result, nets, named).passed

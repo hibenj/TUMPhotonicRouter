@@ -1145,9 +1145,17 @@ nets_through_a_crossing=... findings=... paths=... gds_connectivity_check_s=...
 `RoutingFlowStats.gds_connectivity_failures`, one line per finding,
 which the verdict reads (2.16). The SUMMARY line has no field for it. A
 file that cannot be read, and a circuit with a net that has no name or
-no two ports, is the one finding `not_checked`. A run that writes no
-file logs `gds connectivity check: not run (...)` with the reason, as
-the length check does. The time of the check, the read of the file
+no two ports, is the one finding `not_checked`. The check is not run,
+and the log says `gds connectivity check: not run (...)` with the
+reason, in three cases: the layout was shown (`--show-klayout`); the run
+ended by an error before the GDS; and the run was stopped after one
+route for debugging (`debug_stop_after_route_index`), whose file holds
+only the nets routed up to the stop and is no result (a direction of
+2026-12-16: the photonic verification allows for the stop in the same
+way, `gds_connectivity_failures` stays None, and no other setting turns
+the check off). A run with `write_gds_on_photonic_verification_failure`
+set whose verification failed writes its file and checks it like any
+other; its verdict is `ok=no` by the verification. The time of the check, the read of the file
 included, is the last field of the line and the entry
 `gds_connectivity_check` of `RoutingFlowStats.step_times_s`; the entry
 `gds_length_check` then holds the length check without the read.
@@ -1159,7 +1167,8 @@ in seconds of the run in seconds): `benes_4x4_flat` 0.13 of 1.9
 nets through 33 tiles and the bends and straight pieces between them);
 `multiportmmi_16x16` with tiles 1.6 of 8.6; `heater_s_mod` 1.3 of 5.9;
 `cascade_16_diagonal` with matching 2.2 of 22; `benes_32x32_flat` with
-tiles (896 nets, 416 crossings) 12.3 of 37.7; a circuit read from a GDS
+tiles (896 nets, 416 crossings) 12.3 of 37.7, of which 9.8 in the
+overlaps; a circuit read from a GDS
 (`docs/examples/own_gds`) 0.02 of 0.1; `benes_4x4_flat` written without
 paths 0.11. Most of the time is the overlaps (one boolean per layer of
 the file). Making the check cheaper is
@@ -1215,7 +1224,13 @@ as well (2.14).
 The file holds the routes on (1, 0) and, unless `--centerline-paths
 false`, the centre line of every net as paths on (201, 0) (2.12). For a
 circuit read from a GDS the paths go into the user's file with the
-polygons, as paths with their properties (`circuits/gds_result.py`); a
+polygons, as paths with their properties (`circuits/gds_result.py`),
+and an instance the router added (a crossing component, a wire or pad
+cell) stands there as in the router's own file: with its name as
+property 0 and the port records of its cell as meta info
+(`kfactory:ports:<n>`), which the check of the circuit reads; the
+user's own cells and instances get neither (a direction of 2026-12-16:
+the writer was changed, not the rule of the check). A
 file that holds a shape or a text on (201, 0) already ends the run there
 with a `CircuitError` that names the layer and the switch. Every run, a failed one too, ends with one line from
 `flow_stats.format_flow_summary_line`:
@@ -1761,13 +1776,13 @@ Top-level modules (25 files, 6,990 lines) and `circuits/`:
 | `__main__.py`, `cli.py` | 90, 1,050 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
 | `flow.py` | 900 | `route_benchmark`, `route_circuit` (the stage outline) |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
-| `circuits/gds_result.py` | 130 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
+| `circuits/gds_result.py` | 200 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
 | `circuits/derived_tables.py` | 330 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, the entries nothing says, and for each instance on a net what says each of its values |
 | `circuits/description.py` | 290 | `short_report` (the lines of the load step of a GDS), `describe` and `full_report` (what `--describe-circuit true` prints): what was read, what was derived and from what, what is missing; for a GDS without a netlist the one to fill in |
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
 | `circuits/reader.py` | 320 | `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
-| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 360, 380, 230, 200 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
+| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 360, 380, 230, 220 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 600, 320, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |

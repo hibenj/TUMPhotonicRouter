@@ -59,7 +59,9 @@ def leave_the_written_file_unchecked(monkeypatch: Any) -> None:
     (decision record 0023); a fake layout whose `write_gds` writes nothing,
     or a fake schematic without nets, leaves that check nothing to read,
     and the run would end `ok=no` for it. Such a test is about another
-    stage. The step itself is tested in
+    stage. A test that routes, or whose layout writes a real file, must
+    never use this: there the check is part of what the run is. The step
+    itself is tested in
     `tests/test_gds_connectivity_in_a_run.py` and
     `tests/e2e/test_gds_connectivity_flow.py`.
     """

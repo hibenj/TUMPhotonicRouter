@@ -46,6 +46,7 @@ from photonic_router.flow_config import (
 from photonic_router.flow_electrical import run_electrical_routing_step
 from photonic_router.flow_gds_check import (
     ENDED_BEFORE_THE_GDS,
+    WrittenFile,
     check_written_gds,
     report_gds_not_checked,
 )
@@ -927,8 +928,11 @@ def _route_circuit(
         schematic=schematic,
         route_result=route_result,
         routed_layout=routed_layout,
-        gds_file=gds_file,
-        paths_written=options.output.write_centerline_paths,
+        written=WrittenFile(
+            gds_file,
+            paths_written=options.output.write_centerline_paths,
+            debug_stop_after_route_index=debug.debug_stop_after_route_index,
+        ),
     )
 
     return routed_layout

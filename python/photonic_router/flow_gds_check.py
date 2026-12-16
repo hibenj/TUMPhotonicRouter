@@ -19,6 +19,11 @@ checks it twice over that one view:
 
 A run that writes no file says in the same place of the log that it was
 not checked, once for the circuit and, with matching, once for the lengths.
+A run that was stopped after one route for debugging
+(`debug_stop_after_route_index`) writes a file that holds only the nets
+routed up to it: the check of the circuit is not made on it, and the
+log says so (a direction of 2026-12-16; no other setting turns the
+check off).
 """
 
 from __future__ import annotations
@@ -58,6 +63,20 @@ GDS_LENGTH_CHECK = "gds length check:"
 SHOWN_NOT_WRITTEN = "the layout was shown in KLayout and no GDS was written"
 #: why a run that ended by an error has none
 ENDED_BEFORE_THE_GDS = "the run ended before a GDS was written"
+
+
+@dataclass(frozen=True)
+class WrittenFile:
+    """The file a run wrote, as far as its checks need to know it."""
+
+    #: None for a run that showed its layout and wrote no file
+    path: Path | None
+    #: whether the run wrote the centre-line paths (a file that then holds
+    #: none fails the check of the lengths)
+    paths_written: bool = True
+    #: set when the run was stopped after one route for debugging: the
+    #: file then holds only the nets routed up to it
+    debug_stop_after_route_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +145,37 @@ def _lengths_in_the_file(
     )
 
 
+def _report(run: FlowRun, routed_layout: Component, checks: WrittenGdsChecks) -> None:
+    """Log what the checks found, write their report and fill the statistics of the run."""
+    connectivity, lengths = checks.connectivity, checks.lengths
+    report = {}
+    if connectivity is not None:
+        _LOGGER.info(f"      - {connectivity.log_line()}")
+        for finding in connectivity.findings:
+            _LOGGER.warning(f"{GDS_CONNECTIVITY_CHECK} {finding.kind}: {finding.text}")
+        report.update(json.loads(connectivity.report_json()))
+    if lengths is not None:
+        _LOGGER.info(f"      - {lengths.log_line()}")
+        for failure in lengths.failures:
+            _LOGGER.warning(f"{GDS_LENGTH_CHECK} {failure}")
+        report.update(json.loads(lengths.report_json()))
+    file = Path("build") / "verification" / f"{run.benchmark_name.lower()}_gds_verification.json"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    _LOGGER.info(f"      - GDS check JSON: {file}")
+    if lengths is not None:
+        routed_layout.info["gds_length_check"] = {**lengths.summary(), "path": str(file)}
+    if run.stats is not None and connectivity is not None:
+        run.stats.gds_connectivity_failures = tuple(
+            f"{finding.kind}: {finding.text}" for finding in connectivity.findings
+        )
+        run.stats.step_times_s["gds_connectivity_check"] = float(sum(connectivity.times_s.values()))
+    if run.stats is not None and lengths is not None:
+        run.stats.gds_length_failures = lengths.failures
+        run.stats.gds_measured_spread_um = lengths.largest_judged_spread_um
+        run.stats.step_times_s["gds_length_check"] = lengths.time_s
+
+
 def check_written_gds(
     *,
     run: FlowRun,
@@ -133,18 +183,17 @@ def check_written_gds(
     schematic: Schematic,
     route_result: RouteRustPipelineResult,
     routed_layout: Component,
-    gds_file: Path | None,
-    paths_written: bool = True,
+    written: WrittenFile,
 ) -> WrittenGdsChecks:
     """Check the file a run wrote; nothing is checked when the run has no file.
 
     `given` is the circuit as the run was handed it, which the check of
     the circuit reads; `schematic` the circuit as it was routed, which
     the check of the lengths reads (it compares with the booked lengths
-    of exactly those nets) and which runs only with matching.
-    `paths_written` says whether the run wrote the centre-line paths (a
-    file that then holds none fails the check of the lengths). The file
-    is read once; its time is counted with the check of the circuit. The
+    of exactly those nets) and which runs only with matching. The file
+    is read once; its time is counted with the check of the circuit. With
+    `written.debug_stop_after_route_index` set the check of the circuit
+    is not made (module docstring). The
     verdict reads `stats.gds_connectivity_failures` and
     `stats.gds_length_failures`, the SUMMARY line the latter and
     `stats.gds_measured_spread_um`; what does not hold is also logged as
@@ -152,9 +201,18 @@ def check_written_gds(
     """
     matched = route_result.matched
     with_matching = isinstance(matched, MatchedLengths)
+    gds_file = written.path
+    debug_stop_after_route_index = written.debug_stop_after_route_index
     if gds_file is None:
         report_gds_not_checked(SHOWN_NOT_WRITTEN, matching=with_matching)
         return WrittenGdsChecks()
+    if debug_stop_after_route_index is not None:
+        _LOGGER.info(
+            f"      - {GDS_CONNECTIVITY_CHECK} not run (debug stop after route index "
+            f"{debug_stop_after_route_index}; the file holds only the nets routed up to it)"
+        )
+        if not with_matching:
+            return WrittenGdsChecks()
     started = time.perf_counter()
     view: GdsFileView | str
     try:
@@ -163,35 +221,14 @@ def check_written_gds(
         view = str(error)
     read_s = time.perf_counter() - started
 
-    connectivity = _circuit_in_the_file(view, given, gds_file, read_s)
-    _LOGGER.info(f"      - {connectivity.log_line()}")
-    for finding in connectivity.findings:
-        _LOGGER.warning(f"{GDS_CONNECTIVITY_CHECK} {finding.kind}: {finding.text}")
-    report = json.loads(connectivity.report_json())
-
+    connectivity: GdsConnectivityCheck | None = None
+    if debug_stop_after_route_index is None:
+        connectivity = _circuit_in_the_file(view, given, gds_file, read_s)
     lengths: GdsLengthCheck | None = None
     if isinstance(matched, MatchedLengths):
         lengths = _lengths_in_the_file(
-            view, schematic, route_result, matched, gds_file, paths_written
+            view, schematic, route_result, matched, gds_file, written.paths_written
         )
-        _LOGGER.info(f"      - {lengths.log_line()}")
-        for failure in lengths.failures:
-            _LOGGER.warning(f"{GDS_LENGTH_CHECK} {failure}")
-        report.update(json.loads(lengths.report_json()))
-
-    file = Path("build") / "verification" / f"{run.benchmark_name.lower()}_gds_verification.json"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
-    _LOGGER.info(f"      - GDS check JSON: {file}")
-    if lengths is not None:
-        routed_layout.info["gds_length_check"] = {**lengths.summary(), "path": str(file)}
-    if run.stats is not None:
-        run.stats.gds_connectivity_failures = tuple(
-            f"{finding.kind}: {finding.text}" for finding in connectivity.findings
-        )
-        run.stats.step_times_s["gds_connectivity_check"] = float(sum(connectivity.times_s.values()))
-        if lengths is not None:
-            run.stats.gds_length_failures = lengths.failures
-            run.stats.gds_measured_spread_um = lengths.largest_judged_spread_um
-            run.stats.step_times_s["gds_length_check"] = lengths.time_s
-    return WrittenGdsChecks(connectivity, lengths)
+    checks = WrittenGdsChecks(connectivity, lengths)
+    _report(run, routed_layout, checks)
+    return checks

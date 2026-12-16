@@ -8,6 +8,17 @@ and pads the router added. So the result is the file as it was read,
 and into its top cell go the shapes the routed top cell draws itself
 and the instances of it that are no copy of a cell of the file.
 
+An instance the router added (a crossing component, a tile, a wire or a
+pad cell) is written as the router's own file has it: with its name as
+property 0 of the instance, and with the records of its cell as meta
+info of that cell (`kfactory:ports:<n>` for each port, and the cell's
+`kfactory:settings`, `kfactory:info`, `kfactory:basename` and
+`kfactory:function_name` where it has them). Without the two an added
+instance cannot be told from anything else in the file, and the check of
+the circuit in the written file (`verify.gds_connectivity`) could not
+see that two nets cross in a component. The cells and the instances of
+the file itself get neither: they stay as they were read.
+
 The copies are told apart by the names `gds_source` registered them
 under. Each instance of the file has to stand in the routed layout as
 one such copy at its place; when the places do not agree, a stage has
@@ -79,6 +90,10 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
     if not _copies_stand_where_the_file_has_its_instances(result, top, routed, routed_top):
         return False
 
+    for cell_index in {instance.cell_index for instance in added}:
+        # kfactory holds the ports of a cell as objects and writes them as
+        # meta info only when it writes a file itself
+        routed_layout.kcl[cell_index].set_meta_data()
     _add(result, top, routed, routed_top, added, kdb.ICplxTrans(scale))
     out_file.parent.mkdir(parents=True, exist_ok=True)
     result.write(str(out_file), gds_save_options())
@@ -129,7 +144,11 @@ def _add(
     added: list[kdb.Instance],
     to_file: kdb.ICplxTrans,
 ) -> None:
-    """Put the shapes of the routed top cell and its added instances into the file's top cell."""
+    """Put the shapes of the routed top cell and its added instances into the file's top cell.
+
+    An added instance keeps its name (property 0) and its cell the meta
+    info it has in `routed` (module docstring); `copy_tree` copies neither.
+    """
     for layer_index in routed.layer_indexes():
         shapes = routed_top.shapes(layer_index)
         if shapes.is_empty():
@@ -144,8 +163,30 @@ def _add(
             # a name the file already uses gets a suffix from KLayout
             cell = result.create_cell(source.name)
             cell.copy_tree(source)
+            for record in source.each_meta_info():
+                cell.add_meta_info(
+                    kdb.LayoutMetaInfo(
+                        record.name, _on_the_grid_of_the_file(record.value, to_file), None, True
+                    )
+                )
             cell_of[instance.cell_index] = cell.cell_index()
-        top.insert(kdb.DCellInstArray(cell_of[instance.cell_index], instance.dcplx_trans))
+        placed = top.insert(kdb.DCellInstArray(cell_of[instance.cell_index], instance.dcplx_trans))
+        name = instance.property(0)
+        if isinstance(name, str):
+            placed.set_property(0, name)
+
+
+def _on_the_grid_of_the_file(value: object, to_file: kdb.ICplxTrans) -> object:
+    """A meta info value with the place of a port in the database units of the file.
+
+    A port record gives its place as an integer transformation (`trans`)
+    in the units of the routed layout; `copy_tree` scales the shapes of
+    the cell to the units of the file, and the record has to follow.
+    """
+    if not isinstance(value, dict) or not isinstance(value.get("trans"), kdb.Trans):
+        return value
+    scaled = to_file * kdb.ICplxTrans(value["trans"]) * to_file.inverted()
+    return {**value, "trans": scaled.s_trans()}
 
 
 def _place(instance: kdb.Instance) -> tuple[float, float, float, bool]:

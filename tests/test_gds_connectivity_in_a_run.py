@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from photonic_router.flow_gds_check import WrittenGdsChecks, check_written_gds
+from photonic_router.flow_gds_check import WrittenFile, WrittenGdsChecks, check_written_gds
 from photonic_router.flow_stats import (
     FlowRun,
     RoutingFlowStats,
@@ -37,7 +37,7 @@ def _a_run_in_order() -> RoutingFlowStats:
     return stats
 
 
-def _step(file: Path | None) -> tuple[WrittenGdsChecks, RoutingFlowStats]:
+def _step(file: Path | None, **how: int) -> tuple[WrittenGdsChecks, RoutingFlowStats]:
     """`check_written_gds` as a run without matching calls it, for the net `n` from `a` to `b`."""
     stats = _a_run_in_order()
     given = SimpleNamespace(
@@ -50,7 +50,7 @@ def _step(file: Path | None) -> tuple[WrittenGdsChecks, RoutingFlowStats]:
         schematic=given,  # type: ignore[arg-type]
         route_result=SimpleNamespace(matched=None),  # type: ignore[arg-type]
         routed_layout=SimpleNamespace(info={}),  # type: ignore[arg-type]
-        gds_file=file,
+        written=WrittenFile(file, **how),
     )
     return checks, stats
 
@@ -157,4 +157,25 @@ def test_a_run_without_a_file_says_that_the_circuit_was_not_checked(
     assert [line for line in caplog.messages if "check:" in line] == [
         f"      - {CHECK} not run (the layout was shown in KLayout and no GDS was written)"
     ]
+    assert not (tmp_path / REPORT).exists()
+
+
+def test_a_run_stopped_after_one_route_for_debugging_is_not_checked_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Its file holds only the nets routed up to the stop: here none, which would be a finding."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.chdir(tmp_path)
+    file = write_gds(tmp_path / "f.gds", [], PINS, paths=[PathOfFile("n", LINE)])
+    checks, stats = _step(file, debug_stop_after_route_index=31)
+
+    assert checks == WrittenGdsChecks(None, None)
+    assert stats.gds_connectivity_failures is None
+    assert "gds_connectivity_check" not in stats.step_times_s
+    assert parts_not_in_order(stats) == []
+    (line,) = [line for line in caplog.messages if "check:" in line]
+    assert line == (
+        f"      - {CHECK} not run (debug stop after route index 31; the file holds only the "
+        "nets routed up to it)"
+    )
     assert not (tmp_path / REPORT).exists()

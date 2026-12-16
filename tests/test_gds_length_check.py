@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import klayout.db as kdb
 import pytest
 from photonic_router import flow as routing_flow
-from photonic_router.flow_gds_check import check_written_gds
+from photonic_router.flow_gds_check import WrittenFile, check_written_gds
 from photonic_router.flow_options import FlowOptions, PathLengthMatchingOptions
 from photonic_router.flow_stats import (
     FlowRun,
@@ -466,7 +466,7 @@ def _flow_check(
             debug_artifacts=SimpleNamespace(routed_net_records=records),
         ),
         routed_layout=layout,  # type: ignore[arg-type]
-        gds_file=file if how.get("written", True) else None,
+        written=WrittenFile(file if how.get("written", True) else None),
     )
     return checks.lengths, stats, layout
 
