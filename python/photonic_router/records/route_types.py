@@ -26,7 +26,7 @@ DEFAULT_BEND_RADIUS_UM = 10.0
 DEFAULT_MEANDER_MAX_HEIGHT_UM = 80.0
 #: how many rounds the path-length matching may route nets again to make room
 #: for a comb (`plm/claim_rounds.py`); 0 makes no round
-DEFAULT_PATH_LENGTH_CLAIM_ROUNDS = 0
+DEFAULT_PATH_LENGTH_CLAIM_ROUNDS = 3
 #: the most rounds a run may ask for
 MAX_PATH_LENGTH_CLAIM_ROUNDS = 3
 

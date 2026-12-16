@@ -53,10 +53,6 @@ YARDSTICK_CASES_THAT_DO_NOT_WORK: dict[str, tuple[str, str]] = {
     "elite_opa16": (_NOT_ROUTED, "the negotiated repair does not converge within 10 rounds"),
     "elite_odl6": (_NOT_MATCHED, "nets 20 um apart leave no room for a comb"),
     "elite_bba8b": (_NOT_ROUTED, "no route is found for the third net"),
-    "heater_s_mod_netlist_order": (
-        _NOT_MATCHED,
-        "one net keeps a residual of 149.92 um: two routed nets hold the room beside it",
-    ),
 }
 KNOWN_ERRORS.update(
     {
@@ -177,6 +173,13 @@ def test_no_required_cell_has_a_known_error_or_is_refused() -> None:
         assert not ended & set(PIN[benchmark][configuration]), (benchmark, configuration)
         known = [key for key in KNOWN_ERRORS if key[:2] == (benchmark, configuration)]
         assert known == [], known
+
+
+def test_no_required_cell_makes_a_room_claim() -> None:
+    """The matching of a required cell passes without a net routed again to make room
+    (decision 0021): the claim cannot move what is pinned for them."""
+    for benchmark, configuration in logic_check.REQUIRED_CELLS:
+        assert "fallback.plm.room_claim" not in PIN[benchmark][configuration], benchmark
 
 
 def test_tiles_falls_back_to_the_standard_router_exactly_where_bands_are_missing() -> None:

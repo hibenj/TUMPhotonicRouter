@@ -2,7 +2,10 @@
 
 `heater_s_mod` with its nets in the order of a netlist is the case of
 design note 0011, section 1.2: one net into `mmi_extra_0` misses 149.92 um
-and lies between two nets about 20 um away on either side. The run ends
+and lies between two nets about 20 um away on either side. By default the
+router then routes the three nets again and the run is matched
+(`tests/e2e/test_the_matching_claims_room.py`); the failure is the run with
+`--path-length-claim-rounds 0`. That run ends
 as the program ends it: exit code 1, a SUMMARY line with `ok=no`, the text
 of the failure with the room on standard error, and no layout. With the
 group declared unmatched the same circuit passes, and that run writes what
@@ -68,7 +71,11 @@ def test_a_net_without_room_is_reported_with_zero_and_the_two_nets_beside_it(
     monkeypatch.setattr(routing_api, "analyze_meander_insertion_for_requirements", planned)
 
     with pytest.raises(SystemExit) as ended:
-        cli.run_as_program(lambda: cli.main(["heater_s_mod", "--electrical-routing", "false"]))
+        cli.run_as_program(
+            lambda: cli.main(
+                ["heater_s_mod", "--electrical-routing", "false", "--path-length-claim-rounds", "0"]
+            )
+        )
 
     # the run ends as one that is not in order: exit code 1 and no traceback
     assert ended.value.code == 1
@@ -184,14 +191,23 @@ def test_the_rule_of_the_claim_names_the_net_its_partner_and_the_net_below(
 ) -> None:
     """The ninth yardstick case, `heater_s_mod_netlist_order`: the rule names by itself the
     three nets that were picked by hand when the case was first repaired (design note 0011,
-    section 1.2). No net is routed again: the failure carries the claim and the report of
-    the matching writes it."""
+    section 1.2). With the rounds of the claim off (`--path-length-claim-rounds 0`) no net
+    is routed again: the failure carries the claim and the report of the matching writes
+    it."""
     monkeypatch.chdir(tmp_path)
     caplog.set_level(logging.INFO)
     net, partner, below = NET.lower(), PARTNER.lower(), BELOW.lower()
 
     with pytest.raises(MatchingFailedError) as failed:
-        cli.main(["heater_s_mod_netlist_order", "--electrical-routing", "false"])
+        cli.main(
+            [
+                "heater_s_mod_netlist_order",
+                "--electrical-routing",
+                "false",
+                "--path-length-claim-rounds",
+                "0",
+            ]
+        )
 
     claim = failed.value.room_claim
     assert claim is not None and claim.within_bound

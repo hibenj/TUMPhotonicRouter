@@ -127,14 +127,27 @@
     "commit": "854ce4b6"
   },
   "heater_s_mod_netlist_order": {
-    "state": "routed and not matched",
-    "rc": 1,
-    "ok": "no",
+    "state": "matched",
+    "rc": 0,
+    "ok": "yes",
     "nets": 81,
     "plm_groups": 26,
-    "plm_over_tolerance": 1,
-    "wall_s": 5,
-    "stamp": "20261215-122829",
-    "commit": "854ce4b6"
+    "plm_over_tolerance": 0,
+    "photonic_error_count": 0,
+    "electrical_error_count": 0,
+    "gds_length_errors": 0,
+    "measure": "path",
+    "gds_length_um": 70369.033,
+    "meander_inserted_um": 25166.354,
+    "group_spread_um": 0.000967,
+    "output_spread_um": 0.001375,
+    "measured_group_spread_um": 0.000967,
+    "measured_output_spread_um": 0.001375,
+    "routing_loop_s": 2.058,
+    "plm_phase_s": 1.026,
+    "gds_length_check_s": 0.41,
+    "wall_s": 11,
+    "stamp": "20261216-055949",
+    "commit": "83ac69ae"
   }
 }
