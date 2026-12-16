@@ -562,6 +562,12 @@ def _hand_static_cells_to_kernel(
                 f"routable_bbox={getattr(obstacle_map, 'routable_bbox', None)} "
                 f"rects={chip_boundary_rects}"
             )
+    # The kernel keeps the routable box itself too: the second try of its
+    # endpoint correction checks its line against the box, to half a cell
+    # like the photonic verification, which the keepout cells cannot say.
+    routable_bbox = getattr(obstacle_map, "routable_bbox", None)
+    if routable_bbox is not None:
+        state.kernel.router.set_routable_bbox_um(tuple(float(value) for value in routable_bbox))
     timing.record_pipeline_timing(settings, state, "static_map_handoff", t_static_handoff_start)
 
     return StaticHandoffCells(

@@ -12,6 +12,7 @@ from typing import Any, TypedDict, cast
 from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
+from photonic_router.records import fallbacks
 from photonic_router.records.file_grid import layout_database_unit_um
 from photonic_router.records.grid_geometry import (
     compress_centerline,
@@ -23,7 +24,6 @@ from photonic_router.records.route_records import (
     append_centerline_points,
     center_of_port_um,
     centerline_tuple,
-    endpoint_correction_reason,
     with_centerline,
 )
 from photonic_router.records.route_types import (
@@ -298,7 +298,7 @@ def _checked_correction_failure(
     return (
         f"Checked grid-to-port endpoint correction skipped for net {job.net_name!r} "
         f"({job.inst1},{job.port1} -> {job.inst2},{job.port2}): "
-        f"{endpoint_correction_reason(reason)}.{_how_the_ends_lie(state, job, record)}"
+        f"{reason}.{_how_the_ends_lie(state, job, record)}"
     )
 
 
@@ -359,6 +359,27 @@ def _require_checked_corrections(state: SessionState) -> None:
         )
 
 
+def _note_second_tries(state: SessionState, corrections: Iterable[Any]) -> None:
+    """Count and log the nets whose correction the kernel's second try gave.
+
+    The kernel takes the second try only after its chain of corrections
+    has failed for the net; each one is the fallback
+    `endpoint.pieces_inside_turns`.
+    """
+    for correction in corrections:
+        if not correction["second_try"]:
+            continue
+        fallbacks.take("endpoint.pieces_inside_turns")
+        net_id = int(correction["net_id"])
+        job = state.run.route_jobs_by_id.get(net_id)
+        _LOGGER.info(
+            f"Endpoint correction of net {job.net_name if job is not None else net_id!r}: "
+            "no straight run of the route takes up the offset between the grid and the "
+            "port; the second try took it up with the straight pieces inside and between "
+            "the turns (fallback endpoint.pieces_inside_turns)."
+        )
+
+
 def _kernel_checked_corrections(
     settings: SessionSettings,
     state: SessionState,
@@ -370,7 +391,9 @@ def _kernel_checked_corrections(
 
     Returns its corrections, one mapping per job, and the seconds one job
     took (0 when the run collects no timing). With ``timing_name`` the
-    call is recorded as a pipeline step of that name.
+    call is recorded as a pipeline step of that name. A correction that
+    the kernel's second try gave is counted and logged
+    (`_note_second_tries`).
     """
     correction_start = timing_start(state)
     raw_corrections = state.kernel.router.apply_checked_endpoint_corrections(
@@ -384,7 +407,9 @@ def _kernel_checked_corrections(
     )
     if timing_name is not None:
         timing.record_pipeline_timing(settings, state, timing_name, correction_start)
-    return cast(Iterable[Any], raw_corrections), correction_elapsed_s / max(1, len(correction_jobs))
+    corrections = list(raw_corrections)
+    _note_second_tries(state, corrections)
+    return corrections, correction_elapsed_s / max(1, len(correction_jobs))
 
 
 def _apply_checked_endpoint_corrections_for_net_ids(
@@ -588,7 +613,7 @@ def _take_fanout_stub_corrections(
             None
             if error is None
             else "Checked fanout-stub endpoint correction skipped for net "
-            f"{job.net_name!r}: {endpoint_correction_reason(error)}"
+            f"{job.net_name!r}: {error}"
         )
         merged_centerline: tuple[tuple[float, float], ...] = ()
         if error is None:

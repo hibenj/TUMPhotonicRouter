@@ -35,6 +35,11 @@ FALLBACKS: dict[str, str] = {
         "the kernel rejected the checked correction of a terminal segment; "
         "that end keeps its baseline"
     ),
+    "endpoint.pieces_inside_turns": (
+        "the checked correction of a route found no straight run that takes up the offset "
+        "between the grid and a port, and the kernel's second try took it up with the "
+        "straight pieces inside the turns and between two turns (per net)"
+    ),
     "plm.room_claim": (
         "a requirement of the path-length matching had no room for one comb on any of its "
         "ways, and its net, the nets that hold the room beside it and the other nets into the "

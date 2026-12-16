@@ -24,6 +24,12 @@ use crate::primitives::{PrimitiveGeometry, PrimitiveLibrary};
 use crate::search::state::{RouteResult, State};
 use crate::static_obstacle_builder::cell_center_coordinate;
 
+mod second_try;
+
+pub use second_try::{
+    route_to_port_corrected_centerline_second_try, LineIsFree, SecondTryLimits, SecondTryRefusal,
+};
+
 pub(crate) const EPS: f64 = 1.0e-9;
 const MITER_LIMIT: f64 = 4.0;
 /// Floor for the number of polyline samples per 90 degrees of bend arc.
@@ -126,6 +132,10 @@ struct PrimitiveCenterlineReplay {
     straight_runs: Vec<AxisAlignedRun>,
     directional_runs: Vec<DirectionalStraightRun>,
     dogleg_absorbers: Vec<DoglegAbsorber>,
+    /// Per primitive of the route, the index of the centerline point it
+    /// ends on; the second try of the endpoint correction reads the
+    /// straight pieces of the route from these (`second_try`).
+    primitive_ends: Vec<usize>,
 }
 
 /// Minimal grid information required to convert grid cells to physical points.
@@ -256,10 +266,12 @@ pub enum GeometryError {
         /// rejection did.
         first_rejection: Option<Box<AutoMeanderRejectionDetail>>,
     },
-    /// The centerline has no straight run that can take a meander. The
-    /// endpoint correction also returns this when no run can take up a
-    /// port offset.
+    /// The centerline has no straight run that can take a meander.
     NoMeanderCandidateSegment,
+    /// The endpoint correction found no straight piece of the route that
+    /// can take up the offset between the route's end on the grid and
+    /// the port.
+    NoStraightPieceForPortOffset,
     /// The corrected centerline does not end on the port, or does not
     /// leave or reach it along the route's heading there.
     PortEndpointCorrectionRequiresUnsupportedStub,
@@ -347,6 +359,10 @@ impl fmt::Display for GeometryError {
             GeometryError::NoMeanderCandidateSegment => {
                 write!(f, "no axis-aligned centerline segment is suitable for meander insertion")
             }
+            GeometryError::NoStraightPieceForPortOffset => write!(
+                f,
+                "no straight piece of the route can take up the offset between the grid and the port"
+            ),
             GeometryError::PortEndpointCorrectionRequiresUnsupportedStub => write!(
                 f,
                 "port endpoint correction would require an unsupported terminal stub"
@@ -513,6 +529,7 @@ fn route_to_primitive_centerline_with_runs(
     let mut straight_runs = Vec::new();
     let mut directional_runs = Vec::new();
     let mut dogleg_absorbers = Vec::new();
+    let mut primitive_ends = Vec::with_capacity(route.primitives.len());
     let mut previous_was_bend = false;
     let start = grid.cell_center(route.states[0].x, route.states[0].y);
     if !is_finite_point(start) {
@@ -607,6 +624,7 @@ fn route_to_primitive_centerline_with_runs(
             return Err(GeometryError::NonFiniteCoordinate);
         }
         push_physical_if_different(&mut centerline, actual);
+        primitive_ends.push(centerline.len() - 1);
         previous_was_bend = current_is_bend;
     }
 
@@ -622,6 +640,7 @@ fn route_to_primitive_centerline_with_runs(
         straight_runs,
         directional_runs,
         dogleg_absorbers,
+        primitive_ends,
     })
 }
 
@@ -1586,7 +1605,7 @@ fn infer_90_bend_radius_um(primitives: &PrimitiveLibrary) -> Result<f64, Geometr
             }
         }
     }
-    Err(GeometryError::NoMeanderCandidateSegment)
+    Err(GeometryError::NoStraightPieceForPortOffset)
 }
 
 fn build_ordered_compact_offset_bump(
@@ -1613,7 +1632,7 @@ fn build_ordered_compact_offset_bump(
         }
     }
 
-    Err(GeometryError::NoMeanderCandidateSegment)
+    Err(GeometryError::NoStraightPieceForPortOffset)
 }
 
 fn build_compact_offset_bump_with_side_retry(
@@ -1649,7 +1668,7 @@ fn build_compact_offset_bump_with_side_retry(
         }
     }
 
-    Err(GeometryError::NoMeanderCandidateSegment)
+    Err(GeometryError::NoStraightPieceForPortOffset)
 }
 
 fn build_compact_four_bend_offset_bump(
@@ -1666,7 +1685,7 @@ fn build_compact_four_bend_offset_bump(
     let route_dir = angle_to_unit_vector(route_angle);
     let offset_dir = angle_to_unit_vector(first_offset_angle);
     if dot(route_dir, offset_dir).abs() > EPS {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
 
     let source_to_target = sub(target, source);
@@ -1677,12 +1696,12 @@ fn build_compact_four_bend_offset_bump(
         add(scale(route_dir, forward_len), scale(offset_dir, offset_len)),
     );
     if forward_len <= EPS || offset_len.abs() <= EPS || length(residual) > 1.0e-6 {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
 
     let tail_len = forward_len - 4.0 * radius_um;
     if tail_len < -EPS {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
     let first_leg_len = offset_len.max(0.0);
     let second_leg_len = (-offset_len).max(0.0);
@@ -1757,7 +1776,7 @@ fn build_compact_four_bend_offset_bump(
     )?;
 
     if distance(p6, bump_end) > 1.0e-6 {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
     if matches!(placement, OffsetBumpPlacement::Start) {
         push_physical_if_different(&mut out, target);
@@ -1908,7 +1927,7 @@ fn shift_source_existing_axis_run_x(
         return Ok(());
     }
     let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     for point in centerline.iter_mut().take(run.start_index + 1) {
         point.0 += dx;
@@ -1925,7 +1944,7 @@ fn shift_source_existing_axis_run_y(
         return Ok(());
     }
     let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Vertical) else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     for point in centerline.iter_mut().take(run.start_index + 1) {
         point.1 += dy;
@@ -1942,7 +1961,7 @@ fn shift_target_existing_axis_run_x(
         return Ok(());
     }
     let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     for point in centerline.iter_mut().skip(run.end_index) {
         point.0 += dx;
@@ -1959,7 +1978,7 @@ fn shift_target_existing_axis_run_y(
         return Ok(());
     }
     let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Vertical) else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     for point in centerline.iter_mut().skip(run.end_index) {
         point.1 += dy;
@@ -2634,18 +2653,18 @@ fn insert_source_delta_dogleg(
     delta: f64,
 ) -> Result<usize, GeometryError> {
     if delta.abs() <= EPS {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
     let required_dir = direction_sign(-delta);
     let Some(pos) = dogleg_absorbers
         .iter()
         .position(|absorber| absorber.kind == kind && absorber.dir == required_dir)
     else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     let transition_index = dogleg_absorbers[pos].transition_index;
     if transition_index >= centerline.len() {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
 
     let original_transition = centerline[transition_index];
@@ -2673,18 +2692,18 @@ fn insert_target_delta_dogleg(
     delta: f64,
 ) -> Result<usize, GeometryError> {
     if delta.abs() <= EPS {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
     let required_dir = direction_sign(delta);
     let Some(pos) = dogleg_absorbers
         .iter()
         .rposition(|absorber| absorber.kind == kind && absorber.dir == required_dir)
     else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
     let transition_index = dogleg_absorbers[pos].transition_index;
     if transition_index >= centerline.len() {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
 
     let shifted_transition = match kind {
@@ -2861,7 +2880,7 @@ fn insert_source_delta_bump(
         true,
     )?
     else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
 
     let bump = delta_bump_for_run(centerline, run, primitives, carrier_kind, delta, true)?;
@@ -2897,7 +2916,7 @@ fn insert_target_delta_bump(
         false,
     )?
     else {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     };
 
     let bump = delta_bump_for_run(centerline, run, primitives, carrier_kind, delta, false)?;
@@ -2968,7 +2987,7 @@ fn delta_bump_for_run(
     source_side: bool,
 ) -> Result<Vec<(f64, f64)>, GeometryError> {
     if run.end_index >= centerline.len() || delta.abs() <= EPS {
-        return Err(GeometryError::NoMeanderCandidateSegment);
+        return Err(GeometryError::NoStraightPieceForPortOffset);
     }
     let start = centerline[run.start_index];
     let end = centerline[run.end_index];
@@ -4057,7 +4076,7 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(matches!(err, GeometryError::NoMeanderCandidateSegment));
+        assert!(matches!(err, GeometryError::NoStraightPieceForPortOffset));
     }
 
     #[test]
@@ -4532,7 +4551,7 @@ mod tests {
 
         assert!(matches!(
             err,
-            GeometryError::NoMeanderCandidateSegment
+            GeometryError::NoStraightPieceForPortOffset
                 | GeometryError::PortEndpointCorrectionRequiresUnsupportedStub
         ));
     }

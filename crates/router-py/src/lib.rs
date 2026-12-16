@@ -97,6 +97,13 @@ impl PyPhotonicRouter {
         self.inner.set_route_width_um(width_um).map_err(py_err)
     }
 
+    /// The box the chip gives the routes, in um (see the
+    /// `routable_bbox_um` field); the second try of the endpoint
+    /// correction keeps its line inside.
+    pub(crate) fn set_routable_bbox_um(&mut self, bbox_um: (f64, f64, f64, f64)) -> PyResult<()> {
+        self.inner.set_routable_bbox_um(bbox_um).map_err(py_err)
+    }
+
     pub(crate) fn crossing_config(&self) -> PyCrossingConfig {
         PyCrossingConfig::from(self.inner.crossing_context.config())
     }
@@ -571,6 +578,7 @@ impl PyPhotonicRouter {
         d.set_item("committed_bump", correction.committed_bump)?;
         d.set_item("candidate_index", correction.candidate_index)?;
         d.set_item("candidate_label", correction.candidate_label)?;
+        d.set_item("second_try", correction.second_try)?;
         Ok(d.into())
     }
 
@@ -616,6 +624,7 @@ impl PyPhotonicRouter {
         d.set_item("committed_bump", correction.committed_bump)?;
         d.set_item("candidate_index", correction.candidate_index)?;
         d.set_item("candidate_label", correction.candidate_label)?;
+        d.set_item("second_try", correction.second_try)?;
         Ok(d.into())
     }
 
@@ -675,6 +684,7 @@ impl PyPhotonicRouter {
                     entry.set_item("committed_bump", correction.committed_bump)?;
                     entry.set_item("candidate_index", correction.candidate_index)?;
                     entry.set_item("candidate_label", correction.candidate_label)?;
+                    entry.set_item("second_try", correction.second_try)?;
                 }
                 Err(error) => {
                     entry.set_item("error", error)?;
@@ -682,6 +692,7 @@ impl PyPhotonicRouter {
                     entry.set_item("committed_bump", false)?;
                     entry.set_item("candidate_index", py.None())?;
                     entry.set_item("candidate_label", py.None())?;
+                    entry.set_item("second_try", false)?;
                 }
             }
             entries.append(entry)?;
@@ -752,6 +763,7 @@ impl PyPhotonicRouter {
                     entry.set_item("committed_bump", correction.committed_bump)?;
                     entry.set_item("candidate_index", correction.candidate_index)?;
                     entry.set_item("candidate_label", correction.candidate_label)?;
+                    entry.set_item("second_try", correction.second_try)?;
                 }
                 Err(error) => {
                     entry.set_item("error", error)?;
@@ -759,6 +771,7 @@ impl PyPhotonicRouter {
                     entry.set_item("committed_bump", false)?;
                     entry.set_item("candidate_index", py.None())?;
                     entry.set_item("candidate_label", py.None())?;
+                    entry.set_item("second_try", false)?;
                 }
             }
             entries.append(entry)?;
@@ -1081,6 +1094,7 @@ impl PyPhotonicRouter {
         d.set_item("committed_bump", correction.committed_bump)?;
         d.set_item("candidate_index", correction.candidate_index)?;
         d.set_item("candidate_label", correction.candidate_label)?;
+        d.set_item("second_try", correction.second_try)?;
         Ok(d.into())
     }
 

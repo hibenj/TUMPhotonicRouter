@@ -13,7 +13,4 @@
   take up the offset between the grid and the port, names the net's two
   ports, how far the route on the grid passes beside each and, for two
   ports that face each other, their distance and sideways offset. Such a
-  run still ends as a defect (exit code 70): two facing ports whose
-  offset is exactly twice the bend radius in cells get a route of two
-  bends back to back that the correction does not join to ports off the
-  grid (issue 213).
+  run ends as a defect (exit code 70), as before (issue 213).
