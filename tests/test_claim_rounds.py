@@ -10,12 +10,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from photonic_router.logic_checks import NOTE, Finding, stages
 from photonic_router.plm import claim_rounds
 from photonic_router.plm.claim_rounds import ReroutedNet, RerouteReport, match_with_room_claims
-from photonic_router.plm.matching_failure import MatchingFailedError
+from photonic_router.plm.matching_failure import MatchingFailedError, unmet_edge_count
 from photonic_router.plm.room_claim import MAX_CLAIM_NETS, RoomClaim
 from photonic_router.records import fallbacks
 from photonic_router.routing import api as routing_api
+from photonic_router.routing import session as session_module
+from photonic_router.routing import stage_observer
 from photonic_router.routing.reroute import RerouteOutcome
 from photonic_router.routing.session import RouteNetsRustSession
 
@@ -265,3 +268,175 @@ def test_a_failure_without_a_claim_ends_the_run_as_it_is() -> None:
     failure = run.ended_by()
 
     assert run.reroutes == 0 and failure.claim_rounds is None and str(failure) == "1 unmet"
+
+
+def test_an_error_of_the_matching_after_a_round_keeps_its_class_and_says_the_rounds() -> None:
+    class GridClosingStandIn(RuntimeError):
+        pass
+
+    run = _Run([1])
+    matchings = iter([run.match, None])
+
+    def match() -> str:
+        first = next(matchings)
+        if first is not None:
+            return first()
+        raise GridClosingStandIn("the group g cannot be closed on the grid")
+
+    with pytest.raises(GridClosingStandIn) as ended:
+        match_with_room_claims(match, run.reroute, max_rounds=3)
+
+    text = str(ended.value).splitlines()
+    assert text[0] == "the group g cannot be closed on the grid"
+    assert text[1] == (
+        "  Room claims (--path-length-claim-rounds 3): 1 round(s) ripped up nets and routed "
+        "them again to make room."
+    )
+    assert text[2].endswith("; the matching after it ended by the error above")
+    assert text[3] == (
+        "  The error is of the matching on the routes after round 1, not of the first routing."
+    )
+
+
+def test_a_stage_reported_again_after_a_reroute_replaces_what_it_found_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two rounds: the notes of the records are counted once, those of the last report."""
+    monkeypatch.setattr(
+        stages,
+        "stage_findings",
+        lambda stage, _settings, product: [
+            Finding(f"{stage}.note", NOTE, str(net), "a note") for net in product
+        ],
+    )
+    kept = stages.StageFindings()
+
+    def observer(stage: str, settings: object, product: object) -> None:
+        kept.take(stage, settings, product)
+
+    with stage_observer.observe_stages(observer):
+        stage_observer.notify("routed", None, ["a", "b"])
+        stage_observer.notify("records", None, ["a", "b"])
+        stage_observer.notify("verified", None, ["a"])
+        for nets in (["a", "b", "c"], ["b"]):  # two rounds of a claim
+            stage_observer.notify("records", None, nets, replaces=True)
+            stage_observer.notify("verified", None, [], replaces=True)
+        assert not stage_observer.replaces_earlier_report()
+        # a second run of a stage that replaces nothing is counted beside the first
+        stage_observer.notify("routed", None, ["z"])
+
+    assert [(finding.check, finding.subject) for finding in kept.findings] == [
+        ("routed.note", "a"),
+        ("routed.note", "b"),
+        ("records.note", "b"),
+        ("routed.note", "z"),
+    ]
+
+
+def _open_session(*, crossings: bool = False) -> RouteNetsRustSession:
+    session = object.__new__(RouteNetsRustSession)
+    session.settings = SimpleNamespace(enable_crossings=crossings)  # type: ignore[assignment]
+    session._state = SimpleNamespace()  # type: ignore[assignment]
+    session._route_jobs = []
+    session._routed = SimpleNamespace(astar_elapsed_s=0.0, detour_pass_reroutes=None)  # type: ignore[assignment]
+    return session
+
+
+def test_the_session_closes_itself_on_a_batch_that_does_not_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failed = RerouteOutcome("failed", (), 3, "no route")
+    monkeypatch.setattr(session_module, "rip_up_and_reroute", lambda *_args: failed)
+    session = _open_session()
+
+    assert session.reroute([3, 4]) == (failed, None)
+
+    with pytest.raises(RuntimeError, match="the routing session is not open"):
+        session.reroute([3])
+
+
+def test_the_session_routes_no_net_again_with_crossings_on_or_before_its_records() -> None:
+    with pytest.raises(RuntimeError, match="routes no net again: the routing runs with crossings"):
+        _open_session(crossings=True).reroute([1])
+    unfinished = _open_session()
+    unfinished._routed = None
+    with pytest.raises(RuntimeError, match="has no records yet"):
+        unfinished.reroute([1])
+
+
+def test_the_count_of_unmet_nets_leaves_out_the_declared_groups() -> None:
+    acceptance = {
+        "failed_groups": [
+            {"node_name": "g", "failures": [{}, {}]},
+            {"node_name": "declared", "failures": [{}]},
+            {"node_name": "h", "failures": [{}]},
+        ],
+        "realized_failed_groups": [{"node_name": "r"}],
+    }
+
+    assert unmet_edge_count(acceptance, frozenset({"g", "h", "r"})) == 3  # type: ignore[arg-type]
+    assert unmet_edge_count(acceptance, frozenset()) == 0  # type: ignore[arg-type]
+
+
+def _claim_records(claim: RoomClaim, length_um: float) -> list[SimpleNamespace]:
+    return [
+        SimpleNamespace(
+            net_name=edge.net_name,
+            source=edge.source,
+            target=edge.target,
+            net_id=index,
+            total_length_um=length_um,
+            corrected_centerline_um=((0.0, 0.0), (length_um, 0.0)),
+        )
+        for index, edge in enumerate(claim.edges)
+    ]
+
+
+def _matching_on_stand_ins(session: SimpleNamespace) -> MatchingFailedError:
+    """`_match_with_room_claims` on matchings that always leave one net unmet."""
+    run = _Run([1, 1])
+    artifacts = SimpleNamespace(routed_net_records=_claim_records(_claim(), 100.0))
+    options = SimpleNamespace(realization=SimpleNamespace(enable_checked_endpoint_correction=False))
+    with pytest.raises(MatchingFailedError) as ended:
+        routing_api._match_with_room_claims(
+            session,  # type: ignore[arg-type]
+            lambda _artifacts, _timings_s: run.match(),  # type: ignore[arg-type,return-value]
+            artifacts,  # type: ignore[arg-type]
+            options,  # type: ignore[arg-type]
+            max_rounds=3,
+            pipeline_timings_s={},
+        )
+    return ended.value
+
+
+def test_the_flow_hands_the_refusal_of_the_session_to_the_loop() -> None:
+    asked: list[object] = []
+    session = SimpleNamespace(
+        why_no_reroute=lambda: "the routing runs with crossings on", reroute=asked.append
+    )
+
+    failure = _matching_on_stand_ins(session)
+
+    assert asked == [] and failure.claim_rounds is not None
+    assert failure.claim_rounds.stop == claim_rounds.REFUSED
+    assert "room_claims" not in failure.analysis_info  # no round was made
+
+
+def test_the_flow_puts_the_rounds_on_the_analysis_of_a_failure() -> None:
+    rerouted = SimpleNamespace(
+        routed_net_records=_claim_records(_claim(), 90.0), route_nets_timings_s={}
+    )
+    session = SimpleNamespace(
+        why_no_reroute=lambda: None,
+        reroute=lambda _net_ids: (RerouteOutcome("routed", (0, 1), None, None), rerouted),
+    )
+    fallbacks.reset()
+
+    failure = _matching_on_stand_ins(session)
+
+    booked = failure.analysis_info["room_claims"]
+    assert booked["stop"] == claim_rounds.NOT_LOWERED and not booked["matched"]
+    (made,) = booked["rounds"]
+    assert (made["unmet_before"], made["unmet_after"]) == (1, 1)
+    assert [net["after_um"] for net in made["nets"]] == [90.0, 90.0]
+    fallbacks.reset()

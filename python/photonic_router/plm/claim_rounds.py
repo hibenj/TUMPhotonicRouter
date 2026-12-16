@@ -21,6 +21,11 @@ A round must lower the number of unmet requirements; the loop ends
   when the matching after it leaves as many requirements unmet as before
   or more.
 
+A matching after a round that raises another error than a failed matching
+(a group that cannot be closed on the grid) ends the run by that error,
+as it would in the first matching; the paragraph of the rounds is added
+to its text.
+
 What a failed round leaves: the run ends by the failure of the last
 matching that was not worse than the one before it (the first matching
 when no round lowered the count), with its analysis, its report and its
@@ -35,7 +40,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypedDict, TypeVar
+from typing import TypedDict, TypeVar, cast
 
 from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.plm.room_claim import MAX_CLAIM_NETS, ClaimedRequirementInfo, RoomClaim
@@ -51,6 +56,7 @@ LOWERED = "lowered"
 NOT_LOWERED = "not_lowered"
 LINES_UNCHANGED = "lines_unchanged"
 BATCH_NOT_ROUTED = "batch_not_routed"
+MATCHING_RAISED = "matching_raised"
 #: why no round was made for the failure that is left
 NO_CLAIM = "no_claim"
 OVER_NET_BOUND = "over_net_bound"
@@ -149,6 +155,8 @@ class ClaimRound:
             return f"unmet requirements {self.unmet_before} -> {self.unmet_after}, not fewer"
         if self.end == LINES_UNCHANGED:
             return "every net came back on the line it had, so the matching was not run again"
+        if self.end == MATCHING_RAISED:
+            return "the matching after it ended by the error above"
         return f"the batch did not route every net ({self.batch_failure})"
 
     def text(self) -> str:
@@ -206,6 +214,11 @@ class ClaimRounds:
         """Whether the routes of the session are no longer those the reported matching read."""
         return bool(self.rounds) and self.rounds[-1].end in (NOT_LOWERED, BATCH_NOT_ROUTED)
 
+    @property
+    def ended_by_another_error(self) -> bool:
+        """Whether the matching after the last round raised an error that is no failed matching."""
+        return bool(self.rounds) and self.rounds[-1].end == MATCHING_RAISED
+
     def text_lines(self) -> list[str]:
         """The paragraph the text of a failed matching gets, one line per entry."""
         made = (
@@ -217,6 +230,11 @@ class ClaimRounds:
         lines.extend(f"  - {one.text()}" for one in self.rounds)
         if self.stop_text is not None:
             lines.append(f"  No further round: {self.stop_text}.")
+        if self.ended_by_another_error:
+            lines.append(
+                "  The error is of the matching on the routes after round "
+                f"{len(self.rounds)}, not of the first routing."
+            )
         if self.state_differs_from_the_report:
             lines.append(
                 f"  What this text reports is the matching before round {len(self.rounds)}; "
@@ -253,6 +271,56 @@ def _why_no_round(
     if rounds_made >= max_rounds:
         return ROUND_BOUND, f"the bound of {max_rounds} round(s) is reached"
     return None
+
+
+def _one_round(
+    match: Callable[[], _Matched],
+    reroute: Callable[[RoomClaim], RerouteReport],
+    left: MatchingFailedError,
+    rounds: list[ClaimRound],
+    max_rounds: int,
+) -> tuple[ClaimRound, _Matched | None, MatchingFailedError | None]:
+    """Make one round for the claim of `left`; the round, and what the matching after it gave.
+
+    The round is added to `rounds` and logged. The second value is the
+    result of a matching that passed, the third the failure of one that
+    did not; both are None when no matching was run.
+
+    Raises:
+        Exception: the matching after the reroute raised an error that is
+            no failed matching (a group that cannot be closed on the grid,
+            a defect). It ends the run as it would in the first matching,
+            with its class; the paragraph of the rounds is added to its
+            text, so that it says that nets were routed again.
+    """
+    claim = left.room_claim
+    assert claim is not None  # `_why_no_round` answered for None
+    answer = reroute(claim)
+
+    def ended(after: int | None, end: str) -> ClaimRound:
+        made = ClaimRound(
+            len(rounds) + 1, claim, answer.nets, left.unmet_count, after, end, answer.failure
+        )
+        rounds.append(made)
+        _LOGGER.info(f"      - Room claim {made.text()}")
+        return made
+
+    if not answer.routed:
+        return ended(None, BATCH_NOT_ROUTED), None, None
+    if not any(net.moved for net in answer.nets):
+        return ended(None, LINES_UNCHANGED), None, None
+    try:
+        result = match()
+    except MatchingFailedError as later:
+        lowered = later.unmet_count < left.unmet_count
+        return ended(later.unmet_count, LOWERED if lowered else NOT_LOWERED), None, later
+    except Exception as error:
+        ended(None, MATCHING_RAISED)
+        said = ClaimRounds(max_rounds, tuple(rounds), MATCHING_RAISED).text_lines()
+        head = str(error.args[0]) if error.args else type(error).__name__
+        error.args = ("\n".join([head, *said]), *error.args[1:])
+        raise
+    return ended(0, MATCHED), result, None
 
 
 def match_with_room_claims(
@@ -294,42 +362,13 @@ def match_with_room_claims(
         if no_round is not None:
             stop, stop_text = no_round
             break
-        claim = left.room_claim
-        assert claim is not None  # `_why_no_round` answered for None
-        index = len(rounds) + 1
-        answer = reroute(claim)
-        if not answer.routed or not any(net.moved for net in answer.nets):
-            end = LINES_UNCHANGED if answer.routed else BATCH_NOT_ROUTED
-            ended = ClaimRound(
-                index, claim, answer.nets, left.unmet_count, None, end, answer.failure
-            )
-            rounds.append(ended)
-            _LOGGER.info(f"      - Room claim {ended.text()}")
-            stop, stop_text = end, None
+        ended, result, later = _one_round(match, reroute, left, rounds, max_rounds)
+        if ended.end == MATCHED:
+            return cast("_Matched", result), ClaimRounds(max_rounds, tuple(rounds), None)
+        if ended.end != LOWERED or later is None:
+            stop, stop_text = ended.end, None
             break
-        try:
-            result = match()
-        except MatchingFailedError as later:
-            lowered = later.unmet_count < left.unmet_count
-            ended = ClaimRound(
-                index,
-                claim,
-                answer.nets,
-                left.unmet_count,
-                later.unmet_count,
-                LOWERED if lowered else NOT_LOWERED,
-            )
-            rounds.append(ended)
-            _LOGGER.info(f"      - Room claim {ended.text()}")
-            if lowered:
-                left = later
-                continue
-            stop, stop_text = NOT_LOWERED, None
-            break
-        ended = ClaimRound(index, claim, answer.nets, left.unmet_count, 0, MATCHED)
-        rounds.append(ended)
-        _LOGGER.info(f"      - Room claim {ended.text()}")
-        return result, ClaimRounds(max_rounds, tuple(rounds), None)
+        left = later
     if rounds or stop != NO_CLAIM:
         if stop_text is not None:
             _LOGGER.info(f"      - Room claim: no further round: {stop_text}")

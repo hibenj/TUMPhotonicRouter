@@ -35,7 +35,7 @@ from photonic_router.logic_checks.route_jobs import check_route_jobs
 from photonic_router.logic_checks.router_setup import check_router_setup
 from photonic_router.logic_checks.routing import check_routing
 from photonic_router.placement_analysis import analyze_placement
-from photonic_router.routing.stage_observer import observe_stages
+from photonic_router.routing.stage_observer import observe_stages, replaces_earlier_report
 
 #: the stages a run reports, in order
 STAGES = (
@@ -116,6 +116,34 @@ def stage_findings(stage: str, settings: Any, product: Any) -> list[Finding]:
     return []
 
 
+class StageFindings:
+    """The findings of the stages a run reports, each stage's records counted once.
+
+    `take` checks a reported stage and keeps what it finds in `findings`,
+    in the order of the reports. A stage that a session reports again in
+    place of an earlier report (after a reroute,
+    `stage_observer.replaces_earlier_report`) drops what its last report
+    found: the records it describes are the same nets, routed again.
+    """
+
+    def __init__(self) -> None:
+        #: every finding kept, in the order of the reports; the list is changed in place
+        self.findings: list[Finding] = []
+        self._reports: list[tuple[str, list[Finding]]] = []
+
+    def take(self, stage: str, settings: Any, product: Any) -> list[Finding]:
+        """Check the stage, keep its findings and return them."""
+        found = stage_findings(stage, settings, product)
+        if replaces_earlier_report():
+            for index in range(len(self._reports) - 1, -1, -1):
+                if self._reports[index][0] == stage:
+                    del self._reports[index]
+                    break
+        self._reports.append((stage, found))
+        self.findings[:] = [finding for _, kept in self._reports for finding in kept]
+        return found
+
+
 @contextmanager
 def verify_stages(report: Callable[[str], None] = print) -> Iterator[list[Finding]]:
     """Check every stage the runs inside the block report; an error ends the run.
@@ -124,13 +152,15 @@ def verify_stages(report: Callable[[str], None] = print) -> Iterator[list[Findin
     line goes to `report`; a stage with an error raises
     `StageVerificationError` from the phase that reported it. A session
     that runs more than once (the tile router's probe session) is checked
-    each time.
+    each time; a stage reported again after a reroute is checked again and
+    its findings take the place of those of its last report
+    (`StageFindings`).
     """
-    findings: list[Finding] = []
+    kept = StageFindings()
+    findings = kept.findings
 
     def observer(stage: str, settings: Any, product: Any) -> None:
-        found = stage_findings(stage, settings, product)
-        findings.extend(found)
+        found = kept.take(stage, settings, product)
         errors = [finding for finding in found if finding.severity == ERROR]
         report(
             f"      - verify {stage}: {len(errors)} error(s), {len(found) - len(errors)} note(s)"
