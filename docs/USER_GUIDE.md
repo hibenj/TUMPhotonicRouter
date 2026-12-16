@@ -70,6 +70,19 @@ It prints one line per net, the length in um or the reason why the net
 could not be measured, and a last line `LENGTHS ...` with the counts. The
 file is read as it is, without any record of the run.
 
+Whether a written layout holds its circuit is checked the same way:
+
+```bash
+.venv/bin/python -m photonic_router connectivity benes_4x4_flat build/routed_benes_4x4_flat.gds
+```
+
+It prints one line `FINDING ...` for every net that is not drawn from
+port to port, every two nets that meet outside a crossing, every route
+that lies on a component it does not belong to and every route shape
+that belongs to no net, and a last line `CONNECTIVITY ...` with the
+counts. The exit code is 0 without a finding, 1 with one, and 2 when the
+file or the circuit cannot be read. A run does not make this check yet.
+
 In a file with centre-line paths (`measure=path` in the last line) the
 length of a net is the length of the path that has its name; the path has
 to end at the net's two ports. Each line also says whether the drawing is

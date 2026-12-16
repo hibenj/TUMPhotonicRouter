@@ -86,6 +86,9 @@ from photonic_router.routing_layers import CENTERLINE_LAYER
 if TYPE_CHECKING:
     from gdsfactory.schematic import Schematic
 
+#: the layer of the route polygons where a caller names no other
+ROUTE_LAYER: tuple[int, int] = (1, 0)
+
 #: how far the mid-point of a cap may lie from its port, in database units
 #: per axis (the two are rounded to the grid independently)
 CAP_TOLERANCE_DBU = 1.0
@@ -120,6 +123,18 @@ class FilePort:
 
     x_dbu: int
     y_dbu: int
+    #: the heading of the port in the top cell, in degrees from 0 to 360
+    angle_deg: float = 0.0
+
+
+@dataclass(frozen=True)
+class FileInstance:
+    """A named instance of the top cell."""
+
+    #: the name of its cell
+    cell: str
+    #: its bounding box in the top cell, in database units
+    box: kdb.Box
 
 
 @dataclass(frozen=True)
@@ -202,16 +217,29 @@ class FilePaths:
 
 
 class GdsFileView:
-    """What a length check reads of a written file: ports, route polygons and paths."""
+    """What a check reads of a written file: ports, instances, route polygons and paths."""
 
     def __init__(
         self,
         dbu: float,
         ports: Mapping[tuple[str, str], FilePort],
         polygons: list[kdb.Polygon],
-        instances_named_twice: frozenset[str] = frozenset(),
-        paths: FilePaths | None = None,
+        instances_named_twice: frozenset[str],
+        paths: FilePaths | None,
+        layout: kdb.Layout,
     ) -> None:
+        #: the layout the view was read from; it keeps `_placed` alive
+        self._layout = layout
+        self._placed: dict[str, kdb.Instance] = {
+            name: instance
+            for instance in layout.top_cell().each_inst()
+            if isinstance(name := instance.property(0), str)
+        }
+        #: the named instances of the top cell (of a name given twice, the last)
+        self.instances = {
+            name: FileInstance(instance.cell.name, instance.bbox())
+            for name, instance in self._placed.items()
+        }
         self.dbu = dbu
         self.ports = dict(ports)
         self.polygons = polygons
@@ -223,19 +251,23 @@ class GdsFileView:
         self.paths = dict(paths.by_name)
         self.shapes_of_no_net = paths.shapes_of_no_net
         self._caps = _caps_at_ports(polygons, self.ports)
-        self._ports_of_polygon: dict[int, list[tuple[str, str]]] = {}
+        #: per polygon (index into `polygons`) the ports it has a cap at
+        self.ports_of_polygon: dict[int, list[tuple[str, str]]] = {}
         for key, caps in self._caps.items():
             for cap in caps:
-                self._ports_of_polygon.setdefault(cap.polygon, []).append(key)
+                self.ports_of_polygon.setdefault(cap.polygon, []).append(key)
         self._ports_by_place: dict[tuple[int, int], list[tuple[str, str]]] = {}
         for key, port in self.ports.items():
             self._ports_by_place.setdefault((port.x_dbu, port.y_dbu), []).append(key)
+        #: the layer of the route polygons; `read` sets it to the layer it read
+        self.route_layer: tuple[int, int] = ROUTE_LAYER
+        self._caps_inside: dict[str, dict[tuple[str, str], list[_Cap]]] = {}
 
     @classmethod
     def read(
         cls,
         gds_file: Path | str,
-        route_layer: tuple[int, int] = (1, 0),
+        route_layer: tuple[int, int] = ROUTE_LAYER,
         centerline_layer: tuple[int, int] = CENTERLINE_LAYER,
     ) -> GdsFileView:
         """Read `gds_file`.
@@ -259,7 +291,9 @@ class GdsFileView:
         ports, named_twice = _instance_ports(top)
         paths_index = layout.find_layer(*centerline_layer)
         paths = FilePaths({}) if paths_index is None else _read_paths(top.shapes(paths_index))
-        return cls(float(layout.dbu), ports, list(region.each()), named_twice, paths)
+        view = cls(float(layout.dbu), ports, list(region.each()), named_twice, paths, layout)
+        view.route_layer = route_layer
+        return view
 
     @property
     def has_paths(self) -> bool:
@@ -270,9 +304,57 @@ class GdsFileView:
         """
         return bool(self.paths)
 
+    def layers(self) -> list[tuple[int, int]]:
+        """The layers of the file, each as (layer, datatype)."""
+        return [(info.layer, info.datatype) for info in self._layout.layer_infos()]
+
+    def shapes_below_top(self, layer: tuple[int, int]) -> kdb.Region:
+        """The shapes of the top cell's instances on `layer`, at their place in the top cell."""
+        index = self._layout.find_layer(*layer)
+        if index is None:
+            return kdb.Region()
+        shapes = self._layout.top_cell().begin_shapes_rec(index)
+        shapes.min_depth = 1
+        return kdb.Region(shapes)
+
+    def instance_shapes(self, name: str, layer: tuple[int, int]) -> kdb.Region:
+        """The shapes of the instance `name` on `layer`, at their place in the top cell."""
+        index = self._layout.find_layer(*layer)
+        if index is None or name not in self._placed:
+            return kdb.Region()
+        instance = self._placed[name]
+        return kdb.Region(instance.cell.begin_shapes_rec(index)).transformed(instance.cplx_trans)
+
     def caps_at(self, instance: str, port: str) -> list[_Cap]:
         """The caps that lie at a port (one for a net that is drawn to it)."""
         return self._caps.get((instance, port), [])
+
+    def ports_at(self, x_dbu: int, y_dbu: int) -> list[tuple[str, str]]:
+        """The ports within `CAP_TOLERANCE_DBU` per axis of a place, sorted."""
+        reach = int(CAP_TOLERANCE_DBU)
+        return sorted(
+            key
+            for dx in range(-reach, reach + 1)
+            for dy in range(-reach, reach + 1)
+            for key in self._ports_by_place.get((x_dbu + dx, y_dbu + dy), [])
+        )
+
+    def instance_joins(self, port: tuple[str, str], other: tuple[str, str]) -> bool:
+        """Whether one polygon of an instance's own shapes has a cap at both of its ports.
+
+        The shapes are those of the instance of `port` on the route layer,
+        merged; `other` is a port of the same instance.
+        """
+        name = port[0]
+        if name not in self._caps_inside:
+            shapes = self.instance_shapes(name, self.route_layer).merged()
+            own = {key: value for key, value in self.ports.items() if key[0] == name}
+            self._caps_inside[name] = _caps_at_ports(list(shapes.each()), own)
+        inside = self._caps_inside[name]
+        return bool(
+            {cap.polygon for cap in inside.get(port, [])}
+            & {cap.polygon for cap in inside.get(other, [])}
+        )
 
     def net_length(self, net: str, ends: NetEnds) -> NetLength:
         """The length of the net `net` between the two ports of `ends`.
@@ -395,13 +477,7 @@ class GdsFileView:
             return path.reason
         found: list[tuple[str, str]] = []
         for x, y in (path.points[0], path.points[-1]):
-            reach = int(CAP_TOLERANCE_DBU)
-            here = sorted(
-                key
-                for dx in range(-reach, reach + 1)
-                for dy in range(-reach, reach + 1)
-                for key in self._ports_by_place.get((x + dx, y + dy), [])
-            )
+            here = self.ports_at(x, y)
             if not here:
                 return f"the path ends at ({x * self.dbu:g}, {y * self.dbu:g}) um, where the file has no port"
             found.append(next((key for key in here if key in prefer), here[0]))
@@ -470,7 +546,7 @@ class GdsFileView:
         for cap in (first[0], second[0]):
             others = {
                 instance
-                for instance, _port in self._ports_of_polygon[cap.polygon]
+                for instance, _port in self.ports_of_polygon[cap.polygon]
                 if instance not in of_the_net
             }
             if not others:
@@ -483,11 +559,11 @@ class GdsFileView:
         caps = self._caps_of_one_polygon(ends)
         if isinstance(caps, str):
             return None, caps
-        return self._strip_length(
+        return self.strip_length(
             self.polygons[caps[0].polygon], caps[0].length_dbu, caps[1].length_dbu
         )
 
-    def _strip_length(
+    def strip_length(
         self, polygon: kdb.Polygon, cap_dbu: float, other_cap_dbu: float
     ) -> tuple[float | None, str]:
         """The length in um of a polygon with the two caps, or why it is not one strip."""
@@ -657,8 +733,10 @@ def _instance_ports(top: kdb.Cell) -> tuple[dict[tuple[str, str], FilePort], fro
                 in_cell = kdb.ICplxTrans(value["dcplx_trans"], top.layout().dbu)
             else:
                 continue
-            at = (placed * in_cell).disp
-            ports[(name, str(value["name"]))] = FilePort(x_dbu=int(at.x), y_dbu=int(at.y))
+            in_top = placed * in_cell
+            ports[(name, str(value["name"]))] = FilePort(
+                int(in_top.disp.x), int(in_top.disp.y), in_top.angle % 360.0
+            )
     return ports, named_twice
 
 
