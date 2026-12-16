@@ -13,12 +13,17 @@ from photonic_router.crossings.crossing_verification import (
     populate_realized_intersections_from_native_crossing_events,
 )
 from photonic_router.records.file_grid import layout_database_unit_um
-from photonic_router.records.grid_geometry import compress_centerline
+from photonic_router.records.grid_geometry import (
+    compress_centerline,
+    distance_beside_heading_um,
+    facing_ends,
+)
 from photonic_router.records.route_records import (
     EndpointCorrectionRouter,
     append_centerline_points,
     center_of_port_um,
     centerline_tuple,
+    endpoint_correction_reason,
     with_centerline,
 )
 from photonic_router.records.route_types import (
@@ -253,6 +258,50 @@ def _unrestricted_correction_jobs(
     return correction_jobs
 
 
+def _how_the_ends_lie(state: SessionState, job: RouteJob, record: RoutedNetRecord) -> str:
+    """How far the route on the grid passes beside each port of `job`, as a sentence.
+
+    For two ports that face each other also how far apart they are and
+    their sideways offset. Empty when the route has no states or a port
+    has no centre.
+    """
+    states = list(getattr(record.route_obj, "states", None) or ())
+    source_um = routing_endpoint_center_um(state, job, source=True)
+    target_um = routing_endpoint_center_um(state, job, source=False)
+    if not states or source_um is None or target_um is None:
+        return ""
+    first = (int(states[0].x), int(states[0].y), int(states[0].angle))
+    last = (int(states[-1].x), int(states[-1].y), int(states[-1].angle))
+    beside_source_um = distance_beside_heading_um(
+        source_um, state_cell_center_um(state, first[0], first[1]), first[2]
+    )
+    beside_target_um = distance_beside_heading_um(
+        target_um, state_cell_center_um(state, last[0], last[1]), last[2]
+    )
+    sentence = (
+        f" The route found on the grid passes {beside_source_um:g} um beside "
+        f"{job.inst1},{job.port1} and {beside_target_um:g} um beside {job.inst2},{job.port2}"
+    )
+    facing = facing_ends(first, last, source_um, target_um)
+    if facing is not None:
+        sentence += (
+            f"; the two ports face each other {facing.ahead_um:g} um apart with a "
+            f"sideways offset of {facing.beside_um:g} um"
+        )
+    return sentence + "."
+
+
+def _checked_correction_failure(
+    state: SessionState, job: RouteJob, record: RoutedNetRecord, reason: object
+) -> str:
+    """The message of a net whose checked correction failed: its ports, the reason, how the ends lie."""
+    return (
+        f"Checked grid-to-port endpoint correction skipped for net {job.net_name!r} "
+        f"({job.inst1},{job.port1} -> {job.inst2},{job.port2}): "
+        f"{endpoint_correction_reason(reason)}.{_how_the_ends_lie(state, job, record)}"
+    )
+
+
 def _take_checked_corrections(
     state: SessionState,
     raw_corrections: Iterable[Any],
@@ -284,8 +333,7 @@ def _take_checked_corrections(
                 state,
                 net_id,
                 record,
-                f"Checked grid-to-port endpoint correction skipped for net {job.net_name!r}: "
-                f"{reason}",
+                _checked_correction_failure(state, job, record, reason),
                 elapsed_s=elapsed_per_job_s,
                 print_warnings=print_warnings,
                 clear_centerline=True,
@@ -539,7 +587,8 @@ def _take_fanout_stub_corrections(
         message = (
             None
             if error is None
-            else f"Checked fanout-stub endpoint correction skipped for net {job.net_name!r}: {error}"
+            else "Checked fanout-stub endpoint correction skipped for net "
+            f"{job.net_name!r}: {endpoint_correction_reason(error)}"
         )
         merged_centerline: tuple[tuple[float, float], ...] = ()
         if error is None:

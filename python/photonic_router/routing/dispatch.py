@@ -15,6 +15,7 @@ from photonic_router.gds.instance_boxes import overlap_of_instances
 from photonic_router.records import fallbacks
 from photonic_router.records.grid_geometry import (
     compress_centerline,
+    facing_ends,
 )
 from photonic_router.records.route_records import (
     append_centerline_points,
@@ -518,6 +519,51 @@ def _port_without_room_at_chip_edge(state: SessionState, job: RouteJob) -> str |
     return None
 
 
+def _offset_two_bends_cannot_make(
+    state: SessionState, job: RouteJob, source_state: Any, target_state: Any
+) -> str | None:
+    """The sentence on two facing ports of `job` whose sideways offset two bends cannot make, or None.
+
+    A turn of the kernel ends its bend radius in cells beside the line it
+    left (`make_turn` in `crates/router-core/src/primitives.rs`), so two
+    turns move a route sideways by twice that or more, and a route between
+    two ports that face each other with a smaller offset has to go around
+    the line between them. Measured (issue 213, the defaults): the way
+    around is four bends and was found from 34 um between the ports and
+    12 um of room beside them on; in a chip that is the box of the two
+    components there is none. The offset is counted between the cells the
+    search was given, so two ports it lined up (`handoff.py`) are not
+    judged, and a port with a fan-out stub starts elsewhere and is not
+    judged either.
+    """
+    specs = (f"{job.inst1},{job.port1}", f"{job.inst2},{job.port2}")
+    if any(spec in state.fanout.anchor_by_port_spec for spec in specs):
+        return None
+    source_um = center_of_port_um(job.source_port)
+    target_um = center_of_port_um(job.target_port)
+    if source_um is None or target_um is None:
+        return None
+    facing = facing_ends(
+        (int(source_state.x), int(source_state.y), int(source_state.angle)),
+        (int(target_state.x), int(target_state.y), int(target_state.angle)),
+        source_um,
+        target_um,
+    )
+    least_cells = 2 * int(state.kernel.radii.bend_radius_cells)
+    if facing is None or not 0 < facing.beside_cells < least_cells:
+        return None
+    least_um = least_cells * float(state.obstacles.grid.grid_size_um)
+    cells = "1 cell" if facing.beside_cells == 1 else f"{facing.beside_cells} cells"
+    return (
+        f"Ports {specs[0]} and {specs[1]} face each other {facing.ahead_um:g} um apart with a "
+        f"sideways offset of {facing.beside_um:g} um ({cells} of the grid). Two bends move a "
+        f"route sideways by {least_cells} cells ({least_um:g} um, twice the bend radius) or "
+        "more, so these ports are joined only by a way around the line between them, and "
+        "that needs room beside and between the ports: "
+        f"`--chip-add-{facing.across_axis}-um` adds room beside them."
+    )
+
+
 def _raise_for_unrouted_net(
     settings: SessionSettings,
     state: SessionState,
@@ -531,7 +577,9 @@ def _raise_for_unrouted_net(
     kernel's error; with the kernel's error alone when the batch names no
     net that has a job. When a port of the net faces the chip edge without
     room to turn, the error is a ``NoRoomAtChipEdgeError`` that says so;
-    when the boxes of its two instances overlap, one more line names that.
+    when the boxes of its two instances overlap, one more line names that,
+    and when its two ports face each other with a sideways offset two bends
+    cannot make, one more line names that.
     """
 
     failed_net_id = int(batch_result.get("failed_net_id", -1))
@@ -577,6 +625,9 @@ def _raise_for_unrouted_net(
     no_room = _port_without_room_at_chip_edge(state, failed_job)
     if no_room is not None:
         raise NoRoomAtChipEdgeError(f"{message}\n{no_room}")
+    small_offset = _offset_two_bends_cannot_make(state, failed_job, source_state, target_state)
+    if small_offset is not None:
+        raise NoRouteError(f"{message}\n{small_offset}")
     raise NoRouteError(message)
 
 
