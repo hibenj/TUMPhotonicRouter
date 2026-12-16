@@ -24,6 +24,8 @@ from photonic_router.plm.meander_room import (
     HEIGHT_LIMIT_HOLDER,
     PLANNED_MEANDER_HOLDER,
 )
+from photonic_router.plm.path_length_requirements import edge_identity_from_info
+from photonic_router.plm.room_claim import EdgeIdentity, RoomClaim
 from photonic_router.records import fallbacks
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.records.route_types import (
@@ -138,6 +140,27 @@ def group_by_failed_net(acceptance: AcceptanceInfo, groups: frozenset[str]) -> d
     return group_by_net
 
 
+def group_by_failed_edge(
+    acceptance: AcceptanceInfo, groups: frozenset[str]
+) -> dict[EdgeIdentity, str]:
+    """Per net that keeps a residual over the tolerance, its group; of `groups` only.
+
+    As `group_by_failed_net`, with the net by its `edge_identity` (name
+    and both ends): a name alone does not say which net it is. A failure
+    whose edge cannot be read is left out.
+    """
+    group_by_edge: dict[EdgeIdentity, str] = {}
+    for group in acceptance.get("failed_groups", []):
+        name = str(group.get("node_name", ""))
+        if name not in groups:
+            continue
+        for failure in group.get("failures", []):
+            identity = edge_identity_from_info(failure.get("edge"))
+            if identity is not None:
+                group_by_edge.setdefault(identity, name)
+    return group_by_edge
+
+
 class MatchingFailedError(RuntimeError):
     """A group of paths stays unequal and the benchmark did not declare it so.
 
@@ -145,7 +168,11 @@ class MatchingFailedError(RuntimeError):
     is drawn: a run that ends by it writes no layout. `analysis_info` is
     the analysis with its diagnostics per group and its acceptance, in the
     form the GDS meta info takes, and `meander_report` the planner's report
-    with the room report. The run that reports the failure sets two more:
+    with the room report. `room_claim` is the claim the rule of
+    `plm/room_claim.py` makes for this failure: the nets that would be
+    routed again to make room; None when no requirement is without room
+    on every way. No net is routed again by it yet. The run that reports
+    the failure sets two more:
     `layout_note`, what it says about the layout it did not write, and
     `report_file`, where it wrote the report of the matching (None when
     the file could not be written). The text of the error ends with both
@@ -158,10 +185,12 @@ class MatchingFailedError(RuntimeError):
         *,
         analysis_info: MatchingAnalysisInfo,
         meander_report: MeanderInsertionReport,
+        room_claim: RoomClaim | None = None,
     ) -> None:
         super().__init__(message)
         self.analysis_info = analysis_info
         self.meander_report = meander_report
+        self.room_claim = room_claim
         self.layout_note: str | None = None
         self.report_file: Path | None = None
 

@@ -1270,6 +1270,7 @@ def _mirror_entry(entry: MeanderEdgeReport, virtual_entry: MeanderEdgeReport) ->
     virtual_entry.existing_physical_extra_length_um = entry.existing_physical_extra_length_um
     virtual_entry.plan = entry.plan
     virtual_entry.candidate_requests = entry.candidate_requests
+    virtual_entry.slack_um = entry.slack_um
 
 
 @dataclass
@@ -1485,6 +1486,7 @@ class _Booking:
             else:
                 entry.reason = no_candidate
             entry.candidate_requests = _candidate_requests(work_items, asked)
+            entry.slack_um = float(outcome["slack_um"])
             return
         self._book_planned(entry, work_items[as_int(selected, -1)], result)
 

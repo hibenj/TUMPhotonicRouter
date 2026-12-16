@@ -124,8 +124,10 @@ def test_the_run_counts_its_groups_and_writes_the_report_before_it_ends(
         "meander_insertion_report",
         "meander_requirements",
         "path_length_analysis",
+        "room_claim",
     ]
     assert report["benchmark"] == "X"
+    assert report["room_claim"] is None  # this failure carries no claim
     assert report["error"].startswith("Path-length matching failed: ")
     assert report["meander_requirements"] == failure.analysis_info["requirements"]
     assert [entry["status"] for entry in report["meander_insertion_report"]["results"]] == [

@@ -16,6 +16,7 @@ from photonic_router.plm.matching_failure import (
     MatchingFailedError,
     failed_group_names,
 )
+from photonic_router.plm.room_claim import RoomClaim
 from photonic_router.records.route_types import (
     MeanderEdgeReport,
     MeanderInsertionReport,
@@ -125,6 +126,27 @@ def _report_groups(
     )
 
 
+def _room_claim_line(claim: RoomClaim) -> str:
+    """The log line of the claim the rule names: its nets, and what the rule did not name."""
+    line = (
+        f"      - Room claim by rule (no net is routed again): {len(claim.edges)} net(s) "
+        f"for {len(claim.requirements)} requirement(s) without room for one comb on any "
+        f"way: {', '.join(edge.net_name for edge in claim.edges)}"
+    )
+    if not claim.within_bound:
+        line += "; more nets than one claim may take"
+    unread = [item.edge.net_name for item in claim.requirements if not item.room_read]
+    if unread:
+        line += f"; the room of {', '.join(unread)} was not read, so who holds it is not named"
+    outputs = [item.edge.net_name for item in claim.requirements if not item.partners_named]
+    if outputs:
+        line += (
+            f"; the group partners of {', '.join(outputs)} are not named "
+            "(a net into an output: its group is the other outputs)"
+        )
+    return line
+
+
 def failed_matching_report_file(benchmark_name: str) -> Path:
     """Where a run whose matching fails writes the report of the matching."""
     return Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
@@ -160,7 +182,9 @@ def report_failed_path_length_matching(
     failure as `error`, `path_length_analysis`, `meander_requirements` and
     `meander_insertion_report` (the room report is its `room`), and as
     `candidate_requests` what the planner asked of each candidate of a
-    requirement it could not place. The groups are logged and counted in
+    requirement it could not place, and as `room_claim` the nets the rule
+    of `plm/room_claim.py` would have routed again to make room (null
+    when it names none; no net is routed again). The groups are logged and counted in
     `stats` as for a matching that passed; the groups over the tolerance
     are those the acceptance failed, the group of the outputs included.
     `meander_inserted_um` stays unset, because no meander was drawn.
@@ -184,6 +208,9 @@ def report_failed_path_length_matching(
     )
     meander_report = failure.meander_report
     _report_meander_insertion(meander_report, debug_meanders=debug_meanders, drawn=False)
+    claim = failure.room_claim
+    if claim is not None:
+        _LOGGER.info(_room_claim_line(claim))
     report = failed_matching_report_file(benchmark_name)
     text = json.dumps(
         {
@@ -200,6 +227,7 @@ def report_failed_path_length_matching(
                 for entry in meander_report.results
                 if entry.candidate_requests
             ],
+            "room_claim": None if claim is None else claim.to_info_dict(),
         },
         indent=2,
         sort_keys=True,
