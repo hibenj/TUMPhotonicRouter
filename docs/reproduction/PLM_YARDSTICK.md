@@ -106,10 +106,10 @@ Pinned on 2026-12-15:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | elite_opa4 | routed and not matched | 1 | no | 4 | -- | -- | 0 | 1 | -- | -- | -- | -- | -- | -- | 4 |
 | elite_opa9 | routed and not matched | 1 | no | 9 | -- | -- | 0 | 1 | -- | -- | -- | -- | -- | -- | 4 |
-| elite_opa16 | not routed | 1 | no | 16 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 12 |
+| elite_opa16 | not routed | 3 | no | 16 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 12 |
 | elite_odl6 | routed and not matched | 1 | no | 6 | -- | -- | 0 | 1 | -- | -- | -- | -- | -- | -- | 4 |
 | elite_bba8a | matched | 0 | yes | 8 | 7565.714 | 1840.000 | 0 | 0 | 0 | path | -- | 0.000233 | 0.1 | 0.0 | 3 |
-| elite_bba8b | not routed | 1 | no | 8 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 5 |
+| elite_bba8b | not routed | 3 | no | 8 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 5 |
 | elite_bba14 | matched | 0 | yes | 14 | 19960.147 | 6720.000 | 0 | 0 | 0 | path | -- | 0.000466 | 0.1 | 0.1 | 4 |
 | cascade_16_folded_compact_700 | matched | 0 | yes | 177 | 287526.194 | 149763.036 | 58 | 0 | 0 | path | 0.000994 | 0.001356 | 6.5 | 1.9 | 25 |
 | heater_s_mod_netlist_order | routed and not matched | 1 | no | 81 | -- | -- | 26 | 1 | -- | -- | -- | -- | -- | -- | 5 |
