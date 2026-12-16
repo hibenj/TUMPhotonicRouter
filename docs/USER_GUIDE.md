@@ -419,6 +419,11 @@ Xjoin join_o1 join_o2 join_o3 join_o4 mmi2x2
 
 A line is `X<instance> <net of each port> <cell>`; the `.subckt` line of
 the cell above gives the order of its ports.
+A name with a character that ends a word of a netlist stands in quotes,
+and is printed so: an instance without a name at a negative place has a
+minus sign in its name (step 5), and its line begins
+`X'<cell>_-942000_0' ...`. Keep the quotes; a line that lacks them is
+refused with the line and how to write it.
 
 **3. Join the ports.** Two ports are joined by giving both the same net
 name. Here: the two inputs to the first coupler, its upper output

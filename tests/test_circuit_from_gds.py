@@ -13,7 +13,7 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.circuits import CircuitError, find_circuit, read_circuit
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
-from tests.fixtures.gds_circuits import write_gds_and_netlist
+from tests.fixtures.gds_circuits import remove_instance_names, write_gds_and_netlist
 from tests.fixtures.synthetic_layouts import path_length_schematic
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -501,6 +501,36 @@ def test_a_file_that_is_no_gds_and_a_netlist_that_is_no_spice_are_refused(tmp_pa
     _netlist(gds_file, "Xa n1 n2 mmi")  # two nets for a cell declared with four ports
     with pytest.raises(CircuitError, match=r"two\.cir: cannot be read as a SPICE netlist"):
         read_circuit(str(gds_file))
+
+
+def test_an_instance_without_a_name_at_a_negative_place_is_named_in_quotes(
+    tmp_path: Path,
+) -> None:
+    """Its name holds a minus sign, which ends a word of the netlist (issue 228): in
+    quotes it is read, and without them the line and how to write it are said."""
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=-942, y=-50))
+    schematic.add_instance("b", Instance(component="mmi2x2"), Placement(x=200, y=0))
+    gds_file = tmp_path / "two.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    renamed = remove_instance_names(gds_file)
+    assert renamed["a"].endswith("_-942000_-50000")
+    assert "-" not in renamed["b"]
+    lines = f"X{{}} n1 n2 net n4 mmi\nX{renamed['b']} n5 net n7 n8 mmi"
+    pins = "n1 n2 n4 n5 n7 n8"
+
+    _netlist(gds_file, lines.format(f"'{renamed['a']}'"), pins)
+    (net,) = read_circuit(str(gds_file)).schematic.nets
+    assert (net.p1, net.p2) == (f"{renamed['a']},o3", f"{renamed['b']},o2")
+
+    _netlist(gds_file, lines.format(renamed["a"]), pins)
+    with pytest.raises(CircuitError) as said:
+        read_circuit(str(gds_file))
+    assert "two.cir: cannot be read as a SPICE netlist: Pin count mismatch" in str(said.value)
+    assert str(said.value).endswith(
+        f". Line 4 names the instance '{renamed['a']}', and a name with a character other "
+        f"than letters, digits and _!#$&+,./:<>[]| is written in quotes: X'{renamed['a']}'"
+    )
 
 
 def test_a_cell_the_netlist_uses_and_does_not_declare_is_refused_with_its_ports(

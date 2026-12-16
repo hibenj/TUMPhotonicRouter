@@ -42,6 +42,13 @@ SPICE does not tell upper case from lower case, and the reader used
 therefore matched to the instances and ports of the GDS without regard
 to case.
 
+A name is a word of letters, digits and a few signs to that reader. A
+name with another character is written in quotes: `X'mmi_-942000_0'`,
+the name of an instance the file gives none, at a negative place
+(`gds.instance_names`), holds a minus sign. `spice_word` writes a name
+so, and a line that names an instance without the quotes it needs is
+refused with that line and how to write it (`_name_to_quote`).
+
 For a GDS that has no netlist yet, `netlist_to_fill_in` writes one in
 which every port is an open end.
 """
@@ -52,6 +59,7 @@ import difflib
 import functools
 import hashlib
 import math
+import re
 import tempfile
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
@@ -95,6 +103,12 @@ _LAYER = RealizationOptions().route_layer
 _WIDTH_TOLERANCE_UM = 1e-6
 #: how many ports the refusal of `_check_the_technology` names before it counts
 _PORTS_NAMED = 8
+
+#: the characters besides letters and digits that KLayout's SPICE reader takes in a name
+#: without quotes (measured on 2026-12-16, each between two letters of an instance name)
+_SIGNS_OF_A_WORD = "_!#$&+,./:<>[]|"
+#: the line an error of that reader names
+_LINE_OF_AN_ERROR = re.compile(r", line (\d+)")
 
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
@@ -390,7 +404,7 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
             instance_name = name_of_instance(instance.instance)
             nets = [_not_taken(f"{instance_name}_{port}", taken) for port in ports]
             open_ends += nets
-            lines.append(" ".join([f"X{instance_name}", *nets, name]))
+            lines.append(" ".join([f"X{spice_word(instance_name)}", *map(spice_word, nets), name]))
     if not lines:
         raise CircuitError(f"{gds_file}: its top cell places no instance, so no port can be joined")
     text = [
@@ -406,8 +420,50 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
     for name, ports in subcircuits.values():
         text += [" ".join([".subckt", name, *ports]), ".ends"]
     text.append(".subckt top")
-    text += ["+ " + " ".join(open_ends[at : at + 6]) for at in range(0, len(open_ends), 6)]
+    pins = [spice_word(net) for net in open_ends]
+    text += ["+ " + " ".join(pins[at : at + 6]) for at in range(0, len(pins), 6)]
     return "\n".join([*text, *lines, ".ends", ""])
+
+
+def spice_word(name: str) -> str:
+    """`name` as a netlist holds it: as it is, or in quotes when it is no word of the reader.
+
+    For the name of an instance (after the `X`) and of a net. The name
+    of a cell at the end of an instance line is not written so: the
+    reader keeps the quotes there. A name that holds a quote or a
+    backslash itself is not read back as it is; `netlist_to_fill_in`
+    finds that when it reads its netlist back.
+    """
+    return name if _is_a_word(name) else f"'{name}'"
+
+
+def _is_a_word(name: str) -> bool:
+    return bool(name) and all(
+        (sign.isascii() and sign.isalnum()) or sign in _SIGNS_OF_A_WORD for sign in name
+    )
+
+
+def _name_to_quote(netlist_file: Path, error: RuntimeError) -> str:
+    """What to write, when the line the reader failed at names an instance that needs quotes.
+
+    The reader ends such a name at the first character it takes for no
+    part of a word and counts the rest as a net, so its own message
+    speaks of a pin count. Empty when the line is no such line.
+    """
+    at = _LINE_OF_AN_ERROR.search(str(error))
+    lines = netlist_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    if at is None or not 1 <= int(at.group(1)) <= len(lines):
+        return ""
+    words = lines[int(at.group(1)) - 1].split()
+    if not words or words[0][0] not in "Xx" or len(words[0]) == 1:
+        return ""
+    name = words[0][1:]
+    if _is_a_word(name) or "'" in name or '"' in name:
+        return ""
+    return (
+        f". Line {at.group(1)} names the instance '{name}', and a name with a character "
+        f"other than letters, digits and {_SIGNS_OF_A_WORD} is written in quotes: X'{name}'"
+    )
 
 
 def _not_taken(name: str, taken: set[str]) -> str:
@@ -697,7 +753,10 @@ def _nets_of_netlist(
     try:
         netlist.read(str(netlist_file), kdb.NetlistSpiceReader())
     except RuntimeError as error:
-        raise CircuitError(f"{netlist_file}: cannot be read as a SPICE netlist: {error}") from error
+        raise CircuitError(
+            f"{netlist_file}: cannot be read as a SPICE netlist: {error}"
+            f"{_name_to_quote(netlist_file, error)}"
+        ) from error
     top = _top_circuit(netlist_file, netlist)
     instance_of = _by_capitals(gds_file, "instance", ports_by_instance)
     pins = {pin.name() for pin in top.each_pin()}
