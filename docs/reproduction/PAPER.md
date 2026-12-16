@@ -142,7 +142,8 @@ archives hold the log, the memory trace (`watchdog.trace`), the marker
 
 The table has no entry for the baseline and for contribution 1 on Benes
 64x64, Benes 128x128 and ADEPT 128x128. What stands behind these cells
-(noted 2026-12-15 from the work record of September 2026):
+(Benes 64x64 noted 2026-12-15 from the work record of September 2026;
+ADEPT 128x128 added 2026-12-16 from the author's account of the runs):
 
 | benchmark | baseline | contribution 1 |
 | --- | --- | --- |
