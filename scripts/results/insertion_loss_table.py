@@ -1,7 +1,7 @@
 """Insertion loss of every row of the paper's results table.
 
 Usage:
-    insertion_loss_table.py <EXPERIMENTS_TABLE_SOURCES.json> <rerun results root>
+    insertion_loss_table.py <EXPERIMENTS_TABLE_SOURCES.json> <rerun results root[,root...]>
         <paper results root> <LiDAR benchmarks dir> <Benes spec dir> <output dir>
 
 Rows of ours are evaluated on the rerun archives (they carry
@@ -39,7 +39,10 @@ def _latest(directory: Path) -> Path | None:
 
 def main() -> int:
     sources = json.loads(Path(sys.argv[1]).read_text())["sources"]
-    rerun_root, paper_root, lidar_benchmarks, spec_dir, out_dir = (Path(a) for a in sys.argv[2:7])
+    paper_root, lidar_benchmarks, spec_dir, out_dir = (Path(a) for a in sys.argv[3:7])
+    # several rerun roots (one per machine), separated by commas: the first
+    # finished run of a cell is evaluated, the others must agree with it
+    rerun_roots = [Path(a) for a in sys.argv[2].split(",")]
     out_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
     for bench, cells in sources.items():
@@ -76,7 +79,23 @@ def main() -> int:
                 if cell.get("drv_nets"):
                     row["notes"].append(f"{cell['drv_nets']} net(s) with design rule violations")
             else:
-                archive = _latest(rerun_root / ours_bench / config)
+                finished = [
+                    a
+                    for a in (_latest(root / ours_bench / config) for root in rerun_roots)
+                    if a is not None
+                    and (a / "metrics.json").exists()
+                    and "rc=" in (a / "run.txt").read_text()
+                ]
+                archive = finished[0] if finished else None
+                if len(finished) > 1:
+                    values = [
+                        (m.get("crossing_count"), m.get("gds_length_um"))
+                        for m in (json.loads((a / "metrics.json").read_text()) for a in finished)
+                    ]
+                    row["machines_finished"] = len(finished)
+                    row["machines_agree"] = len(set(values)) == 1
+                    if not row["machines_agree"]:
+                        row["notes"].append(f"the machines differ: {values}")
                 if archive is None or not (archive / "metrics.json").exists():
                     row["status"] = "no value: no finished rerun"
                     continue
