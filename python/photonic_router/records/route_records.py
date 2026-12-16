@@ -111,6 +111,27 @@ def _alignment_entry(
     return entry
 
 
+#: What the kernel says when a correction finds no straight piece of the route
+#: to move, to lengthen or to put a bump on. The kernel's error for it is the
+#: one of the meander search (`GeometryError::NoMeanderCandidateSegment` in
+#: `crates/router-core/src/geometry_realization.rs`), so its text speaks of
+#: meanders in a run that asked for no matching. A kernel error of its own for
+#: the correction makes this pair unnecessary (issue 213).
+_KERNEL_NO_STRAIGHT_PIECE = "no axis-aligned centerline segment is suitable for meander insertion"
+_NO_STRAIGHT_PIECE = (
+    "no straight piece of the route can take up the offset between the grid and the port"
+)
+
+
+def endpoint_correction_reason(reason: object) -> str:
+    """The kernel's reason for a failed endpoint correction, in the words of the correction.
+
+    Every message of a failed endpoint correction passes its reason through
+    here; a reason other than the one above is returned as it is.
+    """
+    return str(reason).replace(_KERNEL_NO_STRAIGHT_PIECE, _NO_STRAIGHT_PIECE)
+
+
 def format_port_endpoint_correction_error(
     record: RoutedNetRecord,
     reason: object,
@@ -145,7 +166,7 @@ def format_port_endpoint_correction_error(
     return (
         "Grid-to-port endpoint correction failed for net "
         f"{record.net_name!r} ({_port_ref_label(record.source)} -> "
-        f"{_port_ref_label(record.target)}): {reason}. "
+        f"{_port_ref_label(record.target)}): {endpoint_correction_reason(reason)}. "
         f"source_port_um={record.source_port_center_um}, "
         f"target_port_um={record.target_port_center_um}, "
         f"source_route_cell={source_cell}, target_route_cell={target_cell}, "

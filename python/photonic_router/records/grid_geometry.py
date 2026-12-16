@@ -7,7 +7,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from photonic_router.records.route_types import int_of
 from photonic_router.static_obstacle_builder import floor_snap_to_grid
@@ -256,6 +256,65 @@ def point_distance_um(
 ) -> float:
     """Return the Euclidean distance between two points; in um for points in um."""
     return math.hypot(float(a[0]) - float(b[0]), float(a[1]) - float(b[1]))
+
+
+def distance_beside_heading_um(
+    point_um: tuple[float, float],
+    on_line_um: tuple[float, float],
+    heading: int,
+) -> float:
+    """How far a point lies beside the line through ``on_line_um`` along ``heading``, in um.
+
+    ``heading`` is counted in eighths of a turn (0 east, 2 north). A route
+    that ends on the line meets a port at the point only when this is 0.
+    """
+    angle = math.radians(45.0 * (int(heading) % 8))
+    dx = float(point_um[0]) - float(on_line_um[0])
+    dy = float(point_um[1]) - float(on_line_um[1])
+    return abs(dx * math.sin(angle) - dy * math.cos(angle))
+
+
+class FacingEnds(NamedTuple):
+    """Two ends of a net that face each other: the second lies ahead of the first."""
+
+    #: from the first port to the second along the heading
+    ahead_um: float
+    #: between the two ports across the heading, not negative
+    beside_um: float
+    #: between the cells of the two ends across the heading, not negative
+    beside_cells: int
+    #: "x" or "y": the axis across the heading
+    across_axis: str
+
+
+def facing_ends(
+    source_state: tuple[int, int, int],
+    target_state: tuple[int, int, int],
+    source_um: tuple[float, float],
+    target_um: tuple[float, float],
+) -> FacingEnds | None:
+    """How two ends of a net lie that face each other, or None when they do not.
+
+    A state is (cell x, cell y, heading in eighths of a turn): where the
+    route leaves its source and where it arrives. The ends face each other
+    when both states have one heading along an axis and the target port
+    (``target_um``) lies ahead of the source port (``source_um``) on it.
+    """
+    heading = int(source_state[2]) % 8
+    if heading != int(target_state[2]) % 8 or heading % 2:
+        return None
+    along = (heading // 2) % 2
+    across = 1 - along
+    forward = 1.0 if heading in (0, 2) else -1.0
+    ahead_um = (float(target_um[along]) - float(source_um[along])) * forward
+    if ahead_um <= 0.0:
+        return None
+    return FacingEnds(
+        ahead_um=ahead_um,
+        beside_um=abs(float(target_um[across]) - float(source_um[across])),
+        beside_cells=abs(int(target_state[across]) - int(source_state[across])),
+        across_axis="xy"[across],
+    )
 
 
 def rounded_point(point: tuple[float, float]) -> list[float]:
