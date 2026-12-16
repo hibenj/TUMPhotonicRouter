@@ -523,6 +523,17 @@ its own when it is added to the layout. Phase 9 draws the records itself only wh
 the session is called directly without the deferral. `session.run` returns
 the routed layout and the debug artifacts.
 
+A session that ran is open: it keeps its state, and with it the kernel's
+router with every committed route, until `RouteNetsRustSession.close`.
+`route_nets_rust` closes its session before it returns.
+`route_match_and_realize` keeps its session open through the path-length
+matching (2.13) and closes it before `api._realize` draws, also when the
+routing or the matching raises; nothing reads the open session yet (the
+claim of [decision 0021](adr/0021-the-matching-may-claim-room-back-from-the-routing.md)
+will). Its cost is memory while the lengths are matched: the peak of
+`cascade_16_diagonal` went from 799 MB to 861 MB (one run each). A run
+without matching closes the session right after the routing.
+
 Beside its polygon every record gets its centre line as a GDS `PATH`
 (`records/centerline_paths.py`, decision 0018), when
 `RealizationOptions.centerline_layer` names a layer; the flow names
@@ -569,8 +580,8 @@ kernel and moves pinned lengths; it is put off as a step of its own
 ### 2.13 Path-length matching (PLM)
 
 `routing/api.py::route_match_and_realize` (the boundary the flow's optical
-stage, `flow_optical.py`, calls) continues after the session when
-`--path-length-matching true`:
+stage, `flow_optical.py`, calls) continues after the session's `run`, with
+the session still open (2.12), when `--path-length-matching true`:
 
 1. `plm/path_length_graph.py` builds the directed graph of the schematic,
    oriented along the light from the benchmark's `input` nodes
@@ -1680,7 +1691,7 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 22, 9,580 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 22, 9,640 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,260, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass and the crossing repair), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 8, 5,120 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,770), `meander_room.py` (190, the kernel's room report checked and booked by net), `matching_failure.py` (570, the error of a failed matching, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 5, 3,420 | `photonic_verification.py` (1,340, the geometry verifier), `endpoint_correction.py` (840), `gds_lengths.py` (780, the length of every net measured in a written GDS from its centre-line path or its polygon sides, the polygon compared with the path, and the report of the command `lengths`), `gds_length_check.py` (450, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching) |
