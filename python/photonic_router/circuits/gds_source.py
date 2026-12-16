@@ -74,6 +74,7 @@ from photonic_router.circuits.derived_tables import (
     port_side,
 )
 from photonic_router.gds.gds_circuit_components import internal_delay_um_by_rule
+from photonic_router.gds.instance_names import name_of_instance
 from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
 from photonic_router.port_roles import source_is_first
 from photonic_router.routing.options import RealizationOptions
@@ -191,8 +192,8 @@ def _circuit(
     for instance in tops[0].insts:
         trans = instance.dcplx_trans
         cell = layout.dkcells[instance.cell.cell_index()]
-        # an instance the file gives no name has the name kfactory makes of its cell and place
-        name = str(instance.name)
+        # an instance the file gives no name has a name made of its cell and place
+        name = name_of_instance(instance.instance)
         if name == OWN_SHAPES_INSTANCE:
             raise CircuitError(
                 f"{gds_file}: an instance is named '{name}', the name the reader gives to "
@@ -386,9 +387,10 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
                 name = _not_taken(str(cell.function_name or cell.name), taken)
                 subcircuits[index] = (name, tuple(str(port.name) for port in cell.ports))
             name, ports = subcircuits[index]
-            nets = [_not_taken(f"{instance.name}_{port}", taken) for port in ports]
+            instance_name = name_of_instance(instance.instance)
+            nets = [_not_taken(f"{instance_name}_{port}", taken) for port in ports]
             open_ends += nets
-            lines.append(" ".join([f"X{instance.name}", *nets, name]))
+            lines.append(" ".join([f"X{instance_name}", *nets, name]))
     if not lines:
         raise CircuitError(f"{gds_file}: its top cell places no instance, so no port can be joined")
     text = [

@@ -47,12 +47,21 @@ ports is a note.
 route polygons AND the shapes of the top cell's instances, on every
 layer of the file but the centre-line layer, left over: a finding for
 the net of the polygon and the instance, unless the instance owns a port
-of the net or the net runs through it. A merged route polygon that no
+of the net or the net runs through it. What the top cell of a given GDS
+drew on the route layer itself (`GdsFileView.given_top_shapes`, set
+aside when the file is read with `GivenTopShapes`) is no route and
+stands for a foreign instance of every net: a route polygon that
+overlaps or touches it is a finding. A merged route polygon that no
 walk reached and that ends at no port of a net (whose own finding would
 name it) is a route shape of no net.
 
 A file without paths is checked from its polygons alone; the two
 comparisons with the paths are then not made (`paths=no`).
+
+A file that cannot be read, or a circuit with a net that cannot be named
+by its two ports, ends the command by an error. A run has no such end
+after its file is written: `not_checked` gives the reason as the one
+finding of a check that was not made.
 """
 
 from __future__ import annotations
@@ -80,6 +89,7 @@ from photonic_router.verify.gds_lengths import (
     GdsFileView,
     NetEnds,
     NetPath,
+    given_top_shapes,
     net_ends_of_schematic,
 )
 
@@ -97,6 +107,7 @@ FindingKind = Literal[
     "meet_without_crossing",
     "route_on_instance",
     "route_shape_of_no_net",
+    "not_checked",
 ]
 
 _Port = tuple[str, str]
@@ -334,6 +345,8 @@ def _walk(
 ) -> list[_Step] | str:
     """Rule (a) on the polygons: the steps from the first port to the second, or why not."""
     for end in ends:
+        if end[0] in view.instances_named_twice:
+            return f"the file has two instances named {end[0]}"
         if end not in view.ports:
             return f"the file has no port {_at(end)}"
         if len(view.caps_at(*end)) != 1:
@@ -509,6 +522,32 @@ def _routes_on_instances(
     ]
 
 
+def _routes_on_the_given_top(
+    view: GdsFileView, net_of_polygon: Mapping[int, str]
+) -> list[FileFinding]:
+    """Rule (c) for what the top cell of the given file drew on the route layer: a route
+    polygon that overlaps or touches it. The shapes stand for a foreign instance of every net."""
+    findings = []
+    for index, polygon in enumerate(view.polygons):
+        touched = view.given_top_shapes.interacting(kdb.Region(polygon))
+        if touched.is_empty():
+            continue
+        net, at = net_of_polygon.get(index, ""), (kdb.Region(polygon) & touched).bbox()
+        at = touched.bbox() if at.empty() else at
+        findings.append(
+            FileFinding(
+                "route_on_instance",
+                f"{net or 'a route shape of no net'} lies on or touches what the top cell "
+                f"of the given file draws on the route layer ({view.given_top_instance}), "
+                f"first at {_um(view, at.center().x, at.center().y)} um",
+                (net,) if net else (),
+                (view.given_top_instance,),
+                _um(view, at.center().x, at.center().y),
+            )
+        )
+    return findings
+
+
 def _route_shapes_of_no_net(
     view: GdsFileView, nets: Mapping[str, NetEnds], net_of_polygon: Mapping[int, str]
 ) -> list[FileFinding]:
@@ -588,6 +627,7 @@ def check_connectivity(
         findings += _paths_that_meet(view, through)
     timed("crossings")
     findings += _routes_on_instances(view, nets, through, net_of_polygon)
+    findings += _routes_on_the_given_top(view, net_of_polygon)
     findings += _route_shapes_of_no_net(view, nets, net_of_polygon)
     timed("overlaps")
     return GdsConnectivityCheck(
@@ -604,6 +644,12 @@ def check_connectivity(
         ),
         times_s,
     )
+
+
+def not_checked(gds_file: Path | str, reason: str, read_s: float = 0.0) -> GdsConnectivityCheck:
+    """The result for a file the rules could not be applied to: `reason` is its one finding."""
+    finding = FileFinding("not_checked", f"the file was not checked: {reason}")
+    return GdsConnectivityCheck(str(gds_file), False, (), {}, (finding,), times_s={"read": read_s})
 
 
 def check_written_connectivity(
@@ -628,13 +674,20 @@ def report_connectivity(circuit: str, gds_file: Path) -> int:
     with the counts. Returns 0 when there is no finding and 1 otherwise.
 
     Raises:
-        ValueError: the file cannot be read as a layout, or a net cannot be named.
+        ValueError: the file, or the GDS of the circuit, cannot be read as a layout with
+            one top cell, or a net cannot be named.
     """
     # imported here: reading a circuit loads every circuit source
-    from photonic_router.circuits import read_circuit
+    from photonic_router.circuits import is_gds_circuit, read_circuit
 
     started = time.perf_counter()
-    view = GdsFileView.read(gds_file)
+    given_top = None
+    if is_gds_circuit(circuit):
+        # imported here for the same reason
+        from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
+
+        given_top = given_top_shapes(circuit, OWN_SHAPES_INSTANCE)
+    view = GdsFileView.read(gds_file, given_top=given_top)
     read_s = time.perf_counter() - started
     schematic = read_circuit(circuit).schematic
     check = check_connectivity(

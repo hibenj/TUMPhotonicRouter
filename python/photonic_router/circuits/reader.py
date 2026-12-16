@@ -48,6 +48,16 @@ _NETLIST = ".cir"
 #: the ending of the file beside a circuit with what it routes with
 _DEFAULTS = ".toml"
 
+
+def is_gds_circuit(file: Path | str | None) -> bool:
+    """Whether a circuit given as `file` is a GDS with a netlist beside it (decision 0010).
+
+    The one place that decides it: by the ending of the file. A circuit
+    named without a file, and a Python module, is none.
+    """
+    return file is not None and Path(file).suffix == _GDS
+
+
 #: the tables of a circuit's `.toml` that hold the defaults of its run
 _FLAGS = "flags"
 _CONFIG = "config"
@@ -103,7 +113,7 @@ class CircuitSource:
     @property
     def netlist_file(self) -> Path | None:
         """The netlist a GDS circuit is read with; None for a Python circuit."""
-        if self.file is None or self.file.suffix != _GDS:
+        if self.file is None or not is_gds_circuit(self.file):
             return None
         return self.file.with_suffix(_NETLIST)
 
@@ -120,7 +130,7 @@ class CircuitSource:
                 circuit, or its `.toml` names something the GDS does not
                 have (`gds_source.circuit_of_gds`).
         """
-        if self.file is not None and self.file.suffix == _GDS:
+        if self.file is not None and is_gds_circuit(self.file):
             if not self.file.is_file():
                 raise CircuitError(f"circuit file '{self.file}' not found")
             netlist = self.file.with_suffix(_NETLIST)
@@ -175,7 +185,7 @@ def find_circuit(source: str) -> CircuitSource:
         path = _defaults_path(name)
     if path is None:
         return CircuitSource(name=name, file=file)
-    of_a_gds = file is not None and file.suffix == _GDS
+    of_a_gds = is_gds_circuit(file)
     try:
         with path.open("rb") as handle:
             data = tomllib.load(handle)

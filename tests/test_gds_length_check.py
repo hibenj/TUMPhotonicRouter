@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import klayout.db as kdb
 import pytest
 from photonic_router import flow as routing_flow
-from photonic_router.flow_gds_check import check_written_gds
+from photonic_router.flow_gds_check import WrittenFile, check_written_gds
 from photonic_router.flow_options import FlowOptions, PathLengthMatchingOptions
 from photonic_router.flow_stats import (
     FlowRun,
@@ -453,20 +453,22 @@ def _flow_check(
     stats = _a_matched_run_in_order()
     layout = SimpleNamespace(info={})
     schematic = SimpleNamespace(
-        nets=[SimpleNamespace(name=net, p1=f"{net}_from,o1", p2=f"{net}_to,o1") for net in lines]
+        nets=[SimpleNamespace(name=net, p1=f"{net}_from,o1", p2=f"{net}_to,o1") for net in lines],
+        netlist=SimpleNamespace(instances={end[0] for net in lines for end in _ends(net)}),
     )
     matched = MatchedLengths(_analysis(), records, None, how.get("declared", ()), "all")  # type: ignore[arg-type]
-    check = check_written_gds(
+    checks = check_written_gds(
         run=FlowRun("Made_Up", 3, stats),
+        given=schematic,  # type: ignore[arg-type]
         schematic=schematic,  # type: ignore[arg-type]
         route_result=SimpleNamespace(  # type: ignore[arg-type]
             matched=matched if how.get("matching", True) else None,
             debug_artifacts=SimpleNamespace(routed_net_records=records),
         ),
         routed_layout=layout,  # type: ignore[arg-type]
-        gds_file=file if how.get("written", True) else None,
+        written=WrittenFile(file if how.get("written", True) else None),
     )
-    return check, stats, layout
+    return checks.lengths, stats, layout
 
 
 def test_the_flow_logs_one_line_writes_the_report_and_fills_the_verdict(

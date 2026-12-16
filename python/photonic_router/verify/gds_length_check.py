@@ -298,6 +298,26 @@ def check_written_lengths(
         times_s["read"] = time.perf_counter() - started
         return GdsLengthCheck(str(gds_file), "path", (), (), True, (str(error),), times_s)
     times_s["read"] = time.perf_counter() - started
+    return check_read_lengths(
+        view, nets, booked_um, matching, gds_file, paths_written=paths_written, times_s=times_s
+    )
+
+
+def check_read_lengths(
+    view: GdsFileView,
+    nets: Mapping[str, NetEnds],
+    booked_um: Mapping[str, float],
+    matching: MatchingToCheck,
+    gds_file: Path | str,
+    *,
+    paths_written: bool = True,
+    times_s: dict[str, float] | None = None,
+) -> GdsLengthCheck:
+    """`check_written_lengths` on a file that was read, the lost paths included.
+
+    For a caller that holds the view (`flow_gds_check`, which hands it to
+    the check of the circuit as well); `times_s` then has no `read`.
+    """
     check = check_view(view, nets, booked_um, matching, gds_file=str(gds_file), times_s=times_s)
     if paths_written and not view.has_paths:
         lost = "the run wrote centre-line paths and the file holds none; measured from the sides"

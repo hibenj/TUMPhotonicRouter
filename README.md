@@ -66,7 +66,10 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 ```
 
 `ok=yes` says that every part the run was asked for is in order (the
-photonic verification, path-length matching, heater routing), and the exit
+photonic verification, path-length matching, heater routing) and that the
+written layout, read back from disk, holds the circuit (every net
+connected, nets meeting only at crossings, no route on a foreign
+component; the line `gds connectivity check:` of the output), and the exit
 code of the run is 0 exactly then (1: the result is not in order, 2: a
 wrong input, 3: a net without a route, 70: an internal defect; from
 Python, `route_benchmark` raises `RunNotInOrderError` for a run that

@@ -32,7 +32,13 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.circuits import Circuit, CircuitError, find_circuit, read_circuit
+from photonic_router.circuits import (
+    Circuit,
+    CircuitError,
+    find_circuit,
+    is_gds_circuit,
+    read_circuit,
+)
 from photonic_router.circuits.description import entries, short_report
 from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
@@ -46,6 +52,7 @@ from photonic_router.flow_config import (
 from photonic_router.flow_electrical import run_electrical_routing_step
 from photonic_router.flow_gds_check import (
     ENDED_BEFORE_THE_GDS,
+    WrittenFile,
     check_written_gds,
     report_gds_not_checked,
 )
@@ -734,14 +741,16 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
         except Exception:
             fallbacks.take("plm.failure_not_reported")
             _LOGGER.warning("the failed path-length matching was not reported", exc_info=True)
-        report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+        report_gds_not_checked(ENDED_BEFORE_THE_GDS, matching=True)
         raise
     except Exception:
-        if options.path_length.enable_path_length_matching and not reached_the_write:
+        if not reached_the_write:
             # no GDS was written (a failed photonic verification, a net
             # without a route): nothing to check. An error after the write,
             # the check's own included, is not this.
-            report_gds_not_checked(ENDED_BEFORE_THE_GDS)
+            report_gds_not_checked(
+                ENDED_BEFORE_THE_GDS, matching=options.path_length.enable_path_length_matching
+            )
         raise
 
 
@@ -916,15 +925,22 @@ def _route_circuit(
     reached_the_write.append(True)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
-    # A run with matching reads the file it wrote back and checks it
-    # (decision 0015); what does not hold enters the verdict of the run.
+    given_gds = options.loading.circuit_file
+    # The run reads the file it wrote back and checks it: the circuit as it
+    # was given in every run (decision 0023), the lengths in a run with
+    # matching (decision 0015). What does not hold enters the verdict.
     check_written_gds(
         run=run,
+        given=circuit.schematic,
         schematic=schematic,
         route_result=route_result,
         routed_layout=routed_layout,
-        gds_file=gds_file,
-        paths_written=options.output.write_centerline_paths,
+        written=WrittenFile(
+            gds_file,
+            paths_written=options.output.write_centerline_paths,
+            debug_stop_after_route_index=debug.debug_stop_after_route_index,
+        ),
+        given_gds=given_gds if is_gds_circuit(given_gds) else None,
     )
 
     return routed_layout

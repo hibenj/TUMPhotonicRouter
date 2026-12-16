@@ -95,6 +95,10 @@ class RoutingFlowStats:
     #: matched outputs (a group declared unmatched is left out); None when
     #: the check did not run or measured no such group
     gds_measured_spread_um: float | None = None
+    #: what the check of the circuit in the written GDS found, one line
+    #: each (`verify.gds_connectivity`, decision 0023); empty when the
+    #: file holds the circuit, None when the check did not run (no file)
+    gds_connectivity_failures: tuple[str, ...] | None = None
     route_attempt_records: list[dict[str, object]] = field(default_factory=list)
     step_times_s: dict[str, float] = field(default_factory=dict)
 
@@ -169,6 +173,11 @@ class RoutingFlowStats:
                 None if self.gds_length_failures is None else list(self.gds_length_failures)
             ),
             "gds_measured_spread_um": self.gds_measured_spread_um,
+            "gds_connectivity_failures": (
+                None
+                if self.gds_connectivity_failures is None
+                else list(self.gds_connectivity_failures)
+            ),
             "route_attempt_records": list(self.route_attempt_records),
             "step_times_s": dict(self.step_times_s),
         }
@@ -272,8 +281,15 @@ def populate_route_stats(
     stats.route_attempt_records = route_attempt_records
 
 
-#: how many failures of the check of the written GDS the verdict names in full
-_NAMED_GDS_LENGTH_FAILURES = 3
+#: how many failures of a check of the written GDS the verdict names in full
+_NAMED_GDS_FAILURES = 3
+
+
+def _first_named(failures: tuple[str, ...]) -> str:
+    """The first failures in full and the number of the others."""
+    named = "; ".join(failures[:_NAMED_GDS_FAILURES])
+    more = len(failures) - _NAMED_GDS_FAILURES
+    return named if more <= 0 else f"{named}; and {more} more"
 
 
 def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
@@ -285,6 +301,9 @@ def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
     The path-length matching is in order when it finished, which includes
     its acceptance on the booked lengths, and when the check of the
     written GDS found nothing that does not hold (decision record 0015).
+    The file a run wrote is in order when the check of the circuit in it
+    has no finding (decision record 0023); the SUMMARY line has no field
+    for that count, the phrase here names the first findings.
     """
     parts: list[str] = []
     if stats.run_failed:
@@ -302,11 +321,16 @@ def parts_not_in_order(stats: RoutingFlowStats) -> list[str]:
     if stats.gds_length_failures:
         # The matching is in order when the booked acceptance passed and the
         # written file holds it (decision 0015); no part of its own.
-        named = "; ".join(stats.gds_length_failures[:_NAMED_GDS_LENGTH_FAILURES])
-        more = len(stats.gds_length_failures) - _NAMED_GDS_LENGTH_FAILURES
         parts.append(
             "the written GDS does not hold the lengths of the path-length matching: "
-            + (named if more <= 0 else f"{named}; and {more} more")
+            + _first_named(stats.gds_length_failures)
+        )
+    if stats.gds_connectivity_failures:
+        # The file is the result: a circuit it does not hold is a part of
+        # its own, in every run that wrote one (decision 0023).
+        parts.append(
+            "the written GDS does not hold the circuit: "
+            + _first_named(stats.gds_connectivity_failures)
         )
     if stats.electrical_routing_requested and stats.electrical_verification_success is not True:
         parts.append("electrical routing was asked for and its verification did not pass")

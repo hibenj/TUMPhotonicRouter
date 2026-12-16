@@ -50,3 +50,22 @@ def leave_out_of_the_verdict(monkeypatch: Any, *parts: str) -> None:
     monkeypatch.setattr(
         flow, "parts_not_in_order", lambda stats: [p for p in judge(stats) if p not in parts]
     )
+
+
+def leave_the_written_file_unchecked(monkeypatch: Any) -> None:
+    """For a test whose fake routing writes no file a layout could be read from.
+
+    Every run that writes a GDS reads it back and checks the circuit in it
+    (decision record 0023); a fake layout whose `write_gds` writes nothing,
+    or a fake schematic without nets, leaves that check nothing to read,
+    and the run would end `ok=no` for it. Such a test is about another
+    stage. A test that routes, or whose layout writes a real file, must
+    never use this: there the check is part of what the run is. The step
+    itself is tested in
+    `tests/test_gds_connectivity_in_a_run.py` and
+    `tests/e2e/test_gds_connectivity_flow.py`.
+    """
+    from photonic_router import flow
+    from photonic_router.flow_gds_check import WrittenGdsChecks
+
+    monkeypatch.setattr(flow, "check_written_gds", lambda **_step: WrittenGdsChecks())

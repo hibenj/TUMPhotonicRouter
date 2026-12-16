@@ -81,7 +81,30 @@ port to port, every two nets that meet outside a crossing, every route
 that lies on a component it does not belong to and every route shape
 that belongs to no net, and a last line `CONNECTIVITY ...` with the
 counts. The exit code is 0 without a finding, 1 with one, and 2 when the
-file or the circuit cannot be read. A run does not make this check yet.
+file or the circuit cannot be read.
+
+Every run that writes a layout makes this check on its own file and
+prints one line:
+
+```text
+gds connectivity check: passed=yes nets=40 connected=40 crossings=2 nets_through_a_crossing=4 findings=0 paths=yes gds_connectivity_check_s=0.13
+```
+
+A finding ends the run with `ok=no` and exit code 1. The message says
+"the written GDS does not hold the circuit" and names the first three
+findings; every finding is a warning in the output, and
+`build/verification/<benchmark>_gds_verification.json` lists them all
+under `connectivity`, with every net and every crossing. The layout is
+written all the same. The SUMMARY line has no field for this check: read
+`ok` and the line above. A run that writes no layout because it was
+shown (`--show-klayout`) or because the routing ended by an error (a
+net without a route, a refused result, a failed matching) prints `gds
+connectivity check: not run (...)` with the reason; a run that ends
+before the routing starts (a circuit that cannot be read) prints no
+such line. So does a run stopped after one route for
+debugging, whose layout holds only a part of the nets. `paths=no` (`--centerline-paths false`) says
+that the comparison of each waveguide with its centre-line path was not
+made; the rest was.
 
 In a file with centre-line paths (`measure=path` in the last line) the
 length of a net is the length of the path that has its name; the path has
@@ -121,7 +144,7 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 
 | Field | What it says |
 | --- | --- |
-| `ok` | The verdict of the run. `yes` when every part that was asked for is in order. The exit code is 0 exactly then. |
+| `ok` | The verdict of the run. `yes` when every part that was asked for is in order and the written layout holds the circuit (section 2). The exit code is 0 exactly then. |
 | `nets` | The number of nets of the circuit. |
 | `failed_attempts` | Searches that failed and that the loop repaired afterwards. A run in which every net is routed can have some. |
 | `verifier_errors`, `verifier_warnings` | What the photonic verification counted on the routed layout. |
@@ -279,7 +302,7 @@ A failed check ends the run with `ok=no` and exit code 1; the message
 names the first three nets or groups with their numbers, every failure is
 a warning in the output, and
 `build/verification/<benchmark>_gds_verification.json` lists every net
-and every group. The layout is written all the same.
+and every group under `lengths`. The layout is written all the same.
 
 With `--centerline-paths false` the file has no paths and the check
 measures every net from the sides of its polygon (`measure=sides`). That
@@ -436,7 +459,18 @@ under `[instances.<name>]` in the `.toml` says it for one instance.
 
 The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
 (section 3) and writes `build/routed_chip.gds`: your file with the
-waveguides added in its top cell, your cells untouched. The result has
+waveguides added in its top cell, your cells untouched. A component the
+router adds (a crossing; heater wires and pads are plain polygons) is a
+new cell in the file; its instance carries a name as property 0 and the
+cell its ports as meta info (`kfactory:ports:...`), as in a layout the
+router writes itself, so that the check of section 2 can tell it from
+your components. Your own cells and instances get neither; an instance
+of yours without a name stays without one and is known to the router
+and its checks as `<cell>_<x>_<y>` (the place in database units, with
+`_A<angle>` when rotated and `_M` when mirrored). A waveguide your top
+cell draws itself on layer 1/0 is taken as part of your circuit, not as
+a route: the check of section 2 reports a route that lies on it or
+touches it. The result has
 one layer more than your file, 201/0, with the centre line of every net
 as a path named by the net (section 2); `--centerline-paths false`
 leaves it out, and a file that draws on 201/0 itself is refused with
