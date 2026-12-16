@@ -8,8 +8,9 @@ and pads the router added. So the result is the file as it was read,
 and into its top cell go the shapes the routed top cell draws itself
 and the instances of it that are no copy of a cell of the file.
 
-An instance the router added (a crossing component, a tile, a wire or a
-pad cell) is written as the router's own file has it: with its name as
+An instance the router added (a crossing component; with pre-placed
+grids a crossing tile, a bend or a straight piece) is written as the
+router's own file has it: with its name as
 property 0 of the instance, and with the records of its cell as meta
 info of that cell (`kfactory:ports:<n>` for each port, and the cell's
 `kfactory:settings`, `kfactory:info`, `kfactory:basename` and
@@ -17,7 +18,11 @@ info of that cell (`kfactory:ports:<n>` for each port, and the cell's
 instance cannot be told from anything else in the file, and the check of
 the circuit in the written file (`verify.gds_connectivity`) could not
 see that two nets cross in a component. The cells and the instances of
-the file itself get neither: they stay as they were read.
+the file itself get neither: they stay as they were read, an instance
+without a name too. The reader and the view of the written file name
+such an instance by one rule (`gds.instance_names`). The wires and pads
+of the electrical routing are polygons of the routed top cell and no
+instances.
 
 The copies are told apart by the names `gds_source` registered them
 under. Each instance of the file has to stand in the routed layout as
@@ -45,6 +50,7 @@ from gdsfactory.component import Component
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.gds_source import is_copy_of_a_cell_of_a_file
 from photonic_router.gds.gds_write_options import gds_save_options
+from photonic_router.gds.instance_names import NAME_PROPERTY
 from photonic_router.routing_layers import CENTERLINE_LAYER
 
 #: how far the ratio of the two database units may be from a whole number
@@ -92,8 +98,11 @@ def write_file_with_routes(gds_file: Path, routed_layout: Component, out_file: P
 
     for cell_index in {instance.cell_index for instance in added}:
         # kfactory holds the ports of a cell as objects and writes them as
-        # meta info only when it writes a file itself
-        routed_layout.kcl[cell_index].set_meta_data()
+        # meta info only when it writes a file itself. `set_meta_data`
+        # first clears the meta info of the cell: a cell kfactory holds no
+        # ports for (one made with KLayout alone) keeps what it has.
+        if cell_index in routed_layout.kcl.tkcells:
+            routed_layout.kcl[cell_index].set_meta_data()
     _add(result, top, routed, routed_top, added, kdb.ICplxTrans(scale))
     out_file.parent.mkdir(parents=True, exist_ok=True)
     result.write(str(out_file), gds_save_options())
@@ -171,9 +180,9 @@ def _add(
                 )
             cell_of[instance.cell_index] = cell.cell_index()
         placed = top.insert(kdb.DCellInstArray(cell_of[instance.cell_index], instance.dcplx_trans))
-        name = instance.property(0)
+        name = instance.property(NAME_PROPERTY)
         if isinstance(name, str):
-            placed.set_property(0, name)
+            placed.set_property(NAME_PROPERTY, name)
 
 
 def _on_the_grid_of_the_file(value: object, to_file: kdb.ICplxTrans) -> object:

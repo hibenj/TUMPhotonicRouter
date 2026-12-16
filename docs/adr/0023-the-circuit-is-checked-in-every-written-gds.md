@@ -34,10 +34,7 @@ joins its four ports).
 ## Decision
 
 The project owner chose, on 2026-12-15, between the two: every run that
-writes a GDS checks the circuit in it. The project owner also said that
-the time the check takes is acceptable for now and that making it
-cheaper is an issue of its own
-([issue 202](https://github.com/hibenj/TUMPhotonicRouter/issues/202)).
+writes a GDS checks the circuit in it.
 
 This record holds that one choice. How the result is shown is a
 direction (decision
@@ -51,9 +48,16 @@ consequences.
   written GDS does not hold the circuit: ..."), and the run ends with
   exit code 1, the result not in order (decision
   [0022](0022-the-exit-codes-of-a-run.md)).
-- A run that writes no GDS (`--show-klayout`, a run that ended by an
-  error) is not checked and says so.
-- Every run is longer by the check. Measured on 2026-12-16 in runs: 0.13
+- A run that writes no GDS because the layout was shown
+  (`--show-klayout`) or because the routing ended by an error is not
+  checked and says so. A run that ends before the routing starts (a
+  circuit that cannot be read) has nothing to say it about.
+- Every run is longer by the check. A remark of the project owner on
+  that, of 2026-12-15 and no decision: "Die Zeit für die Dateiprüfung
+  ist erst mal in ordnung. das können wir wenn dann als issue dass wir
+  das optimieren aufnehmen" (The time of the file check is in order for
+  now; if at all, we can take up optimising it as an issue.) That issue
+  is [issue 202](https://github.com/hibenj/TUMPhotonicRouter/issues/202). Measured on 2026-12-16 in runs: 0.13
   s on `benes_4x4_flat` (a fifth of the shortest run, 0.6 s), 0.5 to 0.6
   s on `benes_8x8_flat` and `multiportmmi_8x8`, 1.3 s of 5.9 s on
   `heater_s_mod`, 2.2 s of 22 s on `cascade_16_diagonal`, 12.3 s of 37.7
@@ -85,5 +89,9 @@ consequences.
     router's own file (`circuits/gds_result.py`). Before, the check
     could not see a crossing there; the writer was changed and not the
     rule.
+  - An instance of a user's GDS without a name stays without one in the
+    result. The view of the written file names it by the function the
+    reader names it by (`gds/instance_names.py`), so the checks find the
+    instances of the netlist in such a file.
 - `docs/PURPOSE.md` section 2 and `docs/ARCHITECTURE.md` 2.14 and 2.16
   say what is read from the file; clearance is not.

@@ -68,6 +68,7 @@ import itertools
 import math
 import re
 import sys
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,6 +81,7 @@ from photonic_router.crossings.preplaced_crossing_grids import (
     TO_GRID_SUFFIX,
     VIA_GRID_SUFFIX,
 )
+from photonic_router.gds.instance_names import name_of_instance
 from photonic_router.records.centerline_paths import NET_NAME_PROPERTY, PIECE_NUMBER_PROPERTY
 from photonic_router.routing_layers import CENTERLINE_LAYER
 
@@ -231,11 +233,11 @@ class GdsFileView:
         #: the layout the view was read from; it keeps `_placed` alive
         self._layout = layout
         self._placed: dict[str, kdb.Instance] = {
-            name: instance
-            for instance in layout.top_cell().each_inst()
-            if isinstance(name := instance.property(0), str)
+            name_of_instance(instance): instance for instance in layout.top_cell().each_inst()
         }
-        #: the named instances of the top cell (of a name given twice, the last)
+        #: the instances of the top cell by name (`gds.instance_names`: one
+        #: without a name has the name made of its cell and place; of a
+        #: name given twice, the last)
         self.instances = {
             name: FileInstance(instance.cell.name, instance.bbox())
             for name, instance in self._placed.items()
@@ -703,21 +705,19 @@ def _count_ends(polygon: kdb.Polygon, cap_dbu: float) -> int:
 def _instance_ports(top: kdb.Cell) -> tuple[dict[tuple[str, str], FilePort], frozenset[str]]:
     """The ports of the top cell's named instances, in the top cell's coordinates.
 
-    An array of instances and an instance without a name (property 0) have
-    no ports here: a net that names one is reported as not measured. So is
-    a net at an instance whose name the file gives twice; those names are
-    the second value.
+    An instance without a name (property 0) has the name the reader of a
+    GDS circuit gives it, made of its cell and place
+    (`gds.instance_names.name_of_instance`). An array of instances has no
+    ports here: a net that names one is reported as not measured. So is
+    a net at an instance whose name the file gives twice, a made-up name
+    included; those names are the second value.
     """
-    names = [
-        instance.property(0)
-        for instance in top.each_inst()
-        if isinstance(instance.property(0), str)
-    ]
-    named_twice = frozenset(name for name in names if names.count(name) > 1)
+    names = Counter(name_of_instance(instance) for instance in top.each_inst())
+    named_twice = frozenset(name for name, count in names.items() if count > 1)
     ports: dict[tuple[str, str], FilePort] = {}
     for instance in top.each_inst():
-        name = instance.property(0)
-        if not isinstance(name, str) or instance.is_regular_array() or name in named_twice:
+        name = name_of_instance(instance)
+        if instance.is_regular_array() or name in named_twice:
             continue
         placed = instance.cplx_trans
         for meta in instance.cell.each_meta_info():

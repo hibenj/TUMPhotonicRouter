@@ -1148,7 +1148,11 @@ file that cannot be read, and a circuit with a net that has no name or
 no two ports, is the one finding `not_checked`. The check is not run,
 and the log says `gds connectivity check: not run (...)` with the
 reason, in three cases: the layout was shown (`--show-klayout`); the run
-ended by an error before the GDS; and the run was stopped after one
+ended by an error after the circuit was read and before the GDS (a net
+without a route, a refused result, a failed matching; a circuit that
+cannot be read, and a GDS circuit whose tables have gaps for the
+matching, end the run before the routing starts and without this
+line); and the run was stopped after one
 route for debugging (`debug_stop_after_route_index`), whose file holds
 only the nets routed up to the stop and is no result (a direction of
 2026-12-16: the photonic verification allows for the stop in the same
@@ -1225,12 +1229,21 @@ The file holds the routes on (1, 0) and, unless `--centerline-paths
 false`, the centre line of every net as paths on (201, 0) (2.12). For a
 circuit read from a GDS the paths go into the user's file with the
 polygons, as paths with their properties (`circuits/gds_result.py`),
-and an instance the router added (a crossing component, a wire or pad
-cell) stands there as in the router's own file: with its name as
+and an instance the router added (a crossing component; with
+pre-placed grids a tile, a bend or a straight piece; the wires and pads
+of the electrical routing are polygons of the top cell) stands there as in the router's own file: with its name as
 property 0 and the port records of its cell as meta info
 (`kfactory:ports:<n>`), which the check of the circuit reads; the
 user's own cells and instances get neither (a direction of 2026-12-16:
-the writer was changed, not the rule of the check). A
+the writer was changed, not the rule of the check). An instance of the
+user's file without a name stays without one; the reader
+(`circuits/gds_source.py`) and the view of the written file
+(`GdsFileView`) name it by one function,
+`gds.instance_names.name_of_instance`: `<cell>_<x>_<y>` in database
+units, with `_A<angle>` and `_M`, the name kfactory gives it. Two such
+instances with one name are refused by the reader, and in a file the
+check reports the net at them ("the file has two instances named
+..."). A
 file that holds a shape or a text on (201, 0) already ends the run there
 with a `CircuitError` that names the layer and the switch. Every run, a failed one too, ends with one line from
 `flow_stats.format_flow_summary_line`:

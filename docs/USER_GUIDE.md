@@ -96,9 +96,12 @@ findings; every finding is a warning in the output, and
 `build/verification/<benchmark>_gds_verification.json` lists them all
 under `connectivity`, with every net and every crossing. The layout is
 written all the same. The SUMMARY line has no field for this check: read
-`ok` and the line above. A run that writes no layout (`--show-klayout`,
-a run that ended by an error) prints `gds connectivity check: not run
-(...)` with the reason, and so does a run stopped after one route for
+`ok` and the line above. A run that writes no layout because it was
+shown (`--show-klayout`) or because the routing ended by an error (a
+net without a route, a refused result, a failed matching) prints `gds
+connectivity check: not run (...)` with the reason; a run that ends
+before the routing starts (a circuit that cannot be read) prints no
+such line. So does a run stopped after one route for
 debugging, whose layout holds only a part of the nets. `paths=no` (`--centerline-paths false`) says
 that the comparison of each waveguide with its centre-line path was not
 made; the rest was.
@@ -457,11 +460,14 @@ under `[instances.<name>]` in the `.toml` says it for one instance.
 The run ends with `SUMMARY benchmark=chip ok=yes nets=7 ...`
 (section 3) and writes `build/routed_chip.gds`: your file with the
 waveguides added in its top cell, your cells untouched. A component the
-router adds (a crossing, and with heater wiring a wire or pad cell) is a
+router adds (a crossing; heater wires and pads are plain polygons) is a
 new cell in the file; its instance carries a name as property 0 and the
 cell its ports as meta info (`kfactory:ports:...`), as in a layout the
 router writes itself, so that the check of section 2 can tell it from
-your components. Your own cells and instances get neither. The result has
+your components. Your own cells and instances get neither; an instance
+of yours without a name stays without one and is known to the router
+and its checks as `<cell>_<x>_<y>` (the place in database units, with
+`_A<angle>` when rotated and `_M` when mirrored). The result has
 one layer more than your file, 201/0, with the centre line of every net
 as a path named by the net (section 2); `--centerline-paths false`
 leaves it out, and a file that draws on 201/0 itself is refused with

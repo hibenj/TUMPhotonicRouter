@@ -340,6 +340,8 @@ def _walk(
 ) -> list[_Step] | str:
     """Rule (a) on the polygons: the steps from the first port to the second, or why not."""
     for end in ends:
+        if end[0] in view.instances_named_twice:
+            return f"the file has two instances named {end[0]}"
         if end not in view.ports:
             return f"the file has no port {_at(end)}"
         if len(view.caps_at(*end)) != 1:
