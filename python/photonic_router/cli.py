@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -89,6 +90,7 @@ from photonic_router.flow_options import (
     PathLengthMatchingOptions,
     PreplacedCrossingGridOptions,
 )
+from photonic_router.flow_verification import ResultRefusedError
 from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import RipupRerouteConfig
@@ -114,6 +116,14 @@ _CONFIGURATION_ALIASES: dict[str, str] = {
     "contribution2": "tiles",
 }
 _CONFIGURATION_CHOICES: tuple[str, ...] = (*_CONFIGURATION_FLAGS, *_CONFIGURATION_ALIASES)
+
+
+#: The exit codes of a run that is not in order, written here only (decision
+#: record 0022). 0 is a run that is in order (`ok=yes`).
+EXIT_RESULT_NOT_IN_ORDER = 1  #: the run has a result and it is not in order (`ok=no`)
+EXIT_WRONG_INPUT = 2  #: a circuit, a flag or a setting that cannot be taken; argparse's code
+EXIT_NO_ROUTE_FOUND = 3  #: a net finds no route
+EXIT_INTERNAL_DEFECT = 70  #: an error of no named class (`EX_SOFTWARE` of sysexits.h)
 
 
 def _crossing_mode_argument(value: str) -> str:
@@ -886,7 +896,7 @@ def main(argv: list[str] | None = None) -> Component:
         config = build_config(benchmark_settings, assignments=args.set)
     except ValueError as error:
         sys.stderr.write(f"error: {error}\n")
-        raise SystemExit(2) from error  # a wrong input, as a wrong flag is
+        raise SystemExit(EXIT_WRONG_INPUT) from error  # as a wrong flag is
     if args.describe_circuit:
         if not _build_arg_parser().parse_args(user_argv).describe_circuit:
             raise CircuitError(
@@ -1018,44 +1028,52 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
     )
 
 
-#: the exit code of a run in which a net finds no route; written here only. The
-#: number is not final: a decision on the exit codes is pending.
-EXIT_NO_ROUTE_FOUND = 3
-
-
 def run_as_program(entry: Callable[[], object] = main) -> None:
-    """Run `entry` as the program: the verdict of the run becomes the exit code.
+    """Run `entry` as the program: how the run ends becomes the exit code.
 
-    A run that finishes and is `ok=no` raises `RunNotInOrderError`; the
-    program then ends with exit code 1 and one line on standard error, not
-    with the traceback of an error that is none of the program. A run
-    whose path-length matching fails its acceptance (`MatchingFailedError`)
-    ends the same way, with the text of the failure: the groups, and what
-    the room report measured for the requirements without a plan. A circuit
-    that cannot be read as it was given (`CircuitError`), or whose nets
-    name what the layout does not have or one port twice (its subclass
-    `CircuitContentError`), ends it the same way with exit code 2, the code
-    argparse gives a wrong flag and `main` a wrong `--set` (design note
-    0009, section 8). A net that finds no route (`NoRouteError`; with
-    the cause when one is known, issue 180) ends it the same way with
-    `EXIT_NO_ROUTE_FOUND`. Every other error keeps its traceback and
-    Python's exit code 1. The three entry points (`routing_flow.py`, `python -m photonic_router`,
-    `python -m photonic_router.cli`) all go through here.
+    The four ends that are not exit code 0 (decision record 0022), the
+    first three with one line `error: <message>` on standard error and no
+    traceback:
+
+    - `EXIT_RESULT_NOT_IN_ORDER`: the run finished and is `ok=no`
+      (`RunNotInOrderError`), its path-length matching failed its
+      acceptance (`MatchingFailedError`, with the text of the failure), or
+      the verifier refused the result before the GDS was written
+      (`ResultRefusedError`).
+    - `EXIT_WRONG_INPUT`: a circuit that cannot be read as it was given
+      (`CircuitError`) or whose nets name what the layout does not have or
+      one port twice (its subclass `CircuitContentError`); the code
+      argparse gives a wrong flag and `main` a wrong `--set`.
+    - `EXIT_NO_ROUTE_FOUND`: a net finds no route (`NoRouteError`; with
+      the cause when one is known, issue 180).
+    - `EXIT_INTERNAL_DEFECT`: an error of no named class. It keeps its
+      traceback, followed by one line `internal error: <Type>: <message>`.
+
+    The last one is an exception to rule 4.9 of
+    `docs/standards/CODING.md` (no blind `except`), the only one that
+    ends the program: a defect is by
+    definition the error nobody named, and only the outermost frame of the
+    program can give it an exit code of its own. `KeyboardInterrupt` and
+    `SystemExit` are not caught. The three entry points (`routing_flow.py`,
+    `python -m photonic_router`, `python -m photonic_router.cli`) all go
+    through here.
     """
     try:
         entry()
-    except RunNotInOrderError as not_in_order:
+    except (RunNotInOrderError, MatchingFailedError, ResultRefusedError) as not_in_order:
         sys.stderr.write(f"error: {not_in_order}\n")
-        raise SystemExit(1) from None
-    except MatchingFailedError as not_matched:
-        sys.stderr.write(f"error: {not_matched}\n")
-        raise SystemExit(1) from None
+        raise SystemExit(EXIT_RESULT_NOT_IN_ORDER) from None
     except CircuitError as unreadable:
         sys.stderr.write(f"error: {unreadable}\n")
-        raise SystemExit(2) from None
+        raise SystemExit(EXIT_WRONG_INPUT) from None
     except NoRouteError as no_route:
         sys.stderr.write(f"error: {no_route}\n")
         raise SystemExit(EXIT_NO_ROUTE_FOUND) from None
+    except Exception as defect:  # noqa: BLE001 (the end of a defect; see the docstring)
+        traceback.print_exc()
+        first_line = next(iter(str(defect).splitlines()), "")
+        sys.stderr.write(f"internal error: {type(defect).__name__}: {first_line}\n")
+        raise SystemExit(EXIT_INTERNAL_DEFECT) from None
 
 
 if __name__ == "__main__":

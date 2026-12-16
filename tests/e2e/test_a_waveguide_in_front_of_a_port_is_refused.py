@@ -60,6 +60,8 @@ def test_a_route_through_a_foreign_waveguide_at_its_port_fails_the_run(tmp_path:
     )
 
     assert run.returncode == 1, run.stderr[-1500:]
+    assert "Traceback" not in run.stderr
+    assert run.stderr.startswith("error: Photonic geometry verification failed before GDS write: 1")
     (summary,) = (line for line in run.stdout.splitlines() if line.startswith("SUMMARY "))
     assert " ok=no " in summary
     assert " verifier_errors=1 " in summary

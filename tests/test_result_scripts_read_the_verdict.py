@@ -65,6 +65,15 @@ def test_the_path_length_table_notes_a_run_that_ended_by_one_line(tmp_path: Path
     assert note == "error: No route found for n0: a,o2 -> b,o1."
 
 
+def test_the_path_length_table_notes_a_defect_by_the_line_of_its_traceback(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(
+        "Traceback (most recent call last):\n  File x\nmodule.Odd: a\nb\ninternal error: Odd: a\n"
+    )
+
+    assert _load("plm_table").log_cells(log)["note"] == "b"  # as before the line was added
+
+
 def _pinned(table: ModuleType) -> dict:
     """An entry of a baseline with every compared quantity."""
     compared = (*table.EXACT_KEYS, *table.LENGTH_KEYS, *table.MEASURED_SPREAD_KEYS)

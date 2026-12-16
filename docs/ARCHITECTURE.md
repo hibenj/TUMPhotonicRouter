@@ -1099,7 +1099,10 @@ field: a run that finishes without an error and is `ok=no` ends with
 `flow.RunNotInOrderError`, raised after the line is printed and the GDS is
 written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
-1 with one line on standard error (`cli.run_as_program`). A circuit that
+1 with one line on standard error (`cli.run_as_program`). A result the
+crossing report or the photonic verification refuses before the GDS is
+written (`flow_verification.ResultRefusedError`, 2.14) ends there the
+same way. A circuit that
 cannot be read as it was given (`circuits.CircuitError`) ends there with
 exit code 2 and one line. So does a circuit that was read and says what
 cannot be (its subclass `circuit_error.CircuitContentError`, a
@@ -1109,15 +1112,18 @@ and a port that is an end of two links of the optical netlist
 (`route_jobs.refuse_a_port_in_two_nets`, before the jobs are built). A
 setting of `--set` that is not known or does not fit ends `cli.main` with
 exit code 2 as well. A net that finds no route
-(`routing.dispatch.NoRouteError`) ends there with exit code 3
-(`cli.EXIT_NO_ROUTE_FOUND`) and its message; when one of its ports faces
+(`routing.dispatch.NoRouteError`) ends there with exit code 3 and its
+message; when one of its ports faces
 the chip edge without room to turn (the subclass `NoRoomAtChipEdgeError`)
 the message names the port, the edge and the switch that adds room, and
 when the bounding boxes of its two instances overlap it names the
-overlap. A run that ends by another error keeps that
-error, its traceback and exit code 1. A caller of `route_benchmark` from
-Python gets the same: the error in place of a returned layout, with the
-layout as its `routed_layout`.
+overlap. An error of no named class is a defect: it keeps its
+traceback, one line `internal error: <Type>: <message>` follows, and the
+exit code is 70. The four codes are the constants `EXIT_...` of `cli.py`
+([decision 0022](adr/0022-the-exit-codes-of-a-run.md)). A caller of
+`route_benchmark` from Python gets the error itself in place of a
+returned layout; `RunNotInOrderError` carries the layout as its
+`routed_layout`.
 
 A run whose path-length matching fails its acceptance ends by
 `MatchingFailedError` (2.13), raised before the layout is drawn: no GDS is
@@ -1187,10 +1193,10 @@ way; a case that is in neither column is a defect
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build; for the centre-line paths (`records/centerline_paths.py`): a route width that is no whole number of database units, a record whose line is one point on the grid, a path layer equal to the route layer, and, before anything is routed, a circuit that draws on the layer of the paths itself (`routing/api.py`, `CircuitError`) |
 | path-length matching (2.13) | `matching.py` | for a matching that failed its acceptance, `plm.failure_room_not_worded`: the text of the failure with one line in place of the room, when the room cannot be put into words, and `plm.failure_not_reported`: the run ends by the failure without the rest of its report, when the reporting raises an error (2.16) | a residual over the tolerance in a group the benchmark did not declare unmatched (`MatchingFailedError`, before the layout is drawn: the run writes its report of the matching and no GDS, 2.16); in the closing on the grid (`grid_closing.py`, `GridClosingError`): no room for a tip move, a plan that does not describe its line, a group that does not settle in 8 walks; a layout that names no database unit (`file_grid.py`) |
-| photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set) |
+| photonic verification (2.14) | the verifier itself | none | any error of the crossing report or of the photonic verification, before the GDS is written (unless the setting `write_gds_on_photonic_verification_failure` is set): `ResultRefusedError`, exit code 1 without a traceback |
 | electrical routing (2.15) | `electrical.py` | `electrical.pad_wire_full_grid`: the full-grid search for a pad wire the channel router cannot place; a stage whose inputs are not ready is skipped | no routed component |
 | check of the written GDS (2.14; only with path-length matching and a written file) | none: the check is the statement | `verify.lengths_from_polygon_sides`: a file without centre-line paths is measured from the sides of its polygons, each net to 5 nm + 5 ppm, the spreads of the groups reported and not judged | nothing here: a net that is not measured, a length off its record, a group over the tolerance that is not declared unmatched, a drawing that is not its path and a file that cannot be read are failures of the check, and the run ends `ok=no` (next row) |
-| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too, and one whose matching failed with its matching fields filled and exit code 1 without a traceback; a GDS circuit whose file holds a shape or a text on the layer of the centre-line paths while the run wrote paths (`circuits/gds_result.py`, `CircuitError`) |
+| GDS, SUMMARY (2.16) | none | `output.flat_copies`: the GDS of a GDS circuit that cannot be written as the file with the routes added is the routed layout with its flat copies | a run that finished and is `ok=no`: `RunNotInOrderError`, after the SUMMARY line and the GDS; a failed run ends with its SUMMARY line too, and one whose matching failed with its matching fields filled and exit code 1 without a traceback; an error of no named class is a defect: traceback and exit code 70; a GDS circuit whose file holds a shape or a text on the layer of the centre-line paths while the run wrote paths (`circuits/gds_result.py`, `CircuitError`) |
 
 The statements of 8.1 are tested by the harness and under
 `--verify-stages`; a normal run does not test them and relies on the

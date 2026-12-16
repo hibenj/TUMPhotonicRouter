@@ -39,3 +39,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0019](0019-a-group-is-closed-on-the-grid-by-moving-tips-and-the-tolerance-is-2-nm.md) | A group is closed on the grid by moving the tips of a comb, and the tolerance there is 2 nm | 2026-12-14 |
 | [0020](0020-the-grid-length-is-booked-now-and-the-polygons-follow-later.md) | The grid length is booked now; drawing the polygons from the grid points is a later step of its own | 2026-12-14 |
 | [0021](0021-the-matching-may-claim-room-back-from-the-routing.md) | The path-length matching may have nets routed again when the room beside a net is short, as a bounded step | 2026-12-14 |
+| [0022](0022-the-exit-codes-of-a-run.md) | A run ends with one of four exit codes besides 0 | 2026-12-15 |

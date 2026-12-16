@@ -17,6 +17,7 @@ from photonic_router import flow as routing_flow
 from photonic_router.circuit_error import CircuitContentError, CircuitError
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
+from photonic_router.flow_verification import ResultRefusedError
 from photonic_router.routing.dispatch import NoRoomAtChipEdgeError, NoRouteError
 from photonic_router.routing.route_jobs import refuse_a_port_in_two_nets
 
@@ -108,6 +109,42 @@ def test_a_circuit_that_says_what_cannot_be_ends_the_program_as_a_wrong_input(ca
 
     assert ended.value.code == 2
     assert capsys.readouterr().err == "error: Net 'n0': Instance 'zz' not found in component\n"
+
+
+def test_a_result_the_verifier_refuses_ends_the_program_as_not_in_order(capsys):
+    assert issubclass(ResultRefusedError, RuntimeError)
+
+    def entry():
+        raise ResultRefusedError("Photonic geometry verification failed before GDS write: 1")
+
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(entry)
+
+    assert ended.value.code == cli.EXIT_RESULT_NOT_IN_ORDER == 1
+    assert capsys.readouterr().err == (
+        "error: Photonic geometry verification failed before GDS write: 1\n"
+    )
+
+
+def test_an_error_of_no_named_class_ends_the_program_as_a_defect(capsys):
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(lambda: 1 / 0)
+
+    assert ended.value.code == cli.EXIT_INTERNAL_DEFECT == 70
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert lines[-2:] == [
+        "ZeroDivisionError: division by zero",
+        "internal error: ZeroDivisionError: division by zero",
+    ]
+
+
+def test_an_interrupt_is_not_a_defect():
+    def entry():
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        cli.run_as_program(entry)
 
 
 def test_a_port_that_is_an_end_of_two_nets_is_refused():

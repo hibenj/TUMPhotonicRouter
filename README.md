@@ -67,8 +67,10 @@ SUMMARY benchmark=benes_4x4_flat ok=yes nets=40 failed_attempts=2 detours=- veri
 
 `ok=yes` says that every part the run was asked for is in order (the
 photonic verification, path-length matching, heater routing), and the exit
-code of the run is 0 exactly then (from Python, `route_benchmark` raises
-`RunNotInOrderError` for a run that is not);
+code of the run is 0 exactly then (1: the result is not in order, 2: a
+wrong input, 3: a net without a route, 70: an internal defect; from
+Python, `route_benchmark` raises `RunNotInOrderError` for a run that
+finished and is not in order);
 `verifier_errors=0` is the photonic part of it; `failed_attempts` counts
 search attempts that failed and that the negotiation later repaired (a run
 with every net routed can have some); `-` means the
