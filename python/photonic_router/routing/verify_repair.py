@@ -1,8 +1,8 @@
 """Phase 8: the final crossing repair and the verification of the realized crossings.
 
-The repair calls the kernel's negotiated repair loop
-(`route_many_with_negotiated_repair_and_commit`, `NEGOTIATED_MAX_ROUNDS`
-rounds), the repository's only batch routing entry point; that the repair
+The repair routes its nets again with `reroute.rip_up_and_reroute`, that is
+with the kernel's negotiated repair loop (`NEGOTIATED_MAX_ROUNDS` rounds),
+the repository's only batch routing entry point; that the repair
 runs this loop is an owner decision of 2026-09-24. No paper cell takes the
 repair; it stays as a step of the pipeline
 (`docs/adr/0003-final-crossing-repair.md`)."""
@@ -24,15 +24,8 @@ from photonic_router.crossings.crossing_verification import (
 from photonic_router.records import fallbacks
 from photonic_router.records.route_types import RoutedNetRecord, int_or_none
 from photonic_router.routing import timing
-from photonic_router.routing.dispatch import (
-    NEGOTIATED_MAX_ROUNDS,
-    native_route_jobs,
-    record_route,
-)
-from photonic_router.routing.finalize import (
-    apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids,
-)
 from photonic_router.routing.products import VerifiedRecords
+from photonic_router.routing.reroute import rip_up_and_reroute
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
 from photonic_router.static_obstacle_builder import physical_to_grid
@@ -290,59 +283,15 @@ def _reroute_for_crossing_repair(
     """Close ``keepout_cells``, rip up the nets and route them again; True when all are routed.
 
     The router's status and the routed net ids are written to ``attempt``.
-    On success the new routes are recorded and, with checked endpoint
-    correction on, corrected at their endpoints. On failure the nets stay
-    ripped up and nothing is recorded.
+    On failure the nets stay ripped up and nothing is recorded
+    (`reroute.rip_up_and_reroute`).
     """
 
     state.kernel.router.add_static_cells(sorted(keepout_cells))
-    for net_id in repair_net_ids:
-        state.kernel.router.ripup_route(int(net_id))
-        state.search.bookkeeping.clear_route(int(net_id))
-
-    repair_jobs = native_route_jobs(
-        state, (state.run.route_jobs_by_id[net_id] for net_id in repair_net_ids)
-    )
-    opened_by_id = {int(job.net_id): job.opened_cells for job in repair_jobs}
-
-    raw_repair_result = state.kernel.router.route_many_with_negotiated_repair_and_commit(
-        repair_jobs,
-        state.kernel.radii.block_radius_cells,
-        state.kernel.radii.commit_radius_cells,
-        state.kernel.radii.core_commit_radius_cells,
-        NEGOTIATED_MAX_ROUNDS,
-        float(state.run.repair_config.history_weight),
-        int(state.run.repair_config.history_increment),
-    )
-    repair_result = dict(raw_repair_result)
-    attempt["router_status"] = str(repair_result.get("status", ""))
-    attempt["routed_net_ids"] = [
-        int(dict(raw_entry)["net_id"])
-        for raw_entry in cast(Iterable[Any], repair_result.get("routes", []))
-    ]
-    if str(repair_result.get("status", "")) != "routed":
-        return False
-
-    repaired_records: list[RoutedNetRecord] = []
-    for raw_entry in cast(Iterable[Any], repair_result.get("routes", [])):
-        entry = dict(raw_entry)
-        net_id = int(entry["net_id"])
-        job = state.run.route_jobs_by_id[net_id]
-        route_obj = entry["route"]
-        record_route(settings, state, job, route_obj, opened_by_id[net_id])
-        repaired_records.append(state.search.bookkeeping.records_by_id[net_id])
-
-    if settings.enable_checked_endpoint_correction and repaired_records:
-        repaired_net_ids = [
-            int(record.net_id) for record in repaired_records if record.net_id is not None
-        ]
-        apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids(
-            settings,
-            state,
-            repaired_net_ids,
-            record_pipeline_timing=False,
-        )
-    return True
+    outcome = rip_up_and_reroute(settings, state, repair_net_ids)
+    attempt["router_status"] = outcome.status
+    attempt["routed_net_ids"] = list(outcome.routed_net_ids)
+    return outcome.routed
 
 
 def _repair_final_illegal_crossings(

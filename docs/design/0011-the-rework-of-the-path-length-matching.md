@@ -411,6 +411,21 @@ planned; none is in the code.
   invariant 4, counts three modules that call the binding; this is a
   fourth). The second way gets a name in `records/fallbacks.py` and is
   counted (`PURPOSE.md` section 6, rule 3).
+  **Direction of 2026-12-15, not a decision:** "a fourth caller", here
+  and in the consequences of record 0021, is met by one shared function
+  and not by a fourth module that calls the binding. The detour pass and
+  the crossing repair each carried their own copy of the same steps (rip
+  up, pack, batch, record, correct the endpoints); a third copy for the
+  claim would have been a third place to keep in step, and the copies
+  had already lost a step together: a rerouted net that ends at a target
+  fan-out anchor was recorded without the anchor's stub, 12 um short of
+  its port on `multiportmmi_8x8`, and the verification did not see it.
+  Since slice R6a the two passes call
+  `routing/reroute.py::rip_up_and_reroute`, which appends the stub, and
+  invariant 4 counts two modules that call the binding (the first
+  routing and that function). The claim calls the same function; what
+  the record asks for, that the matching reroutes through the one batch
+  entry point, holds.
 - **Cost:** A plus a medium step in the routing interface.
 - **Risk:** the loop may not settle on some circuit; the bound and the
   report hold that. The thirteen cannot move by it: none of them makes

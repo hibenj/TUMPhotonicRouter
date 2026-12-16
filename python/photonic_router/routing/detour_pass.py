@@ -8,10 +8,11 @@ detouring around each other, each a legal "success". This pass measures every
 route's length against a free-space lower bound computed from its port
 centers alone, rips
 every net above ``factor`` times that bound at once, and routes them again in
-one negotiated batch, shortest first, against everything else committed. It
-repeats while the number of detoured nets shrinks. It is the same batch the
-first routing and the crossing repair of `verify_repair.py` run, applied once
-more to a chosen set of nets; there is no geometry post-processing.
+one negotiated batch, shortest first, against everything else committed
+(`reroute.rip_up_and_reroute`, the function the crossing repair of
+`verify_repair.py` calls too). It repeats while the number of detoured nets
+shrinks. It is the same batch the first routing runs, applied once more to a
+chosen set of nets; there is no geometry post-processing.
 """
 
 from __future__ import annotations
@@ -20,16 +21,9 @@ import logging
 from collections.abc import Iterable, Mapping
 
 from photonic_router.records.route_types import RouteJob
-from photonic_router.routing.dispatch import (
-    NEGOTIATED_MAX_ROUNDS,
-    native_route_jobs,
-    record_route,
-    routing_endpoint_center_um,
-)
-from photonic_router.routing.finalize import (
-    apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids,
-)
+from photonic_router.routing.dispatch import routing_endpoint_center_um
 from photonic_router.routing.products import RoutedRecords
+from photonic_router.routing.reroute import rip_up_and_reroute
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
 
@@ -121,52 +115,6 @@ def _free_lower_bounds_um(
     return bounds
 
 
-def _rip_up_and_reroute(
-    settings: SessionSettings,
-    state: SessionState,
-    detoured: list[int],
-    jobs_by_id: Mapping[int, RouteJob],
-    pass_index: int,
-) -> list[int]:
-    """Rip up the nets of `detoured` and route them again in one batch; the nets re-routed.
-
-    Raises `RuntimeError` when the batch does not route every ripped net.
-    """
-    for net_id in detoured:
-        state.kernel.router.ripup_route(int(net_id))
-        state.search.bookkeeping.clear_route(int(net_id))
-    batch_jobs = native_route_jobs(state, (jobs_by_id[net_id] for net_id in detoured))
-    opened_by_id = {int(job.net_id): job.opened_cells for job in batch_jobs}
-    raw_result = state.kernel.router.route_many_with_negotiated_repair_and_commit(
-        batch_jobs,
-        state.kernel.radii.block_radius_cells,
-        state.kernel.radii.commit_radius_cells,
-        state.kernel.radii.core_commit_radius_cells,
-        NEGOTIATED_MAX_ROUNDS,
-        float(state.run.repair_config.history_weight),
-        int(state.run.repair_config.history_increment),
-    )
-    result = dict(raw_result)
-    if str(result.get("status", "")) != "routed":
-        failed = result.get("failed_net_id")
-        raise RuntimeError(
-            f"detour pass {pass_index} did not route every ripped net "
-            f"(status {result.get('status')!r}, failed net id {failed!r}, "
-            f"error {result.get('error')!r})"
-        )
-    rerouted_ids: list[int] = []
-    for raw_entry in result.get("routes", []):
-        entry = dict(raw_entry)
-        net_id = int(entry["net_id"])
-        record_route(settings, state, jobs_by_id[net_id], entry["route"], opened_by_id[net_id])
-        rerouted_ids.append(net_id)
-    if settings.enable_checked_endpoint_correction and rerouted_ids:
-        apply_unrestricted_and_fanout_stub_endpoint_corrections_for_net_ids(
-            settings, state, rerouted_ids, record_pipeline_timing=False
-        )
-    return rerouted_ids
-
-
 def run_detour_pass(
     settings: SessionSettings, state: SessionState, routed: RoutedRecords
 ) -> RoutedRecords:
@@ -198,11 +146,16 @@ def run_detour_pass(
             f"      - detour pass {pass_index}: {len(detoured)} net(s) over "
             f"{factor:g}x their free lower bound: {names}; ripping up and re-routing"
         )
-        rerouted_ids = _rip_up_and_reroute(settings, state, detoured, jobs_by_id, pass_index)
+        outcome = rip_up_and_reroute(settings, state, detoured)
+        if not outcome.routed:
+            raise RuntimeError(
+                f"detour pass {pass_index} did not route every ripped net "
+                f"({outcome.failure_text()})"
+            )
         after_um = sum(_route_lengths_um(state, detoured).values())
-        total_reroutes += len(rerouted_ids)
+        total_reroutes += len(outcome.routed_net_ids)
         _LOGGER.info(
-            f"      - detour pass {pass_index}: re-routed {len(rerouted_ids)} net(s), "
+            f"      - detour pass {pass_index}: re-routed {len(outcome.routed_net_ids)} net(s), "
             f"{before_um:.1f} -> {after_um:.1f} um"
         )
     return RoutedRecords(
