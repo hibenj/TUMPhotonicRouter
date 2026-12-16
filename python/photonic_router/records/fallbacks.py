@@ -37,8 +37,9 @@ FALLBACKS: dict[str, str] = {
     ),
     "endpoint.pieces_inside_turns": (
         "the checked correction of a route found no straight run that takes up the offset "
-        "between the grid and a port, and the kernel's second try took it up with the "
-        "straight pieces inside the turns and between two turns (per net)"
+        "between the grid and a port, and the flow took the correction of the kernel's "
+        "second try, which takes it up with the straight pieces inside the turns and "
+        "between two turns (per correction taken)"
     ),
     "plm.room_claim": (
         "a requirement of the path-length matching had no room for one comb on any of its "

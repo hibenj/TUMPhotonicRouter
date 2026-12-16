@@ -15,25 +15,38 @@
 //! solved together, so a piece that one end shortens and the other
 //! lengthens is judged by its sum.
 //!
-//! A line of the second try is returned only when it ends on the ports,
-//! turns nowhere more sharply than the replayed route, does not cross
-//! itself, stays in the chip and is free ([`SecondTryLimits`]). The engine
-//! takes the second try only after the first chain has failed
+//! No second try is taken for a replayed route that has a kink, a point
+//! where it turns more than a bend of its primitives does when it is
+//! drawn as chords, or for a port that lies more than
+//! [`MAX_OFFSET_CELLS`] cells from its end of the route. A line of the
+//! second try is returned only when it ends on the ports with its tangent
+//! along their headings, turns nowhere more sharply than the replayed
+//! route, does not cross itself, stays in the chip and is free
+//! ([`SecondTryLimits`]). The engine takes the second try only after the
+//! first chain has failed for want of a straight piece
 //! (`engine/endpoint_correction.rs`).
 
 use std::fmt;
 
 use super::{
-    add, angle_to_unit_vector, cross, distance, dot, length, push_physical_if_different,
-    route_to_primitive_centerline_with_runs, scale, segment_is_aligned_with_dir, sub,
-    validate_corrected_endpoint_candidate, GeometryGridSpec, EPS,
+    add, angle_to_unit_vector, arc_samples_per_90_deg, cross, distance, dot, length,
+    push_physical_if_different, route_to_primitive_centerline_with_runs, scale,
+    segment_is_aligned_with_dir, sub, validate_corrected_endpoint_candidate, GeometryGridSpec, EPS,
 };
-use crate::primitives::PrimitiveLibrary;
+use crate::primitives::{PrimitiveGeometry, PrimitiveLibrary};
 use crate::search::state::{RouteResult, State};
 
 /// How many straight pieces, counted from an end of the route, may take up
 /// the offset of that end.
 const PIECES_PER_END: usize = 4;
+/// How far, in cells, a port may lie from its end of the route for the
+/// second try to take up the offset. A route ends on the centre of the
+/// cell in front of its port's cell, so a port lies at most one and a half
+/// cells from it along the heading and about half a cell beside it (1.55
+/// cells at most over the 54 ends of the cases of issue 213). An offset
+/// beyond two cells is no offset between the grid and a port, and the
+/// second try does not stretch a route to it.
+pub const MAX_OFFSET_CELLS: f64 = 2.0;
 /// Two piece directions closer to parallel than this sine are not used as
 /// a pair.
 const MIN_PAIR_SINE: f64 = 0.1;
@@ -62,9 +75,19 @@ pub enum SecondTryRefusal {
     ChipNotKnown,
     /// The route cannot be replayed from its primitives.
     RouteNotReplayed,
-    /// No choice of straight pieces takes up both offsets with every
-    /// piece keeping a length of zero or more.
-    NoPiece,
+    /// The replayed route turns more at a point than a bend of its
+    /// primitives does when it is drawn as chords: it has a kink, and a
+    /// line made from it would have it too.
+    RouteHasKink,
+    /// A port lies more than [`MAX_OFFSET_CELLS`] cells from its end of
+    /// the route.
+    PortTooFar,
+    /// No choice among the `PIECES_PER_END` straight pieces nearest to
+    /// each end gives a line: the pieces of every choice do not span an
+    /// offset, or one of them would get shorter than zero, or the line
+    /// does not leave or reach a port along its heading. Pieces farther
+    /// from the ends are not tried.
+    NearestPiecesGiveNoLine,
     /// The nearest choice of pieces gives a line that turns more sharply
     /// at a point than the replayed route does anywhere.
     BendsMoreSharply,
@@ -79,19 +102,30 @@ pub enum SecondTryRefusal {
 
 impl fmt::Display for SecondTryRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            SecondTryRefusal::ChipNotKnown => "the chip is not known to the kernel",
-            SecondTryRefusal::RouteNotReplayed => "the route cannot be replayed",
-            SecondTryRefusal::NoPiece => {
-                "no straight piece inside or between the turns can take it up either"
-            }
-            SecondTryRefusal::BendsMoreSharply => {
+        match self {
+            SecondTryRefusal::ChipNotKnown => write!(f, "the chip is not known to the kernel"),
+            SecondTryRefusal::RouteNotReplayed => write!(f, "the route cannot be replayed"),
+            SecondTryRefusal::RouteHasKink => write!(
+                f,
+                "the route on the grid has a kink that no bend of its primitives has"
+            ),
+            SecondTryRefusal::PortTooFar => write!(
+                f,
+                "a port lies more than {MAX_OFFSET_CELLS} cells from its end of the route"
+            ),
+            SecondTryRefusal::NearestPiecesGiveNoLine => write!(
+                f,
+                "none of the {PIECES_PER_END} straight pieces nearest to each end gives a line \
+                 that takes it up"
+            ),
+            SecondTryRefusal::BendsMoreSharply => write!(
+                f,
                 "its line would bend more sharply than the turns of the route"
-            }
-            SecondTryRefusal::CrossesItself => "its line would cross itself",
-            SecondTryRefusal::LeavesChip => "its line would leave the chip",
-            SecondTryRefusal::NotFree => "its line would not be free",
-        })
+            ),
+            SecondTryRefusal::CrossesItself => write!(f, "its line would cross itself"),
+            SecondTryRefusal::LeavesChip => write!(f, "its line would leave the chip"),
+            SecondTryRefusal::NotFree => write!(f, "its line would not be free"),
+        }
     }
 }
 
@@ -126,6 +160,19 @@ impl Piece {
 /// at most two pieces, each by its index.
 type Way = Vec<(usize, f64)>;
 
+/// What the second try reads of the replay of a route.
+struct Replayed<'a> {
+    /// The replayed centerline (um).
+    line: &'a [(f64, f64)],
+    /// Per primitive, the index of the point of `line` it ends on.
+    primitive_ends: &'a [usize],
+    /// The largest turn (rad) at one point that a bend of the route's
+    /// primitives has when it is drawn as chords.
+    chord_step_rad: f64,
+    /// The edge of a cell (um).
+    cell_um: f64,
+}
+
 /// The port-corrected centerline of a route whose first chain of the
 /// endpoint correction failed, or why there is none (see the module).
 /// `None` for a port leaves that end where the route has it.
@@ -139,10 +186,62 @@ pub fn route_to_port_corrected_centerline_second_try(
 ) -> Result<Vec<(f64, f64)>, SecondTryRefusal> {
     let replay = route_to_primitive_centerline_with_runs(route, primitives, grid)
         .map_err(|_| SecondTryRefusal::RouteNotReplayed)?;
-    let line = &replay.centerline;
-    let pieces = straight_pieces(line, &replay.primitive_ends, &route.states);
+    let replayed = Replayed {
+        line: &replay.centerline,
+        primitive_ends: &replay.primitive_ends,
+        chord_step_rad: largest_chord_step_rad(route, primitives),
+        cell_um: grid.grid_size_um,
+    };
+    corrected_from_replay(&replayed, route, source_port_um, target_port_um, limits)
+}
+
+/// The largest turn (rad) at one point of a bend of the route when the
+/// replay draws it as chords: a quarter turn over the fewest chords the
+/// replay gives one (`arc_samples_per_90_deg` of the bend's radius; the
+/// replay rounds the number of chords up, never down). 0 for a route
+/// without a bend.
+fn largest_chord_step_rad(route: &RouteResult, primitives: &PrimitiveLibrary) -> f64 {
+    route
+        .primitives
+        .iter()
+        .zip(&route.states)
+        .filter_map(|(id, state)| {
+            primitives
+                .get_primitives_for_angle(state.angle)
+                .iter()
+                .find(|primitive| primitive.id == *id)
+        })
+        .filter_map(|primitive| match primitive.geometry {
+            PrimitiveGeometry::Bend { radius_um, .. } => {
+                Some(std::f64::consts::FRAC_PI_2 / arc_samples_per_90_deg(radius_um) as f64)
+            }
+            PrimitiveGeometry::Straight { .. } => None,
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The second try on a replayed route (see the module).
+fn corrected_from_replay(
+    replayed: &Replayed<'_>,
+    route: &RouteResult,
+    source_port_um: Option<(f64, f64)>,
+    target_port_um: Option<(f64, f64)>,
+    limits: &SecondTryLimits<'_>,
+) -> Result<Vec<(f64, f64)>, SecondTryRefusal> {
+    let line = replayed.line;
+    let sharpest_of_route = sharpest_turn_rad(line);
+    if sharpest_of_route > replayed.chord_step_rad + TURN_TOLERANCE_RAD {
+        return Err(SecondTryRefusal::RouteHasKink);
+    }
     let start = source_port_um.unwrap_or(line[0]);
     let end = target_port_um.unwrap_or(line[line.len() - 1]);
+    let farthest_um = MAX_OFFSET_CELLS * replayed.cell_um;
+    // Written so that an offset that is not a number is refused too.
+    let near = |port: (f64, f64), route_end: (f64, f64)| distance(port, route_end) <= farthest_um;
+    if !near(start, line[0]) || !near(end, line[line.len() - 1]) {
+        return Err(SecondTryRefusal::PortTooFar);
+    }
+    let pieces = straight_pieces(line, replayed.primitive_ends, &route.states);
     // A piece that gets longer moves everything behind it along its
     // direction; seen from the source it moves everything before it the
     // other way. So the source offset is taken up by its negative.
@@ -155,8 +254,8 @@ pub fn route_to_port_corrected_centerline_second_try(
         .collect();
     choices.sort_by_key(|&(source, target)| (source + target, source));
 
-    let sharpest_allowed = sharpest_turn_rad(line) + TURN_TOLERANCE_RAD;
-    let mut refusal = SecondTryRefusal::NoPiece;
+    let sharpest_allowed = sharpest_of_route + TURN_TOLERANCE_RAD;
+    let mut refusal = SecondTryRefusal::NearestPiecesGiveNoLine;
     for (source, target) in choices {
         let Some(lengths) =
             changed_lengths(line, &pieces, &source_ways[source], &target_ways[target])
@@ -173,7 +272,7 @@ pub fn route_to_port_corrected_centerline_second_try(
         }
         match line_is_legal(&candidate, sharpest_allowed, limits) {
             Ok(()) => return Ok(candidate),
-            Err(why) if refusal == SecondTryRefusal::NoPiece => refusal = why,
+            Err(why) if refusal == SecondTryRefusal::NearestPiecesGiveNoLine => refusal = why,
             Err(_) => {}
         }
     }
@@ -369,8 +468,9 @@ fn line_is_legal(
 
 /// The largest angle (rad) by which the line turns at one of its points.
 /// A bend is drawn as chords, so the turn at a point of a bend is the
-/// angle of one chord step; a line that turns more at a point than the
-/// replayed route does anywhere has a bend the primitives do not have.
+/// angle of one chord step. The replayed route may turn no more than a
+/// chord step of its bends anywhere (`largest_chord_step_rad`), and a
+/// line of the second try no more than the replayed route does.
 fn sharpest_turn_rad(line: &[(f64, f64)]) -> f64 {
     line.windows(3)
         .map(|w| {

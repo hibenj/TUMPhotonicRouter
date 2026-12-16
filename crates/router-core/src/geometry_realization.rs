@@ -28,6 +28,7 @@ mod second_try;
 
 pub use second_try::{
     route_to_port_corrected_centerline_second_try, LineIsFree, SecondTryLimits, SecondTryRefusal,
+    MAX_OFFSET_CELLS,
 };
 
 pub(crate) const EPS: f64 = 1.0e-9;

@@ -180,9 +180,9 @@ def test_a_joint_that_would_have_to_get_shorter_ends_the_run_and_names_the_ports
         "internal error: RuntimeError: net 'n0' reached realization without a corrected "
         "centerline: Checked grid-to-port endpoint correction skipped for net 'n0' "
         "(a,o2 -> b,o1): no straight piece of the route can take up the offset between "
-        "the grid and the port (second try: no straight piece inside or between the turns "
-        "can take it up either). The route found on the grid passes 0.75 um beside a,o2 "
-        "and 0.95 um beside b,o1; the two ports face each other 25 um apart with a "
-        "sideways offset of 11.8 um."
+        "the grid and the port (second try: none of the 4 straight pieces nearest to each "
+        "end gives a line that takes it up). The route found on the grid passes 0.75 um "
+        "beside a,o2 and 0.95 um beside b,o1; the two ports face each other 25 um apart "
+        "with a sideways offset of 11.8 um."
     )
     assert fallbacks.taken() == {}

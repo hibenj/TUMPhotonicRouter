@@ -421,9 +421,12 @@ dogleg or an offset bump is put in. A route that has no such run in the
 direction an end needs fails there. Two turns back to back between two
 ports that face each other are the case that was met (issue 213): each
 end needs the joint of the two turns, and the chain has one dogleg for
-it. For such a route, and only after the chain has failed for it, the
-kernel takes a second try (`src/geometry_realization/second_try.rs`; a
-direction of 2026-12-16). It reads every straight piece of the replayed
+it. For such a route, and only after the chain has failed for it with
+the error of no straight piece
+(`GeometryError::NoStraightPieceForPortOffset`; any other error of the
+chain is returned as it is), the kernel takes a second try
+(`src/geometry_realization/second_try.rs`; a direction of 2026-12-16).
+It reads every straight piece of the replayed
 route: the runs, the straight lead and tail inside a turn, and the joint
 of two primitives where no straight piece lies, which is a piece of
 length zero that can get longer. It changes the lengths of pieces and
@@ -431,21 +434,53 @@ nothing else, so every bend is moved as it is and keeps its radius, and
 it solves both ends together: a piece that one end shortens and the
 other lengthens is judged by the sum. For each end the four pieces
 nearest to it are tried, one piece along the offset or two that span it,
-the nearest first. A line is taken only when it ends on the ports along
-their headings, turns at no point more sharply than the replayed route,
-does not cross or touch itself, stays in the routable box and is off the
-static cells and the other nets; a point may lie half a cell beyond the
-box, as the photonic verification allows (2.14), and the flow tells the
-kernel the box at the handoff (`set_routable_bbox_um`). The flow counts
-each net as the fallback `endpoint.pieces_inside_turns` and logs it
-(`_note_second_tries` in `routing/finalize.py`).
+the nearest first; pieces farther from the ends are not tried.
+
+Two things are refused before a piece is tried. A replayed route with a
+kink, a point where it turns more than a bend of its primitives does
+when it is drawn as chords (a quarter turn of the default 6 um is 44
+chords, 2.05 degrees a point), gets no second try: a line made from it
+would have the kink too. And a port that lies more than two cells from
+its end of the route (`MAX_OFFSET_CELLS`) is no offset between the grid
+and a port: a route ends on the centre of the cell in front of its
+port's cell, at most one and a half cells from the port along the
+heading and about half a cell beside it (1.55 cells at most over the 54
+ends of the cases of issue 213, measured 2026-12-16).
+
+A line is taken only when it ends on the ports, turns at no point more
+sharply than the replayed route, does not cross or touch itself, stays
+in the routable box and is off the static cells and the other nets; a
+point may lie half a cell beyond the box, as the photonic verification
+allows (2.14), and the flow tells the kernel the box at the handoff
+(`set_routable_bbox_um`). At a port the line runs along the port's
+heading in the sense the kernel has for every corrected line
+(`validate_corrected_endpoint_candidate`): its last step lies along the
+heading, or it is the first chord of a bend that starts along the
+heading. The second try may use up the whole straight at a port, and the
+last step is then such a chord, half a chord step off the heading (1.0
+degree for a turn of the default radius); in the 24 lines the second try
+gave in the cases of issue 213 the first and the last step lie along the
+heading (measured 2026-12-16). The radius of the bends and
+the headings at the ports are guarded by the kernel alone: the photonic
+verification (2.14) checks that the routes touch their ports, do not
+overlap each other or an obstacle, keep their distance, do not cross
+themselves and stay in the routable box, and it checks no radius and no
+heading. The flow counts each correction it takes from the second try
+as the fallback `endpoint.pieces_inside_turns` and logs it
+(`_note_second_try` in `routing/finalize.py`), at the place where the
+correction becomes the line of its record: a correction the flow cannot
+join to a fan-out stub is not counted, and a net that is corrected again
+after a reroute is counted again.
 
 What the second try cannot do: it adds no bend. A piece that both ends
 together would make shorter than zero stays a failure, for example two
 quarter turns back to back between ports 25 um apart and 11.8 um beside
 each other, whose joint would have to get 0.2 um shorter. The correction
 then fails as before, with the reason of the chain and the reason of the
-second try behind it, and the run ends by it (exit code 70). The
+second try behind it ("none of the 4 straight pieces nearest to each end
+gives a line that takes it up"), and the run ends by it: the record of a
+net without a fan-out stub loses its line, and the realization stops on
+such a record (exit code 70; 2.17). The
 unchecked correction (`route_port_corrected_centerline` of the binding)
 takes no second try: nothing there checks its line.
 
@@ -1485,7 +1520,7 @@ way; a case that is in neither column is a defect
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
 | 3 to 5 route jobs, crossing plan, handoff (2.6 to 2.8) | `route_jobs.py`, `crossing_plan.py` (plan info) | none | a net at an instance or a port the layout does not have, and a port that is an end of two nets (`CircuitContentError`, exit code 2 and one line; 2.16); a net order that needs a plan when no plan was made; with crossings on and no half size given, a crossing component that the active PDK cannot build |
 | 6 dispatch (2.9) | `routing.py` | inside the kernel the negotiated loop rips up and reroutes (section 5; that is the algorithm, not a fallback); `routing.full_grid_search`: the search on the full grid when the windows find no route, only with `routing_window_fallback_full_grid` | a net the loop gives up on ends the run by `NoRouteError` (`No route found`, exit code 3, one line), with the diagnostics and the failed log written first; when a port of that net faces the chip edge with fewer cells in front of it than the bend radius plus two, the error is its subclass `NoRoomAtChipEdgeError`: the same message plus the port, the edge, the room and the `--chip-add-*-um` switch |
-| 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline; `endpoint.pieces_inside_turns`: a route for which the chain of the checked correction finds no straight run is corrected by the kernel's second try, with the straight pieces inside and between its turns (per net) | nothing here: a correction that fails is written on the record (`endpoint_correction_error`) and the photonic verification counts it as an error |
+| 7 records, endpoint correction (2.10) | `records.py` | `endpoint.checked_segment_rejected`: an end whose checked correction the kernel rejects keeps its baseline; `endpoint.pieces_inside_turns`: a route for which the chain of the checked correction finds no straight run is corrected by the kernel's second try, with the straight pieces inside and between its turns (per correction taken) | a checked correction that fails: the error is written on the record (`endpoint_correction_error`); the record of a net without a fan-out stub loses its line with it, and the realization stops the run on a record without a line (`records/polygon_realization.py`, exit code 70); a record that still has a line (a net with a fan-out stub keeps the line it had) is counted by the photonic verification as an error |
 | 7b detour pass (2.10) | `records.py`: the stage `records` is reported after the pass | none | a re-routing batch that does not route every net the pass ripped up |
 | 8 final repair (2.11) | `realized.py` (`illegal_crossing_left`) | `routing.final_crossing_repair`: up to twelve rounds of rip-up and reroute for illegal realized crossings | nothing here: what stays illegal goes to phase 9 |
 | 9 realization (2.12) | `realized.py` | none | an illegal realized crossing that phase 8 left; a crossing component that the active PDK cannot build; for the centre-line paths (`records/centerline_paths.py`): a route width that is no whole number of database units, a record whose line is one point on the grid, a path layer equal to the route layer, and, before anything is routed, a circuit that draws on the layer of the paths itself (`routing/api.py`, `CircuitError`) |
@@ -1840,7 +1875,7 @@ re-exports the public names; it contains no logic.
 | `primitives.rs` | 390 | headings, primitives, the primitive library |
 | `crossings.rs` | 200 | `CrossingConfig`, `CrossingContext`, `CrossingPair`: crossing settings and expected pairs, independent of the A* hot path |
 | `geometry_realization.rs` | 5,460 | route to centerline to polygon, waypoint compression, endpoint snapping |
-| `geometry_realization/second_try.rs` | 430 + 540 tests | the second try of the endpoint correction: the straight pieces of a route, the ways they take up the offsets of both ends, the checks of its line (2.10) |
+| `geometry_realization/second_try.rs` | 530 + 620 tests | the second try of the endpoint correction: the straight pieces of a route, the ways they take up the offsets of both ends, what it refuses (a kink in the route, a port too far) and the checks of its line (2.10) |
 | `search/mod.rs` | 130 | the `NetSearch` interface (section 4) |
 | `search/state.rs`, `geometry.rs` | 250, 270 | `State`, `RouteResult`, `RouteSearchStats`; grid-polyline geometry |
 | `search/grid_dijkstra.rs` | 450 | the uniform-cost oracle engine |
@@ -1851,7 +1886,7 @@ re-exports the public names; it contains no logic.
 | `engine/search_call.rs`, `search_calls.rs` | 260, 1,870 | the `SearchCall` value and the one `route_and_commit` body |
 | `engine/crossing_reservation.rs` | 3,130 | crossing events, reservations, partner sets, realized-crossing validation, verdict records |
 | `engine/crossing_geometry.rs` | 1,250 | segment geometry and the crossing-legality predicate |
-| `engine/endpoint_correction.rs` | 1,430 with its tests | the checked grid-to-port correction pass; it takes the second try when the chain of the correction fails |
+| `engine/endpoint_correction.rs` | 1,470 with its tests | the checked grid-to-port correction pass; it takes the second try when the chain of the correction finds no straight piece |
 | `engine/diagnostics.rs` | 250 | trace records and batch timers |
 | `engine/negotiation/` | 4,120 | the loop (`loop_.rs`, 1,200 with its tests) and its rules: `budget.rs`, `crossing_free.rs`, `ripup.rs`, `queue.rs`, `attempt.rs`, `probe.rs`, `braid.rs` (930), `trace.rs` |
 | `meander/` | 6,980 | `geometry.rs` (1,240 with its tests, analytic comb and its legs), `search.rs` (2,500 with its tests, obstacle-aware placement with the closing room `GRID_CLOSING_ROOM_UM`, and occupancy prefix), `plan.rs` (1,830 with its tests, the registered PLM planner: the one ordered pass and every plan decision), `room.rs` (1,370 with its tests, the room report: free depth, one accepted comb and holders per strip); `mod.rs` re-exports |
@@ -1908,7 +1943,7 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 22, 10,080 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,330, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass, the crossing repair and the session's `reroute`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 22, 10,070 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,490, `crossing_plan_stage`, `handoff`, `dispatch`, `finalize` 1,330, `detour_pass`, `verify_repair` 480, `realize`), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass, the crossing repair and the session's `reroute`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,600 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,480, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 10, 5,770 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (230, the rule that names the nets a requirement without room has routed again), `claim_rounds.py` (340, the rules of the rounds that act on the claim, given the matching and the reroute as callables), `matching_failure.py` (620, the error of a failed matching with the claim and the rounds it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 6, 4,680 | `photonic_verification.py` (1,740, the geometry verifier), `endpoint_correction.py` (820), `gds_lengths.py` (930, the view of a written GDS, `GdsFileView`: the length of every net measured from its centre-line path or its polygon sides, the polygon compared with the path, the instances by the name of `gds/instance_names.py`, what the top cell of a given GDS drew on the route layer set aside, and the report of the command `lengths`), `gds_length_check.py` (490, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching), `gds_connectivity.py` (700, the check of the circuit in a written GDS: connectivity, crossings, overlaps, a route on what the given top cell drew, the finding `not_checked` for a file the rules could not be applied to, and the report of the command `connectivity`) |

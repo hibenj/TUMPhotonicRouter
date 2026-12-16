@@ -38,7 +38,12 @@ fn grid() -> GeometryGridSpec {
 
 /// The route from cell (0, 0), heading east, that takes the moves.
 fn route_of(lib: &PrimitiveLibrary, moves: &[Move]) -> RouteResult {
-    let mut state = State::new(0, 0, 0);
+    route_from(lib, State::new(0, 0, 0), moves)
+}
+
+/// The route from `start` that takes the moves.
+fn route_from(lib: &PrimitiveLibrary, start: State, moves: &[Move]) -> RouteResult {
+    let mut state = start;
     let mut states = vec![state];
     let mut primitives = Vec::new();
     for step in moves {
@@ -303,7 +308,7 @@ fn a_joint_that_both_ends_together_shorten_below_zero_is_refused() {
 
     let refused = second_try(&route, (0.0, 0.5), (0.0, 0.2), &wide_open());
 
-    assert_eq!(refused, Err(SecondTryRefusal::NoPiece));
+    assert_eq!(refused, Err(SecondTryRefusal::NearestPiecesGiveNoLine));
 }
 
 #[test]
@@ -331,7 +336,7 @@ fn a_run_cannot_get_shorter_than_zero() {
     let corrected = second_try(&route, (0.0, 0.0), (-1.5, 0.0), &wide_open());
 
     // The run at the source cannot do it either: it is 1 um too.
-    assert_eq!(corrected, Err(SecondTryRefusal::NoPiece));
+    assert_eq!(corrected, Err(SecondTryRefusal::NearestPiecesGiveNoLine));
 }
 
 #[test]
@@ -366,9 +371,83 @@ fn the_lead_and_the_tail_of_shallow_turns_take_up_an_offset_to_either_side() {
 fn an_offset_larger_than_the_pieces_is_refused() {
     let route = route_of(&lib(), &[Move::Turn(1), Move::Turn(-1)]);
 
-    let refused = second_try(&route, (0.0, 0.0), (0.0, -2.5), &wide_open());
+    let refused = second_try(&route, (0.0, 0.0), (0.0, -1.9), &wide_open());
 
-    assert_eq!(refused, Err(SecondTryRefusal::NoPiece));
+    assert_eq!(refused, Err(SecondTryRefusal::NearestPiecesGiveNoLine));
+}
+
+#[test]
+fn a_port_far_from_its_end_of_the_route_gets_no_second_try() {
+    // A grid of 2 um, turns of 3 cells, and a route from cell (10, 10) to
+    // cell (18, 16) with two turns back to back. A port 30.25 um beside
+    // the end is no offset between the grid and a port: the joint of the
+    // turns could take it up as a straight of 30 um, and must not.
+    let lib = create_photonic_primitive_library(PrimitiveLibraryConfig {
+        grid_size_um: 2.0,
+        straight_short_cells: 1,
+        straight_long_cells: 4,
+        bend_radius_cells: 3,
+        allow_45_degree_turns: true,
+    });
+    let grid = GeometryGridSpec::new(2.0, 0.0, 0.0).unwrap();
+    let route = route_from(&lib, State::new(10, 10, 0), &[S1, LEFT, RIGHT, S1]);
+    assert_eq!(route.states.last(), Some(&State::new(18, 16, 0)));
+    let line = route_to_primitive_centerline_with_runs(&route, &lib, &grid)
+        .unwrap()
+        .centerline;
+    let end = line[line.len() - 1];
+    let to_a_port = |beside_um: f64| {
+        route_to_port_corrected_centerline_second_try(
+            &route,
+            &lib,
+            &grid,
+            None,
+            Some(add(end, (0.0, beside_um))),
+            &wide_open(),
+        )
+    };
+
+    assert_eq!(to_a_port(30.25), Err(SecondTryRefusal::PortTooFar));
+    // Two cells, 4 um, are the bound.
+    assert_eq!(to_a_port(4.1), Err(SecondTryRefusal::PortTooFar));
+    let corrected = to_a_port(3.9).unwrap();
+    assert!(close(distance(corrected[corrected.len() - 1], end), 3.9));
+}
+
+#[test]
+fn a_route_with_a_kink_gets_no_second_try() {
+    // Two quarter turns back to back, and the same replay with the first
+    // turn as one step from its start to its end, as a turn comes out
+    // when it cannot be drawn as an arc: 45 degrees at either end of the
+    // step, where a turn of this radius drawn as chords has 5.
+    let route = route_of(&lib(), &[S1, LEFT, RIGHT, S1]);
+    let replay = route_to_primitive_centerline_with_runs(&route, &lib(), &grid()).unwrap();
+    let (turn_starts, turn_ends) = (replay.primitive_ends[0], replay.primitive_ends[1]);
+    let dropped = turn_ends - turn_starts - 1;
+    let mut kinked = replay.centerline.clone();
+    kinked.drain(turn_starts + 1..turn_ends);
+    let mut kinked_ends = replay.primitive_ends.clone();
+    kinked_ends[1..].iter_mut().for_each(|end| *end -= dropped);
+    let second_try_on = |line: &[(f64, f64)], primitive_ends: &[usize]| {
+        corrected_from_replay(
+            &Replayed {
+                line,
+                primitive_ends,
+                chord_step_rad: largest_chord_step_rad(&route, &lib()),
+                cell_um: 1.0,
+            },
+            &route,
+            Some(add(line[0], (0.0, -0.2))),
+            Some(add(line[line.len() - 1], (0.0, 0.3))),
+            &wide_open(),
+        )
+    };
+
+    assert!(second_try_on(&replay.centerline, &replay.primitive_ends).is_ok());
+    assert_eq!(
+        second_try_on(&kinked, &kinked_ends),
+        Err(SecondTryRefusal::RouteHasKink)
+    );
 }
 
 #[test]
@@ -383,7 +462,7 @@ fn a_turn_at_the_port_gets_a_straight_piece_there_and_cannot_lose_one() {
     assert!(bends_are_moved_as_they_are(&route, &corrected));
 
     let refused = second_try(&route, (0.0, 0.0), (0.0, -0.4), &wide_open());
-    assert_eq!(refused, Err(SecondTryRefusal::NoPiece));
+    assert_eq!(refused, Err(SecondTryRefusal::NearestPiecesGiveNoLine));
 }
 
 #[test]

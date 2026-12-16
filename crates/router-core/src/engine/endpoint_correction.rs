@@ -238,9 +238,12 @@ impl Router {
     /// diagonal or already-bent baseline): the corrected centerline, checked
     /// against the static cells and the other nets and, when asked,
     /// committed in place of the route. When the chain of the correction
-    /// gives no centerline, and only then, the second try is taken
-    /// (`second_try_corrected_centerline`); when that gives none either,
-    /// the error is the chain's with the second try's reason behind it.
+    /// gives no centerline because no straight piece of the route takes up
+    /// an offset (`GeometryError::NoStraightPieceForPortOffset`), and only
+    /// then, the second try is taken (`second_try_corrected_centerline`);
+    /// when that gives none either, the error is the chain's with the
+    /// second try's reason behind it. Any other error of the chain is
+    /// returned as it is.
     fn correct_endpoint_without_bump(
         &mut self,
         correction: &EndpointCorrection<'_>,
@@ -250,10 +253,13 @@ impl Router {
             .collision_checked_corrected_centerline(correction, allow_unchecked_fallback)
         {
             Ok(centerline) => (centerline, false),
-            Err(first) => match self.second_try_corrected_centerline(correction) {
-                Ok(centerline) => (centerline, true),
-                Err(refusal) => return Err(format!("{first} (second try: {refusal})")),
-            },
+            Err(first @ GeometryError::NoStraightPieceForPortOffset) => {
+                match self.second_try_corrected_centerline(correction) {
+                    Ok(centerline) => (centerline, true),
+                    Err(refusal) => return Err(format!("{first} (second try: {refusal})")),
+                }
+            }
+            Err(other) => return Err(other.to_string()),
         };
         let corrected_cells =
             centerline_core_cells(&centerline, correction.width_um, &correction.static_grid)
@@ -286,7 +292,7 @@ impl Router {
         &self,
         correction: &EndpointCorrection<'_>,
         allow_unchecked_fallback: bool,
-    ) -> Result<Vec<(f64, f64)>, String> {
+    ) -> Result<Vec<(f64, f64)>, GeometryError> {
         let net_id = correction.net_id;
         // Give any candidate-trying strategy inside this call
         // (currently only try_apply_45_degree_endpoint_delta_correction)
@@ -341,7 +347,6 @@ impl Router {
             allow_unchecked_fallback,
             Some(&candidate_collision_check),
         )
-        .map_err(|err| err.to_string())
     }
 
     /// The second try of the correction of a route: a centerline that only
@@ -1234,7 +1239,7 @@ impl Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::test_support::empty_test_route;
+    use crate::engine::test_support::{commit_centerline, empty_test_route};
     use crate::primitives::{Primitive, PrimitiveGeometry};
 
     #[test]
@@ -1416,6 +1421,34 @@ mod tests {
             format!("{NO_STRAIGHT_PIECE} (second try: its line would not be free)")
         );
         router.set_static_cells(vec![]);
+        let free = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75)).unwrap();
+        assert!(free.second_try);
+    }
+
+    #[test]
+    fn a_second_try_into_the_line_of_another_net_fails_with_the_error_of_the_chain() {
+        let (mut router, route) = two_turns_back_to_back();
+        router.set_routable_bbox_um((0.0, 0.0, 15.0, 15.0)).unwrap();
+        // The target port lies one cell above the route's end. Another
+        // net runs east 0.1 um above the height of the port: 0.6 um above
+        // the route and so clear of it, and along the last piece of the
+        // line of the second try, closer than the width of 0.2 um.
+        commit_centerline(
+            &mut router,
+            2,
+            vec![(9, 9), (16, 9)],
+            vec![(4.75, 4.85), (8.25, 4.85)],
+        );
+
+        let error = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75))
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error,
+            format!("{NO_STRAIGHT_PIECE} (second try: its line would not be free)")
+        );
+        router.committed_centerlines.remove(&2);
         let free = corrected_to(&mut router, &route, (2.25, 2.15), (5.25, 4.75)).unwrap();
         assert!(free.second_try);
     }
