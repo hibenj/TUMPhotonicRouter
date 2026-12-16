@@ -142,13 +142,14 @@ archives hold the log, the memory trace (`watchdog.trace`), the marker
 
 The table has no entry for the baseline and for contribution 1 on Benes
 64x64, Benes 128x128 and ADEPT 128x128. What stands behind these cells
-(noted 2026-12-15 from the work record of September 2026):
+(Benes 64x64 noted 2026-12-15 from the work record of September 2026;
+ADEPT 128x128 added 2026-12-16 from the author's account of the runs):
 
 | benchmark | baseline | contribution 1 |
 | --- | --- | --- |
 | Benes 64x64 | did not converge: at a limit of 4 h the run stood at route 671 of 768 (2026-09-13); on the engine of 2026-09-15 it was stopped by hand after 2 h 40 min, in the second round of the repair | did not converge: failed in the repair after 64 min (2026-09-13); on the engine of 2026-09-15 it ran into the limit of 4 h, with the second round of the repair reached after 2 h 18 min |
-| Benes 128x128 | not run | not run |
-| ADEPT 128x128 | not run | not run |
+| Benes 128x128 | not run: contains Benes 64x64, which did not converge, as a subproblem | not run: contains Benes 64x64, which did not converge, as a subproblem |
+| ADEPT 128x128 | did not converge: after 4 h the run was still in the same repair loop (reported by the author; engine version not recorded, run not archived) | did not converge: after 4 h the run was still in the same repair loop (reported by the author; engine version not recorded, run not archived) |
 
 These runs were not made to completion and are no measurement of a time:
 on Benes 64x64 both configurations hung in the repair of the routing, the
@@ -156,10 +157,10 @@ rounds in which nets are ripped up and routed again, and were ended by the
 limit or by hand. They were made on the engine as it was on those days and
 on the switch-level netlist (`benes_64x64`), not on the engine `8ddde83`
 and the flat netlist of the table's Benes rows, and they were not repeated
-there. No archive of them lies under `results/`. The two cells at 128x128
-were left without a run after Benes 64x64 did not converge; for ADEPT,
-where both configurations complete 64x64, that is an assumption and not a
-result.
+there. No archive of them lies under `results/`. The entries for ADEPT
+128x128 were added on 2026-12-16 from the author's account of the runs; the
+work record of September 2026 does not hold them. Benes 128x128 was left
+without a run after Benes 64x64 did not converge.
 
 ## Reproduction
 
