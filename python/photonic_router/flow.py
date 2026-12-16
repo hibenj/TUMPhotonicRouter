@@ -32,7 +32,13 @@ from pathlib import Path
 from gdsfactory.component import Component
 from gdsfactory.schematic import Schematic
 
-from photonic_router.circuits import Circuit, CircuitError, find_circuit, read_circuit
+from photonic_router.circuits import (
+    Circuit,
+    CircuitError,
+    find_circuit,
+    is_gds_circuit,
+    read_circuit,
+)
 from photonic_router.circuits.description import entries, short_report
 from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
@@ -934,7 +940,7 @@ def _route_circuit(
             paths_written=options.output.write_centerline_paths,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,
         ),
-        given_gds=given_gds if given_gds is not None and given_gds.suffix == ".gds" else None,
+        given_gds=given_gds if is_gds_circuit(given_gds) else None,
     )
 
     return routed_layout

@@ -201,7 +201,9 @@ def check_written_gds(
     `written.debug_stop_after_route_index` set the check of the circuit
     is not made (module docstring). `given_gds` is the file of a circuit
     read from a GDS: what its top cell draws on the route layer is part
-    of the circuit as given and no route (`GdsFileView.read`). The
+    of the circuit as given and no route (`GdsFileView.read`); when that
+    file cannot be read any more, or has no single top cell, the check
+    of the circuit is the one finding `not_checked` with the reason. The
     verdict reads `stats.gds_connectivity_failures` and
     `stats.gds_length_failures`, the SUMMARY line the latter and
     `stats.gds_measured_spread_um`; what does not hold is also logged as
@@ -223,8 +225,15 @@ def check_written_gds(
             return WrittenGdsChecks()
     started = time.perf_counter()
     view: GdsFileView | str
+    # why the given file does not say what its top cell draws; the check of
+    # the circuit is then not made, the check of the lengths does not need it
+    given_unknown = ""
+    given_top = None
     try:
         given_top = None if given_gds is None else given_top_shapes(given_gds, OWN_SHAPES_INSTANCE)
+    except ValueError as error:
+        given_unknown = str(error)
+    try:
         view = GdsFileView.read(gds_file, given_top=given_top)
     except ValueError as error:
         view = str(error)
@@ -232,7 +241,7 @@ def check_written_gds(
 
     connectivity: GdsConnectivityCheck | None = None
     if debug_stop_after_route_index is None:
-        connectivity = _circuit_in_the_file(view, given, gds_file, read_s)
+        connectivity = _circuit_in_the_file(given_unknown or view, given, gds_file, read_s)
     lengths: GdsLengthCheck | None = None
     if isinstance(matched, MatchedLengths):
         lengths = _lengths_in_the_file(

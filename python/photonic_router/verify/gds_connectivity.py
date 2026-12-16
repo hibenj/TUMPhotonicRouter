@@ -674,14 +674,15 @@ def report_connectivity(circuit: str, gds_file: Path) -> int:
     with the counts. Returns 0 when there is no finding and 1 otherwise.
 
     Raises:
-        ValueError: the file cannot be read as a layout, or a net cannot be named.
+        ValueError: the file, or the GDS of the circuit, cannot be read as a layout with
+            one top cell, or a net cannot be named.
     """
     # imported here: reading a circuit loads every circuit source
-    from photonic_router.circuits import read_circuit
+    from photonic_router.circuits import is_gds_circuit, read_circuit
 
     started = time.perf_counter()
     given_top = None
-    if Path(circuit).suffix == ".gds":
+    if is_gds_circuit(circuit):
         # imported here for the same reason
         from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 

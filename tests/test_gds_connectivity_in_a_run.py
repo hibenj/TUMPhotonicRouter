@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
+import klayout.db as kdb
 import pytest
 from photonic_router.flow_gds_check import WrittenFile, WrittenGdsChecks, check_written_gds
 from photonic_router.flow_stats import (
@@ -37,7 +38,9 @@ def _a_run_in_order() -> RoutingFlowStats:
     return stats
 
 
-def _step(file: Path | None, **how: int) -> tuple[WrittenGdsChecks, RoutingFlowStats]:
+def _step(
+    file: Path | None, given_gds: Path | None = None, **how: int
+) -> tuple[WrittenGdsChecks, RoutingFlowStats]:
     """`check_written_gds` as a run without matching calls it, for the net `n` from `a` to `b`."""
     stats = _a_run_in_order()
     given = SimpleNamespace(
@@ -51,6 +54,7 @@ def _step(file: Path | None, **how: int) -> tuple[WrittenGdsChecks, RoutingFlowS
         route_result=SimpleNamespace(matched=None),  # type: ignore[arg-type]
         routed_layout=SimpleNamespace(info={}),  # type: ignore[arg-type]
         written=WrittenFile(file, **how),
+        given_gds=given_gds,
     )
     return checks, stats
 
@@ -179,3 +183,60 @@ def test_a_run_stopped_after_one_route_for_debugging_is_not_checked_and_says_so(
         "nets routed up to it)"
     )
     assert not (tmp_path / REPORT).exists()
+
+
+def _given_file(path: Path, tops: int) -> Path:
+    """A given GDS with `tops` top cells that draw nothing on the route layer."""
+    layout = kdb.Layout()
+    for number in range(tops):
+        layout.create_cell(f"top_{number}").shapes(layout.layer(99, 0)).insert(kdb.Box(0, 0, 9, 9))
+    layout.write(str(path))
+    return path
+
+
+def _a_written_file_that_holds_the_circuit(tmp_path: Path) -> Path:
+    return write_gds(tmp_path / "f.gds", [LINE], PINS, paths=[PathOfFile("n", LINE)])
+
+
+def test_a_given_gds_whose_top_cell_draws_nothing_on_the_route_layer_sets_nothing_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    file = _a_written_file_that_holds_the_circuit(tmp_path)
+    _checks, stats = _step(file, _given_file(tmp_path / "given.gds", tops=1))
+
+    assert stats.gds_connectivity_failures == ()
+    assert parts_not_in_order(stats) == []
+
+
+def test_a_given_gds_that_cannot_be_read_any_more_leaves_the_circuit_not_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What its top cell drew is not known: the check does not go on as if it drew nothing."""
+    monkeypatch.chdir(tmp_path)
+    file = _a_written_file_that_holds_the_circuit(tmp_path)
+    given = tmp_path / "given.gds"
+    given.write_bytes(b"no layout")
+    _checks, stats = _step(file, given)
+
+    (failure,) = stats.gds_connectivity_failures or ()
+    assert failure.startswith(
+        f"not_checked: the file was not checked: the given file {given} cannot be read as a layout ("
+    )
+    assert " ok=no " in format_flow_summary_line(stats)
+
+
+def test_a_given_gds_without_a_single_top_cell_leaves_the_circuit_not_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    file = _a_written_file_that_holds_the_circuit(tmp_path)
+    given = _given_file(tmp_path / "given.gds", tops=2)
+    _checks, stats = _step(file, given)
+
+    (failure,) = stats.gds_connectivity_failures or ()
+    assert failure == (
+        f"not_checked: the file was not checked: the given file {given} has 2 top cells, "
+        "expected one"
+    )
+    assert parts_not_in_order(stats)[0].startswith("the written GDS does not hold the circuit: ")

@@ -15,6 +15,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 
 from photonic_router.circuits.gds_result import write_file_with_routes
+from photonic_router.circuits.reader import is_gds_circuit
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.gds.gds_write_options import gds_save_options
 from photonic_router.records import fallbacks
@@ -565,7 +566,7 @@ def write_or_show_routed_layout(
 
     _LOGGER.info("      - Write GDS...")
     out_file = routed_gds_file(benchmark_name)
-    if circuit_file is not None and circuit_file.suffix == ".gds":
+    if circuit_file is not None and is_gds_circuit(circuit_file):
         if write_file_with_routes(circuit_file, routed_layout, out_file):
             return out_file
         fallbacks.take("output.flat_copies")

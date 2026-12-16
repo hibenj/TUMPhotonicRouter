@@ -802,15 +802,29 @@ class GivenTopShapes:
 def given_top_shapes(
     gds_file: Path | str, instance: str, route_layer: tuple[int, int] = ROUTE_LAYER
 ) -> GivenTopShapes | None:
-    """The shapes the top cell of `gds_file` draws on `route_layer`; None when it has none
-    or the file cannot be read with one top cell."""
+    """The shapes the top cell of `gds_file` draws on `route_layer`; None when it draws none.
+
+    None says that there is nothing to set aside, and only that.
+
+    Raises:
+        ValueError: the given file cannot be read as a layout, or it does
+            not have exactly one top cell: what its top cell draws is
+            then not known, and a check must not go on as if it drew
+            nothing.
+    """
     layout = kdb.Layout()
     try:
         layout.read(str(gds_file))
-    except RuntimeError:
-        return None
+    except RuntimeError as error:
+        raise ValueError(
+            f"the given file {gds_file} cannot be read as a layout ({error})"
+        ) from error
+    if len(layout.top_cells()) != 1:
+        raise ValueError(
+            f"the given file {gds_file} has {len(layout.top_cells())} top cells, expected one"
+        )
     index = layout.find_layer(*route_layer)
-    if len(layout.top_cells()) != 1 or index is None:
+    if index is None:
         return None
     shapes = (shape.polygon for shape in layout.top_cell().shapes(index).each())
     polygons = tuple(polygon for polygon in shapes if polygon is not None)
