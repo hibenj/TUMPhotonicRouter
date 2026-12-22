@@ -395,23 +395,31 @@ def test_the_clearance_is_in_one_field_whichever_name_it_was_given_under():
     assert older == FlowOptions.from_names(waveguide_clearance_um=5.0).obstacles
 
 
-def test_a_configuration_that_is_none_is_the_error_of_the_parser_for_a_caller_and_for_the_program():
-    """The probe that reads the name does not judge it (review of pull request 256, point 6)."""
-    assert run_arguments.configuration_flags(["x", "--configuration", "bogus"]) == []
-    assert run_arguments.configuration_flags(["x", "--configuration", "tiles"]) != []
+@pytest.mark.parametrize(
+    ("asked", "says"),
+    [
+        (["--configuration", "bogus"], "invalid choice: 'bogus'"),
+        (["--configuration"], "expected one argument"),  # the flag as the last token
+    ],
+)
+def test_a_configuration_that_is_none_raises_for_a_caller_and_ends_the_program_briefly(
+    asked, says, capsys
+):
+    """For a caller no program ends; for the program the usage is the three lines of the one flag."""
+    with pytest.raises(run_arguments.FlagError, match=says):
+        run_arguments.configuration_flags(["x", *asked], for_a_caller=True)
+    with pytest.raises(run_arguments.FlagError, match=says):
+        run_arguments.run_settings(
+            ["benes_8x8", *asked], toml_flags=[], toml_settings={}, for_a_caller=True
+        )
+    capsys.readouterr()
 
-    with pytest.raises(run_arguments.FlagError, match="invalid choice: 'bogus'"):
-        run_arguments.run_settings(
-            ["benes_8x8", "--configuration", "bogus"],
-            toml_flags=[],
-            toml_settings={},
-            for_a_caller=True,
-        )
     with pytest.raises(SystemExit) as ended:
-        run_arguments.run_settings(
-            ["benes_8x8", "--configuration", "bogus"], toml_flags=[], toml_settings={}
-        )
-    assert ended.value.code == 2
+        run_arguments.run_settings(["benes_8x8", *asked], toml_flags=[], toml_settings={})
+
+    printed = capsys.readouterr().err
+    assert ended.value.code == 2 and says in printed
+    assert len(printed.splitlines()) <= 4 and "--bend-radius-um" not in printed
 
 
 def test_what_was_applied_is_said_in_one_place_for_the_command_line_and_the_page(

@@ -1946,7 +1946,7 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 59,300 lines)
 
-Top-level modules (29 files, 8,570 lines) and `circuits/`:
+Top-level modules (29 files, 8,580 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
@@ -1963,7 +1963,7 @@ Top-level modules (29 files, 8,570 lines) and `circuits/`:
 | `circuits/reader.py` | 330 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 330, 160 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 250, 380, 420, 230, 260 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
-| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 630, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
+| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 640, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
 | `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
