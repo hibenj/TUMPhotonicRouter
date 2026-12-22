@@ -18,6 +18,7 @@ from photonic_router.flow_reporting import cleanup_debug_artifacts, routed_gds_f
 from photonic_router.flow_stats import FlowRun
 from photonic_router.routing.options import DEFAULT_OUTPUT_DIR, DebugOptions
 
+from tests.fixtures.sessions import settings_for_test
 from tests.test_route_file import _CIRCUIT
 
 
@@ -30,7 +31,7 @@ def _files(directory: Path) -> list[str]:
 def test_the_default_is_build_everywhere_it_is_named():
     assert Path("build") == DEFAULT_OUTPUT_DIR
     assert OutputOptions().directory == DEFAULT_OUTPUT_DIR
-    assert DebugOptions().output_dir == DEFAULT_OUTPUT_DIR
+    assert DebugOptions().output_dir is None  # resolved by the session settings
     assert FlowRun("x", 3, None).output_directory == DEFAULT_OUTPUT_DIR
     assert routed_gds_file("x") == Path("build/routed_x.gds")
     assert failed_matching_report_file("X") == Path("build/verification/x_failed_matching.json")
@@ -117,3 +118,17 @@ def test_the_command_line_takes_the_directory(tmp_path, monkeypatch):
     assert Path("elsewhere/routed_mine.gds").stat().st_size > 0
     assert Path("elsewhere/verification/mine_gds_verification.json").exists()
     assert not Path("build").exists()
+
+
+@pytest.mark.parametrize(
+    ("output_dir", "debug_dir", "resolved"),
+    [
+        (Path("out"), Path("debug"), Path("out")),
+        (None, Path("debug"), Path("debug")),
+        (None, None, DEFAULT_OUTPUT_DIR),
+    ],
+)
+def test_the_session_resolves_its_directory_once(output_dir, debug_dir, resolved):
+    settings = settings_for_test(output_dir=output_dir, debug_dir=debug_dir)
+
+    assert Path(settings.output_dir) == resolved

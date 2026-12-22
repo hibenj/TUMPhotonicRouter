@@ -264,7 +264,8 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
             "selectors like '5', '5-10', or '2,5-10'. Pass 'all' explicitly for "
             "every route (large benchmarks then write hundreds of multi-MB "
             "files; a bare --debug-svgs is deliberately not accepted). The "
-            "files are written under build/ and not opened."
+            "files are written into the output directory (--output-dir, by default "
+            "build) and not opened."
         ),
     )
     parser.add_argument(
