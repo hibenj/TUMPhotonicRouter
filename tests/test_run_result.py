@@ -110,6 +110,20 @@ def test_a_run_that_ends_by_an_error_returns_with_the_error_and_its_end(monkeypa
     assert raised.value is error
 
 
+def test_a_collector_used_for_a_second_run_names_no_file_of_the_first(monkeypatch):
+    stats = RoutingFlowStats(gds_file=Path("build/routed_earlier.gds"))
+    schematic = schematic_from_links(["a", "b"], {"n0": {"a,o1": "b,i0"}})
+    monkeypatch.setattr(routing_flow, "read_circuit", lambda _: circuit_of(schematic))
+    monkeypatch.setattr(routing_flow, "layout_from_schematic", lambda _: FakeLayout())
+    monkeypatch.setattr(routing_flow, "route_circuit", lambda *_: FakeLayout("routed"))
+
+    result = routing_flow.run_benchmark(
+        RoutingConfig(), FlowOptions.from_names(benchmark_name="x", stats=stats)
+    )
+
+    assert result.gds_file is None
+
+
 def test_an_interrupt_is_not_put_into_a_result_and_the_summary_line_is_printed(monkeypatch, capsys):
     def route(*_):
         raise KeyboardInterrupt
