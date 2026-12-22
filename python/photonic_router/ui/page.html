@@ -59,6 +59,7 @@
   legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--quiet); }
   .field { display: grid; grid-template-columns: 1fr 104px; gap: 6px; align-items: center; margin-bottom: 3px; }
   .field label { overflow-wrap: anywhere; }
+  .field .toml { color: var(--accent); font-size: 11px; }
   .field input, .field select, #settings {
     width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--paper);
   }
@@ -105,7 +106,7 @@
     <section id="run" hidden>
       <h2>Route</h2>
       <details id="form">
-        <summary>Settings (an empty field takes the circuit's own or the default)</summary>
+        <summary>Settings (an empty field takes what is shown in it)</summary>
         <fieldset id="technology"><legend>Technology</legend></fieldset>
         <fieldset id="task"><legend>Task</legend></fieldset>
         <fieldset>
@@ -201,7 +202,7 @@ function prepare(data) {
 
 // A route piece is a centre line with a width. Its path and its box are made once; `all` is
 // every piece as one path, for the view in which a route is thinner than a pixel.
-function prepareRoutes(pieces) {
+function prepareRoutes(pieces, added) {
   const netOf = {};
   for (const net of circuit.nets) netOf[net.name] = net.name;
   const all = new Path2D();
@@ -220,7 +221,7 @@ function prepareRoutes(pieces) {
     while (!(name in netOf) && name.includes("__")) name = name.slice(0, name.lastIndexOf("__"));
     piece.of = name in netOf ? name : null;
   }
-  routes = {pieces, all, width: pieces.length ? Math.max(...pieces.map((piece) => piece.width)) : 0};
+  routes = {pieces, all, added, width: pieces.length ? Math.max(...pieces.map((piece) => piece.width)) : 0};
 }
 
 function boxOf(boxes) {
@@ -276,6 +277,14 @@ function drawNow() {
         if (!seen(piece.box)) continue;
         pen.lineWidth = Math.max(piece.width, hair); pen.stroke(piece.path);
       }
+    }
+    // What the run placed itself, the crossings above all: a box each, in the colour of the routes.
+    pen.lineWidth = hair; pen.fillStyle = INK.route;
+    for (const part of routes.added) {
+      const b = part.box;
+      if (!seen(b)) continue;
+      if (Math.max(b[2] - b[0], b[3] - b[1]) * view.scale < AS_A_BOX_BELOW) pen.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      else pen.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
     }
   } else {
     // Not routed: a net is a line from port to port.
@@ -442,6 +451,13 @@ function describe(answer) {
   fill($("instances"), "instance", circuit.instances, (instance) => instance.component);
   fill($("nets"), "net", circuit.nets, (net) => net.from + " to " + net.to);
   show(circuit.box);
+  askForm();
+}
+
+// The form is asked for with every circuit: it says what a run of that circuit takes.
+async function askForm() {
+  const form = await api("/api/form");
+  if (form.ok) buildForm((await form.json()).fields);
 }
 
 async function load(path) {
@@ -473,10 +489,17 @@ $("fit").addEventListener("click", () => circuit && show(circuit.box));
 const labelOf = (flag) => flag.replace(/-um$/, " (um)").replaceAll("-", " ");
 
 function buildForm(fields) {
+  const filled = valuesOfForm();   // what the user entered stays when the form is built again for another circuit
+  for (const group of ["technology", "task"]) for (const row of $(group).querySelectorAll(".field")) row.remove();
   for (const field of fields) {
     const row = document.createElement("div"), label = document.createElement("label");
     row.className = "field";
     label.textContent = labelOf(field.flag); label.title = field.help; label.htmlFor = "f-" + field.flag;
+    if (field.toml) {
+      const mark = document.createElement("small");
+      mark.className = "toml"; mark.textContent = " .toml"; mark.title = "The .toml beside the circuit sets this.";
+      label.append(mark);
+    }
     let input;
     if (field.kind === "yes_no" || field.kind === "choice") {
       input = document.createElement("select");
@@ -492,6 +515,7 @@ function buildForm(fields) {
       input.placeholder = field.default;
     }
     input.id = "f-" + field.flag; input.dataset.flag = field.flag; input.title = field.help;
+    if (filled[field.flag] !== undefined) input.value = filled[field.flag];
     row.append(label, input);
     $(field.group).append(row);
   }
@@ -538,7 +562,7 @@ function showRun(run) {
     return;
   }
   $("progress").textContent = {done: "Ended after ", stopped: "Stopped after ", lost: "Lost after "}[run.status] + time;
-  if (run.status === "stopped") { outcome("warning", "The run was stopped; nothing was written."); return; }
+  if (run.status === "stopped") { outcome("warning", "The run was stopped and has no result."); return; }
   if (run.status === "lost") {
     outcome("error", "The run ended without a result (exit code " + run.exit_code + "). The last lines it printed:");
     const pre = document.createElement("pre");
@@ -568,7 +592,8 @@ function showRun(run) {
 async function fetchRoutes() {
   const answer = await api("/api/routes");
   if (!answer.ok || !circuit) return;
-  prepareRoutes((await answer.json()).routes);
+  const written = await answer.json();
+  prepareRoutes(written.routes, written.added);
   draw();
 }
 
@@ -680,8 +705,7 @@ new ResizeObserver(draw).observe(stage);
     if (answer.source) $("path").value = answer.source;
     describe(answer);
   }
-  const form = await api("/api/form");
-  if (form.ok) buildForm((await form.json()).fields);
+  if (!circuit) await askForm();
   follow();   // a page that is opened again while a run goes on, or after one, shows it
 })();
 </script>

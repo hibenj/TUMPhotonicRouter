@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from photonic_router.run_arguments import build_arg_parser
 from photonic_router.ui import form
-from photonic_router.ui.form import FLAGS_OF_THE_PAGE, arguments_of, form_fields
+from photonic_router.ui.form import FLAGS_OF_THE_PAGE, arguments_of, fields_for, form_fields
+
+from tests.test_route_file import _CIRCUIT
 
 
 def test_every_setting_of_the_page_is_a_flag_of_the_command_line_described_from_its_parser():
@@ -17,6 +21,7 @@ def test_every_setting_of_the_page_is_a_flag_of_the_command_line_described_from_
         "group": "technology",
         "kind": "number",
         "default": "5.0",
+        "toml": False,
         "choices": [],
         "help": fields["bend-radius-um"]["help"],
     }
@@ -76,3 +81,49 @@ def test_a_flag_the_page_does_not_offer_is_refused(flag):
 def test_a_line_that_is_not_an_assignment_is_refused(line):
     with pytest.raises(ValueError, match="path=value"):
         arguments_of({}, line)
+
+
+def test_for_a_circuit_the_form_says_what_its_run_takes_and_what_its_toml_sets(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    Path("mine.toml").write_text(
+        "[flags]\nbend-radius-um = 8.0\ncrossings = false\nconfiguration = 'tiles'\n"
+    )
+
+    fields = {field["flag"]: field for field in fields_for("mine.py")}
+
+    assert (fields["bend-radius-um"]["default"], fields["bend-radius-um"]["toml"]) == ("8.0", True)
+    assert (fields["crossings"]["default"], fields["crossings"]["toml"]) == ("false", True)
+    assert (fields["configuration"]["default"], fields["configuration"]["toml"]) == ("tiles", True)
+    # what the `.toml` does not set is the default of the command line, and not marked
+    assert (fields["grid-size-um"]["default"], fields["grid-size-um"]["toml"]) == ("2.0", False)
+    assert [field["flag"] for field in fields.values() if field["toml"]] == [
+        "bend-radius-um",
+        "configuration",
+        "crossings",
+    ]
+
+
+def test_without_a_toml_and_without_a_circuit_the_form_is_the_one_of_the_parser(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+
+    assert fields_for("mine.py") == form_fields()
+    assert fields_for(None) == form_fields()
+
+
+@pytest.mark.parametrize(
+    "toml", ["[flags]\nno-such-flag = 1\n", "[flags]\nbend-radius-um = 'abc'\n"]
+)
+def test_a_toml_that_cannot_be_taken_leaves_the_form_of_the_parser(tmp_path, monkeypatch, toml):
+    """The run says the error when it is asked for; the form is still shown."""
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    Path("mine.toml").write_text(toml)
+
+    assert fields_for("mine.py") == form_fields()
+    assert fields_for("not_there.py") == form_fields()

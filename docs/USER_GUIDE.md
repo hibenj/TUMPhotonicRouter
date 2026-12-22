@@ -777,19 +777,21 @@ flag of the command line of that name, in two groups: what the technology
 asks for (bend radius, 45 degree turns, grid, the two clearances, heaters
 as obstacles) and what this circuit asks for (the configuration,
 crossings, room around the components, path-length matching, electrical
-routing, the output directory). A field left empty takes what the
-`.toml` or the default says; the default is shown in it. Every other
+routing, the output directory). A field left empty takes what is shown
+in it: what the `.toml` beside the circuit sets (such a field is marked
+`.toml`), else the default. Every other
 setting goes into the text field below them, one `path=value` per line,
 as `--set` takes it (section 6).
 
 While the run goes on the page names the stages that began and the net
-the router is at; "Stop" ends the run, and nothing is written then. At
+the router is at; "Stop" ends the run, which has no result then. At
 the end the page says how the run ended: in order; not in order, with
 what is not; or ended by an error, with its class, its message and the
 traceback to unfold. "What the run reports" unfolds the fields of the
 SUMMARY line. The routes of the written layout are drawn over the
 circuit, each as its centre line with the width of the waveguide; a
-click on a route picks its net. "GDS in KLayout" opens the written file
+click on a route picks its net. The components the run placed itself,
+the crossings above all, are drawn as boxes in the colour of the routes. "GDS in KLayout" opens the written file
 in KLayout, which is where the exact shapes are.
 
 - The page draws the circuit itself: the server sends it once as data
@@ -806,9 +808,9 @@ in KLayout, which is where the exact shapes are.
 - A run writes where `route` writes: `build/` below the directory the
   server was started in, or the output directory of the form.
 - The routes drawn are the centre lines the run writes into its GDS
-  (`--centerline-paths`, on by default), smoothed to 0.02 um. The
-  crossings and the other components a run adds are not drawn; KLayout
-  shows them.
+  (`--centerline-paths`, on by default), smoothed to 0.02 um. A
+  component the run added is a box, without its shape and its ports;
+  KLayout shows them.
 - "GDS in KLayout" needs the program `klayout` on the PATH of the
   server; without it the page names the file.
 - `--port N` fixes the port. For a run on another machine, forward the

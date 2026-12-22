@@ -11,7 +11,7 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.circuit_error import CircuitContentError
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.ui import circuit_data as module
-from photonic_router.ui.circuit_data import circuit_data
+from photonic_router.ui.circuit_data import circuit_data, placed_boxes
 
 from tests.fixtures.circuits import circuit_of
 
@@ -94,6 +94,32 @@ def test_a_port_placed_as_the_data_say_is_where_the_layout_has_it(second):
         corners = [_placed(instance, x, y) for x in (left, right) for y in (bottom, top)]
         assert min(c[0] for c in corners) == pytest.approx(box.left, abs=2e-3)
         assert max(c[1] for c in corners) == pytest.approx(box.top, abs=2e-3)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        Placement(x=120, y=60),
+        Placement(x=120, y=60, rotation=90),
+        Placement(x=120, y=60, mirror=True),
+        Placement(x=-40, y=7.5, rotation=270, mirror=True),
+    ],
+)
+def test_the_box_of_a_placed_instance_is_the_box_the_layout_has_for_it(second):
+    schematic = _schematic(second=second)
+    data = circuit_data(circuit_of(schematic))
+    placed = {
+        instance.name: instance.dbbox() for instance in layout_from_schematic(schematic).insts
+    }
+
+    boxes = placed_boxes(data)
+
+    assert len(boxes) == len(data["instances"]) == 2
+    for instance, box in zip(data["instances"], boxes, strict=True):
+        layout = placed[instance["name"]]
+        assert box == pytest.approx(
+            (layout.left, layout.bottom, layout.right, layout.top), abs=2e-3
+        )
 
 
 @pytest.mark.parametrize("end", ["b,o9", "c,o1"])

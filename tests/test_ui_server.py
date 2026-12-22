@@ -255,6 +255,15 @@ def test_the_form_is_the_settings_of_the_page(page):
     assert {field["group"] for field in fields} == {"technology", "task"}
 
 
+def test_the_form_of_a_loaded_circuit_says_what_its_toml_sets(page):
+    Path("mine.toml").write_text("[flags]\nbend-radius-um = 8.0\n")
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    (radius,) = [f for f in page.get("/api/form").json()["fields"] if f["flag"] == "bend-radius-um"]
+
+    assert (radius["default"], radius["toml"]) == ("8.0", True)
+
+
 def test_before_the_first_run_there_is_none(page):
     assert page.get("/api/run").json() == {"run": None}
     assert page.get("/api/routes").status_code == 404
@@ -344,6 +353,8 @@ def test_the_routes_of_the_written_layout_are_sent_and_read_once(
     assert state["status"] == "done" and state["result"]["gds_file"] == str(gds)
     assert sorted(piece["net"] for piece in routes) == ["n_a_to_b", "n_c_to_d__via1"]
     assert again == routes
+    # the cell the layout has beyond the two components of the circuit
+    assert [part["cell"] for part in page.get("/api/routes").json()["added"]] == ["piece"]
 
 
 def test_loading_a_circuit_drops_the_run_of_the_one_before(page, session, started, tmp_path):
@@ -406,5 +417,8 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
         "not_in_order",
     ):
         assert f".{name}" in html, name  # the names of `run.StateOfRun` and `run.ResultOfRun`
+    for name in ("flag", "group", "kind", "default", "toml", "choices", "help"):
+        assert f"field.{name}" in html, name  # the names of `form.Field`
     for name in ("points", "width", "net"):
         assert f"piece.{name}" in html, name  # the names of `routes_data.RoutePiece`
+    assert "written.routes" in html and "written.added" in html and "part.box" in html

@@ -10,7 +10,7 @@ from pathlib import Path
 import klayout.db as kdb
 import pytest
 from photonic_router.routing_layers import CENTERLINE_LAYER
-from photonic_router.ui.routes_data import TOLERANCE_UM, routes_data, smoothed
+from photonic_router.ui.routes_data import TOLERANCE_UM, routes_data, smoothed, written_data
 
 
 def _distance(point, a, b):
@@ -85,3 +85,52 @@ def test_a_file_that_is_no_layout_is_an_error(tmp_path):
 
     with pytest.raises(RuntimeError):
         routes_data(tmp_path / "x.gds")
+
+
+def _with_components(tmp_path: Path) -> Path:
+    """A written layout with two components of the circuit and a crossing the run placed."""
+    layout = kdb.Layout()
+    layout.dbu = 0.001
+    top = layout.create_cell("routed")
+    shapes = layout.layer(1, 0)
+    for name, width, height in (("mmi", 40000, 6000), ("crossing_tile", 10000, 10000)):
+        cell = layout.create_cell(name)
+        cell.shapes(shapes).insert(kdb.Box(0, -height // 2, width, height // 2))
+    mmi, crossing = layout.cell("mmi").cell_index(), layout.cell("crossing_tile").cell_index()
+    top.insert(kdb.CellInstArray(mmi, kdb.Trans(kdb.Point(0, 0))))
+    top.insert(
+        kdb.CellInstArray(mmi, kdb.Trans(1, False, kdb.Point(100000, 50000)))
+    )  # turned by 90
+    top.insert(kdb.CellInstArray(crossing, kdb.Trans(kdb.Point(60000, 20000))))
+    file = tmp_path / "routed.gds"
+    layout.write(str(file))
+    return file
+
+
+def test_a_component_at_the_place_of_no_instance_of_the_circuit_is_one_the_run_added(tmp_path):
+    # the boxes of the circuit as its data give them: off by up to two nanometres
+    placed = [(0.0, -3.0, 40.0, 3.0), (97.002, 49.999, 103.0, 90.001)]
+
+    written = written_data(_with_components(tmp_path), placed)
+
+    assert written["added"] == [{"cell": "crossing_tile", "box": [60.0, 15.0, 70.0, 25.0]}]
+    assert written["routes"] == []
+
+
+def test_a_component_of_the_same_size_at_another_place_is_added_too(tmp_path):
+    """Told by place, not by kind: a circuit may hold crossings of its own."""
+    written = written_data(
+        _with_components(tmp_path), [(0.0, -3.0, 40.0, 3.0), (60.5, 15.0, 70.5, 25.0)]
+    )
+
+    assert sorted(part["cell"] for part in written["added"]) == ["crossing_tile", "mmi"]
+
+
+def test_what_was_written_is_routes_and_added_components_read_once(tmp_path):
+    written = written_data(_written(tmp_path), [])
+
+    assert sorted(piece["net"] for piece in written["routes"]) == ["n_a_to_b", "n_c_to_d__via1"]
+    assert [part["cell"] for part in written["added"]] == [
+        "piece"
+    ]  # the placed cell of the fixture
+    json.dumps(written)

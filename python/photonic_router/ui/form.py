@@ -9,6 +9,11 @@ text. Nothing about a setting is written a second time here but its group.
 Every other setting is reached through one text field, one `path=value` per
 line: the `--set` of the command line.
 
+For a loaded circuit the form says what its run would take
+(`fields_for`): the default of a field is then the value an empty form
+runs with, the `.toml` beside the circuit and the configuration applied,
+and a field that `.toml` sets is marked.
+
 A filled form becomes the arguments the command line would be given
 (`arguments_of`), so a run of the page is the run of the command line with
 those arguments: a field left empty is not passed, and the `.toml` beside the
@@ -20,7 +25,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, TypedDict
 
-from photonic_router.run_arguments import build_arg_parser
+from photonic_router.circuits import CircuitError, find_circuit
+from photonic_router.run_arguments import build_arg_parser, flags_as_arguments, run_settings
 
 Group = Literal["technology", "task"]
 
@@ -56,8 +62,12 @@ class Field(TypedDict):
     group: Group
     #: what the page shows for it: a number field, yes or no, one of `choices`, or text
     kind: Literal["number", "yes_no", "choice", "text"]
-    #: the default of the flag as the command line would be given it; "" when it has none
+    #: what a run takes for an empty field, as the command line would be given it; "" when
+    #: nothing is set for it: the default of the flag, or for a loaded circuit (`fields_for`)
+    #: what its `.toml` and the configuration make of it
     default: str
+    #: whether the `.toml` beside the loaded circuit sets this flag
+    toml: bool
     choices: list[str]
     help: str
 
@@ -103,10 +113,39 @@ def form_fields() -> list[Field]:
                 group=group,
                 kind=kind,
                 default=_as_given(action.default),
+                toml=False,
                 choices=choices,
                 help=" ".join((action.help or "").split()),
             )
         )
+    return fields
+
+
+def fields_for(source: str | None) -> list[Field]:
+    """The fields of the form for the circuit `source`: what a run of it takes for an empty form.
+
+    The run is set up as the command line sets it up, with no argument but
+    the circuit. For a circuit whose `.toml` cannot be taken, and for no
+    circuit, the fields are the ones of `form_fields`: the run says the
+    error when it is asked for.
+    """
+    fields = form_fields()
+    if source is None:
+        return fields
+    try:
+        found = find_circuit(source)
+        taken = run_settings(
+            [source],
+            toml_flags=flags_as_arguments(found.flags),
+            toml_settings=found.settings,
+            for_a_caller=True,
+        ).args
+    except (CircuitError, ValueError):
+        return fields
+    for field in fields:
+        dest = field["flag"].replace("-", "_")
+        field["default"] = _as_given(getattr(taken, dest))
+        field["toml"] = field["flag"] in found.flags
     return fields
 
 

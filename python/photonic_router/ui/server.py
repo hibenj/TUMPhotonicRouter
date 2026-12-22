@@ -5,10 +5,12 @@
     /                 the page
     /api/circuits     the circuits a user can pick
     /api/circuit      the circuit that is loaded (GET), load one (POST)
-    /api/form         the settings the page offers (`form.form_fields`)
+    /api/form         the settings the page offers, with what a run of the
+                      loaded circuit takes for each (`form.fields_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
     /api/run/stop     end the run that goes on (POST)
-    /api/routes       the routes of the layout the last run wrote
+    /api/routes       the routes of the layout the last run wrote, and the
+                      components it added
     /api/klayout      open that layout in KLayout (POST)
 
 The page draws what it is sent (`circuit_data`, `routes_data`); the server
@@ -51,9 +53,9 @@ from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.ui import run as runs
-from photonic_router.ui.circuit_data import CircuitData, circuit_data
-from photonic_router.ui.form import arguments_of, form_fields
-from photonic_router.ui.routes_data import RoutePiece, routes_data
+from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
+from photonic_router.ui.form import arguments_of, fields_for
+from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -70,7 +72,7 @@ class Session:
     circuit: CircuitData | None = None
     #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
     run: runs.Run | None = None
-    _routes: list[RoutePiece] | None = None
+    _written: Written | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def load(self, source: str) -> CircuitData:
@@ -91,7 +93,7 @@ class Session:
         with self._lock:
             if self.run is not None:
                 self.run.discard()
-            self.source, self.circuit, self.run, self._routes = source, data, None, None
+            self.source, self.circuit, self.run, self._written = source, data, None, None
         return data
 
     def run_goes_on(self) -> bool:
@@ -113,28 +115,28 @@ class Session:
                 if self.run.process.poll() is None:
                     raise RunGoesOnError("a run goes on; stop it before the next one")
                 self.run.discard()
-            self.run, self._routes = runs.start(self.source, arguments), None
+            self.run, self._written = runs.start(self.source, arguments), None
             return self.run
 
-    def routes(self) -> list[RoutePiece] | None:
-        """The routes of the layout the last run wrote; None when there is no such layout.
+    def written(self) -> Written | None:
+        """What the last run wrote, as the page draws it; None when it wrote no layout.
 
         Read from the file once per run.
         """
         with self._lock:
-            run = self.run
-            if run is None:
+            run, circuit = self.run, self.circuit
+            if run is None or circuit is None:
                 return None
-            if self._routes is not None:
-                return self._routes
+            if self._written is not None:
+                return self._written
         result = run.result()
         if result is None or result.gds_file is None:
             return None
-        pieces = routes_data(result.gds_file)
+        written = written_data(result.gds_file, placed_boxes(circuit))
         with self._lock:
             if self.run is run:
-                self._routes = pieces
-        return pieces
+                self._written = written
+        return written
 
     def close(self) -> None:
         """End a run that goes on and remove what the session kept of its runs."""
@@ -231,7 +233,8 @@ class _Answers:
         return self.session.described()
 
     def form(self, _request: Request) -> Response:
-        return JSONResponse({"fields": form_fields()})
+        # for the loaded circuit: what its run takes, its `.toml` applied
+        return JSONResponse({"fields": fields_for(self.session.source)})
 
     def state_of_run(self, _request: Request) -> Response:
         run = self.session.run
@@ -260,10 +263,10 @@ class _Answers:
 
     async def routes(self, _request: Request) -> Response:
         # reading a large layout takes seconds; the other requests go on
-        pieces = await run_in_threadpool(self.session.routes)
-        if pieces is None:
+        written = await run_in_threadpool(self.session.written)
+        if written is None:
             return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
-        return JSONResponse({"routes": pieces})
+        return JSONResponse(written)
 
     def klayout(self, _request: Request) -> Response:
         run = self.session.run
