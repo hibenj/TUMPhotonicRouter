@@ -53,7 +53,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev]" pytest
+          .venv/bin/pip install -e ".[dev,ui]" pytest
       - run: .venv/bin/ruff check .
       - run: .venv/bin/ruff format --check .
       - run: .venv/bin/python scripts/generate_config_reference.py --check
@@ -100,7 +100,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev]" pytest maturin
+          .venv/bin/pip install -e ".[dev,ui]" pytest maturin
       # The check of the generated stubs reads the installed kernel.
       - run: .venv/bin/maturin develop --release
       - run: scripts/check.sh --full

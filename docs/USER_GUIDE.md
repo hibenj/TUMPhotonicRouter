@@ -742,3 +742,49 @@ The commands and what they compare are in the
 [`README`](../README.md), section "Reproducing the numbers", and in
 [`reproduction/PAPER.md`](reproduction/PAPER.md) and
 [`reproduction/PLM.md`](reproduction/PLM.md).
+
+## 10. See a circuit on a local page
+
+```bash
+.venv/bin/pip install -e ".[ui]"                        # once: the server of the page
+.venv/bin/python -m photonic_router ui benes_4x4_flat   # or without a circuit
+```
+
+The command starts a small server on 127.0.0.1 and prints one address:
+
+```
+photonic router page: http://127.0.0.1:<port>/?token=<token>
+```
+
+Open that address in a browser on the same machine; the command opens
+none. The page shows the circuit as it is placed, before any routing:
+the components as their outline with their ports, and each net as a
+straight line from port to port. Drag to move, turn the wheel to zoom,
+"Show all" to see the whole circuit again; the arrow keys and `+` and
+`-` do the same from the keyboard. A click on a component or on a net
+picks it: it is drawn in the accent colour and marked in the lists on
+the right, which name the instances and the nets; a click on an entry
+there picks it and shows it, and Escape picks nothing. Close up, a
+component shows its name and the names of its ports. Another circuit is loaded from the field at the top: a
+benchmark name, a Python file or a GDS, as for `route`; a circuit
+that cannot be read is said on the page with the text of its error.
+What the reader warns of is shown under the name of the circuit.
+
+The page does not route yet; `route` and `run_file` do (sections 2 and
+7.3).
+
+- The page draws the circuit itself: the server sends it once as data
+  (the kinds of component with outline and ports, where each instance
+  is put, the nets), and moving, zooming and picking need no request.
+  It is a drawing of its own, not the layout: a component is its
+  outline over all layers. The exact view of a layout is KLayout's, on
+  the written GDS (`--show-klayout`). A component that is a few pixels
+  small is drawn as a box.
+- `--port N` fixes the port. For a run on another machine, forward the
+  port (`ssh -L <port>:127.0.0.1:<port> <machine>`) and open the same
+  address locally.
+- The address holds a token: a request without it is refused, and so is
+  a request under another host name than 127.0.0.1 or localhost. The
+  server reads the circuit file a request names, and a Python circuit is
+  Python that runs; the token keeps that to you.
+- Ctrl+C in the terminal ends the server.
