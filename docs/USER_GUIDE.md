@@ -599,6 +599,38 @@ the layout as `routed_layout`. A circuit already read is routed by
 outputs after `options.loading.benchmark_name` and raises no
 `RunNotInOrderError`.
 
+`run_file(path, config=None, options=None)` is the same run for a caller
+that wants an answer in every case and no error to catch:
+
+```python
+result = photonic_router.run_file("mine.py")
+if result.ok:
+    print(result.gds_file)
+else:
+    print(result.end, result.not_in_order, result.error)  # error.kind, .message, .traceback
+```
+
+| Field | What it holds |
+| --- | --- |
+| `ok` | the verdict, the `ok=` of the SUMMARY line |
+| `end` | how the run ended, a `photonic_router.RunEnd`: `IN_ORDER`, `NOT_IN_ORDER` (exit code 1 of the command line), `WRONG_INPUT` (2), `NO_ROUTE` (3), `DEFECT` (70) |
+| `not_in_order` | the parts of the run that are not in order, one phrase each; empty when `ok` |
+| `summary`, `summary_line` | the fields of the SUMMARY line by name, each as it is printed, and the line |
+| `error` | the error that ended the run, as text: `kind` (the name of its class), `message`, `traceback`; `None` when the run finished |
+| `gds_file` | the GDS the run wrote, as an absolute path; `None` when none was written. The file is the layout of the run |
+| `name` | the name of the circuit, as its outputs are named |
+
+`run_file` returns in every case. A file that is not there or is not a
+circuit is a result with `WRONG_INPUT`, a circuit file that raises is one
+with `DEFECT` and the traceback; no run began for either, and no SUMMARY
+line is printed. The error is logged in one line as the command line
+writes it. The result holds no object of the run (no
+layout, no exception): it can be compared, hashed and pickled, and it
+is what a run in another process sends back. The layout of the run is
+its file: `gdsfactory.import_gds(result.gds_file)` reads it as a
+component without routing again. `route_file` is the call that returns
+the routed component itself.
+
 ## 8. When a net does not route
 
 The run prints `ok=no` in its SUMMARY line and ends with one line on

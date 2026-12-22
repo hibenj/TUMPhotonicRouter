@@ -24,6 +24,7 @@ from photonic_router.gds.gds_write_options import gds_save_options
 from photonic_router.records import fallbacks
 from photonic_router.records.centerline_paths import NET_NAME_PROPERTY
 from photonic_router.routing_layers import CENTERLINE_LAYER
+from photonic_router.run_result import RunNotInOrderError
 
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
 
@@ -39,7 +40,7 @@ def _run(name: str, directory: Path, *flags: str) -> dict:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
                 result["layout"] = cli.main([name, *flags])
-            except routing_flow.RunNotInOrderError as error:
+            except RunNotInOrderError as error:
                 result["error"] = error
     lines = out.getvalue().splitlines()
     result["check"] = [line.strip(" -") for line in lines if CHECK in line]
@@ -165,7 +166,7 @@ def test_a_file_changed_before_the_check_ends_the_run_not_in_order_and_names_the
     run = _run("cascade_8_compact", tmp_path)
 
     error = run["error"]
-    assert isinstance(error, routing_flow.RunNotInOrderError)
+    assert isinstance(error, RunNotInOrderError)
     assert " ok=no " in run["summary"]
     assert " verifier_errors=0 " in run["summary"]
     assert int(_fields(run["summary"])["gds_length_errors"]) == len(

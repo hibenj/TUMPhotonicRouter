@@ -20,6 +20,7 @@ from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_verification import ResultRefusedError
 from photonic_router.routing.dispatch import NoRoomAtChipEdgeError, NoRouteError
 from photonic_router.routing.route_jobs import refuse_a_port_in_two_nets
+from photonic_router.run_result import RunNotInOrderError
 
 from tests.fixtures.circuits import circuit_of
 from tests.fixtures.path_length import FakeLayout, schematic_from_links
@@ -65,7 +66,7 @@ def test_a_run_that_is_not_in_order_ends_with_the_error_after_its_summary_line(m
     """Two nets, and the routing never ran the verification."""
     result, output = _run(monkeypatch, capsys, lambda *_: FakeLayout("routed"))
 
-    assert isinstance(result, routing_flow.RunNotInOrderError)
+    assert isinstance(result, RunNotInOrderError)
     assert str(result) == "x: the run is not in order: the photonic verification did not run"
     assert isinstance(result.routed_layout, FakeLayout)  # the layout of the run, for the caller
     assert " ok=no " in _summary(output)
@@ -172,9 +173,9 @@ def test_the_entry_points_exit_with_1_and_one_line(run_entry: str, arguments: li
     replaced by one that is not in order."""
     driver = (
         "import runpy, sys\n"
-        "from photonic_router import flow\n"
+        "from photonic_router import flow, run_result\n"
         "def route_benchmark(*_):\n"
-        "    raise flow.RunNotInOrderError('x: the run is not in order: y', routed_layout=None)\n"
+        "    raise run_result.RunNotInOrderError('x: the run is not in order: y', routed_layout=None)\n"
         "flow.route_benchmark = route_benchmark\n"  # before `cli` imports it
         f"sys.argv = ['entry', *{arguments!r}]\n"
         f"{run_entry}\n"

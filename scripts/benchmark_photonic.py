@@ -21,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from photonic_router.circuits import read_circuit
 from photonic_router.config import RoutingConfig
-from photonic_router.flow import RunNotInOrderError, route_benchmark
+from photonic_router.flow import route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
@@ -34,6 +34,7 @@ from photonic_router.flow_config import (
 from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.records.route_types import RipupRerouteConfig
+from photonic_router.run_result import RunNotInOrderError
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DEFAULT_BENCHMARKS = ("heater_s_mod", "benes_4x4", "benes_8x8")

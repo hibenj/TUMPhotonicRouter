@@ -37,7 +37,7 @@ from photonic_router.crossings.crossing_modes import (
     crossing_mode_from_name,
 )
 from photonic_router.electrical import ElectricalRoutingConfig
-from photonic_router.flow import RunNotInOrderError, route_benchmark
+from photonic_router.flow import route_benchmark
 from photonic_router.flow_config import (
     SCRIPT_ALLOW_45_DEGREE_TURNS,
     SCRIPT_ATTEMPT_DIAGNOSTICS,
@@ -91,15 +91,13 @@ from photonic_router.flow_options import (
     PathLengthMatchingOptions,
     PreplacedCrossingGridOptions,
 )
-from photonic_router.flow_verification import ResultRefusedError
-from photonic_router.plm.matching_failure import MatchingFailedError
 from photonic_router.records.route_order import NET_ORDERS
 from photonic_router.records.route_types import (
     MAX_PATH_LENGTH_CLAIM_ROUNDS,
     RipupRerouteConfig,
 )
 from photonic_router.reporting import show_reports
-from photonic_router.routing.dispatch import NoRouteError
+from photonic_router.run_result import RunEnd, end_of_error
 from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
@@ -128,6 +126,16 @@ EXIT_RESULT_NOT_IN_ORDER = 1  #: the run has a result and it is not in order (`o
 EXIT_WRONG_INPUT = 2  #: a circuit, a flag or a setting that cannot be taken; argparse's code
 EXIT_NO_ROUTE_FOUND = 3  #: a net finds no route
 EXIT_INTERNAL_DEFECT = 70  #: an error of no named class (`EX_SOFTWARE` of sysexits.h)
+
+#: the exit code of each end of a run; `run_result.end_of_error` says which
+#: end an error is, for the program and for `RunResult.end` alike
+EXIT_CODE_OF: dict[RunEnd, int] = {
+    RunEnd.IN_ORDER: 0,
+    RunEnd.NOT_IN_ORDER: EXIT_RESULT_NOT_IN_ORDER,
+    RunEnd.WRONG_INPUT: EXIT_WRONG_INPUT,
+    RunEnd.NO_ROUTE: EXIT_NO_ROUTE_FOUND,
+    RunEnd.DEFECT: EXIT_INTERNAL_DEFECT,
+}
 
 
 def _crossing_mode_argument(value: str) -> str:
@@ -1050,6 +1058,8 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
 def run_as_program(entry: Callable[[], object] = main) -> None:
     """Run `entry` as the program: how the run ends becomes the exit code.
 
+    Which end an error is, is sorted by `run_result.end_of_error`, the
+    sorting `RunResult.end` has too; `EXIT_CODE_OF` gives its code.
     The four ends that are not exit code 0 (decision record 0022), the
     first three with one line `error: <message>` on standard error and no
     traceback:
@@ -1069,8 +1079,9 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
       traceback, followed by one line `internal error: <Type>: <message>`.
 
     The last one is an exception to rule 4.9 of
-    `docs/standards/CODING.md` (no blind `except`), the only one that
-    ends the program: a defect is by
+    `docs/standards/CODING.md` (no blind `except`), the one that ends the
+    program (`flow._run` is the other of the package and ends a run): a
+    defect is by
     definition the error nobody named, and only the outermost frame of the
     program can give it an exit code of its own. `KeyboardInterrupt` and
     `SystemExit` are not caught. The three entry points (`routing_flow.py`,
@@ -1079,20 +1090,15 @@ def run_as_program(entry: Callable[[], object] = main) -> None:
     """
     try:
         entry()
-    except (RunNotInOrderError, MatchingFailedError, ResultRefusedError) as not_in_order:
-        sys.stderr.write(f"error: {not_in_order}\n")
-        raise SystemExit(EXIT_RESULT_NOT_IN_ORDER) from None
-    except CircuitError as unreadable:
-        sys.stderr.write(f"error: {unreadable}\n")
-        raise SystemExit(EXIT_WRONG_INPUT) from None
-    except NoRouteError as no_route:
-        sys.stderr.write(f"error: {no_route}\n")
-        raise SystemExit(EXIT_NO_ROUTE_FOUND) from None
-    except Exception as defect:  # noqa: BLE001 (the end of a defect; see the docstring)
-        traceback.print_exc()
-        first_line = next(iter(str(defect).splitlines()), "")
-        sys.stderr.write(f"internal error: {type(defect).__name__}: {first_line}\n")
-        raise SystemExit(EXIT_INTERNAL_DEFECT) from None
+    except Exception as error:  # noqa: BLE001 (the end of a defect; see the docstring)
+        end = end_of_error(error)
+        if end is RunEnd.DEFECT:
+            traceback.print_exc()
+            first_line = next(iter(str(error).splitlines()), "")
+            sys.stderr.write(f"internal error: {type(error).__name__}: {first_line}\n")
+        else:
+            sys.stderr.write(f"error: {error}\n")
+        raise SystemExit(EXIT_CODE_OF[end]) from None
 
 
 if __name__ == "__main__":
