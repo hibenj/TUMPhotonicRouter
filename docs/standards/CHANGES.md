@@ -43,7 +43,9 @@ keeps its sections in this order; a section that does not apply says
 
 1. **What and why**: the problem, and the approach taken.
 2. **Changes**: grouped by area (documents, kernel, Python, harnesses).
-3. **Change of behaviour**: what a run does differently.
+3. **Change of behaviour**: what a run does differently; where a circuit
+   can end differently, what `main` does with it today (the paragraph
+   on such changes below).
 4. **Pinned numbers**: every pin that moved, old and new value, and the
    reason.
 5. **Tests**: each check, the commit it ran on and its result; then what
@@ -57,6 +59,23 @@ claim names its evidence: the check, the count, the file. Two rules of this
 repository on top of the sources below: no person or role is addressed or
 named ("I", "we", "the owner"), and a number says what an adjective would
 ("25 to 3", not "much simpler").
+
+**A change of what a run does with a circuit.** A change that refuses
+circuits it routed before, turns a warning into an error or closes cells
+the search could use starts with what `main` does today, before its rule
+is fixed: the benchmarks it touches and, where the checkout has them, the
+circuits of `benchmarks/private/` (`scripts/private_circuits_check.py`)
+are routed on `main`, and their logs are read with the verifier's
+warnings, not only for `ok=yes`. The description names that baseline and
+what the change is held to: which circuits `main` routes without a
+warning and have to end as before, and which warnings of `main` the
+change turns into something else. A case that only a private circuit
+shows gets a public stand-in with the same geometry as a test, with what
+`main` does as its expectation. Issue 187 is the reason: four rounds
+refused a port by its distance to a neighbour before one run on `main`
+showed a circuit whose placement forces that distance, routed with twelve
+warnings. The template asks for the baseline, and question 3 of the
+review reports a description without it as a finding.
 
 **The changelog.** A change that alters behaviour, a pin, a check or a
 rule adds its entry as a file under `changelog.d/`
