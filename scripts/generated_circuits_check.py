@@ -17,13 +17,23 @@ routed. A known failure of a sensible input is pinned there with its issue.
 The check is green while every case ends as pinned and red when
 
 - a case that is pinned as routed fails,
-- a pinned failure ends in another way (exit code or message),
+- a pinned failure ends in another way: another exit code or another error
+  line. The line is compared whole, with the name of the net, the count of
+  nets without a route and the count of verifier errors; only numbers with
+  a fraction (areas, micrometers) are left out,
 - a pinned failure routes: its entry is out of date, rewrite it with `--update`,
 - a pinned failure names no issue.
 
 `--update` writes the ends of this run into the pin. A failure that ends as
 before keeps its issue; a new one gets none, and the check stays red until
-somebody writes it in. `--sweep` routes seeds the pin does not hold and lists
+somebody writes it in. A run that did not end within the time limit is not
+pinned.
+
+`scripts/private_circuits_check.py` also routes circuits in directories of
+their own. It is not shared: it runs modules of the checkout by name
+through links to the repository and reads only whether a run passed; this
+script writes a circuit file per case and reads how a run failed. What the
+two have in common is one call of `subprocess.run`. `--sweep` routes seeds the pin does not hold and lists
 the failures by their end; it compares with nothing and ends with 0.
 """
 
@@ -45,6 +55,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+import gdsfactory
 
 from benchmarks.generated import KINDS, Limits, generated_circuit, run_flags
 
@@ -118,16 +130,28 @@ class Pinned:
     issue: int | None = None
 
 
-def message_without_numbers(line: str) -> str:
-    """The message with every number as `#`: coordinates and lengths may move
-    without the failure becoming another one."""
-    return re.sub(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", "#", line)[:200].rstrip()
+def without_fractions(line: str) -> str:
+    """The line with every number that has a fraction as `#`.
+
+    Whole numbers stay: the name of the net, the ports, the cells, the count
+    of nets left without a route and the count of verifier errors are what
+    shows a pinned failure getting worse. Areas and coordinates in
+    micrometers are floating-point sums whose last digits are not held.
+    """
+    return re.sub(r"-?\d+\.\d+(?:e-?\d+)?", "#", line).rstrip()
+
+
+def kind_of_end(end: End) -> str:
+    """The message with every number as `#`: what a sweep groups failures by."""
+    return re.sub(r"-?\d+(?:\.\d+)?", "#", end.says)
 
 
 def end_of_run(exit_code: int, stdout: str, stderr: str) -> End:
     """Read the end of a run from its exit code, SUMMARY line and last error line.
 
     Exit code 0 without `ok=yes` contradicts itself and is no routed case.
+    A failure without a line `error:` says the last line of its standard
+    error, so that two different crashes are two ends.
     """
     if exit_code == 0:
         summary = [line for line in stdout.splitlines() if line.startswith("SUMMARY ")]
@@ -137,7 +161,10 @@ def end_of_run(exit_code: int, stdout: str, stderr: str) -> End:
     errors = [
         line for line in stderr.splitlines() if line.startswith(("error: ", "internal error: "))
     ]
-    return End(exit_code, message_without_numbers(errors[-1]) if errors else "no error line")
+    if errors:
+        return End(exit_code, without_fractions(errors[-1]))
+    last = next((line for line in reversed(stderr.splitlines()) if line.strip()), "")
+    return End(exit_code, f"no error line; last: {without_fractions(last.strip())}")
 
 
 def route(case: Case, options: RunOptions) -> End:
@@ -207,19 +234,40 @@ def updated(pinned: dict[Case, Pinned], ends: dict[Case, End]) -> dict[Case, Pin
 
 
 def read_pin(path: Path = PIN) -> dict[Case, Pinned]:
-    """The pinned cases: the routed ones by kind and seed, the failures with their end."""
+    """The pinned cases: the routed ones by kind and seed, the failures with their end.
+
+    Raises:
+        ValueError: a case is in both lists, or the issue of a failure is
+            neither a positive whole number nor null.
+    """
     text = json.loads(path.read_text(encoding="utf-8"))
     pinned = {
         Case(kind, seed): Pinned(End(0)) for kind, seeds in text["routed"].items() for seed in seeds
     }
     for name, failure in text["known_failures"].items():
-        end = End(failure["exit_code"], failure["says"])
-        pinned[Case.from_name(name)] = Pinned(end, failure["issue"])
+        case, issue = Case.from_name(name), failure["issue"]
+        if case in pinned:
+            raise ValueError(f"{path.name}: {case} is pinned as routed and as a failure")
+        if issue is not None and (type(issue) is not int or issue < 1):
+            raise ValueError(
+                f"{path.name}: the issue of {case} is {issue!r}, no number of an issue"
+            )
+        pinned[case] = Pinned(End(failure["exit_code"], failure["says"]), issue)
     return pinned
 
 
+def made_with(path: Path = PIN) -> str:
+    """The gdsfactory version the pin was written with."""
+    return str(json.loads(path.read_text(encoding="utf-8"))["made_with"]["gdsfactory"])
+
+
 def write_pin(pinned: dict[Case, Pinned], path: Path = PIN) -> None:
-    """Write the pin sorted by kind and seed, a line per kind and per failure."""
+    """Write the pin sorted by kind and seed, a line per kind and per failure.
+
+    The installed gdsfactory is written with it: the sizes of the components
+    come from its PDK, and a version that draws one differently makes other
+    circuits of the same seeds.
+    """
     routed: dict[str, list[int]] = defaultdict(list)
     failures = []
     for case in sorted(pinned, key=lambda case: (case.kind, case.seed)):
@@ -231,7 +279,8 @@ def write_pin(pinned: dict[Case, Pinned], path: Path = PIN) -> None:
             failures.append(f"    {json.dumps(str(case))}: {json.dumps(entry)}")
     kinds = [f"    {json.dumps(kind)}: {json.dumps(seeds)}" for kind, seeds in routed.items()]
     path.write_text(
-        '{\n  "routed": {\n'
+        f'{{\n  "made_with": {{"gdsfactory": {json.dumps(gdsfactory.__version__)}}},\n'
+        '  "routed": {\n'
         + ",\n".join(kinds)
         + '\n  },\n  "known_failures": {\n'
         + ",\n".join(failures)
@@ -267,9 +316,9 @@ def _print_groups(ends: dict[Case, End]) -> None:
     groups: dict[End, list[Case]] = defaultdict(list)
     for case, end in ends.items():
         if not end.routed:
-            groups[end].append(case)
+            groups[End(end.exit_code, kind_of_end(end))].append(case)
     for end, cases in sorted(groups.items(), key=lambda item: -len(item[1])):
-        print(f"{len(cases)} x exit code {end.exit_code}: {end.says}")
+        print(f"{len(cases)} x exit code {end.exit_code}: {end.says[:300]}")
         print(f"    {' '.join(str(case) for case in cases)}")
 
 
@@ -281,7 +330,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--case", action="append", default=[], metavar="KIND-SEED")
     parser.add_argument("--keep", type=Path, metavar="DIR", help="keep the files of every run")
     parser.add_argument("--sweep", type=int, metavar="N", help="route N seeds of every kind")
-    parser.add_argument("--first-seed", type=int, default=0, metavar="SEED")
+    parser.add_argument("--first-seed", type=int, metavar="SEED", help="of --sweep (default 0)")
     parser.add_argument("--kind", action="append", choices=list(KINDS), help="kinds of --sweep")
     parser.add_argument("--limit", action="append", default=[], metavar="FIELD=VALUE")
     parser.add_argument(
@@ -290,6 +339,8 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if (args.limit or args.run_flag or args.keep) and not (args.case or args.sweep):
         parser.error("--limit, --run-flag and --keep need --case or --sweep")
+    if (args.kind or args.first_seed is not None) and not args.sweep:
+        parser.error("--kind and --first-seed need --sweep")
     if args.update and (args.case or args.sweep):
         parser.error("--update writes the whole pin: not with --case or --sweep")
     try:
@@ -307,7 +358,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.case:
         cases = args.case
     elif args.sweep:
-        seeds = range(args.first_seed, args.first_seed + args.sweep)
+        first = args.first_seed or 0
+        seeds = range(first, first + args.sweep)
         cases = [Case(kind, seed) for kind in args.kind or KINDS for seed in seeds]
     else:
         cases = list(pinned)
@@ -327,11 +379,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"generated circuits: {len(cases)} routed in {seconds:.0f} s, nothing compared")
         return 0
     if args.update:
+        late = [str(case) for case, end in ends.items() if end.exit_code == TIMED_OUT]
+        if late:
+            print(f"nothing pinned: no result within the time limit for {', '.join(late)}")
+            return 1
         pinned = updated(pinned, ends)
         write_pin(pinned)
     problems = compare(pinned, ends)
     for problem in problems:
         print(problem)
+    if problems and made_with() != gdsfactory.__version__:
+        print(
+            f"the pin was written with gdsfactory {made_with()}, installed is "
+            f"{gdsfactory.__version__}: a component drawn differently makes other circuits"
+        )
     failures = sum(not pin.end.routed for pin in pinned.values())
     print(
         f"generated circuits: {len(problems)} of {len(cases)} not as pinned ({seconds:.0f} s)"

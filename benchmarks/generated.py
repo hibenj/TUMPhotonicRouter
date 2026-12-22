@@ -9,9 +9,14 @@ its own: `scripts/generated_circuits_check.py` routes what it makes.
 The kinds:
 
 - `random`: grating couplers left and right, components between them, nets
-  drawn at random between ports of which each lies in front of the other;
-- `tangled`: the same placements, nets between any two ports, also two that
-  look away from each other;
+  drawn at random between ports that `joinable` accepts: each has the other
+  far enough ahead for a bend, and two that face each other are in line or
+  far enough beside each other for two bends;
+- `tangled`: the same placements, nets between any two ports that are
+  `Limits.ahead_radii` bend radii apart, also two that look away from each
+  other; whether such a net has a route in its limits is not established;
+- `pair`: two couplers into the two inputs of an `mmi2x2`, which lie closer
+  together than a grid cell;
 - `edge`: a net whose first port faces the chip edge a few bend radii away;
 - `obstacle`: two couplers that face each other and an unconnected
   waveguide across the line between them;
@@ -20,7 +25,10 @@ The kinds:
 
 What every circuit keeps: right-angle placements, bounding boxes at least
 `Limits.spacing_um` apart, a port in at most one net, no net within one
-instance, optical ports 0.5 um wide only.
+instance, optical ports 0.5 um wide only. In `random` and `tangled`, of the
+ports of one instance that lie closer together than a grid cell at most one
+carries a net unless `Limits.close_ports` is set; the kind `pair` is the
+case where two do.
 """
 
 from __future__ import annotations
@@ -65,7 +73,9 @@ class Limits:
     radii. `density` is the share of the area between the coupler columns that
     the components fill, each with its spacing around it. `rotations` are the
     right angles a component may be turned by, and so the directions its
-    ports face.
+    ports face. `ahead_radii` and `beside_radii` are the distances of
+    `joinable`, in bend radii. `close_ports` lets two ports of one instance
+    that are closer together than a grid cell both carry a net.
     """
 
     grid_um: float = 2.0
@@ -79,6 +89,9 @@ class Limits:
     max_couplers_per_side: int = 4
     max_nets: int = 12
     chip_room_um: float = 60.0
+    ahead_radii: float = 2.0
+    beside_radii: float = 2.0
+    close_ports: bool = False
 
     def __post_init__(self) -> None:
         """Refuse limits no circuit can keep, naming the field."""
@@ -89,6 +102,8 @@ class Limits:
             raise ValueError(f"density must be above 0 and at most 1, not {self.density}")
         if not self.rotations or any(angle not in (0, 90, 180, 270) for angle in self.rotations):
             raise ValueError(f"rotations must be right angles, not {self.rotations}")
+        if self.ahead_radii < 0 or self.beside_radii < 0:
+            raise ValueError("ahead_radii and beside_radii must not be negative")
         if min(self.max_components, self.max_couplers_per_side, self.max_nets) < 1:
             raise ValueError("a circuit needs a component, a coupler per side and a net")
 
@@ -260,10 +275,41 @@ def _coupler_column(
     ]
 
 
-def _in_front(one: PlacedPort, other: PlacedPort) -> bool:
-    """Whether `other` lies in the half plane `one` looks into."""
+def _seen_from(one: PlacedPort, other: PlacedPort) -> tuple[float, float]:
+    """How far `other` lies ahead of `one` and beside it, in micrometers."""
     ahead_x, ahead_y = _turned(1.0, 0.0, int(one.orientation), False)
-    return (other.x - one.x) * ahead_x + (other.y - one.y) * ahead_y > 0
+    dx, dy = other.x - one.x, other.y - one.y
+    return dx * ahead_x + dy * ahead_y, abs(dx * ahead_y - dy * ahead_x)
+
+
+def joinable(one: PlacedPort, other: PlacedPort, limits: Limits) -> bool:
+    """Whether a net between the two ports is one the kind `random` makes.
+
+    Each port has the other at least `ahead_radii` bend radii ahead, the
+    room of a bend with a piece of straight. Two ports that face each other
+    are in line or at least `beside_radii` bend radii beside each other:
+    less is the sideways offset two bends cannot make (the kind `offset`
+    and issue 236). The rule looks at the two ports only: what stands
+    between them and what the other nets take is the router's to solve.
+    """
+    ahead_um = limits.ahead_radii * limits.bend_radius_um
+    ahead, beside = _seen_from(one, other)
+    if ahead < ahead_um or _seen_from(other, one)[0] < ahead_um:
+        return False
+    facing = abs(one.orientation - other.orientation) == 180
+    return not facing or beside < 1e-6 or beside >= limits.beside_radii * limits.bend_radius_um
+
+
+def _ports_apart(one: PlacedPort, other: PlacedPort, limits: Limits) -> bool:
+    """Whether the two ports are `ahead_radii` bend radii apart along an axis."""
+    return max(abs(one.x - other.x), abs(one.y - other.y)) >= (
+        limits.ahead_radii * limits.bend_radius_um
+    )
+
+
+def _close(one: PlacedPort, other: PlacedPort, limits: Limits) -> bool:
+    """Whether two ports of one instance lie closer together than a grid cell."""
+    return abs(one.x - other.x) + abs(one.y - other.y) < limits.grid_um
 
 
 def _nets(
@@ -274,16 +320,24 @@ def _nets(
     rng.shuffle(free)
     nets: list[tuple[str, str]] = []
     wanted = rng.randint(1, limits.max_nets)
+    accepted = joinable if facing else _ports_apart
     while free and len(nets) < wanted:
         owner, port = free.pop()
-        for partner in free:
-            other_owner, other = partner
-            if other_owner != owner and (
-                not facing or (_in_front(port, other) and _in_front(other, port))
-            ):
-                free.remove(partner)
-                nets.append((f"{owner},{port.name}", f"{other_owner},{other.name}"))
-                break
+        partner = next(
+            (entry for entry in free if entry[0] != owner and accepted(port, entry[1], limits)),
+            None,
+        )
+        if partner is None:
+            continue
+        free.remove(partner)
+        nets.append((f"{owner},{port.name}", f"{partner[0]},{partner[1].name}"))
+        if not limits.close_ports:
+            used = (owner, port), partner
+            free = [
+                entry
+                for entry in free
+                if not any(entry[0] == name and _close(entry[1], end, limits) for name, end in used)
+            ]
     return nets
 
 
@@ -310,6 +364,21 @@ def _random(rng: random.Random, limits: Limits) -> GeneratedCircuit:
 
 def _tangled(rng: random.Random, limits: Limits) -> GeneratedCircuit:
     return _between_couplers(rng, limits, facing=False)
+
+
+def _pair(rng: random.Random, limits: Limits) -> GeneratedCircuit:
+    """The upper coupler into the upper input, so that the two nets do not cross."""
+    distance = _on_step(rng.uniform(10, 40) * limits.bend_radius_um, limits)
+    _, bottom, _, top = _cell(COUPLER, None)[0]
+    pitch = top - bottom + limits.spacing_um + _on_step(rng.uniform(0, 60), limits)
+    middle = _on_step(rng.uniform(-pitch, pitch), limits)
+    placed = [
+        place("upper", COUPLER, (0.0, middle + pitch / 2), mirror=True),
+        place("lower", COUPLER, (0.0, middle - pitch / 2), mirror=True),
+        place("mmi", "mmi2x2", (distance + 10.0, 0.0)),
+    ]
+    nets = [("upper,o1", "mmi,o2"), ("lower,o1", "mmi,o1")]
+    return GeneratedCircuit(_schematic(placed, nets), limits.chip_room_um)
 
 
 def _edge(rng: random.Random, limits: Limits) -> GeneratedCircuit:
@@ -355,6 +424,7 @@ def _offset(rng: random.Random, limits: Limits) -> GeneratedCircuit:
 KINDS: dict[str, Callable[[random.Random, Limits], GeneratedCircuit]] = {
     "random": _random,
     "tangled": _tangled,
+    "pair": _pair,
     "edge": _edge,
     "obstacle": _obstacle,
     "offset": _offset,

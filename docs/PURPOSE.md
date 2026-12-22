@@ -134,8 +134,9 @@ above. Clearance is not read from the file
   (`scripts/benchmark_electrical.py --suite --check --compare-baseline`).
 - The circuits `benchmarks/generated.py` makes from the seeds pinned in
   `tests/baselines/generated_circuits.json`: placements and nets outside
-  the families above. Each ends as pinned, in order or as a known failure
-  with its issue (`scripts/generated_circuits_check.py`).
+  the families above. The router does not route all of them yet: each
+  ends as pinned, in order or as a known failure with its issue
+  (`scripts/generated_circuits_check.py`).
 - The circuits of `benchmarks/private/`, which the repository does not hold
   (`scripts/private_circuits_check.py`). Whether a path of the code is
   needed is judged on these too, not on the paper cells alone

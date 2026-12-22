@@ -2065,15 +2065,27 @@ circuit of generic PDK components from a kind, a seed and limits (routing
 grid, bend radius, the right angles a component may be turned by, the
 density, the counts); the same three give the same circuit. The kinds are
 `random` and `tangled` (components between two columns of grating
-couplers; nets between ports that lie in front of each other, or between
-any two), and three with one net: `edge` (a port faces the chip edge),
-`obstacle` (a waveguide across the line between two ports) and `offset`
-(two facing ports with a sideways offset).
+couplers), `pair` (two couplers into the two inputs of an `mmi2x2`, closer
+together than a grid cell), and three with one net: `edge` (a port faces
+the chip edge), `obstacle` (a waveguide across the line between two ports)
+and `offset` (two facing ports with a sideways offset). A net of `random`
+joins two ports that `joinable` accepts: each has the other two bend radii
+ahead, and two that face each other are in line or two bend radii beside
+each other. The rule looks at the two ports only; that a circuit as a
+whole has a solution is not established. `tangled` joins any two ports two
+bend radii apart, also two that look away from each other, and is kept
+apart so that the share of routed circuits can be read per kind. In both,
+of the ports of one instance closer together than a grid cell one carries
+a net.
 `scripts/generated_circuits_check.py` routes each case through the command
 line in a directory of its own and reads how the run ends: the exit code
-(decision record 0022) and, for a failure, its error line with the numbers
-taken out. `tests/baselines/generated_circuits.json` pins 54 cases; a
-known failure of a sensible input is pinned with its issue. The check, a
+(decision record 0022) and, for a failure, its whole error line: the name
+of the net, the count of nets without a route and the count of verifier
+errors are compared, only numbers with a fraction are left out.
+`tests/baselines/generated_circuits.json` pins 62 cases and the
+gdsfactory version it was written with (the sizes of the components come
+from its PDK, so a version that draws one differently makes other
+circuits); a known failure is pinned with its issue. The check, a
 stage of `check.sh --full`, is red on a new failure, on a pinned failure
 that ends in another way, on one that routes (its entry is then out of
 date) and on one without an issue. It adds no verification of its own:
