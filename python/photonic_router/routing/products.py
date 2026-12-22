@@ -46,6 +46,7 @@ from photonic_router.records.route_types import (
     RoutedNetRecord,
     RouteJob,
 )
+from photonic_router.routing.shape_owners import ShapeOwners
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
 if TYPE_CHECKING:  # annotation-only: `route_jobs` imports this module
@@ -73,6 +74,8 @@ class ObstacleContext:
     resolved_crossing_half_size_cells: int
     #: the debug artifact directory; None writes no artifacts
     debug_path: Path | None
+    #: the raw rectangle of every static shape with the instance it belongs to
+    shape_owners: ShapeOwners
 
     @property
     def diagnostics_enabled(self) -> bool:
@@ -266,7 +269,8 @@ class DenseRunways:
 class PortFootprints:
     """Phase 4's record: what every port opens, keeps clear and is offset by."""
 
-    #: cells opened for each port's access (the footprint minus static geometry)
+    #: cells opened for each port's access (the footprint minus static geometry); the
+    #: hand-off takes those at a foreign shape away again per net (`states_and_openings`)
     access_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: cells a port's access rule may open (the whole footprint)
     access_candidate_cells_by_spec: dict[str, set[tuple[int, int]]]

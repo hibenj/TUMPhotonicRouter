@@ -613,6 +613,19 @@ re-routing other nets. When the bounding boxes of the net's two instances
 overlap, one more line says so (`The bounding boxes of a and b overlap by
 21.000 x 2.000 um.`).
 
+A net can also end before anything is searched:
+
+```
+error: No route for <net>: port <instance,port> blocked by instance <name>. The cell its route starts or ends in, ...
+```
+
+The cell in front of that port lies under a waveguide or another obstacle
+shape of a component the net does not connect to, or within
+`--waveguide-clearance-um` of one, counted in cells of the grid. A route
+from that port would go through the shape or closer to it than the
+clearance, so none is looked for. Move one of the two components, or
+lower the clearance.
+
 | Exit code | The run |
 | --- | --- |
 | 0 | is in order (`ok=yes`) |

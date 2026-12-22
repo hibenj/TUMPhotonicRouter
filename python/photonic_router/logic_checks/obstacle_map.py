@@ -31,6 +31,11 @@ Errors (the map contradicts itself or the design):
 - `obstacle_map.stats_disagree`: a count of `build_stats` is not the count
   of the data it describes (ports, port-open cells, polygons, rectangles,
   blocked cells)
+- `obstacle_map.shape_owners_differ`: the list of the static shapes with
+  their instances (`ObstacleContext.shape_owners`) does not hold exactly
+  the raw rectangles of the map (bounding-box mode only): the hand-off
+  would close cells for a shape the map does not have, or open cells at
+  one it has
 
 Notes:
 
@@ -43,6 +48,7 @@ Notes:
 from __future__ import annotations
 
 import math
+from collections import Counter
 from typing import Any
 
 import numpy as np
@@ -110,11 +116,15 @@ class _Grid:
         )
 
 
-def check_obstacle_map(schematic: Any, obstacle_map: Any, config: Any) -> list[Finding]:
+def check_obstacle_map(
+    schematic: Any, obstacle_map: Any, config: Any, shape_owners: Any = None
+) -> list[Finding]:
     """The statements about one session's static obstacle map.
 
     `config` is the resolved `StaticObstacleMapConfig` the map was built
-    with (`ObstacleContext.resolved_obstacle_config`).
+    with (`ObstacleContext.resolved_obstacle_config`), `shape_owners` the
+    list of its shapes by instance (`ObstacleContext.shape_owners`); without
+    it the statement about the list is not made.
     """
     grid = _Grid(obstacle_map)
     findings = [
@@ -123,6 +133,8 @@ def check_obstacle_map(schematic: Any, obstacle_map: Any, config: Any) -> list[F
     findings.extend(_box_findings(obstacle_map, grid))
     if str(config.obstacle_mode) == "bounding_boxes":
         findings.extend(_unblocked_obstacles(obstacle_map, grid))
+        if shape_owners is not None:
+            findings.extend(_owner_findings(obstacle_map, shape_owners))
     findings.extend(_keep_out_findings(obstacle_map, grid))
     findings.extend(_port_findings(schematic, obstacle_map, grid))
     findings.extend(_stats_findings(obstacle_map, grid))
@@ -168,6 +180,24 @@ def _unblocked_obstacles(obstacle_map: Any, grid: _Grid) -> list[Finding]:
                 )
             )
     return findings
+
+
+def _owner_findings(obstacle_map: Any, shape_owners: Any) -> list[Finding]:
+    raw = Counter(tuple(int(value) for value in rect) for rect in obstacle_map.raw_static_rects)
+    owned = Counter(tuple(int(value) for value in rect) for rect in shape_owners.rects)
+    without_owner = sum((raw - owned).values())
+    not_of_the_map = sum((owned - raw).values())
+    if not without_owner and not not_of_the_map:
+        return []
+    return [
+        Finding(
+            "obstacle_map.shape_owners_differ",
+            ERROR,
+            "shape owners",
+            f"{without_owner} raw rectangle(s) of the map without an owner, "
+            f"{not_of_the_map} listed rectangle(s) the map does not have",
+        )
+    ]
 
 
 def _keep_out_findings(obstacle_map: Any, grid: _Grid) -> list[Finding]:

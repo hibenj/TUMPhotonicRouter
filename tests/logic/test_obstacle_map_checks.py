@@ -16,6 +16,7 @@ from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
 )
+from photonic_router.routing.shape_owners import ShapeOwners, owners_of_static_shapes
 from photonic_router.static_obstacle_builder import build_static_obstacle_map
 
 from benchmarks.heater_single import build_schematic
@@ -170,3 +171,26 @@ def test_the_build_stats_count_what_the_map_holds(design) -> None:
     findings = check_obstacle_map(schematic, replace(obstacle_map, build_stats=stats), config)
     (finding,) = [f for f in findings if f.severity == ERROR]
     assert (finding.check, finding.subject) == ("obstacle_map.stats_disagree", "port_count")
+
+
+def test_the_list_of_shape_owners_holds_the_raw_rectangles_of_the_map() -> None:
+    schematic = build_schematic()
+    layout = layout_from_schematic(schematic)
+    for heater in (False, True):
+        config = resolve_obstacle_config(None, route_layer=(1, 0), include_heater_obstacles=heater)
+        obstacle_map = build_static_obstacle_map(layout, config)
+        owners = owners_of_static_shapes(layout, obstacle_map.grid, config.obstacle_layers)
+        assert len(owners.rects) == len(obstacle_map.raw_static_rects) > 0
+
+        def errors(listed: ShapeOwners, obstacle_map=obstacle_map, config=config) -> dict[str, int]:
+            findings = check_obstacle_map(schematic, obstacle_map, config, listed)
+            return count_by_check(finding for finding in findings if finding.severity == ERROR)
+
+        assert errors(owners) == {}
+        one_short = ShapeOwners(owners.rects[1:], owners.owners[1:])
+        assert errors(one_short) == {"obstacle_map.shape_owners_differ": 1}
+        x_min, y_min, x_max, y_max = owners.rects[0]
+        one_moved = ShapeOwners(
+            ((x_min, y_min, x_max + 1, y_max), *owners.rects[1:]), owners.owners
+        )
+        assert errors(one_moved) == {"obstacle_map.shape_owners_differ": 1}

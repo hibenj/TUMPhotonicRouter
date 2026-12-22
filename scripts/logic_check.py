@@ -58,7 +58,7 @@ from photonic_router.circuits import CircuitError
 from photonic_router.logic_checks import ERROR, NOTE, Finding, count_by_check
 from photonic_router.logic_checks.stages import StageFindings
 from photonic_router.records import fallbacks
-from photonic_router.routing.dispatch import NoRouteError
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 

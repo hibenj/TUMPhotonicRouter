@@ -12,6 +12,8 @@ import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
 from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
+from photonic_router.flow_verification import _warn_of_routes_closer_than_the_clearance
+from photonic_router.gds.instance_shapes import instance_layer_regions
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
     realization_router,
@@ -31,7 +33,6 @@ from photonic_router.verify.photonic_verification import (
     _BoxBucketIndex,
     _combined_region,
     _component_layer_region,
-    _instance_layer_regions,
     _LegalOverlaps,
     _net_id_pair,
     _ObstacleSources,
@@ -1544,7 +1545,7 @@ def test_a_foreign_shape_inside_a_legal_crossing_region_is_legal(monkeypatch):
 _CLEARANCE_OF_3_UM = VerificationChecks(waveguide_clearance_um=3.0)
 
 
-def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch):
+def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch, capsys):
     # 0.2 um beside the route, which reaches to y = 0.25: no overlap at all
     strip = [("wall", (1, 0), (10.0, 0.45, 30.0, 0.95))]
 
@@ -1562,6 +1563,9 @@ def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch)
     )
     assert at_three.success is True
     assert at_three.metrics["foreign_distance_shortfall_count"] == 1
+    # the flow prints the warning; no pinned circuit has one since issue 187, step 2
+    _warn_of_routes_closer_than_the_clearance(at_three)
+    assert capsys.readouterr().err == f"WARNING: {warning.message}\n"
 
 
 def test_the_routes_own_instances_and_a_legal_crossing_are_not_measured(monkeypatch):
@@ -1589,7 +1593,7 @@ def test_instances_that_share_a_name_share_what_is_legal(monkeypatch):
         placed.name = name
         placed.dmove((x, 0.0))
 
-    regions = _instance_layer_regions(layout, (1, 0))
+    regions = instance_layer_regions(layout, (1, 0))
     result = _verify_one_route_on(monkeypatch, layout)
 
     assert set(regions) == {"src", "dst"}
@@ -1655,7 +1659,7 @@ def test_instance_layer_regions_cover_arrays_and_the_hierarchy():
     mirrored.dcplx_trans = kdb.DCplxTrans(1.0, 90.0, True, 200.0, 0.0)
     top.add_polygon([(50.0, 50.0), (51.0, 50.0), (51.0, 51.0), (50.0, 51.0)], layer=(1, 0))
 
-    regions = _instance_layer_regions(top, (1, 0))
+    regions = instance_layer_regions(top, (1, 0))
 
     assert set(regions) == {"single", "array", "mirrored"}
     assert regions["mirrored"].bbox() == kdb.Box(200_000, 0, 201_000, 3_000)
@@ -1665,7 +1669,7 @@ def test_instance_layer_regions_cover_arrays_and_the_hierarchy():
     owned = regions["single"] + regions["array"] + regions["mirrored"]
     in_the_top_cell = _component_layer_region(top, (1, 0)) - owned
     assert in_the_top_cell.bbox() == kdb.Box(50_000, 50_000, 51_000, 51_000)
-    assert _instance_layer_regions(top, (2, 0)) == {}
+    assert instance_layer_regions(top, (2, 0)) == {}
 
 
 def test_polygon_bucket_index_candidates_are_conservative_and_exact():

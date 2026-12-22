@@ -15,6 +15,7 @@ from photonic_router.config import ALL_NETS
 from photonic_router.records.route_order import depth_by_node_from_jobs, order_route_jobs
 from photonic_router.records.route_types import RipupRerouteConfig, RouteJob
 from photonic_router.routing import timing
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.routing.products import (
     FinalJobs,
     RunPlan,
@@ -24,6 +25,7 @@ from photonic_router.routing.products import (
 )
 from photonic_router.routing.route_jobs import angle_to_step, cell_in_grid, port_to_grid_state
 from photonic_router.routing.settings import SessionSettings
+from photonic_router.routing.shape_owners import clearance_reach_cells
 from photonic_router.routing.state import SearchLog, SessionState
 from photonic_router.static_obstacle_builder import grid_cell_center
 
@@ -353,6 +355,85 @@ def _endpoint_grid_state(
     return grid_state, None
 
 
+def _cells_at_foreign_shapes(
+    state: SessionState, job: RouteJob, cells: set[tuple[int, int]]
+) -> dict[tuple[int, int], str | None]:
+    """Those of `cells` that `job` does not open: the ones at a shape of a foreign instance.
+
+    Foreign is an instance that is neither end of the net, and a shape the
+    top cell draws; the verifier draws the same line when it measures the
+    distance of a route to foreign shapes. A cell is at such a shape when
+    it lies under it or within `waveguide_clearance_um` of it, counted in
+    cells as the obstacle map widens a shape (`ShapeOwners.foreign_near`).
+    At a clearance of 0 these are the cells under a foreign shape.
+
+    The net's own two instances are treated otherwise. Their halo stays
+    open: the ports of one component lie closer together than any
+    clearance. And a cell under one of their shapes is closed only when
+    it lies under a foreign shape too, not for the halo of one: the piece
+    of a route from its port to the cell in front of it lies in such a
+    cell, and where the component stands is not the route's to choose
+    (`elite_odl6`: a marker of the chip corner two cells from the cell of
+    a pin's port, 4 um from its centre line at a clearance of 3 um).
+
+    Returns:
+        Per cell the owner of one such shape, None for a shape of the top cell.
+    """
+    owners = state.obstacles.shape_owners
+    own = {job.inst1, job.inst2}
+    reach_cells = clearance_reach_cells(
+        state.kernel.radii.route_clearance_um, state.obstacles.grid.grid_size_um
+    )
+    near = owners.foreign_near(cells, own, reach_cells)
+    if reach_cells == 0 or not near:
+        return near
+    in_the_halo_only = owners.under_shapes_of(near.keys(), own)
+    for cell in owners.foreign_near(in_the_halo_only, own, 0):
+        in_the_halo_only.discard(cell)
+    return {cell: owner for cell, owner in near.items() if cell not in in_the_halo_only}
+
+
+def _refuse_a_blocked_port(
+    state: SessionState,
+    job: RouteJob,
+    grid_states: tuple[Any, Any],
+    at_foreign_shapes: Mapping[tuple[int, int], str | None],
+) -> None:
+    """End a net whose route would start or end in a cell at a foreign shape.
+
+    The kernel opens the cells of the two states of a search by itself
+    (`anchor_open_cells` in `crates/router-core/src/search/mod.rs`), so a
+    net with such a state must not reach it: its route would go through
+    the foreign shape, or closer to it than the clearance.
+
+    Raises:
+        NoRouteError: naming the net, the port and the owner of the shape.
+    """
+    ends = ((job.inst1, job.port1), (job.inst2, job.port2))
+    for (instance, port_name), grid_state in zip(ends, grid_states, strict=True):
+        cell = (int(grid_state.x), int(grid_state.y))
+        if cell not in at_foreign_shapes:
+            continue
+        under = state.obstacles.shape_owners.foreign_near({cell}, {job.inst1, job.inst2}, 0)
+        owner = under.get(cell, at_foreign_shapes[cell])
+        whose = "a shape the top cell draws" if owner is None else f"instance {owner}"
+        clearance_um = float(state.kernel.radii.route_clearance_um)
+        grid_size_um = float(state.obstacles.grid.grid_size_um)
+        reach_cells = clearance_reach_cells(clearance_um, grid_size_um)
+        where = (
+            "lies under a shape of it"
+            if cell in under
+            else f"lies within {reach_cells} cell(s) of a shape of it, the clearance of "
+            f"{clearance_um:g} um in cells of {grid_size_um:g} um"
+        )
+        x_um, y_um = grid_cell_center(cell[0], cell[1], state.obstacles.grid)
+        raise NoRouteError(
+            f"No route for {job.net_name}: port {instance},{port_name} blocked by {whose}. "
+            f"The cell its route starts or ends in, {cell} around ({x_um:g}, {y_um:g}) um, "
+            f"{where} (`--waveguide-clearance-um` is {clearance_um:g}). Nothing was searched."
+        )
+
+
 def states_and_openings(
     settings: SessionSettings,
     state: SessionState,
@@ -369,7 +450,11 @@ def states_and_openings(
         candidate cells of both ports plus the endpoint-bump cells), the opened cells
         (the access cells of both ports) and the opened cells as a sorted list. Both
         cell sets also contain the anchor cells,
-        and exclude the fan-out stub cells of other ports.
+        and exclude the fan-out stub cells of other ports and the cells at
+        a shape of a foreign instance (`_cells_at_foreign_shapes`).
+
+    Raises:
+        NoRouteError: one of the two states lies in a cell at a foreign shape.
     """
     port1_spec = f"{job.inst1},{job.port1}"
     port2_spec = f"{job.inst2},{job.port2}"
@@ -443,6 +528,14 @@ def states_and_openings(
     )
     opened_candidate_cells.update(source_endpoint_bump_open_cells)
     opened_candidate_cells.update(target_endpoint_bump_open_cells)
+    # the two state cells are asked about by name: the kernel opens them whether listed or not
+    state_cells = {(int(end.x), int(end.y)) for end in (source_state, target_state)}
+    at_foreign_shapes = _cells_at_foreign_shapes(
+        state, job, opened_candidate_cells | opened_cells_set | state_cells
+    )
+    _refuse_a_blocked_port(state, job, (source_state, target_state), at_foreign_shapes)
+    opened_candidate_cells.difference_update(at_foreign_shapes)
+    opened_cells_set.difference_update(at_foreign_shapes)
     trace_endpoint_bumps = settings.router_config.diagnostics.trace_endpoint_bump_nets
     if trace_endpoint_bumps is not None and (
         trace_endpoint_bumps == ALL_NETS or str(int(job.net_id)) in trace_endpoint_bumps

@@ -1,10 +1,13 @@
-"""A waveguide of another component close in front of a port is not a routed result.
+"""A waveguide of another component close in front of a port is not routed through.
 
 The circuit of issue 179: the unconnected `wall` stands 2 um in front of
-the port `s,o2`, across the way of the net `n1`. The search still goes
-through it (the cell of a net's own endpoint is opened for it); the
-verifier has to refuse the result, where it used to accept every overlap
-inside the window around a port and every overlap of at most 2 um2.
+the port `s,o2`, across the way of the net `n1`, in the cell the route of
+`n1` starts in. The search used to go through it (the cell of a net's own
+endpoint was opened for it whatever lay there) and the verifier refused
+the result. Since issue 187 the cells opened around a port keep
+`waveguide_clearance_um` to the shapes of foreign instances: the net ends
+before the search with the port and the instance named, and a foreign
+waveguide beside the way of a route is gone around at the set distance.
 """
 
 from __future__ import annotations
@@ -42,12 +45,13 @@ def build_schematic() -> Schematic:
 """
 
 
-def test_a_route_through_a_foreign_waveguide_at_its_port_fails_the_run(tmp_path: Path) -> None:
-    circuit = tmp_path / "through.py"
-    circuit.write_text(_CIRCUIT, encoding="utf-8")
-
-    run = subprocess.run(
-        [sys.executable, "-m", "photonic_router", "route", str(circuit)],
+def _route(
+    tmp_path: Path, name: str, circuit_text: str, *flags: str
+) -> subprocess.CompletedProcess:
+    circuit = tmp_path / f"{name}.py"
+    circuit.write_text(circuit_text, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-m", "photonic_router", "route", str(circuit), *flags],
         cwd=tmp_path,
         env=dict(
             os.environ,
@@ -59,21 +63,44 @@ def test_a_route_through_a_foreign_waveguide_at_its_port_fails_the_run(tmp_path:
         check=False,
     )
 
-    assert run.returncode == 1, run.stderr[-1500:]
+
+def test_a_port_with_a_foreign_waveguide_in_front_of_it_ends_the_run_as_blocked(
+    tmp_path: Path,
+) -> None:
+    run = _route(tmp_path, "through", _CIRCUIT)
+
+    # a net without a route: exit code 3 (decision 0022)
+    assert run.returncode == 3, run.stderr[-1500:]
     assert "Traceback" not in run.stderr
-    assert run.stderr.startswith("error: Photonic geometry verification failed before GDS write: 1")
+    assert run.stderr.startswith("error: No route for n1: port s,o2 blocked by instance wall. ")
+    assert "lies under a shape of it" in run.stderr
     (summary,) = (line for line in run.stdout.splitlines() if line.startswith("SUMMARY "))
     assert " ok=no " in summary
-    assert " verifier_errors=1 " in summary
+    # nothing was searched, so nothing was verified
+    assert not (tmp_path / "build" / "verification" / "through_photonic_verification.json").exists()
+
+
+def test_a_foreign_waveguide_beside_the_way_out_of_a_port_is_gone_around(tmp_path: Path) -> None:
+    # 4 um of waveguide parallel to the way of `n1`, 18 um in front of the port and 3 um
+    # beside its line: 2.5 um edge to edge from a straight route, inside the lane of the port
+    beside = _CIRCUIT.replace('{"length": 100.0}', '{"length": 4.0}').replace(
+        "Placement(x=112, y=-50, rotation=90)", "Placement(x=128, y=3)"
+    )
+    assert beside != _CIRCUIT
+
+    run = _route(tmp_path, "beside", beside, "--waveguide-clearance-um", "3")
+
+    assert run.returncode == 0, run.stderr[-1500:]
+    (summary,) = (line for line in run.stdout.splitlines() if line.startswith("SUMMARY "))
+    assert " ok=yes " in summary
+    assert " verifier_warnings=0 " in summary
     report = json.loads(
-        (tmp_path / "build" / "verification" / "through_photonic_verification.json").read_text(
+        (tmp_path / "build" / "verification" / "beside_photonic_verification.json").read_text(
             encoding="utf-8"
         )
     )
-    (issue,) = report["issues"]
-    assert issue["code"] == "waveguide_obstacle_overlap"
-    assert issue["net_name"] == "n1"
-    assert issue["details"]["obstacle_instances"] == ["wall"]
-    # the route is 0.5 um wide and so is the wall, crossed at a right angle at x = 112 um
-    assert abs(issue["details"]["overlap_area_um2"] - 0.25) < 1e-9
-    assert issue["details"]["overlap_bbox_um"] == [111.75, -0.25, 112.25, 0.25]
+    assert report["issues"] == []
+    metrics = report["metrics"]
+    assert metrics["foreign_distance_shortfall_count"] == 0
+    assert metrics["smallest_foreign_distance_instance"] == "wall"
+    assert metrics["smallest_foreign_distance_um"] >= 3.0

@@ -13,6 +13,7 @@ import shapely
 from gdsfactory.component import Component
 from shapely.geometry import LineString, Point
 
+from photonic_router.gds.instance_shapes import instance_layer_regions
 from photonic_router.records.polygon_realization import (
     RealizationRouter,
     realization_router,
@@ -852,7 +853,7 @@ def _residue_pieces_by_owner(
     residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
     pieces: list[_OwnedPiece] = []
     owned = kdb.Region()
-    for name, instance_region in _instance_layer_regions(source_component, layer).items():
+    for name, instance_region in instance_layer_regions(source_component, layer).items():
         near = kdb.Region()
         for candidate_index in residue_index.candidates(instance_region.bbox()):
             near.insert(residue_polygons[candidate_index])
@@ -1065,7 +1066,7 @@ def _foreign_shape_distances(
     source_component = obstacles.obstacle_component
     if source_component is None or not route_regions_by_key:
         return []
-    instance_regions = _instance_layer_regions(source_component, layer)
+    instance_regions = instance_layer_regions(source_component, layer)
     owners: list[str] = []
     pieces: list[shapely.Polygon] = []
     for name, region in instance_regions.items():
@@ -1147,9 +1148,9 @@ def _verify_foreign_shape_distances(
 ) -> tuple[_ForeignDistance | None, int]:
     """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
 
-    A warning and not an error while the cells the search opens at a port
-    do not follow `waveguide_clearance_um` (issue 187); none at a clearance
-    of 0. Returns the smallest distance of the run with its net and
+    Still a warning and not an error (issue 187, step 3); the cells the
+    search opens at a port follow `waveguide_clearance_um` since step 2
+    (`routing.handoff`). None at a clearance of 0. Returns the smallest distance of the run with its net and
     instance (None without a foreign shape) and the number of warnings.
     """
     distances = _foreign_shape_distances(
@@ -1580,41 +1581,6 @@ def _record_port_windows(
         )
         if center is not None
     )
-
-
-def _instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.Region]:
-    """Per name of a top-level instance, its shapes on `layer` in the top cell's coordinates.
-
-    The shapes of the whole hierarchy below the instance, every element of
-    an array included. Instances that share a name share one region. An
-    instance without a shape on the layer is left out, and so are the
-    shapes drawn in the top cell itself.
-    """
-    layout = component.kcl.layout
-    layer_index = layout.find_layer(layer[0], layer[1])
-    regions: dict[str, kdb.Region] = {}
-    if layer_index is None:
-        return regions
-    for placed in component.insts:
-        instance = placed.instance
-        if instance.bbox(layer_index).empty():
-            continue
-        in_cell = kdb.Region(layout.cell(instance.cell_index).begin_shapes_rec(layer_index))
-        region = regions.setdefault(str(placed.name), kdb.Region())
-        for trans in _instance_transformations(instance):
-            region += in_cell.transformed(trans)
-    return regions
-
-
-def _instance_transformations(instance: kdb.Instance) -> list[kdb.ICplxTrans]:
-    """Where an instance places its cell: once, or once per element of a regular array."""
-    if not instance.is_regular_array():
-        return [instance.cplx_trans]
-    return [
-        kdb.ICplxTrans(kdb.Trans(instance.a * column + instance.b * row)) * instance.cplx_trans
-        for column in range(instance.na)
-        for row in range(instance.nb)
-    ]
 
 
 def _component_layer_region(component: Component, layer: Layer) -> kdb.Region:

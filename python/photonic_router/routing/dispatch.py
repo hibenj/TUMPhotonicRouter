@@ -38,6 +38,7 @@ from photonic_router.routing.diagnostics import (
     write_failed_log,
 )
 from photonic_router.routing.job_diagnostics import write_route_diagnostics
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.routing.route_jobs import orientation_to_angle
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.state import SessionState
@@ -453,14 +454,6 @@ def _record_batch_attempts(
 
 #: cells a port needs towards the chip edge beyond the bend radius (measured, issue 180)
 _CELLS_BEYOND_THE_BEND = 2
-
-
-class NoRouteError(RuntimeError):
-    """A net finds no route.
-
-    The command line ends such a run with the message and an exit code of
-    its own, no traceback (`cli.run_as_program`).
-    """
 
 
 class NoRoomAtChipEdgeError(NoRouteError):

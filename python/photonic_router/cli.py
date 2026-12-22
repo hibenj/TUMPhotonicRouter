@@ -99,7 +99,7 @@ from photonic_router.records.route_types import (
     RipupRerouteConfig,
 )
 from photonic_router.reporting import show_reports
-from photonic_router.routing.dispatch import NoRouteError
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.setting_values import SWITCH_OFF_WORDS, SWITCH_ON_WORDS
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
