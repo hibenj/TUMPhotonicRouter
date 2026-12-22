@@ -1358,7 +1358,13 @@ not import `photonic_router.electrical`. Its parameters are
 
 `flow_reporting.write_or_show_routed_layout` writes
 `build/routed_<benchmark>.gds` (or opens KLayout with `--show-klayout`)
-and returns the file it wrote; the run then reads that file back once
+and returns the file it wrote. `build` here and in the other paths of
+this document is the default of `OutputOptions.directory`
+(`--output-dir`), the one directory a run writes into: the flow hands it
+to every stage that writes (`FlowRun.output_directory`, the debug
+directory of the routing session and its `output_dir` for the record of
+the crossings), and no stage names `build` itself
+(`routing.options.DEFAULT_OUTPUT_DIR`). The run then reads that file back once
 and checks the circuit in it, and with path-length matching its lengths
 as well (2.14).
 The file holds the routes on (1, 0) and, unless `--centerline-paths

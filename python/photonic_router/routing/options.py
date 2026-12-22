@@ -91,12 +91,19 @@ class PortAccessOptions:
     fanout_access_mode: str | None = None
 
 
+#: where a run writes when nothing else is said, relative to where it runs
+DEFAULT_OUTPUT_DIR = Path("build")
+
+
 @dataclass(frozen=True)
 class DebugOptions:
     """Debug artifacts, printing and the collection of statistics."""
 
     #: directory for the debug SVGs; None writes none
     debug_dir: str | Path | None = None
+    #: directory of what every run writes (the record of the crossings
+    #: under `crossings/`), whether or not it writes debug SVGs
+    output_dir: str | Path = DEFAULT_OUTPUT_DIR
     debug_prefix: str = "route"
     #: 1-based net indices that get a per-route SVG; None means every net
     debug_route_indices: set[int] | None = None

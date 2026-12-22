@@ -400,7 +400,7 @@ def run_benchmark(config: RoutingConfig, options: FlowOptions) -> RunResult:
     t_flow_start = time.perf_counter()
 
     if debug_svgs_enabled:
-        cleanup_debug_artifacts(benchmark_name)
+        cleanup_debug_artifacts(benchmark_name, options.output.directory)
 
     circuit = _load_benchmark_stage(
         benchmark_name=benchmark_name,
@@ -690,15 +690,17 @@ def _crossing_setup(
     )
 
 
-def _write_routes_overview(benchmark_name: str, optical_result: OpticalRoutingStageResult) -> None:
-    """Write `build/routes/<benchmark>_overview.svg` and say what it shows."""
+def _write_routes_overview(
+    benchmark_name: str, optical_result: OpticalRoutingStageResult, directory: Path
+) -> None:
+    """Write `<directory>/routes/<benchmark>_overview.svg` and say what it shows."""
     route_result = optical_result.route_result
     debug_artifacts = optical_result.debug_artifacts
     # The routes overview (route-overview plan, 2026-10-05): every routed
     # waveguide with its realized length (routed plus the meander drawn
     # on it, the bookkeeping by physical edge) and a legend with the
     # totals and the chip dimensions, next to the per-route SVGs.
-    overview_path = Path("build") / "routes" / f"{benchmark_name.lower()}_overview.svg"
+    overview_path = directory / "routes" / f"{benchmark_name.lower()}_overview.svg"
     overview = write_routes_overview_svg(
         overview_path,
         benchmark_name=benchmark_name,
@@ -739,7 +741,7 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
     """
     if options.path_length.enable_path_length_matching:
         # the report of an earlier failed matching is not this run's
-        forget_failed_matching_report(options.loading.benchmark_name)
+        forget_failed_matching_report(options.loading.benchmark_name, options.output.directory)
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
     reached_the_write: list[Path | None] = []
@@ -762,6 +764,7 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
                 failure=failure,
                 debug_meanders=options.debug.debug_meanders,
                 stats=options.stats.stats,
+                directory=options.output.directory,
             )
         except Exception:
             fallbacks.take("plm.failure_not_reported")
@@ -814,7 +817,7 @@ def _route_circuit(
     )
     debug_svgs_enabled, debug_route_indices = parse_debug_svg_selector(debug_svgs)
     total_steps = 4 if options.electrical.enable_electrical_routing else 3
-    run = FlowRun(benchmark_name, total_steps, stats, debug.debug_timing)
+    run = FlowRun(benchmark_name, total_steps, stats, debug.debug_timing, options.output.directory)
 
     route_static_obstacle_config, waveguide_clearance_um, _heater_clearance_um = (
         build_static_obstacle_config(
@@ -831,6 +834,7 @@ def _route_circuit(
         debug_svgs_enabled=debug_svgs_enabled,
         debug_route_indices=debug_route_indices,
         collect_attempt_diagnostics=debug.collect_attempt_diagnostics,
+        directory=options.output.directory,
     )
 
     unrouted_layout = _layout_from_schematic_stage(
@@ -936,7 +940,7 @@ def _route_circuit(
     stage_observer.notify("done", None, routed_layout)
 
     if debug_svgs_enabled:
-        _write_routes_overview(benchmark_name, optical_result)
+        _write_routes_overview(benchmark_name, optical_result, options.output.directory)
         report_debug_svgs(
             debug_artifacts=debug_artifacts,
             electrical_result=electrical_result,
@@ -950,6 +954,7 @@ def _route_circuit(
         routed_layout=routed_layout,
         show_klayout=show_klayout,
         circuit_file=options.loading.circuit_file,
+        directory=options.output.directory,
     )
     reached_the_write.append(gds_file)
     if debug.debug_timing:

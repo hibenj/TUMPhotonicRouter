@@ -41,6 +41,7 @@ from photonic_router.flow_config import (
 )
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.records.route_types import RipupRerouteConfig
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 
@@ -208,6 +209,11 @@ class OutputOptions:
     """
 
     show_klayout: bool = False
+    #: the directory the run writes into, relative to where it runs unless
+    #: it is absolute: the routed GDS, the folders of the reports
+    #: (verification, crossings) and of the debug artefacts (routes,
+    #: static_obstacles, electrical). It is made when it is not there.
+    directory: Path = DEFAULT_OUTPUT_DIR
     #: write each net's centre line on the grid of the file as a path on
     #: the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its
     #: polygon; the length of a path is the length the net books

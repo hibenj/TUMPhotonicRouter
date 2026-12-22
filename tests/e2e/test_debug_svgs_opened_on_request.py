@@ -94,6 +94,13 @@ def test_a_failed_routing_stage_hands_the_switch_to_its_report(
                 matching=None,
                 debug_svgs_enabled=True,
                 open_debug_svgs=open_debug_svgs,
+                output_directory=Path("there"),
             ),
         )
-    assert reported == [{"debug_svgs_enabled": True, "open_in_browser": open_debug_svgs}]
+    assert reported == [
+        {
+            "debug_svgs_enabled": True,
+            "open_in_browser": open_debug_svgs,
+            "directory": Path("there"),
+        }
+    ]

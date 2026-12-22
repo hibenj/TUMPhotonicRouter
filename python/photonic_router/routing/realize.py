@@ -83,7 +83,7 @@ def realize_and_assemble_debug_artifacts(
     write_crossing_debug_artifacts(
         debug_path=state.obstacles.debug_path
         if state.obstacles.debug_path is not None
-        else Path("build"),
+        else Path(settings.output_dir),
         debug_prefix=settings.debug_prefix,
         crossing_plan_info=state.crossing_plan_info,
     )

@@ -97,6 +97,7 @@ def verify_and_attach_photonic_reports(
                 benchmark_name=benchmark_name,
                 crossing_plan_info=crossing_plan_info,
                 status_metadata=verification_status,
+                output_dir=run.output_directory / "verification",
             )
             routed_info["crossing_verification"] = crossing_report
             _LOGGER.info(f"      - Crossing verification JSON: {crossing_report['path']}")
@@ -151,6 +152,7 @@ def verify_and_attach_photonic_reports(
         benchmark_name=benchmark_name,
         verification=photonic_verification,
         status_metadata=verification_status,
+        output_dir=run.output_directory / "verification",
     )
     routed_info["photonic_verification"] = photonic_report
     if stats is not None:
@@ -212,7 +214,7 @@ def _write_crossing_verification_report(
     benchmark_name: str,
     crossing_plan_info: Mapping[str, object],
     status_metadata: Mapping[str, object] | None = None,
-    output_dir: Path = Path("build") / "verification",
+    output_dir: Path,
 ) -> dict[str, object]:
     realized_crossing_components = crossing_plan_info.get(
         "realized_crossing_components",
@@ -339,7 +341,7 @@ def _write_photonic_verification_report(
     benchmark_name: str,
     verification: object,
     status_metadata: Mapping[str, object] | None = None,
-    output_dir: Path = Path("build") / "verification",
+    output_dir: Path,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{benchmark_name.lower()}_photonic_verification.json"

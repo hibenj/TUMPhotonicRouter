@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
+
 if TYPE_CHECKING:
     from photonic_router.records.route_types import (
         RouteRustPipelineResult,
@@ -416,3 +418,5 @@ class FlowRun:
     stats: RoutingFlowStats | None
     #: whether a stage prints how long it took
     debug_timing: bool = False
+    #: the directory the run writes into (`OutputOptions.directory`)
+    output_directory: Path = DEFAULT_OUTPUT_DIR

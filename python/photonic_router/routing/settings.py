@@ -45,6 +45,7 @@ class SessionSettings:
     obstacle_config: ObstacleConfigInput
     include_heater_obstacles: bool
     debug_dir: str | Path | None
+    output_dir: str | Path
     debug_prefix: str
     debug_route_indices: set[int] | None
     debug_stop_after_route_index: int | None
@@ -187,6 +188,7 @@ class SessionSettings:
             obstacle_config=options.obstacle_config,
             include_heater_obstacles=options.include_heater_obstacles,
             debug_dir=debug.debug_dir,
+            output_dir=debug.output_dir,
             debug_prefix=debug.debug_prefix,
             debug_route_indices=debug.debug_route_indices,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,
