@@ -246,6 +246,91 @@ influenced the paper's rows and stays absent from this branch. Benes
 took its verification from 4,265 s to 33 s (run wall 912 s), with the verification
 report byte-identical. LiDAR rows are not covered.
 
+## Insertion loss of the rows (evaluated 2026-12-16)
+
+The paper states the highest insertion loss of any path from a circuit
+input to a circuit output. This section says how those values were
+computed and how to compute them again.
+
+The engine of the tag `date2027-results` did not write what the loss
+needs. Three commits on top of the tag (`ae9a0b40`, `fb5286b1`,
+`30bec2bf`, the head of the branch `DATE2027-results`) add it. The first
+writes, for every routed net, its length, its bend angle and its crossings
+to `net_loss_terms.json` next to the verification reports; it only counts,
+and no route, order or geometry changes. The other two add the scripts
+`insertion_loss.py` and `insertion_loss_table.py` under `scripts/results/`
+of that branch. The tag stays on the commit that produced the paper's
+rows.
+
+    net loss  = length_um * 1e-4 * A + (bend_degrees / 90) * B + crossings * C
+    path loss = the net losses on the path + the device loss of every instance on it
+
+| Parameter | Value | Source |
+| --- | --- | --- |
+| A, propagation | 1.5 dB/cm | LiDAR publication (arXiv 2410.01260, Table 2) and LiDAR's code |
+| B, bend | 0.01 dB per 90 degrees | LiDAR's code |
+| C, crossing | 0.52 dB | LiDAR publication, Table 2; LiDAR's own evaluation in its logs uses 0.5 |
+| devices, ADEPT | Y-branch 0.3, MZI 1.2, MMI 0.1, heater 0.05, straight 0.03, grating coupler 2.0 dB | LiDAR's benchmark files |
+| devices, Benes | 2x2 MMI 0.3, heater 0.1, grating coupler 2.0 dB | the bridge that writes the Benes benchmarks for LiDAR (`export_benes_spec.py` under `scripts/lidar_bridge/` of that branch) |
+
+The path is taken by the rule of LiDAR's evaluation: the netlist as a
+directed graph, every instance on a path counted once, the first and the
+last included, and the maximum over all paths.
+
+All 27 cells of ours were run again on the head of that branch. Every
+rerun has the paper's number of crossings, a GDS length equal to the
+paper's to 0.001 um, exit code 0 and no verifier error; eight cells were
+run on two machines and agree. LiDAR was not run again: its six finished
+rows are evaluated from the archived logs of the paper's runs, with the
+same script and the same parameters. As a check, the script reproduces
+the maximum insertion loss LiDAR printed for each of the six when it is
+given LiDAR's own crossing loss of 0.5 dB.
+
+Highest path loss in dB, in brackets the crossings on that path; "--"
+where the paper's table has no row:
+
+| Benchmark | LiDAR | baseline | contribution 1 | contribution 2 |
+| --- | --- | --- | --- | --- |
+| Benes 4x4 | 7.74 (2) | 7.65 (2) | 7.64 (2) | 7.64 (2) |
+| Benes 8x8 | 12.68 (8) | 12.56 (8) | 12.49 (8) | 12.53 (8) |
+| Benes 16x16 | 21.97 (22) | 21.76 (22) | 21.68 (22) | 21.83 (22) |
+| Benes 32x32 | -- | 39.63 (52) | 39.61 (52) | 39.86 (52) |
+| Benes 64x64 | -- | -- | -- | 76.01 (114) |
+| Benes 128x128 | -- | -- | -- | 147.99 (240) |
+| ADEPT 8x8 | 17.34 (16) | 18.30 (18) | 18.26 (18) | 18.30 (18) |
+| ADEPT 16x16 | -- | 25.38 (30) | 25.30 (30) | 25.39 (30) |
+| ADEPT 32x32 | 37.26 (50) | 37.25 (50) | 37.24 (50) | 37.39 (50) |
+| ADEPT 64x64 | 59.09 (88) | 60.01 (90) | 56.93 (84) | 57.14 (84) |
+| ADEPT 128x128 | -- | -- | -- | 99.10 (153) |
+
+What the paper's sentence rests on: on the eight benchmarks that all
+three configurations of ours complete, contribution 1 and contribution 2
+differ from the baseline by at most 0.23 dB, except on ADEPT 64x64, where
+they are lower by 3.08 dB and 2.87 dB. That difference follows from the
+crossings: the baseline has 90 on its worst path, the two contributions
+84. All configurations pass the same devices on a path, so the values
+differ by the waveguides only, and one crossing at 0.52 dB weighs as much
+as 3.5 mm of waveguide.
+
+Two things to keep in mind when reading the table:
+
+- The values depend on the parameters. With 0.1 dB per crossing every
+  difference shrinks (ADEPT 64x64: 22.30, 21.68 and 22.14 dB for the
+  three configurations of ours).
+- LiDAR's row of ADEPT 8x8 has two crossings fewer on its worst path. Its
+  layout of that row routes two nets beyond the output couplers, and its
+  layout of ADEPT 64x64 holds one net with a design rule violation, which
+  is not on its worst path.
+
+To compute the values again, check out the branch `DATE2027-results`, run
+its `scripts/results/reproduce_date2027.sh` (the archives then hold
+`net_loss_terms.json`) and call `insertion_loss_table.py` as its
+docstring says; it needs the benchmark files of LiDAR and the Benes
+descriptions the bridge writes. One cell, the baseline on ADEPT 64x64,
+takes about 55 minutes on the workstation of the paper's runs, close to
+the limit of one hour that script sets for a run; on a slower machine the
+limit has to be raised.
+
 ## Where the archives are
 
 The reproduction roots are not in git. The paper's run (`results_paper/`, produced on commit 960d0ee, tag `date2027-results`) is attached to the GitHub release of that tag as `results_date2027.tar.gz` (36 MB, SHA256 in the release's `SHA256SUMS`); fetch and unpack it in the repository root with
