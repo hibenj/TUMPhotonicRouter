@@ -596,17 +596,24 @@ process keep their files apart.
 
 The run is the one of the command line for the same file
 ([decision 0024](adr/0024-the-call-from-python-applies-the-toml-of-a-circuit.md)):
-the `[flags]` and `[config]` of a `.toml` beside the file are applied.
+the `[flags]` and `[config]` of a `.toml` beside the file are applied, a
+`set` among the flags included, by the function the command line uses.
 What you set goes over them: a field of `config` or `options` that
 differs from its default is yours, every other field is the `.toml`'s
-where the `.toml` sets it. You therefore cannot set a field back to its
-default over a `.toml` that sets it; `route_file(path, circuit_toml=False)`
-leaves the `.toml` out. The command line's `--configuration` has no
+where the `.toml` sets it. Two things follow. You cannot set a field
+back to its default over a `.toml` that sets it;
+`route_file(path, circuit_toml=False)` leaves the `.toml` out. And a
+flag of the `.toml` counts as set when the command line with it differs
+from the command line without it, so one that names the command line's
+own default does not: that is seen for `debug-timing` alone, which is
+on on the command line and off in `FlowOptions()`. An
+`electrical_config` you give is laid over the `.toml` field by field
+in the same way. The command line's `--configuration` has no
 counterpart here.
 
 It raises `photonic_router.CircuitError` when the file is not there, is
 not a circuit, or has a `.toml` with a flag or a setting that cannot be
-taken, and `photonic_router.RunNotInOrderError` when the run
+taken (`help` and `describe-circuit` are such flags), and `photonic_router.RunNotInOrderError` when the run
 finished and is `ok=no`; the GDS is written then, and the error carries
 the layout as `routed_layout`. A circuit already read is routed by
 `route_circuit(read_circuit(path), config, options)`, which names its
@@ -635,7 +642,7 @@ else:
 | `name` | the name of the circuit, as its outputs are named |
 
 `run_file` returns in every case. A file that is not there or is not a
-circuit is a result with `WRONG_INPUT`, a circuit file that raises is one
+circuit, and a `.toml` that cannot be taken, is a result with `WRONG_INPUT`, a circuit file that raises is one
 with `DEFECT` and the traceback; the error is logged in one line as the
 command line writes it. The result holds no object of the run (no
 layout, no exception): it can be compared, hashed and pickled, and it

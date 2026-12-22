@@ -185,7 +185,8 @@ like the violation counts: a commit that adds one says why in its message.
 5. **Names starting with an underscore stay in their module.** Another
    module imports only public names. *Test, proposed.*
 6. **Configuration has one path.** Nothing below `config_loading.py` reads
-   the environment and nothing below `cli.py` sees a command line. A field
+   the environment and nothing below `cli.py` reads the command line of the
+   process (`run_arguments.py` parses the list it is handed). A field
    the kernel reads exists on both sides (`config.py`,
    `crates/router-core/src/config.rs`) with one default
    (`tests/test_router_config_to_rust.py`). *Tool for the generated reference

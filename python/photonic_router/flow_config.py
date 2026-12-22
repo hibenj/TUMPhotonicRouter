@@ -14,7 +14,6 @@ from photonic_router.records.route_types import (
     DEFAULT_PATH_LENGTH_CLAIM_ROUNDS,
 )
 from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
-from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DebugSvgSelector = bool | int | str | range | set[int] | list[int] | tuple[int, ...]
 
@@ -144,38 +143,6 @@ def resolve_legacy_display_options(
         # Historical argument kept for compatibility.
         pass
     return debug_svgs, show_klayout
-
-
-def build_static_obstacle_config(
-    *,
-    static_obstacle_config: StaticObstacleMapConfig | None,
-    grid_size_um: float,
-    waveguide_clearance_um: float | None,
-    heater_clearance_um: float | None,
-    obstacle_clearance_um: float | None,
-    chip_add_x_um: float,
-    chip_add_y_um: float,
-) -> tuple[StaticObstacleMapConfig, float, float]:
-    """Resolve clearance aliases and construct the optical obstacle config."""
-    if waveguide_clearance_um is None:
-        waveguide_clearance_um = (
-            float(obstacle_clearance_um)
-            if obstacle_clearance_um is not None
-            else SCRIPT_WAVEGUIDE_CLEARANCE_UM
-        )
-    if heater_clearance_um is None:
-        heater_clearance_um = float(waveguide_clearance_um)
-
-    config = static_obstacle_config or StaticObstacleMapConfig(
-        grid_size_um=float(grid_size_um),
-        obstacle_mode="bounding_boxes",
-        clearance_um=float(waveguide_clearance_um),
-        heater_clearance_um=float(heater_clearance_um),
-        chip_add_x_um=float(chip_add_x_um),
-        chip_add_y_um=float(chip_add_y_um),
-        clear_port_open_cells_from_static=False,
-    )
-    return config, float(waveguide_clearance_um), float(heater_clearance_um)
 
 
 def debug_artifact_routing_options(

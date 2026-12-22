@@ -10,7 +10,6 @@ from typing import cast
 import pytest
 from photonic_router import benchmark_metadata
 from photonic_router.circuits import read_circuit
-from photonic_router.cli import _build_arg_parser
 from photonic_router.crossings.crossing_plan_record import (
     DEFAULT_COLLISION_CROSSING_SEARCH_LOSS_UM,
     CrossingPlanRequest,
@@ -58,6 +57,7 @@ from photonic_router.records.route_types import (
 from photonic_router.routing.api import route_match_and_realize
 from photonic_router.routing.options import CircuitMetadata, MatchingOptions, SessionOptions
 from photonic_router.routing_layers import get_routing_obstacle_layers
+from photonic_router.run_arguments import build_arg_parser
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 from photonic_router.verify.photonic_verification import (
     RealizedRouteGeometry,
@@ -752,7 +752,7 @@ def test_format_debug_route_indices_collapses_ranges():
 
 
 def test_electrical_cli_flags_parse_into_namespace():
-    args = _build_arg_parser().parse_args(
+    args = build_arg_parser().parse_args(
         [
             "heater_single",
             "--electrical-routing",
@@ -1905,7 +1905,7 @@ def test_stable_flags_drop_crossing_discovery_under_preplaced_grids():
     `tiles` configuration on a benchmark whose stable block routes
     the discovering router: the crossing-discovery flags are dropped, the
     rest of the block stays."""
-    from photonic_router.cli import stable_flags_for_configuration
+    from photonic_router.run_arguments import stable_flags_for_configuration
 
     block = [
         "--crossings",

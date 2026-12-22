@@ -12,11 +12,14 @@ from pathlib import Path
 import klayout.db as kdb
 import photonic_router
 import pytest
-from photonic_router import cli, python_call
+from photonic_router import cli, python_call, run_arguments
 from photonic_router.circuits import find_circuit
 from photonic_router.config import RoutingConfig
+from photonic_router.electrical import ElectricalRoutingConfig
 from photonic_router.flow_options import FlowOptions
 from photonic_router.python_call import settings_for
+from photonic_router.routing.settings import SessionSettings
+from photonic_router.routing.stage_observer import observe_stages
 from photonic_router.routing_layers import CENTERLINE_LAYER
 
 from tests.test_route_file import _CIRCUIT
@@ -101,13 +104,8 @@ def test_a_circuit_without_a_toml_is_routed_with_what_was_given(circuit):
 
 def test_the_settings_are_the_ones_of_the_command_line_for_the_same_file(circuit, monkeypatch):
     """What the .toml changes is the same from both entries, field by field."""
-    seen: list[tuple[RoutingConfig, FlowOptions]] = []
-    monkeypatch.setattr(cli, "route_benchmark", lambda c, o: seen.append((c, o)))
-    cli.main(["mine.py"])
-    command_config, command_options = seen[0]
-    _bare_config, bare_options = cli.circuit_defaults(
-        replace(find_circuit("mine.py"), flags={}, settings={})
-    )
+    command_config, command_options = _command_line(monkeypatch, ["mine.py"])
+    bare_options = run_arguments.run_settings(["mine.py"], toml_flags=[], toml_settings={}).options
 
     config, options = settings_for(find_circuit("mine.py"), None, None)
 
@@ -121,13 +119,178 @@ def test_the_settings_are_the_ones_of_the_command_line_for_the_same_file(circuit
     assert options.obstacles.chip_add_x_um == command_options.obstacles.chip_add_x_um
 
 
+def _command_line(monkeypatch, argv: list[str]) -> tuple[RoutingConfig, FlowOptions]:
+    """What `cli.main(argv)` hands to the run."""
+    seen: list[tuple[RoutingConfig, FlowOptions]] = []
+    monkeypatch.setattr(cli, "route_benchmark", lambda c, o: seen.append((c, o)))
+    cli.main(argv)
+    return seen[0]
+
+
+@pytest.mark.parametrize(
+    ("flag", "in_toml", "field", "of_caller", "in_map"),
+    [
+        ("grid-size-um", "2.0", "grid_size_um", 1.0, "grid_size_um"),
+        ("waveguide-clearance-um", "3.0", "waveguide_clearance_um", 5.0, "clearance_um"),
+        ("heater-clearance-um", "12.0", "heater_clearance_um", 7.0, "heater_clearance_um"),
+        ("chip-add-x-um", "40", "chip_add_x_um", 77.0, "chip_add_x_um"),
+        ("chip-add-y-um", "40", "chip_add_y_um", 77.0, "chip_add_y_um"),
+        ("obstacle-mode", "bounding_boxes", "obstacle_mode", "polygons", "obstacle_mode"),
+        (
+            "clear-port-open-cells-from-static",
+            "false",
+            "clear_port_open_cells_from_static",
+            True,
+            "clear_port_open_cells_from_static",
+        ),
+        ("include-heater-obstacles", "true", "include_heater_obstacles", False, None),
+    ],
+)
+def test_a_field_of_the_obstacles_the_caller_sets_goes_over_the_toml_into_the_map(
+    circuit, flag, in_toml, field, of_caller, in_map
+):
+    """The map and the rest of the run are built from the same value (review of 253, point 1)."""
+    Path("mine.toml").write_text(f"[flags]\n{flag} = '{in_toml}'\nbend-radius-um = 8.0\n")
+
+    _config, options = settings_for(
+        find_circuit("mine.py"), None, FlowOptions.from_names(**{field: of_caller})
+    )
+
+    assert getattr(options.obstacles, field) == of_caller
+    assert options.obstacles.static_obstacle_config is None  # built from the fields, by the flow
+    if in_map is not None:
+        assert getattr(options.obstacles.map_config()[0], in_map) == of_caller
+    assert options.layout.bend_radius_um == 8.0  # the rest of the .toml stays
+
+
+def test_the_map_of_a_run_from_python_is_the_one_of_the_command_line(circuit, monkeypatch):
+    Path("mine.toml").write_text(
+        "[flags]\ngrid-size-um = 1.0\nwaveguide-clearance-um = 3.0\nchip-add-y-um = 12\n"
+    )
+    _config, command_options = _command_line(monkeypatch, ["mine.py"])
+
+    _config, options = settings_for(find_circuit("mine.py"), None, None)
+
+    assert options.obstacles.map_config() == command_options.obstacles.map_config()
+    assert options.obstacles.map_config()[0].grid_size_um == 1.0
+
+
+def test_a_set_in_the_flags_of_the_toml_is_applied_as_on_the_command_line(circuit, monkeypatch):
+    """Review of 253, point 2: one function says what a run is routed with."""
+    Path("mine.toml").write_text(
+        "[flags]\nset = 'router.search.long_straight_congestion_weight=0.07'\n"
+        "[config]\nrouter.search.long_straight_congestion_weight = 0.05\n"
+    )
+    command_config, _options = _command_line(monkeypatch, ["mine.py"])
+
+    config, _options = settings_for(find_circuit("mine.py"), None, None)
+
+    assert config.router.search.long_straight_congestion_weight == 0.07  # --set over [config]
+    assert config == command_config
+
+
+def test_a_field_the_caller_sets_to_its_default_is_not_seen_as_set(circuit):
+    """The loss the docstring of `run_file` names: the .toml wins, `circuit_toml=False` is the way."""
+    at_default = FlowOptions.from_names(bend_radius_um=FlowOptions().layout.bend_radius_um)
+
+    _config, options = settings_for(find_circuit("mine.py"), None, at_default)
+    _config, without = settings_for(find_circuit("mine.py"), None, at_default, circuit_toml=False)
+
+    assert options.layout.bend_radius_um == 8.0  # the .toml's
+    assert without.layout.bend_radius_um == at_default.layout.bend_radius_um
+
+
+def test_a_flag_of_the_toml_at_the_default_of_the_command_line_is_not_seen_as_set(circuit):
+    """`debug-timing` is on on the command line and off in `FlowOptions()` (issue 254)."""
+    Path("mine.toml").write_text("[flags]\ndebug-timing = true\n")
+
+    _config, options = settings_for(find_circuit("mine.py"), None, None)
+
+    assert options.debug.debug_timing is False
+
+
+def test_the_tile_router_of_the_caller_drops_the_crossing_flags_of_the_toml(circuit, monkeypatch):
+    """As `--preplaced-crossing-grids true` does on the command line."""
+    Path("mine.toml").write_text("[flags]\ncrossings = true\nbend-radius-um = 8.0\n")
+    _config, command_options = _command_line(
+        monkeypatch, ["mine.py", "--preplaced-crossing-grids", "true"]
+    )
+
+    _config, options = settings_for(
+        find_circuit("mine.py"), None, FlowOptions.from_names(preplaced_crossing_grids=True)
+    )
+
+    assert options.optical.enable_crossings is None  # dropped, not True
+    assert options.preplaced_grids == command_options.preplaced_grids
+    assert options.preplaced_grids.standard_router_crossings is True  # kept for the fallback
+    assert options.layout.bend_radius_um == 8.0
+    assert options.crossings_enabled() is command_options.crossings_enabled() is False
+
+
+def test_a_configuration_of_the_electrical_stage_is_laid_over_the_toml_field_by_field(circuit):
+    Path("mine.toml").write_text("[flags]\nelectrical-pad-pitch-um = 150\n")
+    mine = ElectricalRoutingConfig(pad_side="bottom")
+
+    _config, options = settings_for(
+        find_circuit("mine.py"), None, FlowOptions.from_names(electrical_config=mine)
+    )
+
+    assert options.electrical.electrical_config is not None
+    assert options.electrical.electrical_config.pad_side == "bottom"  # the caller's
+    assert options.electrical.electrical_config.pad_pitch_um == 150.0  # the .toml's
+
+
+def test_a_circuit_given_by_its_name_gets_its_toml(monkeypatch):
+    """`heater_s_mod` is a module of `benchmarks` with a `.toml` beside it."""
+    command_config, command_options = _command_line(monkeypatch, ["heater_s_mod"])
+    found = find_circuit("heater_s_mod")
+    assert found.file is None and found.flags
+
+    config, options = settings_for(found, None, None)
+
+    assert config == command_config
+    assert options.obstacles.map_config() == command_options.obstacles.map_config()
+    assert options.layout == command_options.layout
+    assert options.loading == command_options.loading
+
+
+def test_a_circuit_outside_the_working_directory_gets_the_toml_beside_it(
+    circuit, tmp_path, monkeypatch
+):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    _config, options = settings_for(find_circuit(str(tmp_path / "mine.py")), None, None)
+
+    assert options.layout.bend_radius_um == 8.0
+    assert options.loading.circuit_file == tmp_path / "mine.py"
+
+
+def test_a_gds_circuit_gets_the_flags_of_its_toml(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    layout = kdb.Layout()
+    layout.create_cell("top")
+    layout.write("chip.gds")
+    Path("chip.toml").write_text("[flags]\nbend-radius-um = 8.0\n")
+    _config, command_options = _command_line(monkeypatch, ["chip.gds"])
+
+    _config, options = settings_for(find_circuit("chip.gds"), None, None)
+
+    assert options.layout.bend_radius_um == 8.0
+    assert options.layout == command_options.layout
+    assert options.loading == command_options.loading
+
+
 @pytest.mark.parametrize(
     ("toml", "says"),
     [
         ("[flags]\nno-such-flag = 1\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
         ("[flags]\nbend-radius-um = 'wide'\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
         ("[flags]\ndescribe-circuit = true\n", "describe-circuit is a switch of the command line"),
-        ("[config]\nrouter.search.no_such = 1\n", r"the `\[config\]` of the `.toml` of 'mine'"),
+        ("[flags]\nhelp = 1\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
+        ("[flags]\nset = 'router.search.no_such=1'\n", r"the `.toml` of 'mine': --set"),
+        ("[config]\nrouter.search.no_such = 1\n", r"the `.toml` of 'mine': \[config\]"),
     ],
 )
 def test_a_toml_that_cannot_be_taken_is_wrong_input_and_ends_no_program(circuit, toml, says):
@@ -177,3 +340,41 @@ def test_a_run_from_python_is_routed_with_the_toml(circuit):
     assert with_toml.gds_file is not None and without.gds_file is not None
     assert not _has_centre_lines(with_toml.gds_file)
     assert _has_centre_lines(without.gds_file)
+
+
+def _area(gds_file: Path, layer: tuple[int, int] = (1, 0)) -> int:
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    return int(kdb.Region(layout.top_cell().begin_shapes_rec(layout.layer(*layer))).area())
+
+
+@pytest.mark.e2e
+def test_two_runs_of_one_circuit_in_one_process_give_the_same_file(circuit):
+    first = photonic_router.run_file("mine.py", options=FlowOptions.from_names(directory=Path("a")))
+    second = photonic_router.run_file(
+        "mine.py", options=FlowOptions.from_names(directory=Path("b"))
+    )
+
+    assert first.ok and second.ok
+    assert first.gds_file is not None and second.gds_file is not None
+    assert first.summary["nets"] == second.summary["nets"] == "1"
+    assert _area(first.gds_file) == _area(second.gds_file) > 0
+
+
+@pytest.mark.e2e
+def test_a_clearance_of_the_caller_is_the_one_the_run_is_routed_and_checked_with(circuit):
+    """Review of 253, point 1, in a run: the map of the run has the caller's grid."""
+    Path("mine.toml").write_text("[flags]\ngrid-size-um = 2.0\nchip-add-x-um = 40\n")
+    seen: list[float] = []
+
+    def note(_stage: str, settings: SessionSettings | None, _product: object) -> None:
+        if settings is not None:
+            seen.append(settings.obstacle_config.grid_size_um)
+
+    with observe_stages(note):
+        result = photonic_router.run_file(
+            "mine.py", options=FlowOptions.from_names(grid_size_um=1.0)
+        )
+
+    assert result.ok
+    assert set(seen) == {1.0}

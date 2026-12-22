@@ -69,7 +69,7 @@ def build_config(
     assignments of ``--set``.
 
     ``benchmark_settings`` maps the path of a setting to its value as text,
-    as ``cli.load_benchmark_defaults`` returns it. Each of ``assignments``
+    as ``run_arguments.load_benchmark_defaults`` returns it. Each of ``assignments``
     is ``<group>.<field>=<value>``. Raises ``ValueError`` for a name that is
     no setting and for a value the field does not take."""
     config: RoutingConfig = RoutingConfig()

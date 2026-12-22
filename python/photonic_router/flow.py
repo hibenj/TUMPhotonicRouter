@@ -43,7 +43,6 @@ from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.flow_config import (
-    build_static_obstacle_config,
     debug_artifact_routing_options,
     parse_debug_svg_selector,
     resolve_legacy_display_options,
@@ -811,15 +810,7 @@ def _route_circuit(
     run = FlowRun(benchmark_name, total_steps, stats, debug.debug_timing, options.output.directory)
 
     route_static_obstacle_config, waveguide_clearance_um, _heater_clearance_um = (
-        build_static_obstacle_config(
-            static_obstacle_config=obstacles.static_obstacle_config,
-            grid_size_um=obstacles.grid_size_um,
-            waveguide_clearance_um=obstacles.waveguide_clearance_um,
-            heater_clearance_um=obstacles.heater_clearance_um,
-            obstacle_clearance_um=obstacles.obstacle_clearance_um,
-            chip_add_x_um=obstacles.chip_add_x_um,
-            chip_add_y_um=obstacles.chip_add_y_um,
-        )
+        obstacles.map_config()
     )
     debug_dir, route_debug_indices = debug_artifact_routing_options(
         debug_svgs_enabled=debug_svgs_enabled,

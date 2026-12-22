@@ -91,8 +91,10 @@ benchmark module ──build_schematic()──> Schematic
 `python routing_flow.py <benchmark> [flags]` (a five-line shim at the
 repository root, which the reproduction scripts call) both run
 `photonic_router.cli.main`. It reads the benchmark's defaults from
-`benchmarks/<name>.toml` (`circuits.find_circuit`), builds a `RoutingConfig` (`config_loading.build_config`)
-and a `FlowOptions` (`cli._flow_options`), and calls
+`benchmarks/<name>.toml` (`circuits.find_circuit`), has
+`run_arguments.run_settings` build a `RoutingConfig`
+(`config_loading.build_config`) and a `FlowOptions`
+(`run_arguments.flow_options_of`) from them and its flags, and calls
 `photonic_router.flow.route_benchmark(config, options)`, which is
 the same run as `run_benchmark` with the layout returned or the error
 raised, and reads the
@@ -136,8 +138,10 @@ a file its name without the ending.
 The routed GDS of a GDS circuit is the file with the routes added
 (`circuits/gds_result.py`): the flat copies the flow routes on do not
 reach the result, the cells of the file do.
-Nothing below `cli.py` sees a command line; nothing below `config_loading.py`
-reads the environment.
+Nothing below `cli.py` reads the command line of the process
+(`run_arguments.py` holds the parser of the flags and is handed the
+list to parse, by `cli.main` and by the call from Python); nothing below
+`config_loading.py` reads the environment.
 
 **Why this way.** A circuit is read from Python with gdsfactory or from a
 GDS because these are the forms users normally have; a netlist file as a
@@ -1852,7 +1856,7 @@ Precedence, lowest to highest (`config_loading.build_config`, `cli.main`):
 The process environment sets nothing: no `PHOTONIC_ROUTER_*` variable is
 read, so a run is determined by its command line and its benchmark's file.
 
-The three configurations are pinned in `cli.py`'s
+The three configurations are pinned in `run_arguments.py`'s
 `_CONFIGURATION_FLAGS` (`discover` = `--crossing-mode discover`,
 `guided` = `--crossing-mode guided`, `tiles` =
 `--preplaced-crossing-grids true --verbose-routes`), exactly the flags
@@ -1862,7 +1866,7 @@ crossing modes are `CROSSING_MODES = ("discover", "guided")`
 (`crossings/crossing_modes.py`); placing tiles first is a flow flag, not a
 mode. The older names (`baseline`, `contribution1`, `contribution2`;
 `lidar-pure`, `lidar-guided`) are aliases at the command line and in a
-benchmark file, mapped in `cli.py` and `crossing_modes.py`; a run that uses
+benchmark file, mapped in `run_arguments.py` and `crossing_modes.py`; a run that uses
 one prints a line that names the new value.
 
 [`docs/CONFIGURATION.md`](CONFIGURATION.md) lists every field of
@@ -1940,13 +1944,14 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (27 files, 8,170 lines) and `circuits/`:
+Top-level modules (29 files, 8,430 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 130, 1,170 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
-| `flow.py` | 970 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
-| `python_call.py` | 130 | `run_file` and `route_file`, the call from Python: the `.toml` beside the circuit (`cli.circuit_defaults`) laid under what the caller set (decision 0024) |
+| `__main__.py`, `cli.py` | 130, 180 | `python -m photonic_router route` and `lengths`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
+| `run_arguments.py` | 1,040 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
+| `flow.py` | 960 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
+| `python_call.py` | 170 | `run_file` and `route_file`, the call from Python: what the `.toml` beside the circuit sets (`run_arguments.run_settings` with and without it) laid under what the caller set (decision 0024) |
 | `run_result.py` | 190 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the error as text and the written file of one run; a value without an object of the run), `RunError`, `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 210 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
@@ -1954,7 +1959,7 @@ Top-level modules (27 files, 8,170 lines) and `circuits/`:
 | `circuits/description.py` | 290 | `short_report` (the lines of the load step of a GDS), `describe` and `full_report` (what `--describe-circuit true` prints): what was read, what was derived and from what, what is missing; for a GDS without a netlist the one to fill in |
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
 | `circuits/reader.py` | 330 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
-| `flow_options.py`, `flow_config.py` | 280, 190 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
+| `flow_options.py`, `flow_config.py` | 330, 160 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 380, 420, 230, 250 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 600, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |

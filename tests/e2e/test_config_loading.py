@@ -5,7 +5,7 @@ assignments of `--set`; the process environment is not read."""
 from __future__ import annotations
 
 import pytest
-from photonic_router import cli
+from photonic_router import cli, run_arguments
 from photonic_router.config import RoutingConfig
 from photonic_router.config_loading import build_config, differences_from_defaults
 
@@ -122,7 +122,6 @@ def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> 
     from photonic_router.flow_options import FlowOptions
 
     same_value_spelled_out = {
-        "obstacles.static_obstacle_config",
         "obstacles.waveguide_clearance_um",
         "optical.ripup_reroute_config",
         "electrical.electrical_config",
@@ -140,7 +139,9 @@ def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> 
                 found[prefix + field.name] = value
         return found
 
-    from_command_line = leaves(cli._flow_options(cli._build_arg_parser().parse_args([])))
+    from_command_line = leaves(
+        run_arguments.flow_options_of(run_arguments.build_arg_parser().parse_args([]))
+    )
     from_python = leaves(FlowOptions())
     different = {name for name in from_python if from_python[name] != from_command_line[name]}
     assert different == same_value_spelled_out | not_routing

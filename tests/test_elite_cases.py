@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 from photonic_router.benchmark_extractor import extract_benchmark
-from photonic_router.cli import load_benchmark_defaults
 from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.run_arguments import load_benchmark_defaults
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig, resolve_routable_bbox
 
 from benchmarks import elite

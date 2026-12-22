@@ -22,6 +22,7 @@ from photonic_router.circuits.reader import CircuitSource
 from photonic_router.config import RoutingConfig
 from photonic_router.flow import log_error_of_run, route_benchmark, run_benchmark
 from photonic_router.flow_options import FlowOptions, LoadingOptions
+from photonic_router.run_arguments import FlagError, run_settings
 from photonic_router.run_result import RunResult, result_without_a_run
 
 _LOGGER = logging.getLogger(__name__)
@@ -99,22 +100,41 @@ def settings_for(
 
     What the caller set (a field that differs from its default) over what
     the `.toml` of the circuit sets (a field in which the command line
-    with the `.toml` differs from the command line without it).
+    with the `.toml` differs from the command line without it,
+    `run_arguments.run_settings` both times).
+
+    Raises:
+        CircuitError: the `.toml` holds a flag or a setting that cannot
+            be taken, or `describe-circuit`.
     """
     config = config or RoutingConfig()
     options = options or FlowOptions()
     if circuit_toml and (found.flags or found.settings):
-        # Imported here: `import photonic_router` must not load the command
-        # line, or `python -m photonic_router.cli` finds its module loaded
-        # before it runs.
-        from photonic_router import cli
-
+        # the caller's choice of the tile router decides which flags of
+        # the .toml apply, as `--preplaced-crossing-grids` does
         grids = options.preplaced_grids.preplaced_crossing_grids
-        bare = replace(found, flags={}, settings={})
-        toml_config, toml_options = cli.circuit_defaults(found, preplaced_crossing_grids=grids)
-        plain_config, plain_options = cli.circuit_defaults(bare, preplaced_crossing_grids=grids)
-        config = _laid_under(config, RoutingConfig(), toml_config, plain_config)
-        options = _laid_under(options, FlowOptions(), toml_options, plain_options)
+        own = [*(["--preplaced-crossing-grids", "true"] if grids else []), _as_given(found)]
+        flags: list[str] = []
+        for key, value in found.flags.items():
+            flags += [f"--{key}", value]
+        try:
+            with_toml = run_settings(
+                own, toml_flags=flags, toml_settings=found.settings, for_a_caller=True
+            )
+        except FlagError as error:
+            raise CircuitError(
+                f"the `[flags]` of the `.toml` of '{found.name}': {error}"
+            ) from error
+        except ValueError as error:
+            raise CircuitError(f"the `.toml` of '{found.name}': {error}") from error
+        if with_toml.args.describe_circuit:
+            raise CircuitError(
+                "describe-circuit is a switch of the command line: with it in the `[flags]` "
+                f"of the `.toml`, '{found.name}' would never be routed"
+            )
+        without = run_settings(own, toml_flags=[], toml_settings={}, for_a_caller=True)
+        config = _laid_under(config, RoutingConfig(), with_toml.config, without.config)
+        options = _laid_under(options, FlowOptions(), with_toml.options, without.options)
         _LOGGER.info(
             f"      - The .toml of '{found.name}' applied: "
             f"flags: {', '.join(found.flags) or 'none'}; "
@@ -124,17 +144,27 @@ def settings_for(
     return config, replace(options, loading=loading)
 
 
+def _as_given(found: CircuitSource) -> str:
+    """The circuit as the command line names it: its file, or its name."""
+    return found.name if found.file is None else str(found.file)
+
+
 def _laid_under(given: Any, default: Any, toml: Any, plain: Any) -> Any:
     """`given` with every field the caller left at `default` taken from `toml` where it sets one.
 
     The four are values of one dataclass. The `.toml` sets a field when
-    `toml` differs from `plain` in it. Fields that are dataclasses in all
-    four are gone into; any other field is taken whole.
+    `toml` differs from `plain` in it. A field that is a dataclass is gone
+    into, also one whose default is None when the caller gave a value for
+    it (the configuration of the electrical stage): what the caller left
+    at the default of that class is then taken from the `.toml`. Any
+    other field is taken whole.
     """
     changes: list[tuple[str, Any]] = []
     for item in fields(given):
         mine, unset = getattr(given, item.name), getattr(default, item.name)
         theirs, bare = getattr(toml, item.name), getattr(plain, item.name)
+        if unset is None and all(is_dataclass(value) for value in (mine, theirs, bare)):
+            unset = type(mine)()
         if all(is_dataclass(value) for value in (mine, unset, theirs, bare)):
             changes.append((item.name, _laid_under(mine, unset, theirs, bare)))
         elif theirs != bare and mine == unset:
