@@ -125,7 +125,8 @@ a rule.
 **One entry.** `scripts/check.sh` runs every Tool check locally: without a
 flag the fast stage (`scripts/lint.sh` and the tests of the harness, about
 ten seconds), with `--full` also the kernel build, `scripts/test_baseline.sh`,
-the two gates and `scripts/private_circuits_check.py` (about fifteen
+the two gates, `scripts/generated_circuits_check.py` and
+`scripts/private_circuits_check.py` (about fifteen
 minutes; the last one routes the circuits of `benchmarks/private/`, which
 the repository does not hold, and passes where the directory is missing).
 One check is outside it because it needs the network:
