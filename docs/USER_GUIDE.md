@@ -628,11 +628,14 @@ else:
 
 `run_file` returns in every case. A file that is not there or is not a
 circuit is a result with `WRONG_INPUT`, a circuit file that raises is one
-with `DEFECT` and the traceback; the error is logged in one line as the
-command line writes it. The result holds no object of the run (no
+with `DEFECT` and the traceback; no run began for either, and no SUMMARY
+line is printed. The error is logged in one line as the command line
+writes it. The result holds no object of the run (no
 layout, no exception): it can be compared, hashed and pickled, and it
-is what a run in another process sends back. For the layout as an
-object in the same process, call `route_file`.
+is what a run in another process sends back. The layout of the run is
+its file: `gdsfactory.import_gds(result.gds_file)` reads it as a
+component without routing again. `route_file` is the call that returns
+the routed component itself.
 
 ## 8. When a net does not route
 

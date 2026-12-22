@@ -374,8 +374,10 @@ def _run(
     This is the human entry point underneath the command line (D6): the flow
     header, the benchmark load, the flow timer and the footer, with every
     routing stage in `route_circuit`. A run that ends by an error ends
-    here: the load of the circuit included, so that a circuit file that
-    raises is an end of the run like any other. The error is handed on,
+    here, and so does one that never began because its circuit could not
+    be read (no such module, a circuit file that raises): for that one
+    no SUMMARY line is printed, by its name as by its path, and the
+    result is the one of `result_without_a_run`. The error is handed on,
     as text in the result and as itself beside it; nothing is swallowed.
     That is the second `except Exception` of the package, beside
     `cli.run_as_program` (rule 4.9 of `docs/standards/CODING.md` names
@@ -418,6 +420,8 @@ def _run(
 
     routed_layout: Component | None = None
     error: Exception | None = None
+    # a run begins when its circuit is read; before that there is no SUMMARY line
+    began = False
     try:
         circuit = _load_benchmark_stage(
             benchmark_name=benchmark_name,
@@ -426,6 +430,7 @@ def _run(
             stats=stats,
             debug_meanders=options.debug.debug_meanders,
         )
+        began = True
         routed_layout = route_circuit(circuit, config, options)
         if options.debug.debug_timing:
             total = time.perf_counter() - t_flow_start
@@ -434,17 +439,26 @@ def _run(
         stats.run_failed = True
         error = raised
     except BaseException:
-        # an interrupt: the run still ends with its SUMMARY line
+        # an interrupt: a run that began still ends with its SUMMARY line
         stats.run_failed = True
         stats.total_time_s = float(time.perf_counter() - t_flow_start)
-        _print_flow_footer(format_flow_summary_line(stats))
+        if began:
+            _print_flow_footer(format_flow_summary_line(stats))
         raise
     stats.total_time_s = float(time.perf_counter() - t_flow_start)
     result = result_of_run(stats, error=error)
     # Every run ends with the SUMMARY line, a failed one too: the stages
     # that did not run print `-` (merge review 2026-10-05).
-    _print_flow_footer(result.summary_line)
-    return result, routed_layout, error
+    if began:
+        _print_flow_footer(result.summary_line)
+    try:
+        return result, routed_layout, error
+    finally:
+        # The traceback of the error holds this frame, and this frame (and
+        # through it the one of the caller) would hold the error: without
+        # this the session of a failed run lives until the next collection
+        # of cycles.
+        del error
 
 
 def _say(error: Exception) -> None:
@@ -472,9 +486,13 @@ def run_benchmark(config: RoutingConfig, options: FlowOptions) -> RunResult:
     nothing of a run; `KeyboardInterrupt` and `SystemExit` go through.
     """
     result, _layout, error = _run(config, options)
-    if error is not None:
-        _say(error)
-    return result
+    try:
+        if error is not None:
+            _say(error)
+        return result
+    finally:
+        # as in `_run`: the frames of the error lead back to this one
+        del error
 
 
 def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:

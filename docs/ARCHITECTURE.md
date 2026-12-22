@@ -1463,8 +1463,8 @@ error is, is sorted in one place, `run_result.end_of_error`, and
 returned layout; `RunNotInOrderError` carries the layout as its
 `routed_layout`. A caller of `run_benchmark` or `run_file` gets a
 `run_result.RunResult` in every case, also for a circuit that cannot
-be read and for a circuit file that raises (the load is inside the
-run): its `end` is that same sorting, `ok` and `summary` are the
+be read and for a circuit file that raises (no run began then, and no
+SUMMARY line is printed, by a name as by a path): its `end` is that same sorting, `ok` and `summary` are the
 verdict and the fields of the SUMMARY line as the run printed it,
 `error` is the error that ended the run as text (class name, message,
 traceback) and `gds_file` the written file. The value holds no object
