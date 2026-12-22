@@ -79,6 +79,7 @@ all stages passed (full).` What its parts compare:
 | test baseline | the number of passed tests of both suites (a lower bound), the list of failed ones, the time of the fast suite | `tests/baselines/test_baseline.txt` |
 | paper gate | verdict, crossings, GDS length and verifier errors of the nine smallest paper cells | `docs/routed_results.json` |
 | PLM gate | the path-length quantities of two benchmarks | `docs/plm_baseline.json` |
+| generated circuits | how the run of each circuit made from a pinned seed ends: in order, or the exit code and the message of a known failure | `tests/baselines/generated_circuits.json` |
 | quality ratchet | the counts of what does not meet the coding rules yet | `tests/baselines/quality_ratchet.json` |
 | logic harness | the findings per benchmark and configuration | `tests/baselines/logic_findings.json` |
 
@@ -92,6 +93,13 @@ The message of such a commit has a paragraph that starts with
 `Pin:`, and a job of the CI looks for it (`scripts/pin_reasons.py`). A
 commit that changes a reproduced crossing count or length also runs the
 full reproduction of the 27 cells.
+
+When a generated circuit ends in another way than pinned
+(`scripts/generated_circuits_check.py`, `ARCHITECTURE.md` section 8.1):
+`--case <kind>-<seed> --keep DIR` keeps its circuit file and output. A
+pinned failure that routes now is removed with `--update`. A new failure
+is a finding first: it is fixed, or it gets an issue and `--update` pins
+it, with the number of the issue written into the entry by hand.
 
 The run time of the nine cells of the paper gate and their count of search
 attempts are pinned in the block `run_time` of `docs/routed_results.json`.
