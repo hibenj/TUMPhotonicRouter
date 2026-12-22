@@ -1946,12 +1946,12 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (29 files, 8,510 lines) and `circuits/`:
+Top-level modules (29 files, 8,530 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 180, 180 | `python -m photonic_router route`, `lengths`, `connectivity` and `ui`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
-| `run_arguments.py` | 1,040 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
+| `__main__.py`, `cli.py` | 180, 160 | `python -m photonic_router route`, `lengths`, `connectivity` and `ui`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
+| `run_arguments.py` | 1,080 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
 | `flow.py` | 980 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
 | `ui/circuit_data.py`, `ui/server.py`, `ui/page.html` | 220, 340, 710 | the local page (issue 42): `circuit_data` gives a circuit as the page draws it (the kinds of component with box, outline and ports in the coordinates of the cell; the instances with kind, place, angle and mirror; the nets by their two ends), and refuses a net that ends where the layout has no port; the Starlette application of `create_app` serves the page, the circuits to pick and the loaded circuit as that data, to requests that carry the token of the session and name 127.0.0.1 or localhost as their host; `serve` is the command `ui`. The page draws on a canvas and moves, zooms and picks without a request; the server draws nothing. `server.py` needs the optional extra `ui` |
 | `ui/form.py`, `ui/run.py`, `ui/child.py`, `ui/routes_data.py` | 180, 270, 90, 190 | a run from the page: `form_fields` describes the settings of the technology and of the task from the parser of their flags, `fields_for` with what a run of the loaded circuit takes for each (its `.toml` applied), and `arguments_of` turns a filled form into the arguments of the command line; `run.start` starts `python -m photonic_router.ui.child` as a process of its own, whose `result_of` is the run of the command line for those arguments (`run_arguments.run_settings`, `flow.run_benchmark`) and writes the `RunResult` pickled into a file; a `Run` reads the stages from the log of that process, says whether it is running, done, stopped or lost, and ends it; `written_data` reads the centre lines of the written GDS, smoothed to 0.02 um, and the components the run added (the instances of the top cell at the place of no instance of the circuit) |
