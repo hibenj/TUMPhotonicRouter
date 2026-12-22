@@ -159,7 +159,9 @@ def place(
     """The instance mirrored at its origin, turned about it and moved to `at`.
 
     The placement names the middle of the box (anchor `cc`): without an
-    anchor the layout is mirrored at a port of the component, not at its origin.
+    anchor the mirror of `layout_from_schematic` also moves the component
+    sideways (measured on `mmi1x2`: its box lies at 4.5 to 30 um, where a
+    mirror at the origin gives -15.5 to 10).
     """
     (left, bottom, right, top), ports = _cell(component, length_um)
     corners = [_turned(x, y, rotation, mirror) for x, y in ((left, bottom), (right, top))]
