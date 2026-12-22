@@ -592,8 +592,11 @@ def unfinished_file_of(out_file: Path) -> Path:
 
     In the same directory, so that the move is one step of the file
     system, and with the ending of `out_file`, which says the format.
+    Its name begins with `unfinished_`: a search for the layouts of a
+    directory (`routed_*.gds`, as the scripts under `scripts/results/`
+    do it) does not find one that a killed process left behind.
     """
-    return out_file.with_name(f"{out_file.stem}.unfinished{out_file.suffix}")
+    return out_file.with_name(f"unfinished_{out_file.name}")
 
 
 def _write_layout(

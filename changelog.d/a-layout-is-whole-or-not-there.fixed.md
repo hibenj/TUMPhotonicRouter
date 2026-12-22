@@ -1,5 +1,5 @@
 - A run writes its routed layout into a file beside its place
-  (`routed_<name>.unfinished.gds`) and moves it to `routed_<name>.gds`
+  (`unfinished_routed_<name>.gds`) and moves it to `routed_<name>.gds`
   when it is whole. A run that is ended while it writes left half a
   file over the layout of the run before; now that layout stays as it
   was.
