@@ -189,13 +189,18 @@ def test_a_write_that_ends_half_way_leaves_the_file_of_the_run_before(tmp_path, 
             directory=tmp_path,
         )
 
-    assert into == [unfinished_file_of(before)] == [tmp_path / "routed_x.unfinished.gds"]
+    assert into == [unfinished_file_of(before)] == [tmp_path / "unfinished_routed_x.gds"]
     assert before.read_bytes() == good
     assert _files(tmp_path) == ["routed_x.gds"]
 
 
-def test_the_file_written_beside_keeps_the_ending_that_says_the_format():
+def test_the_file_written_beside_keeps_the_ending_and_is_no_routed_layout_to_a_search(tmp_path):
+    """The scripts of the results take the first `routed_*.gds` of a directory."""
     assert unfinished_file_of(Path("build/routed_a.b.gds")) == Path(
-        "build/routed_a.b.unfinished.gds"
+        "build/unfinished_routed_a.b.gds"
     )
     assert unfinished_file_of(Path("out/routed_x.oas")).suffix == ".oas"
+    left_behind = unfinished_file_of(routed_gds_file("x", tmp_path))
+    left_behind.write_bytes(b"half")
+
+    assert list(tmp_path.glob("routed_*.gds")) == []
