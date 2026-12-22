@@ -104,7 +104,7 @@ from photonic_router.routing_layers import (
     find_component_port_access_rule,
     get_routing_obstacle_layers,
 )
-from photonic_router.run_result import RunEnd, RunNotInOrderError, RunResult
+from photonic_router.run_result import RunEnd, RunError, RunNotInOrderError, RunResult
 from photonic_router.static_obstacle_builder import (
     GridSpec,
     StaticObstacleMapConfig,
@@ -143,6 +143,7 @@ __all__ = [
     "RoutedEdgeKey",
     "RoutingConfig",
     "RunEnd",
+    "RunError",
     "RunNotInOrderError",
     "RunResult",
     "StaticObstacleMapConfig",

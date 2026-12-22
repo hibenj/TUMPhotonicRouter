@@ -103,8 +103,9 @@ def test_two_runs_in_one_process_keep_their_files_apart(tmp_path, monkeypatch):
     first = photonic_router.run_file("mine.py", options=FlowOptions.from_names(directory=Path("a")))
     second = photonic_router.run_file("mine.py")
 
-    assert first.gds_file == Path("a/routed_mine.gds")
-    assert second.gds_file == Path("build/routed_mine.gds")
+    # absolute: the caller may stand somewhere else when it reads the file
+    assert first.gds_file == tmp_path / "a" / "routed_mine.gds"
+    assert second.gds_file == tmp_path / "build" / "routed_mine.gds"
     assert _files(Path("a")) == _files(Path("build"))
 
 
@@ -132,3 +133,11 @@ def test_the_session_resolves_its_directory_once(output_dir, debug_dir, resolved
     settings = settings_for_test(output_dir=output_dir, debug_dir=debug_dir)
 
     assert Path(settings.output_dir) == resolved
+
+
+def test_a_directory_given_as_a_string_is_held_as_a_path():
+    """A caller from Python writes `directory="out"`; the run joins paths onto it."""
+    assert OutputOptions(directory="out").directory == Path("out")  # type: ignore[arg-type]
+    assert FlowOptions.from_names(benchmark_name="x", directory="out").output.directory == Path(
+        "out"
+    )

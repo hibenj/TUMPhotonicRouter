@@ -212,7 +212,8 @@ class OutputOptions:
     #: the directory the run writes into, relative to where it runs unless
     #: it is absolute: the routed GDS, the folders of the reports
     #: (verification, crossings) and of the debug artefacts (routes,
-    #: static_obstacles, electrical). It is made when it is not there.
+    #: static_obstacles, electrical). It is made when it is not there. A
+    #: string given here is turned into a path when the options are built.
     directory: Path = DEFAULT_OUTPUT_DIR
     #: write each net's centre line on the grid of the file as a path on
     #: the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its
@@ -220,6 +221,10 @@ class OutputOptions:
     write_centerline_paths: bool = True
     show_routed: bool | None = None
     show_unrouted: bool | None = None
+
+    def __post_init__(self) -> None:
+        """Hold the directory as a path, whatever it was given as."""
+        object.__setattr__(self, "directory", Path(self.directory))
 
 
 @dataclass(frozen=True)

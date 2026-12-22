@@ -94,8 +94,8 @@ repository root, which the reproduction scripts call) both run
 `benchmarks/<name>.toml` (`circuits.find_circuit`), builds a `RoutingConfig` (`config_loading.build_config`)
 and a `FlowOptions` (`cli._flow_options`), and calls
 `photonic_router.flow.route_benchmark(config, options)`, which is
-`run_benchmark` with the result turned into the layout or the error
-(`RunResult.layout_or_raise`) and reads the
+the same run as `run_benchmark` with the layout returned or the error
+raised, and reads the
 circuit (`circuits.read_circuit`: the schematic of `benchmarks.<name>` and
 the tables of its path-length analysis as declared, as one `Circuit`; the
 optical stage resolves the internal delays against the schematic it
@@ -1432,7 +1432,7 @@ run (no matching, `--show-klayout`, a run that ended before the GDS);
 the spread prints `-` too when no group is held to the tolerance. The
 exit code follows the
 field: a run that finishes without an error and is `ok=no` ends with
-`flow.RunNotInOrderError`, raised after the line is printed and the GDS is
+`run_result.RunNotInOrderError`, raised after the line is printed and the GDS is
 written, and the two entry points (`routing_flow.py`, `python -m
 photonic_router`, `python -m photonic_router.cli`) turn it into exit code
 1 with one line on standard error (`cli.run_as_program`). A result the
@@ -1462,11 +1462,18 @@ error is, is sorted in one place, `run_result.end_of_error`, and
 `route_benchmark` from Python gets the error itself in place of a
 returned layout; `RunNotInOrderError` carries the layout as its
 `routed_layout`. A caller of `run_benchmark` or `python_call.run_file` gets a
-`run_result.RunResult` for every run that began: its `end` is that same
-sorting, `ok` and `summary` are the verdict and the fields of the
-SUMMARY line as the run printed it, and the error that ended a run is
-its `error`. The counters and timings of a run are not in it
-([decision 0004](adr/0004-statistics-are-not-an-interface.md)).
+`run_result.RunResult` in every case, also for a circuit that cannot
+be read and for a circuit file that raises (the load is inside the
+run): its `end` is that same sorting, `ok` and `summary` are the
+verdict and the fields of the SUMMARY line as the run printed it,
+`error` is the error that ended the run as text (class name, message,
+traceback) and `gds_file` the written file. The value holds no object
+of the run, no layout and no exception with its frames, so it crosses
+a process boundary; the error is logged in one line, a defect with its
+traceback. The counters and timings of a run are not in it
+([decision 0004](adr/0004-statistics-are-not-an-interface.md)). The
+collector of a run (`options.stats`) is set back to an empty one when
+the run begins.
 
 A run whose path-length matching fails its acceptance ends by
 `MatchingFailedError` (2.13), raised before the layout is drawn: no GDS is
@@ -1933,22 +1940,22 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (25 files, 6,990 lines) and `circuits/`:
+Top-level modules (27 files, 8,170 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 90, 1,170 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
-| `flow.py` | 920 | `run_benchmark` (a run as a `RunResult`), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
+| `__main__.py`, `cli.py` | 130, 1,170 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
+| `flow.py` | 970 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
 | `python_call.py` | 130 | `run_file` and `route_file`, the call from Python: the `.toml` beside the circuit (`cli.circuit_defaults`) laid under what the caller set (decision 0024) |
-| `run_result.py` | 160 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the layout, the error and the written file of one run), `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
+| `run_result.py` | 190 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the error as text and the written file of one run; a value without an object of the run), `RunError`, `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 210 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
 | `circuits/derived_tables.py` | 330 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, the entries nothing says, and for each instance on a net what says each of its values |
 | `circuits/description.py` | 290 | `short_report` (the lines of the load step of a GDS), `describe` and `full_report` (what `--describe-circuit true` prints): what was read, what was derived and from what, what is missing; for a GDS without a netlist the one to fill in |
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
 | `circuits/reader.py` | 330 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
-| `flow_options.py`, `flow_config.py` | 240, 180 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
-| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 360, 380, 230, 250 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
+| `flow_options.py`, `flow_config.py` | 280, 190 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
+| `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 240, 380, 420, 230, 250 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 600, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |

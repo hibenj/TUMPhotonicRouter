@@ -16,12 +16,13 @@ from typing import Any
 
 from gdsfactory.component import Component
 
+from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import find_circuit
 from photonic_router.circuits.reader import CircuitSource
 from photonic_router.config import RoutingConfig
-from photonic_router.flow import run_benchmark
+from photonic_router.flow import log_error_of_run, route_benchmark, run_benchmark
 from photonic_router.flow_options import FlowOptions, LoadingOptions
-from photonic_router.run_result import RunResult
+from photonic_router.run_result import RunResult, result_without_a_run
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,9 +36,13 @@ def run_file(
 ) -> RunResult:
     """Route the circuit in the file `path`, write `build/routed_<name>.gds`, say how the run ended.
 
-    The call from Python that returns for every run: the result holds the
-    verdict, the layout, the written file and, for a run that ended by an
-    error, the error and its end (`run_result.RunResult`).
+    The call from Python that returns in every case: the result holds the
+    verdict, the written file and, for a run that ended by an error, its
+    end and the text of the error (`run_result.RunResult`). A file that
+    is not there, one that is not a circuit, and a `.toml` with a flag or
+    a setting that cannot be taken are such ends too (`WRONG_INPUT`),
+    with no run begun and no SUMMARY line printed. What is raised is a
+    wrong call, not a run.
 
     The run is the one of the command line for the same file. A field of
     `config` or `options` that differs from the default of its class is
@@ -48,14 +53,13 @@ def run_file(
     `.toml` that sets it; `circuit_toml=False` leaves the `.toml` out, and
     the run is `config` and `options` as given. What was applied is
     logged in one line (`photonic_router.show_reports()` shows it).
-
-    Raises:
-        CircuitError: there is no such file, it is not a circuit that
-            can be read, or its `.toml` holds a flag or a setting that
-            cannot be taken; no run began.
     """
-    found = find_circuit(str(path))
-    config, options = settings_for(found, config, options, circuit_toml=circuit_toml)
+    try:
+        found = find_circuit(str(path))
+        config, options = settings_for(found, config, options, circuit_toml=circuit_toml)
+    except CircuitError as unreadable:
+        log_error_of_run(unreadable)
+        return result_without_a_run(Path(str(path)).stem, unreadable)
     return run_benchmark(config, options)
 
 
@@ -68,16 +72,20 @@ def route_file(
 ) -> Component:
     """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
 
-    `run_file` for a caller that wants the layout of a run in order and an
-    error for every other run.
+    The same run as `run_file`, for a caller that wants the layout of a
+    run in order and an error for every other run.
 
     Raises:
-        CircuitError: as `run_file`.
+        CircuitError: there is no such file, it is not a circuit that
+            can be read, or its `.toml` holds a flag or a setting that
+            cannot be taken; no run began.
         RunNotInOrderError: the run finished and its verdict is `ok=no`;
             it carries the layout.
         Exception: the error that ended the run, as it was raised.
     """
-    return run_file(path, config, options, circuit_toml=circuit_toml).layout_or_raise()
+    found = find_circuit(str(path))
+    config, options = settings_for(found, config, options, circuit_toml=circuit_toml)
+    return route_benchmark(config, options)
 
 
 def settings_for(

@@ -5,6 +5,7 @@ The `.toml` beside a circuit is applied; what the caller sets goes over it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -129,11 +130,16 @@ def test_the_settings_are_the_ones_of_the_command_line_for_the_same_file(circuit
         ("[config]\nrouter.search.no_such = 1\n", r"the `\[config\]` of the `.toml` of 'mine'"),
     ],
 )
-def test_a_toml_that_cannot_be_taken_is_a_circuit_error_and_ends_no_program(circuit, toml, says):
+def test_a_toml_that_cannot_be_taken_is_wrong_input_and_ends_no_program(circuit, toml, says):
     Path("mine.toml").write_text(toml)
 
+    result = photonic_router.run_file("mine.py")
+
+    assert result.end is photonic_router.RunEnd.WRONG_INPUT and result.name == "mine"
+    assert result.error is not None and result.error.kind == "CircuitError"
+    assert re.search(says, result.error.message)
     with pytest.raises(photonic_router.CircuitError, match=says):
-        photonic_router.run_file("mine.py")
+        photonic_router.route_file("mine.py")
 
 
 def test_what_was_applied_is_logged_in_one_line(circuit, monkeypatch, caplog):
