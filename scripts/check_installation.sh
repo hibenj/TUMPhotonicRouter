@@ -55,6 +55,20 @@ assert layout.name == "routed_mine", layout.name
 ' >"$work/python.log" 2>&1 \
   || { tail -20 "$work/python.log"; echo "installation: the call from Python failed"; exit 1; }
 [ -s build/routed_mine.gds ] || { echo "installation: no routed GDS from Python"; exit 1; }
+# The local page: its file is in the wheel, and the view that draws a
+# circuit needs nothing beyond the wheel's own dependencies.
+env -i PATH=/usr/bin:/bin HOME="$work/home" BROWSER=/bin/true \
+  "$work/venv/bin/python" -B -c '
+from importlib.resources import files
+import photonic_router
+from photonic_router.ui.view import CircuitView
+page = files("photonic_router.ui").joinpath("page.html").read_text(encoding="utf-8")
+assert "{{token}}" in page, "the page has no place for the token"
+view = CircuitView(photonic_router.read_circuit("../mine.py"))
+png, _ = view.image(view.box, 320, 200)
+assert png[:8] == b"\x89PNG\r\n\x1a\n", png[:8]
+' >"$work/page.log" 2>&1 \
+  || { tail -20 "$work/page.log"; echo "installation: the local page is not in the wheel or cannot draw"; exit 1; }
 after="$(find "$work/venv" -type f | wc -l)"
 [ "$before" = "$after" ] \
   || { echo "installation: the run wrote $((after - before)) file(s) beside the installed ones"; exit 1; }

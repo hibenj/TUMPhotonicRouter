@@ -1,17 +1,19 @@
 """`python -m photonic_router <command> ...`.
 
-Three commands:
+Four commands:
 
     python -m photonic_router route <benchmark> [flags]
     python -m photonic_router lengths <circuit> <gds file>
     python -m photonic_router connectivity <circuit> <gds file>
+    python -m photonic_router ui [circuit] [--port N]
 
 `route` is `photonic_router.cli.main` - see `python -m photonic_router route
 --help` for the flags. `lengths` measures the length of every net of a
 circuit in a written GDS file and compares each polygon with its path
 (`verify.gds_lengths.report_net_lengths`). `connectivity` checks that the
 file holds the circuit: every net joined, nets meeting only in a crossing
-(`verify.gds_connectivity.report_connectivity`). Run
+(`verify.gds_connectivity.report_connectivity`). `ui` serves the local
+page (`ui.server.serve`; it needs the optional extra `ui`). Run
 without a command, this prints the usage and exits with argparse's
 usage-error status.
 """
@@ -25,6 +27,7 @@ from pathlib import Path
 from gdsfactory.component import Component
 
 from photonic_router import cli
+from photonic_router.circuits import CircuitError
 from photonic_router.verify.gds_connectivity import report_connectivity
 from photonic_router.verify.gds_lengths import report_net_lengths
 
@@ -35,7 +38,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         description="Photonic router entry point.",
     )
     commands = parser.add_subparsers(
-        dest="command", metavar="{route,lengths,connectivity}", required=True
+        dest="command", metavar="{route,lengths,connectivity,ui}", required=True
     )
     route = commands.add_parser(
         "route",
@@ -55,7 +58,50 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Check the circuit in a written GDS: python -m photonic_router connectivity <circuit> <gds file>.",
     )
     connectivity.add_argument("arguments", nargs="*", metavar="<circuit> <gds file>")
+    page = commands.add_parser(
+        "ui",
+        add_help=False,
+        help="Serve the local page: python -m photonic_router ui [circuit] [--port N].",
+    )
+    page.add_argument("arguments", nargs="*", metavar="[circuit] [--port N]")
     return parser
+
+
+def _ui(argv: list[str]) -> int:
+    """`ui [circuit] [--port N]`: serve the local page until the program is interrupted.
+
+    2 and one line when the optional extra `ui` is not installed or the
+    circuit cannot be read.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m photonic_router ui",
+        description=(
+            "Serve one local page on 127.0.0.1 that shows a circuit as it is placed. The "
+            "address is printed with the token of the session; no browser is opened."
+        ),
+    )
+    parser.add_argument(
+        "circuit", nargs="?", help="a circuit to load first, as for `route`; the page can load one"
+    )
+    parser.add_argument(
+        "--port", type=int, default=0, metavar="N", help="the port (default: a free one)"
+    )
+    args = parser.parse_args(argv)
+    try:
+        from photonic_router.ui import server  # the optional extra; see the module
+    except ModuleNotFoundError as missing:
+        parser.exit(
+            2,
+            f"ui: {missing.name} is not installed; the page needs the optional extra: "
+            "pip install 'photonic-router-rs[ui]'\n",
+        )
+    try:
+        server.serve(args.circuit, args.port)
+    except CircuitError as unreadable:
+        parser.exit(2, f"ui: {unreadable}\n")
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 def _lengths(argv: list[str]) -> int:
@@ -121,6 +167,8 @@ def main(argv: list[str] | None = None) -> Component:
         raise SystemExit(_lengths(argv[1:]))
     if argv and argv[0] == "connectivity":
         raise SystemExit(_connectivity(argv[1:]))
+    if argv and argv[0] == "ui":
+        raise SystemExit(_ui(argv[1:]))
     # No command, an unknown one, or `-h`: argparse prints the usage and exits
     # (status 0 for `-h`, 2 for a usage error).
     _build_arg_parser().parse_args(argv)

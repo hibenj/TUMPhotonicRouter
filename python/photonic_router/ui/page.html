@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photonic router</title>
+<style>
+  :root {
+    --ink: #1c2330; --quiet: #5c6675; --line: #d9dde3; --paper: #ffffff;
+    --desk: #f4f5f7; --accent: #1f5fae; --warn-bg: #fff6dd; --warn-ink: #6b4e00;
+    --error-bg: #fde8e6; --error-ink: #8a1f14;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-rows: auto 1fr; background: var(--desk); }
+  header {
+    display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+    background: var(--paper); border-bottom: 1px solid var(--line);
+  }
+  header strong { margin-right: 8px; white-space: nowrap; }
+  header input[type=text] {
+    flex: 1; min-width: 120px; padding: 6px 8px; font: inherit;
+    border: 1px solid var(--line); border-radius: 4px;
+  }
+  button {
+    font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px;
+    background: var(--paper); color: var(--ink); cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, input:focus-visible, li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  main { display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
+  #stage { position: relative; overflow: hidden; background: var(--paper); cursor: grab; touch-action: none; }
+  #stage.dragging { cursor: grabbing; }
+  #stage img { position: absolute; left: 0; top: 0; user-select: none; -webkit-user-drag: none; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); padding: 24px; text-align: center; }
+  #where {
+    position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 3px;
+    background: rgba(255,255,255,.85); color: var(--quiet); font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  aside { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--paper); }
+  aside section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  aside h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--quiet); }
+  #name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  #counts { color: var(--quiet); }
+  .note { margin: 6px 0 0; padding: 6px 8px; border-radius: 4px; overflow-wrap: anywhere; }
+  .note.warning { background: var(--warn-bg); color: var(--warn-ink); }
+  .note.error { background: var(--error-bg); color: var(--error-ink); }
+  .lists { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1fr; }
+  .lists section { min-height: 0; display: flex; flex-direction: column; }
+  ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+  li { padding: 3px 6px; border-radius: 3px; cursor: pointer; overflow-wrap: anywhere; }
+  li:hover { background: var(--desk); }
+  li small { color: var(--quiet); display: block; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 40vh; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <strong>Photonic router</strong>
+  <input type="text" id="path" list="circuits" placeholder="A circuit: a benchmark name, a .py file or a .gds file" aria-label="Circuit">
+  <datalist id="circuits"></datalist>
+  <button class="primary" id="load">Load</button>
+  <button id="fit" disabled>Show all</button>
+</header>
+<main>
+  <div id="stage" tabindex="0" aria-label="The circuit as placed. Drag to move, turn the wheel to zoom.">
+    <img id="image" alt="" hidden>
+    <div id="empty">No circuit is loaded. Name one above.</div>
+    <div id="where" hidden></div>
+  </div>
+  <aside>
+    <section>
+      <div id="name">No circuit</div>
+      <div id="counts"></div>
+      <div id="notes"></div>
+    </section>
+    <div class="lists">
+      <section><h2>Instances</h2><ul id="instances"></ul></section>
+      <section><h2>Nets</h2><ul id="nets"></ul></section>
+    </div>
+  </aside>
+</main>
+<script>
+"use strict";
+const TOKEN = "{{token}}";
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), image = $("image");
+let circuit = null;   // the description of the loaded circuit
+let box = null;       // the box the image shows: [x0, y0, x1, y1] in micrometres
+let asked = 0;        // the number of the last image asked for; an older answer is dropped
+let drag = null;
+
+async function api(path, options = {}) {
+  const headers = Object.assign({"X-Token": TOKEN}, options.headers || {});
+  return fetch(path, Object.assign({}, options, {headers}));
+}
+
+function note(kind, text) {
+  const div = document.createElement("div");
+  div.className = "note " + kind;
+  div.textContent = text;
+  $("notes").append(div);
+}
+
+function fill(list, entries, label, detail, target) {
+  list.replaceChildren(...entries.map((entry) => {
+    const li = document.createElement("li");
+    li.tabIndex = 0;
+    li.textContent = label(entry);
+    const small = document.createElement("small");
+    small.textContent = detail(entry);
+    li.append(small);
+    const go = () => show(around(target(entry)));
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (event) => { if (event.key === "Enter") go(); });
+    return li;
+  }));
+}
+
+// a box around `b` with room: a net is a line, an instance may be small
+function around(b) {
+  const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]);
+  const y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]);
+  const room = Math.max((x1 - x0) * 0.5, (y1 - y0) * 0.5, 20);
+  return [x0 - room, y0 - room, x1 + room, y1 + room];
+}
+
+function describe(description) {
+  circuit = description.name === null ? null : description;
+  $("notes").replaceChildren();
+  $("fit").disabled = !circuit;
+  $("empty").hidden = !!circuit;
+  if (!circuit) {
+    $("name").textContent = "No circuit";
+    $("counts").textContent = "";
+    image.hidden = true;
+    fill($("instances"), [], null, null, null);
+    fill($("nets"), [], null, null, null);
+    return;
+  }
+  $("name").textContent = circuit.name;
+  $("counts").textContent = circuit.instances.length + " instances, " + circuit.nets.length + " nets";
+  circuit.warnings.forEach((warning) => note("warning", warning));
+  fill($("instances"), circuit.instances, (i) => i.name, (i) => i.component, (i) => i.box);
+  fill($("nets"), circuit.nets, (n) => n.name, (n) => n.from + " to " + n.to, (n) => n.line);
+  show(circuit.box);
+}
+
+async function show(wanted) {
+  if (!circuit) return;
+  const width = Math.max(16, Math.round(stage.clientWidth));
+  const height = Math.max(16, Math.round(stage.clientHeight));
+  const number = ++asked;
+  const query = new URLSearchParams({x0: wanted[0], y0: wanted[1], x1: wanted[2], y1: wanted[3], w: width, h: height});
+  const answer = await api("/api/image?" + query);
+  if (number !== asked) return;
+  if (!answer.ok) { note("error", "The image could not be drawn (" + answer.status + ")."); return; }
+  const shown = answer.headers.get("X-Box").split(",").map(Number);
+  const url = URL.createObjectURL(await answer.blob());
+  if (number !== asked) { URL.revokeObjectURL(url); return; }
+  const before = image.src;
+  image.onload = () => { if (before.startsWith("blob:")) URL.revokeObjectURL(before); };
+  image.style.transform = "";
+  image.width = width; image.height = height;
+  image.src = url;
+  image.hidden = false;
+  box = shown;
+}
+
+// the point of the layout under a pixel of the stage; y runs up in the layout and down on the page
+function at(px, py) {
+  return [box[0] + px / stage.clientWidth * (box[2] - box[0]),
+          box[3] - py / stage.clientHeight * (box[3] - box[1])];
+}
+
+async function load(path) {
+  $("load").disabled = true;
+  try {
+    const answer = await api("/api/circuit", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path}),
+    });
+    if (answer.ok) { describe(await answer.json()); return; }
+    $("notes").replaceChildren();
+    if (answer.status === 400) {
+      const said = await answer.json();
+      note("error", said.error);
+    } else {
+      note("error", "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.");
+    }
+  } finally {
+    $("load").disabled = false;
+  }
+}
+
+$("load").addEventListener("click", () => load($("path").value.trim()));
+$("path").addEventListener("keydown", (event) => { if (event.key === "Enter") load($("path").value.trim()); });
+$("fit").addEventListener("click", () => circuit && show(circuit.box));
+
+stage.addEventListener("wheel", (event) => {
+  if (!box) return;
+  event.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const [x, y] = at(event.clientX - rect.left, event.clientY - rect.top);
+  const factor = Math.exp(event.deltaY * 0.0015);
+  show([x + (box[0] - x) * factor, y + (box[1] - y) * factor, x + (box[2] - x) * factor, y + (box[3] - y) * factor]);
+}, {passive: false});
+
+stage.addEventListener("pointerdown", (event) => {
+  if (!box) return;
+  drag = {x: event.clientX, y: event.clientY};
+  stage.setPointerCapture(event.pointerId);
+  stage.classList.add("dragging");
+});
+stage.addEventListener("pointermove", (event) => {
+  if (box) {
+    const rect = stage.getBoundingClientRect();
+    const [x, y] = at(event.clientX - rect.left, event.clientY - rect.top);
+    $("where").hidden = false;
+    $("where").textContent = x.toFixed(1) + ", " + y.toFixed(1) + " um";
+  }
+  if (!drag) return;
+  image.style.transform = "translate(" + (event.clientX - drag.x) + "px," + (event.clientY - drag.y) + "px)";
+});
+function drop(event) {
+  if (!drag) return;
+  const dx = (event.clientX - drag.x) / stage.clientWidth * (box[2] - box[0]);
+  const dy = (event.clientY - drag.y) / stage.clientHeight * (box[3] - box[1]);
+  drag = null;
+  stage.classList.remove("dragging");
+  if (dx || dy) show([box[0] - dx, box[1] + dy, box[2] - dx, box[3] + dy]);
+}
+stage.addEventListener("pointerup", drop);
+stage.addEventListener("pointercancel", drop);
+stage.addEventListener("keydown", (event) => {
+  if (!box) return;
+  const w = box[2] - box[0], h = box[3] - box[1];
+  const moves = {ArrowLeft: [-w / 5, 0, 1], ArrowRight: [w / 5, 0, 1], ArrowUp: [0, h / 5, 1], ArrowDown: [0, -h / 5, 1], "+": [0, 0, 0.7], "-": [0, 0, 1 / 0.7]};
+  const move = moves[event.key];
+  if (!move) return;
+  event.preventDefault();
+  const cx = (box[0] + box[2]) / 2 + move[0], cy = (box[1] + box[3]) / 2 + move[1];
+  show([cx - w / 2 * move[2], cy - h / 2 * move[2], cx + w / 2 * move[2], cy + h / 2 * move[2]]);
+});
+new ResizeObserver(() => { if (box) show(box); }).observe(stage);
+
+(async () => {
+  const offered = await api("/api/circuits");
+  if (offered.ok) {
+    $("circuits").replaceChildren(...(await offered.json()).circuits.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      return option;
+    }));
+  }
+  const loaded = await api("/api/circuit");
+  if (loaded.ok) {
+    const description = await loaded.json();
+    if (description.source) $("path").value = description.source;
+    describe(description);
+  }
+})();
+</script>
+</body>
+</html>

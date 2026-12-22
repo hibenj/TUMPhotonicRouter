@@ -1937,8 +1937,9 @@ Top-level modules (25 files, 6,990 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 90, 1,170 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
+| `__main__.py`, `cli.py` | 180, 1,170 | `python -m photonic_router route`, `lengths`, `connectivity` and `ui`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
 | `flow.py` | 920 | `run_benchmark` (a run as a `RunResult`), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
+| `ui/view.py`, `ui/server.py`, `ui/page.html` | 200, 230, 270 | the local page (issue 42): `CircuitView` holds the placed layout of a circuit in a KLayout view without a window and draws any box of it to a PNG, with each net as a line from port to port; the Starlette application of `create_app` serves the page, the description of the loaded circuit and the images, to requests that carry the token of the session and name 127.0.0.1 as their host; `serve` is the command `ui`. The page holds no layout, only images. `server.py` needs the optional extra `ui` |
 | `python_call.py` | 130 | `run_file` and `route_file`, the call from Python: the `.toml` beside the circuit (`cli.circuit_defaults`) laid under what the caller set (decision 0024) |
 | `run_result.py` | 160 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the layout, the error and the written file of one run), `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
