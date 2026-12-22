@@ -8,13 +8,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import gdsfactory as gf
 import photonic_router
 import pytest
+from gdsfactory.gpdk import get_generic_pdk
 from photonic_router import cli
 from photonic_router.flow_config import debug_artifact_routing_options
 from photonic_router.flow_options import FlowOptions, OutputOptions
 from photonic_router.flow_plm import failed_matching_report_file, forget_failed_matching_report
-from photonic_router.flow_reporting import cleanup_debug_artifacts, routed_gds_file
+from photonic_router.flow_reporting import (
+    cleanup_debug_artifacts,
+    routed_gds_file,
+    unfinished_file_of,
+    write_or_show_routed_layout,
+)
 from photonic_router.flow_stats import FlowRun
 from photonic_router.routing.options import DEFAULT_OUTPUT_DIR, DebugOptions
 
@@ -141,3 +148,54 @@ def test_a_directory_given_as_a_string_is_held_as_a_path():
     assert FlowOptions.from_names(benchmark_name="x", directory="out").output.directory == Path(
         "out"
     )
+
+
+def _layout(name: str = "whole"):
+    get_generic_pdk().activate()
+    return gf.components.straight(length=10).dup(name)
+
+
+def test_the_layout_is_written_whole_under_its_name_and_nothing_stays_beside_it(tmp_path):
+    written = write_or_show_routed_layout(
+        benchmark_name="x", routed_layout=_layout(), show_klayout=False, directory=tmp_path
+    )
+
+    assert written == tmp_path / "routed_x.gds"
+    assert _files(tmp_path) == ["routed_x.gds"]
+    assert gf.import_gds(written).area(layer=(1, 0)) == pytest.approx(5.0)
+
+
+def test_a_write_that_ends_half_way_leaves_the_file_of_the_run_before(tmp_path, monkeypatch):
+    """Review of pull request 256, point 2: a stopped run left half a file over the good one."""
+    before = write_or_show_routed_layout(
+        benchmark_name="x", routed_layout=_layout(), show_klayout=False, directory=tmp_path
+    )
+    assert before is not None
+    good = before.read_bytes()
+    into: list[Path] = []
+
+    def half_a_file(_layout, file, **_options):
+        into.append(Path(file))
+        Path(file).write_bytes(good[: len(good) // 2])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(type(_layout()), "write_gds", half_a_file)
+
+    with pytest.raises(KeyboardInterrupt):
+        write_or_show_routed_layout(
+            benchmark_name="x",
+            routed_layout=_layout("other"),
+            show_klayout=False,
+            directory=tmp_path,
+        )
+
+    assert into == [unfinished_file_of(before)] == [tmp_path / "routed_x.unfinished.gds"]
+    assert before.read_bytes() == good
+    assert _files(tmp_path) == ["routed_x.gds"]
+
+
+def test_the_file_written_beside_keeps_the_ending_that_says_the_format():
+    assert unfinished_file_of(Path("build/routed_a.b.gds")) == Path(
+        "build/routed_a.b.unfinished.gds"
+    )
+    assert unfinished_file_of(Path("out/routed_x.oas")).suffix == ".oas"
