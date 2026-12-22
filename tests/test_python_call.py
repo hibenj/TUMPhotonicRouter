@@ -135,6 +135,8 @@ def _command_line(monkeypatch, argv: list[str]) -> tuple[RoutingConfig, FlowOpti
         ("heater-clearance-um", "12.0", "heater_clearance_um", 7.0, "heater_clearance_um"),
         ("chip-add-x-um", "40", "chip_add_x_um", 77.0, "chip_add_x_um"),
         ("chip-add-y-um", "40", "chip_add_y_um", 77.0, "chip_add_y_um"),
+        # the older name of the clearance: one value, taken into the one field
+        ("waveguide-clearance-um", "3.0", "obstacle_clearance_um", 5.0, "clearance_um"),
         ("obstacle-mode", "bounding_boxes", "obstacle_mode", "polygons", "obstacle_mode"),
         (
             "clear-port-open-cells-from-static",
@@ -156,7 +158,8 @@ def test_a_field_of_the_obstacles_the_caller_sets_goes_over_the_toml_into_the_ma
         find_circuit("mine.py"), None, FlowOptions.from_names(**{field: of_caller})
     )
 
-    assert getattr(options.obstacles, field) == of_caller
+    held_in = "waveguide_clearance_um" if field == "obstacle_clearance_um" else field
+    assert getattr(options.obstacles, held_in) == of_caller
     assert options.obstacles.static_obstacle_config is None  # built from the fields, by the flow
     if in_map is not None:
         assert getattr(options.obstacles.map_config()[0], in_map) == of_caller
@@ -378,3 +381,14 @@ def test_a_clearance_of_the_caller_is_the_one_the_run_is_routed_and_checked_with
 
     assert result.ok
     assert set(seen) == {1.0}
+
+
+def test_the_clearance_is_in_one_field_whichever_name_it_was_given_under():
+    """`obstacle_clearance_um` is an older name: its value goes where the flow reads it."""
+    older = FlowOptions.from_names(obstacle_clearance_um=5.0).obstacles
+    both = FlowOptions.from_names(obstacle_clearance_um=5.0, waveguide_clearance_um=2.0).obstacles
+
+    assert (older.waveguide_clearance_um, older.obstacle_clearance_um) == (5.0, None)
+    assert older.map_config()[0].clearance_um == 5.0
+    assert (both.waveguide_clearance_um, both.obstacle_clearance_um) == (2.0, None)
+    assert older == FlowOptions.from_names(waveguide_clearance_um=5.0).obstacles

@@ -125,16 +125,34 @@ def test_a_run_that_ends_by_an_error_returns_with_its_text_and_its_end(monkeypat
     assert result.summary["ok"] == "no"
 
 
-def test_a_circuit_file_that_raises_is_an_end_of_the_run_like_any_other(monkeypatch, capsys):
-    """The load is inside the run: the value comes back, with the SUMMARY line of the run."""
+@pytest.mark.parametrize(
+    ("error", "end"),
+    [
+        (KeyError("x"), RunEnd.DEFECT),  # a circuit file that raises
+        (CircuitError("no circuit is named 'x'"), RunEnd.WRONG_INPUT),  # a name without a module
+    ],
+)
+def test_a_circuit_that_cannot_be_read_is_a_result_and_no_run_began(
+    monkeypatch, capsys, error, end
+):
+    """The value comes back; no SUMMARY line is printed, by a name as by a path."""
     _two_nets(monkeypatch, _in_order)
-    monkeypatch.setattr(routing_flow, "read_circuit", _raises(KeyError("x")))
+    monkeypatch.setattr(routing_flow, "read_circuit", _raises(error))
 
     result = routing_flow.run_benchmark(RoutingConfig(), FlowOptions.from_names(benchmark_name="x"))
 
-    assert result.end is RunEnd.DEFECT
-    assert result.error is not None and result.error.kind == "KeyError"
-    assert " ok=no " in capsys.readouterr().out
+    assert result.end is end and result.name == "x"
+    assert result.error is not None and result.error.kind == type(error).__name__
+    assert result.summary["ok"] == "no"
+    assert "SUMMARY" not in capsys.readouterr().out
+
+
+def test_the_command_line_prints_no_summary_line_for_a_name_that_is_no_circuit(capsys):
+    """As for a path that is not there: no run began (review of the stack, round 2)."""
+    with pytest.raises(CircuitError):
+        cli.main(["no_such_circuit_anywhere"])
+
+    assert "SUMMARY" not in capsys.readouterr().out
 
 
 def test_an_error_that_comes_back_as_a_value_is_logged_in_one_line(monkeypatch, caplog):
@@ -204,11 +222,15 @@ def test_the_result_holds_nothing_of_the_run(monkeypatch):
         seen.append(weakref.ref(held))
         raise ZeroDivisionError(str(id(held)))
 
-    result = _run(monkeypatch, route)
-    gc.collect()
+    gc.disable()  # freed by the last reference, not by a collection of cycles
+    try:
+        result = _run(monkeypatch, route)
+        freed = seen[0]() is None
+    finally:
+        gc.enable()
 
     assert result.error is not None
-    assert seen[0]() is None
+    assert freed
 
 
 def test_an_interrupt_is_not_put_into_a_result_and_the_summary_line_is_printed(monkeypatch, capsys):

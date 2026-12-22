@@ -173,7 +173,7 @@ The static optical obstacle map (`map_config`). `include_heater_obstacles` decid
 | `grid_size_um` | `float` | `2.0` | `--grid-size-um` | -- |
 | `waveguide_clearance_um` | `float \| None` | `None` | `--obstacle-clearance-um` | -- |
 | `heater_clearance_um` | `float \| None` | `10.0` | `--heater-clearance-um` | -- |
-| `obstacle_clearance_um` | `float \| None` | `None` | -- | -- |
+| `obstacle_clearance_um` | `float \| None` | `None` | -- | an older name of `waveguide_clearance_um`, taken when the options are built: its value goes into that field where that field is None, and this one reads None afterwards. The clearance is in one field. |
 | `chip_add_x_um` | `float` | `0.0` | `--chip-add-x-um` | -- |
 | `chip_add_y_um` | `float` | `0.0` | `--chip-add-y-um` | -- |
 | `include_heater_obstacles` | `bool` | `True` | `--include-heater-obstacles` | -- |

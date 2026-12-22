@@ -65,7 +65,10 @@ drops are therefore applied alike.
   ones) and the flow builds the map from them
   (`ObstacleOptions.map_config`). A caller that gives a whole
   `static_obstacle_config` gets that map; the fields of the `.toml` do
-  not go into it.
+  not go into it. The clearance had a second name,
+  `obstacle_clearance_um`: a value given under it goes into
+  `waveguide_clearance_um` when the options are built, so a caller's
+  clearance wins over the `.toml` under either name.
 - A field that holds an object and is `None` by default
   (`electrical_config`, `ripup_reroute_config`) is laid over the
   `.toml` field by field when the caller gives one, against the

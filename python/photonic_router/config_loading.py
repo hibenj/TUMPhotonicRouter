@@ -5,8 +5,8 @@ table of the benchmark's file ``benchmarks/<name>.toml``, and the
 assignments of the command line's ``--set`` (design note 0004). Both name a
 setting by its path and are read by the rules of ``setting_values.py``. The
 process environment is not read: a run is determined by the configuration
-it prints. The other command-line flags are separate: ``cli.py`` turns them
-into the ``FlowOptions`` of ``flow_options.py``.
+it prints. The other command-line flags are separate: ``run_arguments.py``
+turns them into the ``FlowOptions`` of ``flow_options.py``.
 """
 
 from __future__ import annotations

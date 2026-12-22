@@ -22,7 +22,7 @@ from photonic_router.circuits.reader import CircuitSource
 from photonic_router.config import RoutingConfig
 from photonic_router.flow import log_error_of_run, route_benchmark, run_benchmark
 from photonic_router.flow_options import FlowOptions, LoadingOptions
-from photonic_router.run_arguments import FlagError, run_settings
+from photonic_router.run_arguments import FlagError, flags_as_arguments, run_settings
 from photonic_router.run_result import RunResult, result_without_a_run
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,12 +114,12 @@ def settings_for(
         # the .toml apply, as `--preplaced-crossing-grids` does
         grids = options.preplaced_grids.preplaced_crossing_grids
         own = [*(["--preplaced-crossing-grids", "true"] if grids else []), _as_given(found)]
-        flags: list[str] = []
-        for key, value in found.flags.items():
-            flags += [f"--{key}", value]
         try:
             with_toml = run_settings(
-                own, toml_flags=flags, toml_settings=found.settings, for_a_caller=True
+                own,
+                toml_flags=flags_as_arguments(found.flags),
+                toml_settings=found.settings,
+                for_a_caller=True,
             )
         except FlagError as error:
             raise CircuitError(

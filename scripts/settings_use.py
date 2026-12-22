@@ -186,7 +186,7 @@ def _proposed(path: tuple[str, ...], counts: dict[str, int], has_flag: bool) -> 
 def rows() -> list[tuple[str, str, dict[str, int], bool, str]]:
     """One row per setting: path, default, counts, flag, class."""
     texts = _texts()
-    cli = (REPO / "python/photonic_router/cli.py").read_text(encoding="utf-8")
+    cli = (REPO / "python/photonic_router/run_arguments.py").read_text(encoding="utf-8")
     table = []
     for name in setting_paths():
         path = tuple(name.split("."))
