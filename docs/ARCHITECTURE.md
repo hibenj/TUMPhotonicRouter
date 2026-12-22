@@ -1468,8 +1468,10 @@ returned layout; `RunNotInOrderError` carries the layout as its
 `routed_layout`. A caller of `run_benchmark` or `python_call.run_file` gets a
 `run_result.RunResult` in every case, also for a circuit that cannot
 be read and for a circuit file that raises (no run began then, and no
-SUMMARY line is printed, by a name as by a path): its `end` is that same sorting, `ok` and `summary` are the
-verdict and the fields of the SUMMARY line as the run printed it,
+SUMMARY line is printed, by a name as by a path): its `end` is that
+same sorting, `ok` and `summary` are the verdict and the fields of the
+SUMMARY line (as the run printed it; of a line no stage filled when no
+run began),
 `error` is the error that ended the run as text (class name, message,
 traceback) and `gds_file` the written file. The value holds no object
 of the run, no layout and no exception with its frames, so it crosses
@@ -1944,13 +1946,13 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (29 files, 8,430 lines) and `circuits/`:
+Top-level modules (29 files, 8,460 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 130, 180 | `python -m photonic_router route` and `lengths`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
 | `run_arguments.py` | 1,040 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
-| `flow.py` | 960 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
+| `flow.py` | 980 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
 | `python_call.py` | 170 | `run_file` and `route_file`, the call from Python: what the `.toml` beside the circuit sets (`run_arguments.run_settings` with and without it) laid under what the caller set (decision 0024) |
 | `run_result.py` | 190 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the error as text and the written file of one run; a value without an object of the run), `RunError`, `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
