@@ -91,9 +91,52 @@ comment headed `## Author's reply to the reviews`, a table with one line
 per finding: **fixed** with the commit, **deferred** with the place it is
 tracked, or **declined** with the reason. The next push starts the next
 round, which reads the earlier reviews and the reply, closes what is
-fixed, deferred or declined, and reports only what is open or new. A pull
-request is ready when a round says "Nothing open." The review comments; it
-does not approve, and it is not one of the checks.
+fixed, deferred or declined, and reports only what is open or new. The
+review is at its end when a round says "Nothing open."; that is one part
+of "Ready" below. The review comments; it does not approve, and it is not
+one of the checks.
+
+A pull request that changes `.github/workflows/claude-review.yml` is not
+reviewed: the action ends with "Action skipped due to workflow validation
+error" and the job `review` is green all the same (run 51160148693 on pull
+request 258: 7 seconds, no comment). A green job without a comment headed
+"Review by Claude" therefore means that the review did not run. A change
+to the review workflow goes into a pull request of its own, which is read
+by a person or by a reviewer that does not depend on that workflow.
+
+**Ready.** A pull request is ready when all of this holds for its last
+commit:
+
+1. `origin/main` is merged in.
+2. The fast suite passes (`.venv/bin/python -m pytest -q -m "not e2e"
+   tests`), and so do the end-to-end tests. When the change touches a
+   flow, a writer of a file or a harness, that is the whole of
+   `tests/e2e/`, not a selection of it.
+3. `scripts/check.sh --full` has passed once on that state; its header
+   lists the stages, the whole Python suite among them. A change of text
+   only (documents, comments) does not need it: the fast stage and the
+   fast suite are its checks. A checkout without `benchmarks/private/` has
+   not run the last stage, and the description says so under "Tests".
+4. `scripts/pin_reasons.py --base origin/main` names no commit.
+5. When the change alters what the wheel ships (the package's files,
+   `pyproject.toml`, the build of the kernel): `scripts/check_installation.sh`
+   passes. The job of the full check on GitHub runs it for every pull
+   request; the local full check runs it only as
+   `scripts/check.sh --full --installation`.
+6. The checks on GitHub are green (`gh pr checks <number>`). They are
+   advisory, no check is required for a merge (record
+   [0025](../adr/0025-a-tracked-map-for-agents-and-an-advisory-full-check.md)),
+   and they are part of ready all the same.
+7. The review by Claude is at "Nothing open.", or the pull request is one
+   it does not review (above) and was read otherwise.
+8. The description is filled from the template, and the change has its
+   entry under `changelog.d/` where the paragraph above asks for one.
+
+Why it is written down: on 2026-12-22 a selection of the end-to-end tests
+was run for a pull request and four failing tests were not in it, and the
+full check of pull request 256 on GitHub was red for 100 minutes before it
+was read (run 51138374932: `scripts/check_installation.sh` failed after
+`scripts/check.sh --full` had passed).
 
 Where the rules come from: Google's engineering practices ("Writing good CL
 descriptions", "Small CLs"), GitHub's "Helping others review your changes",

@@ -87,6 +87,42 @@ Benes and ADEPT designs.
 `python -m photonic_router <benchmark> --verify-stages` runs the same checks
 inside a normal run and ends it at the first stage that hands on an error.
 
+## Working in a second worktree
+
+A second worktree (`git worktree add`) has the tracked files only. Three
+things are not tracked, and each one decides what a check measures there:
+
+- **The environment.** `scripts/check.sh` and the other scripts call
+  `.venv/bin/python` of their own checkout, so the worktree needs a
+  `.venv`; a link to the one of the first checkout is enough. That
+  environment holds an editable install: its file `photonic_router_rs.pth`
+  names the folder `python/` of the checkout it was installed from. With
+  nothing else set, every command that imports `photonic_router` in the
+  worktree (pytest, the gates, a run) therefore takes the tests and the
+  scripts from the worktree and the package from the first checkout, and
+  reports on that. The worktree's own folders have to come first:
+
+  ```bash
+  export PYTHONPATH="$PWD/python:$PWD"     # in the root of the worktree, in every shell
+  ```
+
+  `scripts/check.sh` ends with exit code 2 and this line when the package
+  it would import is not its own.
+- **The kernel.** `python/photonic_router/_rust.abi3.so` is built, not
+  tracked. Without it the fast stage fails at its checks of the generated
+  files, and with it the commit hook. While `crates/` is the same in both
+  checkouts the file of the first one can be copied. A worktree that
+  changes `crates/` gets an environment of its own (Build, above):
+  `maturin develop` installs into the environment it is called from, and
+  that one is shared.
+- **The commit hook.** `git config core.hooksPath scripts/hooks` writes
+  into the configuration of the clone, which all its worktrees share; the
+  path is relative, so each worktree runs its own
+  `scripts/hooks/pre-commit`. Nothing sets it: no script and no step of
+  the build. A clone in which the command was never run commits without
+  the fast stage; `git config --get core.hooksPath` shows whether it is
+  set.
+
 ## Lint
 
 ```bash
