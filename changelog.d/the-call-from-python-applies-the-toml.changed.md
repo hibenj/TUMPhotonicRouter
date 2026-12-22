@@ -18,3 +18,8 @@
   fills `static_obstacle_config`: the flow builds the obstacle map from
   the single fields (`ObstacleOptions.map_config`), with the same
   values as before. `flow_config.build_static_obstacle_config` is gone.
+- `ObstacleOptions.obstacle_clearance_um`, the older name of
+  `waveguide_clearance_um`, is taken when the options are built: its
+  value goes into `waveguide_clearance_um` where that is `None`, and the
+  field reads `None` afterwards. The map is built with the same
+  clearance as before.

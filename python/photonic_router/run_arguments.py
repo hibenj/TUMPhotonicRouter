@@ -823,10 +823,15 @@ def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
     the path to the value as text. A benchmark without a file has no
     defaults: `([], {})`."""
     source = find_circuit(name)
-    flags: list[str] = []
-    for key, value in source.flags.items():
-        flags += [f"--{key}", value]
-    return flags, dict(source.settings)
+    return flags_as_arguments(source.flags), dict(source.settings)
+
+
+def flags_as_arguments(flags: Mapping[str, str]) -> list[str]:
+    """The `[flags]` table of a `.toml` as argv tokens: `--<key> <value>` in the order of the file."""
+    arguments: list[str] = []
+    for key, value in flags.items():
+        arguments += [f"--{key}", value]
+    return arguments
 
 
 _CROSSING_DISCOVERY_FLAGS: frozenset[str] = frozenset({"--crossings", "--crossing-mode"})

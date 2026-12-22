@@ -95,28 +95,35 @@ class ObstacleOptions:
     grid_size_um: float = SCRIPT_GRID_SIZE_UM
     waveguide_clearance_um: float | None = None
     heater_clearance_um: float | None = SCRIPT_HEATER_CLEARANCE_UM
+    #: an older name of `waveguide_clearance_um`, taken when the options
+    #: are built: its value goes into that field where that field is None,
+    #: and this one reads None afterwards. The clearance is in one field.
     obstacle_clearance_um: float | None = None
     chip_add_x_um: float = SCRIPT_CHIP_ADD_X_UM
     chip_add_y_um: float = SCRIPT_CHIP_ADD_Y_UM
     include_heater_obstacles: bool = SCRIPT_INCLUDE_HEATER_OBSTACLES
 
+    def __post_init__(self) -> None:
+        """Put a clearance given under its older name into the one field of the clearance."""
+        if self.obstacle_clearance_um is not None:
+            if self.waveguide_clearance_um is None:
+                object.__setattr__(
+                    self, "waveguide_clearance_um", float(self.obstacle_clearance_um)
+                )
+            object.__setattr__(self, "obstacle_clearance_um", None)
+
     def map_config(self) -> tuple[StaticObstacleMapConfig, float, float]:
         """The configuration of the obstacle map, and the two clearances it is built with.
 
-        The clearances with their aliases resolved: the waveguide clearance
-        is `waveguide_clearance_um`, else `obstacle_clearance_um`, else the
-        default of the run; the heater clearance is the waveguide
-        clearance when it is None. The map is `static_obstacle_config`
+        The clearances resolved: the waveguide clearance is
+        `waveguide_clearance_um`, else the default of the run; the heater
+        clearance is the waveguide clearance when it is None. The map is `static_obstacle_config`
         when the caller gave one, else it is built from the fields here,
         which is the one place that reads them.
         """
         waveguide_clearance_um = self.waveguide_clearance_um
         if waveguide_clearance_um is None:
-            waveguide_clearance_um = (
-                float(self.obstacle_clearance_um)
-                if self.obstacle_clearance_um is not None
-                else SCRIPT_WAVEGUIDE_CLEARANCE_UM
-            )
+            waveguide_clearance_um = SCRIPT_WAVEGUIDE_CLEARANCE_UM
         heater_clearance_um = self.heater_clearance_um
         if heater_clearance_um is None:
             heater_clearance_um = float(waveguide_clearance_um)

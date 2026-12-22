@@ -7,7 +7,7 @@
   `name`. The value holds no object of the run and can be pickled.
   `route_file` and `route_benchmark` return and raise what they did.
   The exit code of the command line and `RunResult.end` come from one
-  sorting (`run_result.end_of_error`). A circuit file that raises while
-  it is read now ends its run with a SUMMARY line (`ok=no`) before the
-  error; the exit code is the same. The collector of a run
+  sorting (`run_result.end_of_error`). A circuit that cannot be read
+  is a result too (no run began, and no SUMMARY line is printed for
+  it, as before). The collector of a run
   (`options.stats`) is set back to an empty one when the run begins.
