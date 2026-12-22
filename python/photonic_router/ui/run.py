@@ -1,0 +1,273 @@
+"""A run of the page: started as a process, watched, stopped, and its result.
+
+The server starts `photonic_router.ui.child` for a run and keeps a `Run`
+for it. The child prints what the command line prints into a log file; the
+stages the page shows are read from that log (`Progress`). When the child
+has ended, its result file holds the `run_result.RunResult`.
+
+A run has one of four states for the page:
+
+    running   the process lives
+    done      the process ended and wrote a result (a run in order, not in
+              order, or ended by an error: the result says which)
+    stopped   the process was ended because the page asked for it
+    lost      the process ended without a result and nobody asked for it
+              (ended by the system for lack of memory, a crash of the
+              kernel); the last lines of the log are all there is
+"""
+
+from __future__ import annotations
+
+import pickle
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal, TypedDict
+
+from photonic_router.run_result import RunResult
+
+#: `[2a/3] Analysing the placed design...`, the line a stage of the flow begins with
+_STAGE = re.compile(r"^\[(\d+[a-z]?)/(\d+)\] (.*?)(?:\.\.\.)?$")
+#: `  Routing [17/5824] net: a -> b...`, one line per net while the router works
+_NET = re.compile(r"^\s*Routing \[(\d+)/(\d+)\]")
+#: how many of the last lines of the log are kept for a run that is lost
+_LAST_LINES = 20
+#: seconds a process is given to end after it was asked to, before it is killed
+_PATIENCE_S = 5.0
+
+
+class ErrorOfRun(TypedDict):
+    """The error a run ended by, as text."""
+
+    kind: str
+    message: str
+    traceback: str
+
+
+class ResultOfRun(TypedDict):
+    """A `RunResult` as the page reads it."""
+
+    name: str
+    #: the value of `RunEnd`: "in order", "not in order", "wrong input", "no route", "defect"
+    end: str
+    ok: bool
+    #: what is not in order, as the run says it; "" when everything is
+    not_in_order: str
+    #: the fields of the SUMMARY line, in its order
+    summary: list[list[str]]
+    error: ErrorOfRun | None
+    #: the written layout, absolute; None when none was written
+    gds_file: str | None
+
+
+class StateOfRun(TypedDict):
+    """What the page is told about the run of its session."""
+
+    status: Literal["running", "done", "stopped", "lost"]
+    seconds: float
+    #: the stages that began, in order, as the flow names them
+    stages: list[str]
+    #: the net the router is at and how many it has, while it routes; else None
+    net: list[int] | None
+    result: ResultOfRun | None
+    #: for a lost run: the exit code of the process and the last lines of its log
+    exit_code: int | None
+    last_lines: list[str]
+
+
+def described(result: RunResult) -> ResultOfRun:
+    """`result` as the page reads it."""
+    error = result.error
+    return ResultOfRun(
+        name=result.name,
+        end=result.end.value,
+        ok=result.ok,
+        not_in_order=result.not_in_order_message() if result.not_in_order else "",
+        summary=[[key, value] for key, value in result.summary_fields],
+        error=None
+        if error is None
+        else ErrorOfRun(kind=error.kind, message=error.message, traceback=error.traceback or ""),
+        gds_file=None if result.gds_file is None else str(result.gds_file),
+    )
+
+
+@dataclass
+class Progress:
+    """What the lines a run printed so far say about where it is."""
+
+    stages: list[str] = field(default_factory=list)
+    net: tuple[int, int] | None = None
+    last_lines: deque[str] = field(default_factory=lambda: deque(maxlen=_LAST_LINES))
+
+    def take(self, lines: list[str]) -> None:
+        """Read further lines of the log, in the order they were printed."""
+        for line in lines:
+            if not line.strip():
+                continue
+            self.last_lines.append(line.rstrip())
+            stage = _STAGE.match(line)
+            if stage:
+                self.stages.append(f"{stage.group(1)}/{stage.group(2)} {stage.group(3)}")
+                self.net = None
+                continue
+            net = _NET.match(line)
+            if net:
+                self.net = (int(net.group(1)), int(net.group(2)))
+
+
+@dataclass
+class Run:
+    """One run of the page and the process it happens in."""
+
+    source: str
+    arguments: tuple[str, ...]
+    #: a directory of this run alone, readable by this user alone: the log and the result file
+    directory: Path
+    process: subprocess.Popen[bytes]
+    started: float = field(default_factory=time.monotonic)
+    stop_asked: bool = False
+    _progress: Progress = field(default_factory=Progress, repr=False)
+    _read_to: int = 0
+    _unfinished_line: str = ""
+    _ended: float | None = None
+    _result: RunResult | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def log(self) -> Path:
+        """The file the process prints into."""
+        return self.directory / "run.log"
+
+    @property
+    def result_file(self) -> Path:
+        """The file the process writes its result into."""
+        return self.directory / "result.pickle"
+
+    def _read_log(self) -> None:
+        """Take the lines the process printed since the last look."""
+        try:
+            with self.log.open("rb") as log:
+                log.seek(self._read_to)
+                new = log.read()
+        except FileNotFoundError:
+            return
+        self._read_to += len(new)
+        text = self._unfinished_line + new.decode("utf-8", errors="replace")
+        lines = text.split("\n")
+        self._unfinished_line = lines.pop()
+        self._progress.take(lines)
+
+    def result(self) -> RunResult | None:
+        """The result of the run; None while it runs and when it ended without one."""
+        with self._lock:
+            return self._result_now()
+
+    def _result_now(self) -> RunResult | None:
+        if self._result is None and self.process.poll() is not None and self.result_file.exists():
+            # The file is this server's own: written by the process it started, into a
+            # directory only this user reads. Nothing a page sends is unpickled.
+            loaded = pickle.loads(self.result_file.read_bytes())
+            if not isinstance(loaded, RunResult):
+                raise TypeError(f"the result file holds a {type(loaded).__name__}, not a RunResult")
+            self._result = loaded
+        return self._result
+
+    def state(self) -> StateOfRun:
+        """Where the run is, for the page."""
+        with self._lock:
+            code = self.process.poll()
+            self._read_log()
+            if code is not None and self._ended is None:
+                self._ended = time.monotonic()
+            result = self._result_now()
+            status: Literal["running", "done", "stopped", "lost"]
+            if code is None:
+                status = "running"
+            elif result is not None:
+                status = "done"
+            elif self.stop_asked:
+                status = "stopped"
+            else:
+                status = "lost"
+            net = self._progress.net
+            return StateOfRun(
+                status=status,
+                seconds=round((self._ended or time.monotonic()) - self.started, 1),
+                stages=list(self._progress.stages),
+                net=None if net is None or code is not None else list(net),
+                result=None if result is None else described(result),
+                exit_code=code if status == "lost" else None,
+                last_lines=list(self._progress.last_lines) if status == "lost" else [],
+            )
+
+    def stop(self) -> None:
+        """End the process; returns when it has ended. A run that ended already is left as it is."""
+        if self.process.poll() is not None:
+            return
+        self.stop_asked = True
+        self.process.terminate()
+        try:
+            self.process.wait(_PATIENCE_S)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+    def discard(self) -> None:
+        """End the process and remove the directory of the run. The written layout is not in it."""
+        self.stop()
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+
+def start(source: str, arguments: list[str]) -> Run:
+    """Start a run of the circuit `source` with the arguments of the command line `arguments`.
+
+    The process inherits the working directory, so a relative output
+    directory is where the command line would put it.
+    """
+    directory = Path(tempfile.mkdtemp(prefix="photonic-router-run-"))
+    result_file = directory / "result.pickle"
+    with (directory / "run.log").open("wb") as log:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-u",  # the stages are read while the run goes on, so nothing may wait in a buffer
+                "-m",
+                "photonic_router.ui.child",
+                str(result_file),
+                source,
+                *arguments,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    return Run(source=source, arguments=tuple(arguments), directory=directory, process=process)
+
+
+class NoKLayoutError(LookupError):
+    """KLayout is not installed where this server can start it."""
+
+
+def open_in_klayout(gds_file: Path) -> None:
+    """Open `gds_file` in KLayout, as a program of its own that outlives the server.
+
+    Raises:
+        NoKLayoutError: no program `klayout` is on the PATH.
+    """
+    program = shutil.which("klayout")
+    if program is None:
+        raise NoKLayoutError(f"no program `klayout` is on the PATH; the file is {gds_file}")
+    subprocess.Popen(
+        [program, str(gds_file)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )

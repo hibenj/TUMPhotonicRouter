@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,16 @@ pytest.importorskip("starlette", reason="the optional extra `ui` is not installe
 pytest.importorskip("httpx", reason="the test client of starlette needs httpx")
 
 from photonic_router import __main__ as program
+from photonic_router.flow_stats import RoutingFlowStats
+from photonic_router.run_result import result_of_run
+from photonic_router.ui import child
+from photonic_router.ui import run as runs
 from photonic_router.ui.server import Session, address, circuits_to_pick, create_app, free_port
 from starlette.testclient import TestClient
 
 from tests.test_route_file import _CIRCUIT
+from tests.test_ui_routes_data import _written
+from tests.test_ui_run import Process
 
 
 @pytest.fixture
@@ -31,6 +38,34 @@ def page(session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> T
     )
 
 
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[runs.Run]:
+    """Runs are started with a process that only stands for one; the list holds them."""
+    made: list[runs.Run] = []
+
+    def start(source: str, arguments: list[str]) -> runs.Run:
+        directory = tmp_path / f"run{len(made)}"
+        directory.mkdir()
+        made.append(
+            runs.Run(
+                source=source, arguments=tuple(arguments), directory=directory, process=Process()
+            )  # type: ignore[arg-type]
+        )
+        return made[-1]
+
+    monkeypatch.setattr(runs, "start", start)
+    return made
+
+
+def _ends_with_a_layout(run: runs.Run, tmp_path: Path) -> Path:
+    """Have the process of `run` end as one that wrote a layout with two routes."""
+    gds = _written(tmp_path)
+    result = result_of_run(RoutingFlowStats(benchmark_name="mine"), error=None)
+    child.write_whole(dataclasses.replace(result, gds_file=gds), run.result_file)
+    run.process.code = 0  # type: ignore[attr-defined]
+    return gds
+
+
 def test_the_page_is_served_with_the_token_of_its_session(page, session):
     answer = page.get("/")
 
@@ -40,12 +75,30 @@ def test_the_page_is_served_with_the_token_of_its_session(page, session):
     assert "{{token}}" not in answer.text
 
 
-@pytest.mark.parametrize("path", ["/", "/api/circuit", "/api/circuits", "/api/image"])
+@pytest.mark.parametrize(
+    "path", ["/", "/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes"]
+)
 def test_a_request_without_the_token_is_refused(page, path):
     answer = page.get(path, headers={"X-Token": "guessed"})
 
     assert answer.status_code == 403
     assert "token" in answer.json()["error"]
+
+
+@pytest.mark.parametrize("path", ["/api/circuit", "/api/run", "/api/run/stop", "/api/klayout"])
+def test_nothing_is_loaded_started_stopped_or_opened_without_the_token(
+    page, session, started, monkeypatch, path
+):
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(
+        path, json={"path": "mine.py", "values": {}, "settings": ""}, headers={"X-Token": "guessed"}
+    )
+
+    assert answer.status_code == 403
+    assert started == [] and opened == [] and session.run is None
 
 
 def test_the_token_is_also_taken_from_the_address(session, page):
@@ -193,3 +246,165 @@ def test_the_extra_missing_is_said_with_the_way_to_install_it(monkeypatch, capsy
 
     assert ended.value.code == 2
     assert "uvicorn is not installed" in capsys.readouterr().err
+
+
+def test_the_form_is_the_settings_of_the_page(page):
+    fields = page.get("/api/form").json()["fields"]
+
+    assert [field["flag"] for field in fields][:2] == ["bend-radius-um", "allow-45-degree-turns"]
+    assert {field["group"] for field in fields} == {"technology", "task"}
+
+
+def test_before_the_first_run_there_is_none(page):
+    assert page.get("/api/run").json() == {"run": None}
+    assert page.get("/api/routes").status_code == 404
+    assert page.post("/api/klayout").status_code == 404
+    assert page.post("/api/run/stop").json() == {"run": None}
+
+
+def test_a_run_needs_a_circuit(page, started):
+    answer = page.post("/api/run", json={"values": {}, "settings": ""})
+
+    assert answer.status_code == 400 and "no circuit is loaded" in answer.json()["error"]
+    assert started == []
+
+
+def test_a_run_is_started_with_the_form_as_arguments_of_the_command_line(page, started):
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(
+        "/api/run",
+        json={
+            "values": {"bend-radius-um": "10", "crossings": ""},
+            "settings": "router.search.timeout_s=30",
+        },
+    )
+
+    assert answer.status_code == 200 and answer.json()["run"]["status"] == "running"
+    (run,) = started
+    assert run.source == "mine.py"
+    assert run.arguments == ("--bend-radius-um", "10", "--set", "router.search.timeout_s=30")
+    assert page.get("/api/run").json()["run"]["status"] == "running"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"values": {"debug-svgs": "true"}, "settings": ""},
+        {"values": {}, "settings": "nonsense"},
+        {"values": [], "settings": ""},
+        {"settings": 3},
+        ["not", "a", "form"],
+    ],
+)
+def test_a_form_that_cannot_be_taken_starts_nothing(page, started, body):
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    assert page.post("/api/run", json=body).status_code == 400
+    assert started == []
+
+
+def test_one_session_has_one_run_and_its_circuit_stays_while_it_goes_on(page, session, started):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+
+    second = page.post("/api/run", json={"values": {}, "settings": ""})
+    other = page.post("/api/circuit", json={"path": "benes_8x8"})
+
+    assert second.status_code == 409 and other.status_code == 409
+    assert "a run goes on" in other.json()["error"]
+    assert len(started) == 1 and session.source == "mine.py"
+
+
+def test_a_run_is_stopped_and_the_next_one_can_begin(page, started):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+
+    stopped = page.post("/api/run/stop").json()["run"]
+    again = page.post("/api/run", json={"values": {}, "settings": ""})
+
+    assert stopped["status"] == "stopped" and started[0].process.asked == ["terminate"]  # type: ignore[attr-defined]
+    assert again.status_code == 200 and len(started) == 2
+    assert not started[0].directory.exists()  # what the session kept of the run before
+
+
+def test_the_routes_of_the_written_layout_are_sent_and_read_once(
+    page, started, tmp_path, monkeypatch
+):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    assert page.get("/api/routes").status_code == 404  # the run goes on
+    gds = _ends_with_a_layout(started[0], tmp_path)
+
+    state = page.get("/api/run").json()["run"]
+    routes = page.get("/api/routes").json()["routes"]
+    gds.unlink()
+    again = page.get("/api/routes").json()["routes"]
+
+    assert state["status"] == "done" and state["result"]["gds_file"] == str(gds)
+    assert sorted(piece["net"] for piece in routes) == ["n_a_to_b", "n_c_to_d__via1"]
+    assert again == routes
+
+
+def test_loading_a_circuit_drops_the_run_of_the_one_before(page, session, started, tmp_path):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    _ends_with_a_layout(started[0], tmp_path)
+
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    assert session.run is None and page.get("/api/routes").status_code == 404
+    assert not started[0].directory.exists()
+
+
+def test_the_button_opens_the_written_layout_and_nothing_else(page, started, tmp_path, monkeypatch):
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    assert page.post("/api/klayout").status_code == 404  # nothing is written yet
+    gds = _ends_with_a_layout(started[0], tmp_path)
+
+    answer = page.post("/api/klayout", json={"path": "/etc/passwd"})
+
+    assert answer.json() == {"opened": str(gds)} and opened == [gds]
+
+
+def test_without_klayout_the_button_names_the_file(page, started, tmp_path, monkeypatch):
+    monkeypatch.setattr(runs.shutil, "which", lambda _program: None)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    gds = _ends_with_a_layout(started[0], tmp_path)
+
+    answer = page.post("/api/klayout")
+
+    assert answer.status_code == 400 and str(gds) in answer.json()["error"]
+
+
+def test_closing_the_session_ends_its_run(page, session, started):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+
+    session.close()
+
+    assert started[0].process.asked == ["terminate"] and session.run is None  # type: ignore[attr-defined]
+
+
+def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
+    html = page.get("/").text
+
+    for asked in ("/api/form", "/api/run", "/api/run/stop", "/api/routes", "/api/klayout"):
+        assert f'"{asked}"' in html, asked
+    for name in (
+        "stages",
+        "net",
+        "seconds",
+        "status",
+        "last_lines",
+        "exit_code",
+        "gds_file",
+        "not_in_order",
+    ):
+        assert f".{name}" in html, name  # the names of `run.StateOfRun` and `run.ResultOfRun`
+    for name in ("points", "width", "net"):
+        assert f"piece.{name}" in html, name  # the names of `routes_data.RoutePiece`

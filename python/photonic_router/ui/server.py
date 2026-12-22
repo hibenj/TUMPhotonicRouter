@@ -1,9 +1,20 @@
-"""The server of the local page: one circuit, read and sent as data.
+"""The server of the local page: one circuit, read, sent as data and routed.
 
-`create_app(session)` is a Starlette application with four routes: the
-page, the circuits a user can pick (`/api/circuits`) and the circuit
-that is loaded (`/api/circuit`, read with GET and loaded with POST). The
-page draws what it is sent (`circuit_data`); the server draws nothing.
+`create_app(session)` is a Starlette application. Its routes:
+
+    /                 the page
+    /api/circuits     the circuits a user can pick
+    /api/circuit      the circuit that is loaded (GET), load one (POST)
+    /api/form         the settings the page offers (`form.form_fields`)
+    /api/run          the run of the loaded circuit (GET), start one (POST)
+    /api/run/stop     end the run that goes on (POST)
+    /api/routes       the routes of the layout the last run wrote
+    /api/klayout      open that layout in KLayout (POST)
+
+The page draws what it is sent (`circuit_data`, `routes_data`); the server
+draws nothing. A run happens in a process of its own (`run`, `child`), so
+that the server answers while it goes on and can end it. One session has
+one circuit and one run.
 
 Who may ask. The server reads and runs the Python file a request names,
 as the command line does for its user, so a request has to come from
@@ -39,7 +50,10 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
+from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data
+from photonic_router.ui.form import arguments_of, form_fields
+from photonic_router.ui.routes_data import RoutePiece, routes_data
 
 _PAGE = Path(__file__).with_name("page.html")
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -54,25 +68,89 @@ class Session:
     source: str | None = None
     #: the loaded circuit as the page draws it; None when none is loaded
     circuit: CircuitData | None = None
+    #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
+    run: runs.Run | None = None
+    _routes: list[RoutePiece] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def load(self, source: str) -> CircuitData:
         """Read the circuit `source` (a name, a Python file or a GDS) and make it the loaded one.
 
+        The last run belongs to the circuit that was loaded before and is
+        discarded with it; the layout it wrote stays where it was written.
+
         Raises:
             CircuitError: the circuit cannot be read, or a net of it ends
                 where the layout has no port; the circuit that was loaded
                 before stays.
+            RunGoesOnError: a run goes on; the circuit it routes stays.
         """
+        if self.run_goes_on():
+            raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
         data = circuit_data(read_circuit(source))
         with self._lock:
-            self.source, self.circuit = source, data
+            if self.run is not None:
+                self.run.discard()
+            self.source, self.circuit, self.run, self._routes = source, data, None, None
         return data
+
+    def run_goes_on(self) -> bool:
+        """Whether the process of a run lives."""
+        with self._lock:
+            return self.run is not None and self.run.process.poll() is None
+
+    def start(self, arguments: list[str]) -> runs.Run:
+        """Start a run of the loaded circuit with the arguments of the command line `arguments`.
+
+        Raises:
+            LookupError: no circuit is loaded.
+            RunGoesOnError: a run goes on already; one session has one run.
+        """
+        with self._lock:
+            if self.source is None:
+                raise LookupError("no circuit is loaded")
+            if self.run is not None:
+                if self.run.process.poll() is None:
+                    raise RunGoesOnError("a run goes on; stop it before the next one")
+                self.run.discard()
+            self.run, self._routes = runs.start(self.source, arguments), None
+            return self.run
+
+    def routes(self) -> list[RoutePiece] | None:
+        """The routes of the layout the last run wrote; None when there is no such layout.
+
+        Read from the file once per run.
+        """
+        with self._lock:
+            run = self.run
+            if run is None:
+                return None
+            if self._routes is not None:
+                return self._routes
+        result = run.result()
+        if result is None or result.gds_file is None:
+            return None
+        pieces = routes_data(result.gds_file)
+        with self._lock:
+            if self.run is run:
+                self._routes = pieces
+        return pieces
+
+    def close(self) -> None:
+        """End a run that goes on and remove what the session kept of its runs."""
+        with self._lock:
+            if self.run is not None:
+                self.run.discard()
+                self.run = None
 
     def described(self) -> JSONResponse:
         """The loaded circuit and its source for the page; `circuit` is null when none is loaded."""
         with self._lock:
             return JSONResponse({"source": self.source, "circuit": self.circuit})
+
+
+class RunGoesOnError(RuntimeError):
+    """The session has a run whose process lives, and what was asked needs it ended."""
 
 
 def circuits_to_pick(directory: Path) -> list[str]:
@@ -120,38 +198,100 @@ class _OnlyThePage(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-def create_app(session: Session, directory: Path | None = None) -> Starlette:
-    """The application of one session; `directory` is where circuits are offered from."""
-    directory = directory or Path.cwd()
+@dataclass(frozen=True)
+class _Answers:
+    """What the routes of one session answer; each method is the handler of one route."""
 
-    def page(_request: Request) -> Response:
-        html = _PAGE.read_text(encoding="utf-8").replace("{{token}}", session.token)
+    session: Session
+    #: where circuits are offered from
+    directory: Path
+
+    def page(self, _request: Request) -> Response:
+        html = _PAGE.read_text(encoding="utf-8").replace("{{token}}", self.session.token)
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
-    def circuits(_request: Request) -> Response:
-        return JSONResponse({"circuits": circuits_to_pick(directory)})
+    def circuits(self, _request: Request) -> Response:
+        return JSONResponse({"circuits": circuits_to_pick(self.directory)})
 
-    def circuit(_request: Request) -> Response:
-        return session.described()
+    def circuit(self, _request: Request) -> Response:
+        return self.session.described()
 
-    async def load(request: Request) -> Response:
+    async def load(self, request: Request) -> Response:
         body = await request.json()
         source = str(body.get("path", "")).strip() if isinstance(body, dict) else ""
         if not source:
             return JSONResponse({"error": "no circuit was named", "kind": "CircuitError"}, 400)
         try:
             # read in a worker: a large circuit must not hold the other requests
-            await run_in_threadpool(session.load, source)
+            await run_in_threadpool(self.session.load, source)
         except CircuitError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
-        return session.described()
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        return self.session.described()
 
+    def form(self, _request: Request) -> Response:
+        return JSONResponse({"fields": form_fields()})
+
+    def state_of_run(self, _request: Request) -> Response:
+        run = self.session.run
+        return JSONResponse({"run": None if run is None else run.state()})
+
+    async def start_run(self, request: Request) -> Response:
+        body = await request.json()
+        values = body.get("values", {}) if isinstance(body, dict) else None
+        settings = body.get("settings", "") if isinstance(body, dict) else None
+        if not isinstance(values, dict) or not isinstance(settings, str):
+            return JSONResponse({"error": "a run is asked for with `values` and `settings`"}, 400)
+        try:
+            run = self.session.start(arguments_of(values, settings))
+        except (ValueError, LookupError) as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        return JSONResponse({"run": run.state()})
+
+    async def stop_run(self, _request: Request) -> Response:
+        run = self.session.run
+        if run is not None:
+            # ending a process can take seconds; the other requests go on
+            await run_in_threadpool(run.stop)
+        return JSONResponse({"run": None if run is None else run.state()})
+
+    async def routes(self, _request: Request) -> Response:
+        # reading a large layout takes seconds; the other requests go on
+        pieces = await run_in_threadpool(self.session.routes)
+        if pieces is None:
+            return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
+        return JSONResponse({"routes": pieces})
+
+    def klayout(self, _request: Request) -> Response:
+        run = self.session.run
+        result = None if run is None else run.result()
+        if result is None or result.gds_file is None:
+            return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
+        try:
+            runs.open_in_klayout(result.gds_file)
+        except runs.NoKLayoutError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        return JSONResponse({"opened": str(result.gds_file)})
+
+
+def create_app(session: Session, directory: Path | None = None) -> Starlette:
+    """The application of one session; `directory` is where circuits are offered from."""
+    answers = _Answers(session, directory or Path.cwd())
     return Starlette(
         routes=[
-            Route("/", page),
-            Route("/api/circuits", circuits),
-            Route("/api/circuit", circuit, methods=["GET"]),
-            Route("/api/circuit", load, methods=["POST"]),
+            Route("/", answers.page),
+            Route("/api/circuits", answers.circuits),
+            Route("/api/circuit", answers.circuit, methods=["GET"]),
+            Route("/api/circuit", answers.load, methods=["POST"]),
+            Route("/api/form", answers.form),
+            Route("/api/run", answers.state_of_run, methods=["GET"]),
+            Route("/api/run", answers.start_run, methods=["POST"]),
+            Route("/api/run/stop", answers.stop_run, methods=["POST"]),
+            Route("/api/routes", answers.routes),
+            Route("/api/klayout", answers.klayout, methods=["POST"]),
         ],
         middleware=[Middleware(_OnlyThePage, token=session.token)],
     )
@@ -186,4 +326,7 @@ def serve(source: str | None = None, port: int = 0) -> None:
     sys.stdout.write(f"photonic router page: {address(session, port)}\n")
     sys.stdout.write("(no browser is opened; Ctrl+C ends the server)\n")
     sys.stdout.flush()
-    uvicorn.run(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+    try:
+        uvicorn.run(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+    finally:
+        session.close()  # a run that goes on ends with the server

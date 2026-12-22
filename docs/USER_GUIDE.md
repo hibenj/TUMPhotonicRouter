@@ -743,7 +743,7 @@ The commands and what they compare are in the
 [`reproduction/PAPER.md`](reproduction/PAPER.md) and
 [`reproduction/PLM.md`](reproduction/PLM.md).
 
-## 10. See a circuit on a local page
+## 10. See and route a circuit on a local page
 
 ```bash
 .venv/bin/pip install -e ".[ui]"                        # once: the server of the page
@@ -770,8 +770,27 @@ benchmark name, a Python file or a GDS, as for `route`; a circuit
 that cannot be read is said on the page with the text of its error.
 What the reader warns of is shown under the name of the circuit.
 
-The page does not route yet; `route` and `run_file` do (sections 2 and
-7.3).
+**Route.** The button "Route" routes the loaded circuit. The run is the
+one `route` would do for the same circuit (section 2): the `.toml` beside
+the circuit applies, and under "Settings" every field you fill is the
+flag of the command line of that name, in two groups: what the technology
+asks for (bend radius, 45 degree turns, grid, the two clearances, heaters
+as obstacles) and what this circuit asks for (the configuration,
+crossings, room around the components, path-length matching, electrical
+routing, the output directory). A field left empty takes what the
+`.toml` or the default says; the default is shown in it. Every other
+setting goes into the text field below them, one `path=value` per line,
+as `--set` takes it (section 6).
+
+While the run goes on the page names the stages that began and the net
+the router is at; "Stop" ends the run, and nothing is written then. At
+the end the page says how the run ended: in order; not in order, with
+what is not; or ended by an error, with its class, its message and the
+traceback to unfold. "What the run reports" unfolds the fields of the
+SUMMARY line. The routes of the written layout are drawn over the
+circuit, each as its centre line with the width of the waveguide; a
+click on a route picks its net. "GDS in KLayout" opens the written file
+in KLayout, which is where the exact shapes are.
 
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance
@@ -780,6 +799,18 @@ The page does not route yet; `route` and `run_file` do (sections 2 and
   outline over all layers. The exact view of a layout is KLayout's, on
   the written GDS (`--show-klayout`). A component that is a few pixels
   small is drawn as a box.
+- A run happens in a process of its own, so the page answers while it
+  goes on. One page has one run at a time, and its circuit stays loaded
+  until the run has ended or was stopped. Ctrl+C in the terminal ends a
+  run that goes on with the server.
+- A run writes where `route` writes: `build/` below the directory the
+  server was started in, or the output directory of the form.
+- The routes drawn are the centre lines the run writes into its GDS
+  (`--centerline-paths`, on by default), smoothed to 0.02 um. The
+  crossings and the other components a run adds are not drawn; KLayout
+  shows them.
+- "GDS in KLayout" needs the program `klayout` on the PATH of the
+  server; without it the page names the file.
 - `--port N` fixes the port. For a run on another machine, forward the
   port (`ssh -L <port>:127.0.0.1:<port> <machine>`) and open the same
   address locally.
