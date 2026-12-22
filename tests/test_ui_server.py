@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import os
 import re
 from pathlib import Path
 
@@ -17,11 +16,12 @@ from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.run_result import result_of_run
 from photonic_router.ui import child, server
 from photonic_router.ui import run as runs
+from photonic_router.ui.result_data import result_data
 from photonic_router.ui.server import Session, address, circuits_to_pick, create_app, free_port
 from starlette.testclient import TestClient
 
 from tests.test_route_file import _CIRCUIT
-from tests.test_ui_result_data import _report_beside
+from tests.test_ui_result_data import _report_beside, circuit_of, report_of
 from tests.test_ui_routes_data import _written
 from tests.test_ui_run import Process, Program
 
@@ -613,9 +613,27 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
         assert f"row.{name}" in html, name  # the names of `result_data.NetOfResult`
     for name in ("name", "kind", "spread_um", "between", "within_tolerance", "declared_unmatched"):
         assert f"group.{name}" in html, name  # the names of `result_data.Group`
+    for name in (
+        "failures",
+        "groups",
+        "over_tolerance",
+        "declared_unmatched",
+        "tolerance_um",
+        "judged",
+    ):
+        assert f"check.{name}" in html or f"found.lengths.{name}" in html, name  # `LengthsCheck`
     for name in ("kind", "text", "nets", "at"):
         assert f"finding.{name}" in html, name  # the names of `result_data.Finding`
-    for name in ("nets", "groups", "findings", "checked", "measure", "notes"):
+    for name in (
+        "nets",
+        "total_um",
+        "circuit_checked",
+        "findings",
+        "lengths",
+        "groups",
+        "measure",
+        "notes",
+    ):
         assert f"found.{name}" in html, name  # the names of `result_data.ResultData`
 
 
@@ -658,44 +676,34 @@ def test_routes_read_for_a_run_are_not_kept_for_the_run_that_followed(
     assert page.get("/api/routes").status_code == 404
 
 
-def test_what_a_run_found_out_is_sent_and_read_once(page, started, tmp_path):
+def _found_out(run: runs.Run, gds: Path) -> dict:
+    """Have the process of `run` have written what it found out about `gds`, as `child.main` does."""
+    _report_beside(gds, report_of(gds, nets=1))
+    found = result_data(gds, "mine", circuit_of(("n0", "a,o2", "b,o1")))
+    child.write_found(found, run.found_file)
+    return found
+
+
+def test_what_a_run_found_out_is_handed_on_as_its_process_wrote_it(page, started, tmp_path):
     page.post("/api/circuit", json={"path": "mine.py"})
     page.post("/api/run", json={"values": {}, "settings": ""})
-    assert page.get("/api/result").status_code == 404  # the run goes on
-    gds = _ends_with_a_layout(started[0], tmp_path)
-    report = _report_beside(gds)
+    written = _found_out(started[0], _written(tmp_path))
+    assert page.get("/api/result").status_code == 404  # the run goes on: nothing is read yet
+    _ends_with_a_layout(started[0], tmp_path)
 
-    found = page.get("/api/result").json()
-    report.unlink()
-    gds.unlink()
-    again = page.get("/api/result").json()
+    answer = page.get("/api/result")
 
+    assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
+    assert answer.json() == written
     # the net of the circuit; the layout of the test holds no port of it, so it has no length
-    assert [(row["net"], row["length_um"]) for row in found["nets"]] == [("n0", None)]
-    assert [finding["kind"] for finding in found["findings"]] == [
+    assert [(row["net"], row["length_um"]) for row in written["nets"]] == [("n0", None)]
+    assert [finding["kind"] for finding in written["findings"]] == [
         "meet_without_crossing",
         "not_connected",
     ]
-    assert [group["name"] for group in found["groups"]] == ["combiner", "output_arrivals"]
-    assert again == found
 
 
-def test_a_layout_whose_report_is_of_an_earlier_run_is_said_with_the_result(
-    page, started, tmp_path
-):
-    page.post("/api/circuit", json={"path": "mine.py"})
-    page.post("/api/run", json={"values": {}, "settings": ""})
-    gds = _ends_with_a_layout(started[0], tmp_path)
-    report = _report_beside(gds)
-    written = gds.stat().st_mtime_ns
-    os.utime(report, ns=(written - 1_000_000_000, written - 1_000_000_000))
-
-    found = page.get("/api/result").json()
-
-    assert found["findings"] == [] and "older than the layout" in found["notes"][0]
-
-
-def test_without_a_run_or_a_layout_nothing_was_found_out(page, started):
+def test_without_a_run_a_layout_or_what_was_found_the_answer_says_so(page, started, tmp_path):
     assert page.get("/api/result").status_code == 404  # no circuit
     page.post("/api/circuit", json={"path": "mine.py"})
     assert page.get("/api/result").status_code == 404  # no run
@@ -709,27 +717,14 @@ def test_without_a_run_or_a_layout_nothing_was_found_out(page, started):
     assert answer.status_code == 404 and "no run of this circuit" in answer.json()["error"]
 
 
-def test_what_was_found_out_for_a_run_is_not_kept_for_the_run_that_followed(
-    page, session, started, tmp_path, monkeypatch
-):
-    """Measuring a layout takes seconds: a run started meanwhile must not get the result of the one before."""
+def test_what_one_run_found_is_not_the_answer_for_the_run_that_followed(page, started, tmp_path):
+    """Each run has a directory of its own: the next run has found nothing until it has ended."""
     page.post("/api/circuit", json={"path": "mine.py"})
     page.post("/api/run", json={"values": {}, "settings": ""})
-    _ends_with_a_layout(started[0], tmp_path)
-    real = server.result_data
-    reads: list[Path] = []
+    _found_out(started[0], _ends_with_a_layout(started[0], tmp_path))
+    assert page.get("/api/result").status_code == 200
 
-    def read_while_the_next_run_starts(gds_file, name, nets):
-        reads.append(gds_file)
-        if len(reads) == 1:
-            session.start([])  # the first run has ended: a second is started while it is measured
-        return real(gds_file, name, nets)
+    page.post("/api/run", json={"values": {}, "settings": ""})
 
-    monkeypatch.setattr(server, "result_data", read_while_the_next_run_starts)
-
-    of_the_first = session.found()
-
-    assert of_the_first is not None and len(of_the_first["nets"]) == 1
-    assert session.run is started[1]
-    assert session.found() is None  # the second run wrote nothing yet; nothing was kept for it
     assert page.get("/api/result").status_code == 404
+    assert not started[0].found_file.exists()  # the directory of the first run is gone

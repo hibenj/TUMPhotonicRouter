@@ -645,6 +645,7 @@ function folded(title, element) {
   summary.textContent = title;
   details.append(summary, element);
   $("outcome").append(details);
+  return details;
 }
 
 // What the server says about the run of this circuit: `null` when there was none.
@@ -694,14 +695,12 @@ function showRun(run) {
   folded("What the run reports", table);
 }
 
-async function fetchRoutes() {
-  const mine = shown;
+async function fetchRoutes(mine, chain) {
   const answer = await api("/api/routes");
-  // another circuit was loaded or another run was started meanwhile: these are not its routes
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   if (!answer.ok) { outcome("error", "The routes could not be fetched: " + await errorOf(answer) + " The layout is in the written file."); return; }
   const written = await answer.json();
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   if (written.error) outcome("error", written.error);
   prepareRoutes(written.routes, written.added);
   if (!written.error && !written.routes.length) {
@@ -748,77 +747,121 @@ function aboutNets() {
   }
 }
 
+// A list of texts under the verdict, each to be clicked when `go` is given.
+function listed(entries, go) {
+  const list = document.createElement("ul");
+  for (const entry of entries) {
+    const li = document.createElement("li");
+    li.textContent = entry.title;
+    if (entry.text) {
+      const small = document.createElement("small");
+      small.textContent = entry.text;
+      li.append(small);
+    }
+    if (go) {
+      li.tabIndex = 0;
+      li.addEventListener("click", () => go(entry));
+      li.addEventListener("keydown", (event) => { if (event.key === "Enter") go(entry); });
+    }
+    list.append(li);
+  }
+  $("outcome").append(list);
+}
+
+// A spread is read against a tolerance of nanometres: with the digits the run prints it with.
+const spreadOf = (value) => value.toFixed(6) + " um";
+
+function showGroups() {
+  const check = found.lengths;
+  if (!check || !found.groups.length) return;
+  const table = document.createElement("table");
+  table.className = "summary";
+  for (const group of found.groups) {
+    const row = table.insertRow();
+    row.title = group.between;
+    row.insertCell().textContent = group.kind === "outputs" ? "the outputs" : group.name;
+    row.insertCell().textContent = group.spread_um === null ? "no spread" : spreadOf(group.spread_um);
+    const verdict = row.insertCell();
+    if (group.within_tolerance === null) verdict.textContent = "not judged";
+    else if (group.within_tolerance) verdict.textContent = "in tolerance";
+    else {
+      verdict.textContent = "over tolerance" + (group.declared_unmatched ? ", declared unmatched" : "");
+      verdict.className = "amiss";
+    }
+  }
+  // the counts are the run's own: its SUMMARY line counts the matched groups, not the outputs
+  const said = (count) => count === null ? "?" : count;
+  let title = "Matched groups: " + said(check.groups);
+  if (check.judged) {
+    title += ", " + said(check.over_tolerance) + " over the tolerance"
+      + (check.tolerance_um === null ? "" : " of " + check.tolerance_um + " um")
+      + (check.declared_unmatched ? " (" + check.declared_unmatched + " of them declared unmatched)" : "");
+  } else title += ", spreads reported and not judged";
+  if (found.groups.some((group) => group.kind === "outputs")) title += "; and the outputs";
+  if (check.over_tolerance) outcome("error", title + ":");
+  const details = folded(check.over_tolerance ? "The groups" : title, table);
+  details.open = !!check.over_tolerance;
+}
+
 function showFound() {
   aboutNets();
   found.notes.forEach((text) => outcome("warning", text));
-  const whole = found.nets.filter((row) => row.length_um !== null);
+  const whole = found.nets.filter((row) => row.length_um !== null).length;
   const inPieces = found.nets.filter((row) => row.length_um === null && row.pieces).length;
-  if (found.measure) {
-    let text = "Lengths: " + whole.length + " of " + found.nets.length + " nets measured, "
-      + um(whole.reduce((sum, row) => sum + row.length_um, 0)) + " in all.";
+  if (found.total_um !== null) {
+    let text = "Lengths: " + whole + " of " + found.nets.length + " nets measured, "
+      + um(found.total_um) + " in all.";
     if (inPieces) {
       text += " " + inPieces + " nets run through a crossing grid in pieces and have no length: "
-        + "the tiles between their pieces are not measured.";
+        + "the tiles between their pieces are not measured, and no piece is in the sum.";
     }
-    const other = found.nets.length - whole.length - inPieces;
+    const other = found.nets.length - whole - inPieces;
     if (other) text += " " + other + " could not be measured; the list of nets says why (hold the pointer over the line).";
     outcome("", text);
   }
-  if (found.groups.length) {
-    const table = document.createElement("table");
-    table.className = "summary";
-    let over = 0;
-    for (const group of found.groups) {
-      const row = table.insertRow();
-      row.title = group.between;
-      row.insertCell().textContent = group.kind === "outputs" ? "the outputs" : group.name;
-      row.insertCell().textContent = group.spread_um === null ? "no spread" : um(group.spread_um);
-      const verdict = row.insertCell();
-      if (group.declared_unmatched) verdict.textContent = "declared unmatched";
-      else if (group.within_tolerance === null) verdict.textContent = "not judged";
-      else if (group.within_tolerance) verdict.textContent = "in tolerance";
-      else { verdict.textContent = "over tolerance"; verdict.className = "amiss"; over += 1; }
-    }
-    folded("Matched groups: " + found.groups.length + ", " + over + " over tolerance (spread of each)", table);
+  showGroups();
+  const failures = found.lengths ? found.lengths.failures : [];
+  if (failures.length) {
+    outcome("error", "The check of the lengths in the written file has " + failures.length
+      + (failures.length === 1 ? " failure:" : " failures:"));
+    listed(failures.map((text) => ({title: text})), null);
   }
-  if (!found.checked) return;
-  if (!found.findings.length) { outcome("", "The check of the written file has no finding."); return; }
-  outcome("error", "The check of the written file has " + found.findings.length
-    + (found.findings.length === 1 ? " finding" : " findings") + ", marked red in the drawing:");
-  const list = document.createElement("ul");
-  for (const finding of found.findings) {
-    const li = document.createElement("li");
-    li.tabIndex = 0;
-    li.textContent = finding.kind;
-    const small = document.createElement("small");
-    small.textContent = finding.text;
-    li.append(small);
-    const go = () => {
+  if (found.findings.length) {
+    outcome("error", "The check of the circuit in the written file has " + found.findings.length
+      + (found.findings.length === 1 ? " finding" : " findings") + ", marked red in the drawing:");
+    listed(found.findings.map((finding) => ({title: finding.kind, text: finding.text, finding})), (entry) => {
+      const finding = entry.finding;
       if (finding.at) {
         const [x, y] = finding.at;
         show([x - AROUND_A_FINDING, y - AROUND_A_FINDING, x + AROUND_A_FINDING, y + AROUND_A_FINDING], 0);
       } else if (finding.nets.length && circuit.nets.some((net) => net.name === finding.nets[0])) {
         pick({what: "net", name: finding.nets[0]}, true); show(boxOfPicked(picked), 0.6);
       }
-    };
-    li.addEventListener("click", go);
-    li.addEventListener("keydown", (event) => { if (event.key === "Enter") go(); });
-    list.append(li);
+    });
   }
-  $("outcome").append(list);
+  // said only of a check that was made and found nothing, in every part the report has
+  if (found.circuit_checked && !found.findings.length && !failures.length && !(found.lengths && found.lengths.over_tolerance)) {
+    outcome("", found.lengths
+      ? "The check of the written file has no finding: the circuit is in it, and its lengths hold."
+      : "The check of the written file has no finding: the circuit is in it.");
+  }
 }
 
-async function fetchResult() {
-  const mine = shown;
+// `mine` and `chain` are what `follow` saw when the run had ended: an answer that arrives
+// after another circuit was loaded, another run was started or a later call of `follow`
+// took over is not shown, and after the first of these nothing is asked for.
+const stillMine = (mine, chain) => mine === shown && chain === following && !!circuit;
+
+async function fetchResult(mine, chain) {
+  if (!stillMine(mine, chain)) return;
   const answer = await api("/api/result");
-  // another circuit was loaded or another run was started meanwhile: this is not its result
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   if (!answer.ok) {
     outcome("error", "What the run found out about its layout could not be fetched: " + await errorOf(answer));
     return;
   }
   const data = await answer.json();
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   found = data;
   showFound();
   draw();
@@ -847,7 +890,11 @@ async function follow() {
   unanswered = 0;
   showRun(run);
   if (run && run.status === "running") { polling = setTimeout(follow, 500); return; }
-  if (run && run.result && run.result.gds_file) { await fetchRoutes(); await fetchResult(); }
+  if (run && run.result && run.result.gds_file) {
+    const mine = shown;   // taken before the first wait: both answers are of this run of this circuit
+    await fetchRoutes(mine, chain);
+    await fetchResult(mine, chain);
+  }
 }
 
 async function route() {
