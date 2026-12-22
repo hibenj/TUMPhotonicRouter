@@ -1942,12 +1942,12 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (27 files, 8,190 lines) and `circuits/`:
+Top-level modules (27 files, 8,250 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
 | `__main__.py`, `cli.py` | 130, 1,100 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
-| `flow.py` | 1,050 | `run_benchmark` and `run_file` (a run as a `RunResult`, in every case), `route_benchmark` and `route_file` (the layout or the error), `route_circuit` (the stage outline) |
+| `flow.py` | 1,060 | `run_benchmark` and `run_file` (a run as a `RunResult`, in every case), `route_benchmark` and `route_file` (the layout or the error), `route_circuit` (the stage outline) |
 | `run_result.py` | 190 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the error as text and the written file of one run; a value without an object of the run), `RunError`, `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 210 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
