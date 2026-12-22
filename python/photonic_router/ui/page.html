@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photonic router</title>
-<style>
+<style nonce="{{nonce}}">
   :root {
     --ink: #1c2330; --quiet: #5c6675; --line: #d9dde3; --paper: #ffffff;
     --desk: #f4f5f7; --accent: #1f5fae; --warn-bg: #fff6dd; --warn-ink: #6b4e00;
     --error-bg: #fde8e6; --error-ink: #8a1f14;
     --part: #5b3db3; --part-fill: rgba(91,61,179,.14); --port: #b3261e; --net: rgba(179,38,30,.55);
+    --route: #0b7a53; --good-bg: #e3f4ea; --good-ink: #0d5c3a;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 14px; color: var(--ink);
   }
@@ -51,7 +52,27 @@
   .note { margin: 6px 0 0; padding: 6px 8px; border-radius: 4px; overflow-wrap: anywhere; }
   .note.warning { background: var(--warn-bg); color: var(--warn-ink); }
   .note.error { background: var(--error-bg); color: var(--error-ink); }
-  .lists { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1fr; }
+  .note.good { background: var(--good-bg); color: var(--good-ink); }
+  #run { max-height: 55%; overflow: auto; }
+  #run summary { cursor: pointer; color: var(--quiet); margin-bottom: 6px; }
+  fieldset { border: 0; margin: 0 0 8px; padding: 0; }
+  legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--quiet); }
+  .field { display: grid; grid-template-columns: 1fr 104px; gap: 6px; align-items: center; margin-bottom: 3px; }
+  .field label { overflow-wrap: anywhere; }
+  .field .toml { color: var(--accent); font-size: 11px; }
+  .field input, .field select, #settings {
+    width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--paper);
+  }
+  #settings { font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
+  .buttons { display: flex; gap: 8px; margin-top: 8px; }
+  #stages { margin: 8px 0 0; padding-left: 18px; list-style: decimal; overflow: visible; color: var(--quiet); }
+  #stages li { padding: 0; cursor: default; }
+  #stages li:hover { background: none; }
+  #progress { color: var(--quiet); font-variant-numeric: tabular-nums; margin-top: 6px; }
+  pre { margin: 6px 0 0; padding: 6px 8px; background: var(--desk); border-radius: 4px; overflow: auto; font-size: 11px; max-height: 180px; }
+  table.summary { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+  table.summary td { padding: 1px 8px 1px 0; overflow-wrap: anywhere; }
+  .lists { flex: 1; min-height: 120px; display: grid; grid-template-rows: 1fr 1fr; }
   .lists section { min-height: 0; display: flex; flex-direction: column; }
   ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
   li { padding: 3px 6px; border-radius: 3px; cursor: pointer; overflow-wrap: anywhere; }
@@ -71,16 +92,38 @@
   <button id="fit" disabled>Show all</button>
 </header>
 <main>
-  <div id="stage" tabindex="0" aria-label="The circuit as placed. Drag to move, turn the wheel to zoom, click a component or a net to pick it.">
+  <div id="stage" tabindex="0" aria-label="The circuit as placed, with its routes after a run. Drag to move, turn the wheel to zoom, click a component or a net to pick it.">
     <canvas id="canvas"></canvas>
     <div id="empty">No circuit is loaded. Name one above.</div>
     <div id="where" hidden></div>
   </div>
   <aside>
+    <div id="server" class="note error" role="alert" hidden></div>
     <section>
       <div id="name">No circuit</div>
       <div id="counts"></div>
       <div id="notes"></div>
+    </section>
+    <section id="run" hidden>
+      <h2>Route</h2>
+      <details id="form">
+        <summary>Settings (an empty field takes what is shown in it)</summary>
+        <div id="form-note" class="note warning" hidden></div>
+        <fieldset id="technology"><legend>Technology</legend></fieldset>
+        <fieldset id="task"><legend>Task</legend></fieldset>
+        <fieldset>
+          <legend><label for="settings">Other settings, one <code>path=value</code> per line</label></legend>
+          <textarea id="settings" rows="2" spellcheck="false" placeholder="router.search.astar_timeout_ms=2000"></textarea>
+        </fieldset>
+      </details>
+      <div class="buttons">
+        <button class="primary" id="route">Route</button>
+        <button id="stop" hidden>Stop</button>
+        <button id="klayout" hidden>GDS in KLayout</button>
+      </div>
+      <div id="progress" aria-live="polite"></div>
+      <ol id="stages"></ol>
+      <div id="outcome"></div>
     </section>
     <div class="lists">
       <section><h2>Instances</h2><ul id="instances"></ul></section>
@@ -88,14 +131,29 @@
     </div>
   </aside>
 </main>
-<script>
+<script nonce="{{nonce}}">
 "use strict";
-const TOKEN = "{{token}}";
+// The token of the session. The server does not put it into the page: the address the
+// server printed holds it. It is kept for this tab and this server (the storage of a session
+// is per origin, port included, and survives loading the page again), taken out of the
+// address bar, and sent in a header only.
+const TOKEN = (() => {
+  const given = new URLSearchParams(location.search).get("token");
+  let kept = null;
+  try {
+    if (given) sessionStorage.setItem("token", given);
+    kept = sessionStorage.getItem("token");
+  } catch (error) { /* a browser without storage: the token lives as long as this page */ }
+  if (given) history.replaceState(null, "", location.pathname);
+  return given || kept || "";
+})();
+const NO_TOKEN = "This page does not have the token of its server. Open the address the server printed "
+  + "in its terminal: it ends in ?token=...";
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), canvas = $("canvas"), pen = canvas.getContext("2d");
 const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const INK = {part: colour("--part"), partFill: colour("--part-fill"), port: colour("--port"),
-             net: colour("--net"), accent: colour("--accent"), text: colour("--ink")};
+             net: colour("--net"), accent: colour("--accent"), text: colour("--ink"), route: colour("--route")};
 // What is drawn of a component depends on how large it is on the screen, in pixels of its longer side.
 const AS_A_BOX_BELOW = 6, PORTS_FROM = 60, NAME_FROM = 90, PORT_NAMES_FROM = 420;
 const PICK_WITHIN = 6;   // pixels around a net line that still pick it
@@ -105,10 +163,49 @@ let view = null;      // {x, y, scale}: the point of the layout at the centre of
 let picked = null;    // {what: "instance" | "net", name}
 let drag = null;
 let waiting = false;  // a drawing is asked for and not yet done
+let routes = null;    // the routes of the last run as the server sent them, with what `prepareRoutes` adds
+let polling = null;   // the timer that asks for the state of a run while it goes on
+let following = 0;    // counts the calls of `follow`: an earlier one that still waits gives way
+let shown = 0;        // counts the circuits shown: an answer that arrives for an earlier one is dropped
+let unanswered = 0;   // requests for the state of the run in a row that the server did not answer
+const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
+// Requests that take their time: a large circuit is read, a large layout is read.
+const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "GET /api/routes": 300000};
+
+// What the server has to be told about itself, above everything else; "" takes it away.
+function aboutServer(text) { $("server").textContent = text; $("server").hidden = !text; }
+
+// Every request of the page. It never rejects: a server that is gone, one that does not answer
+// within the limit and one that refuses the token are said in one place, and the caller gets
+// an answer that is not ok (status 0 for no answer) whose `error` is the sentence shown.
 async function api(path, options = {}) {
+  const none = (error) => ({ok: false, status: 0, json: async () => ({error})});
+  if (!TOKEN) { aboutServer(NO_TOKEN); return none(NO_TOKEN); }
   const headers = Object.assign({"X-Token": TOKEN}, options.headers || {});
-  return fetch(path, Object.assign({}, options, {headers}));
+  const limit = LIMITS_MS[(options.method || "GET") + " " + path] || LIMIT_MS;
+  const end = new AbortController(), timer = setTimeout(() => end.abort(), limit);
+  try {
+    const answer = await fetch(path, Object.assign({}, options, {headers, signal: end.signal}));
+    aboutServer(answer.status === 403 ? NO_TOKEN : "");
+    return answer;
+  } catch (error) {
+    const said = end.signal.aborted
+      ? "The server did not answer within " + limit / 1000 + " s. Its terminal shows whether it still runs."
+      : "The server does not answer (" + (error.message || error) + "). It has ended, or is not reachable; "
+        + "start it again and open the address it prints.";
+    aboutServer(said);
+    return none(said);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// What to say of an answer that is not ok.
+async function errorOf(answer) {
+  if (answer.status === 0 || answer.status === 400 || answer.status === 404 || answer.status === 409) return (await answer.json()).error;
+  if (answer.status === 403) return NO_TOKEN;
+  return "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.";
 }
 
 function note(kind, text) {
@@ -157,10 +254,43 @@ function prepare(data) {
   circuit.box = boxOf(circuit.instances.map((instance) => instance.box));
 }
 
+// A route piece is a centre line with a width. Its path and its box are made once; `all` is
+// every piece as one path, for the view in which a route is thinner than a pixel.
+function prepareRoutes(pieces, added) {
+  const netOf = {};
+  for (const net of circuit.nets) netOf[net.name] = net.name;
+  const all = new Path2D();
+  for (const piece of pieces) {
+    const p = piece.points, path = new Path2D();
+    let x0 = p[0], y0 = p[1], x1 = p[0], y1 = p[1];
+    path.moveTo(p[0], p[1]); all.moveTo(p[0], p[1]);
+    for (let k = 2; k < p.length; k += 2) {
+      path.lineTo(p[k], p[k + 1]); all.lineTo(p[k], p[k + 1]);
+      x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]);
+    }
+    piece.path = path;
+    piece.box = [x0 - piece.width, y0 - piece.width, x1 + piece.width, y1 + piece.width];
+    // the net of the circuit a piece belongs to: the router names a piece `<net>__<what it is>`
+    let name = piece.net;
+    while (!(name in netOf) && name.includes("__")) name = name.slice(0, name.lastIndexOf("__"));
+    piece.of = name in netOf ? name : null;
+  }
+  let width = 0;
+  for (const piece of pieces) width = Math.max(width, piece.width);
+  // 4: a net no piece belongs to (it failed, or the run wrote no centre lines) stays a line
+  const routed = new Set();
+  for (const piece of pieces) if (piece.of) routed.add(piece.of);
+  routes = {pieces, all, added, width, unrouted: circuit.nets.filter((net) => !routed.has(net.name))};
+}
+
 function boxOf(boxes) {
   if (!boxes.length) return [0, 0, 100, 100];
-  return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-          Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+  const all = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const b of boxes) {   // a loop: a large circuit has more boxes than a call takes arguments
+    all[0] = Math.min(all[0], b[0]); all[1] = Math.min(all[1], b[1]);
+    all[2] = Math.max(all[2], b[2]); all[3] = Math.max(all[3], b[3]);
+  }
+  return all;
 }
 const lineOf = (net) => [circuit.portAt[net.from], circuit.portAt[net.to]];
 
@@ -198,13 +328,46 @@ function drawNow() {
   const hair = ratio / s;                                         // one pixel of the screen, in micrometres
 
   layout();
-  pen.strokeStyle = INK.net; pen.lineWidth = hair; pen.beginPath();
-  for (const net of circuit.nets) {
-    const [a, b] = lineOf(net);
-    if (Math.max(a[0], b[0]) < left || Math.min(a[0], b[0]) > right || Math.max(a[1], b[1]) < bottom || Math.min(a[1], b[1]) > top) continue;
-    pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]);
+  if (routes) {
+    // Routed: the centre lines with their width, at least one pixel. With the whole circuit in
+    // view and every route under a pixel, one stroke of all of them; else the pieces in view.
+    pen.strokeStyle = INK.route; pen.lineJoin = "round";
+    const b = circuit.box;
+    if (routes.width < hair && left <= b[0] && right >= b[2] && bottom <= b[1] && top >= b[3]) {
+      pen.lineWidth = hair; pen.stroke(routes.all);
+    } else {
+      for (const piece of routes.pieces) {
+        if (!seen(piece.box)) continue;
+        pen.lineWidth = Math.max(piece.width, hair); pen.stroke(piece.path);
+      }
+    }
+    // A net without a route is still a net: its line from port to port, dashed.
+    if (routes.unrouted.length) {
+      pen.strokeStyle = INK.net; pen.lineWidth = hair; pen.setLineDash([6 * hair, 4 * hair]); pen.beginPath();
+      for (const net of routes.unrouted) {
+        const [a, b] = lineOf(net);
+        pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]);
+      }
+      pen.stroke(); pen.setLineDash([]);
+    }
+    // What the run placed itself, the crossings above all: a box each, in the colour of the routes.
+    pen.lineWidth = hair; pen.fillStyle = INK.route;
+    for (const part of routes.added) {
+      const b = part.box;
+      if (!seen(b)) continue;
+      if (Math.max(b[2] - b[0], b[3] - b[1]) * view.scale < AS_A_BOX_BELOW) pen.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      else pen.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    }
+  } else {
+    // Not routed: a net is a line from port to port.
+    pen.strokeStyle = INK.net; pen.lineWidth = hair; pen.beginPath();
+    for (const net of circuit.nets) {
+      const [a, b] = lineOf(net);
+      if (Math.max(a[0], b[0]) < left || Math.min(a[0], b[0]) > right || Math.max(a[1], b[1]) < bottom || Math.min(a[1], b[1]) > top) continue;
+      pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]);
+    }
+    pen.stroke();
   }
-  pen.stroke();
 
   const named = [];
   for (const instance of circuit.instances) {
@@ -227,9 +390,13 @@ function drawNow() {
 
   if (picked && picked.what === "net") {
     const net = circuit.nets.find((candidate) => candidate.name === picked.name);
-    if (net) {
+    const mine = routes ? routes.pieces.filter((piece) => piece.of === picked.name) : [];
+    layout(); pen.strokeStyle = INK.accent;
+    if (mine.length) {
+      for (const piece of mine) { pen.lineWidth = Math.max(piece.width, 2.5 * hair); pen.stroke(piece.path); }
+    } else if (net) {
       const [a, b] = lineOf(net);
-      layout(); pen.strokeStyle = INK.accent; pen.lineWidth = 2.5 * hair;
+      pen.lineWidth = 2.5 * hair;
       pen.beginPath(); pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]); pen.stroke();
     }
   }
@@ -253,8 +420,30 @@ function drawNow() {
 
 // --- picking ----------------------------------------------------------------
 
+// How far the point (x, y) is from the segment a-b, in micrometres.
+function distanceTo(x, y, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const along = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - ax - along * dx, y - ay - along * dy);
+}
+
+// The net whose route runs within a few pixels of the point (x, y), by the pieces whose box holds it.
+function routeUnder(x, y) {
+  const reach = PICK_WITHIN / view.scale;
+  let near = null;
+  for (const piece of routes.pieces) {
+    const b = piece.box, p = piece.points;
+    if (!piece.of || x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach) continue;
+    for (let k = 2; k < p.length; k += 2) {
+      const distance = Math.max(0, distanceTo(x, y, p[k - 2], p[k - 1], p[k], p[k + 1]) - piece.width / 2) * view.scale;
+      if (distance <= PICK_WITHIN && (!near || distance < near.distance)) near = {what: "net", name: piece.of, distance};
+    }
+  }
+  return near && {what: near.what, name: near.name};
+}
+
 // The component under the point (x, y) of the layout: the smallest whose box holds it; else the
-// net whose line runs within a few pixels; else nothing.
+// net whose route (or, not routed, whose line) runs within a few pixels; else nothing.
 function under(x, y) {
   let best = null;
   for (const instance of circuit.instances) {
@@ -264,11 +453,11 @@ function under(x, y) {
     if (!best || area < best.area) best = {what: "instance", name: instance.name, area};
   }
   if (best) return {what: best.what, name: best.name};
+  if (routes) { const routedNet = routeUnder(x, y); if (routedNet) return routedNet; }
   let near = null;
-  for (const net of circuit.nets) {
-    const [a, b] = lineOf(net), dx = b[0] - a[0], dy = b[1] - a[1];
-    const along = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-    const distance = Math.hypot(x - a[0] - along * dx, y - a[1] - along * dy) * view.scale;
+  for (const net of routes ? routes.unrouted : circuit.nets) {
+    const [a, b] = lineOf(net);
+    const distance = distanceTo(x, y, a[0], a[1], b[0], b[1]) * view.scale;
     if (distance <= PICK_WITHIN && (!near || distance < near.distance)) near = {what: "net", name: net.name, distance};
   }
   return near && {what: near.what, name: near.name};
@@ -287,6 +476,8 @@ function pick(what, reveal) {
 
 function boxOfPicked(what) {
   if (what.what === "instance") return circuit.instanceOf[what.name].box;
+  const mine = routes ? routes.pieces.filter((piece) => piece.of === what.name) : [];
+  if (mine.length) return boxOf(mine.map((piece) => piece.box));
   const [a, b] = lineOf(circuit.nets.find((net) => net.name === what.name));
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
 }
@@ -310,7 +501,9 @@ function fill(list, what, entries, detail) {
 // --- loading ----------------------------------------------------------------
 
 function describe(answer) {
-  picked = null;
+  picked = null; routes = null; shown += 1;
+  $("run").hidden = !answer.circuit;
+  showRun(null);
   $("notes").replaceChildren();
   $("fit").disabled = !answer.circuit;
   $("empty").hidden = !!answer.circuit;
@@ -330,6 +523,18 @@ function describe(answer) {
   fill($("instances"), "instance", circuit.instances, (instance) => instance.component);
   fill($("nets"), "net", circuit.nets, (net) => net.from + " to " + net.to);
   show(circuit.box);
+  askForm();
+}
+
+// The form is asked for with every circuit: it says what a run of that circuit takes.
+async function askForm() {
+  const form = await api("/api/form");
+  if (!form.ok) return;
+  const answer = await form.json();
+  buildForm(answer.fields);
+  $("form-note").textContent = answer.note;
+  $("form-note").hidden = !answer.note;
+  if (answer.note) $("form").open = true;   // what is wrong with the settings is not to be folded away
 }
 
 async function load(path) {
@@ -340,12 +545,7 @@ async function load(path) {
     });
     if (answer.ok) { describe(await answer.json()); return; }
     $("notes").replaceChildren();
-    if (answer.status === 400) {
-      const said = await answer.json();
-      note("error", said.error);
-    } else {
-      note("error", "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.");
-    }
+    note("error", await errorOf(answer));
   } finally {
     $("load").disabled = false;
   }
@@ -354,6 +554,188 @@ async function load(path) {
 $("load").addEventListener("click", () => load($("path").value.trim()));
 $("path").addEventListener("keydown", (event) => { if (event.key === "Enter") load($("path").value.trim()); });
 $("fit").addEventListener("click", () => circuit && show(circuit.box));
+
+// --- the settings and the run -------------------------------------------------
+
+// `--bend-radius-um` reads "bend radius (um)"; the help of the flag is the tooltip.
+const labelOf = (flag) => flag.replace(/-um$/, " (um)").replaceAll("-", " ");
+
+function buildForm(fields) {
+  const filled = valuesOfForm();   // what the user entered stays when the form is built again for another circuit
+  for (const group of ["technology", "task"]) for (const row of $(group).querySelectorAll(".field")) row.remove();
+  for (const field of fields) {
+    const row = document.createElement("div"), label = document.createElement("label");
+    row.className = "field";
+    label.textContent = labelOf(field.flag); label.title = field.help; label.htmlFor = "f-" + field.flag;
+    if (field.toml) {
+      const mark = document.createElement("small");
+      mark.className = "toml"; mark.textContent = " .toml"; mark.title = "The .toml beside the circuit sets this.";
+      label.append(mark);
+    }
+    let input;
+    if (field.kind === "yes_no" || field.kind === "choice") {
+      input = document.createElement("select");
+      const said = {true: "yes", false: "no"};
+      const shown = (value) => field.kind === "yes_no" ? (said[value] || value) : value;
+      const unset = new Option(field.default ? "(" + shown(field.default) + ")" : "(default)", "");
+      const values = field.kind === "yes_no" ? ["true", "false"] : field.choices;
+      input.append(unset, ...values.map((value) => new Option(shown(value), value)));
+    } else {
+      input = document.createElement("input");
+      input.type = field.kind === "number" ? "number" : "text";
+      if (field.kind === "number") input.step = "any";
+      input.placeholder = field.default;
+    }
+    input.id = "f-" + field.flag; input.dataset.flag = field.flag; input.title = field.help;
+    if (filled[field.flag] !== undefined) input.value = filled[field.flag];
+    row.append(label, input);
+    $(field.group).append(row);
+  }
+}
+
+function valuesOfForm() {
+  const values = {};
+  for (const input of document.querySelectorAll("#form [data-flag]")) {
+    if (input.value.trim()) values[input.dataset.flag] = input.value.trim();
+  }
+  return values;
+}
+
+function outcome(kind, text) {
+  const div = document.createElement("div");
+  div.className = "note " + kind;
+  div.textContent = text;
+  $("outcome").append(div);
+  return div;
+}
+
+function folded(title, element) {
+  const details = document.createElement("details"), summary = document.createElement("summary");
+  summary.textContent = title;
+  details.append(summary, element);
+  $("outcome").append(details);
+}
+
+// What the server says about the run of this circuit: `null` when there was none.
+function showRun(run) {
+  const running = !!run && run.status === "running";
+  $("route").disabled = running; $("stop").hidden = !running; $("load").disabled = running;
+  $("klayout").hidden = !(run && run.result && run.result.gds_file);
+  $("stages").replaceChildren(...(run ? run.stages : []).map((stage) => {
+    const li = document.createElement("li");
+    li.textContent = stage.replace(/^\S+ /, "");
+    return li;
+  }));
+  $("outcome").replaceChildren();
+  if (!run) { $("progress").textContent = ""; return; }
+  const time = run.seconds.toFixed(0) + " s";
+  if (running) { $("progress").textContent = "Routing, " + time; return; }
+  $("progress").textContent = {done: "Ended after ", stopped: "Stopped after ", lost: "Lost after "}[run.status] + time;
+  if (run.status === "stopped") {
+    outcome("warning", "The run was stopped and has no result. A layout in the output directory is whole: "
+      + "the one of an earlier run, or the one of this run if it was stopped after it wrote.");
+    return;
+  }
+  if (run.status === "lost") {
+    outcome("error", "The run ended without a result (exit code " + run.exit_code + ")"
+      + (run.note ? ": " + run.note : "") + ". The last lines it printed:");
+    const pre = document.createElement("pre");
+    pre.textContent = run.last_lines.join("\n");
+    $("outcome").append(pre);
+    return;
+  }
+  const result = run.result;
+  if (result.ok) outcome("good", "In order.");
+  else if (result.error) outcome("error", "Ended by an error (" + result.end + "): " + result.error.kind + ": " + result.error.message);
+  else outcome("error", "Not in order: " + result.not_in_order);
+  if (result.error && result.error.traceback) {
+    const pre = document.createElement("pre");
+    pre.textContent = result.error.traceback;
+    folded("Traceback", pre);
+  }
+  if (result.gds_file) outcome("", "Written: " + result.gds_file);
+  const table = document.createElement("table");
+  table.className = "summary";
+  for (const [key, value] of result.summary) {
+    const row = table.insertRow();
+    row.insertCell().textContent = key; row.insertCell().textContent = value;
+  }
+  folded("What the run reports", table);
+}
+
+async function fetchRoutes() {
+  const mine = shown;
+  const answer = await api("/api/routes");
+  // another circuit was loaded or another run was started meanwhile: these are not its routes
+  if (mine !== shown || !circuit) return;
+  if (!answer.ok) { outcome("error", "The routes could not be fetched: " + await errorOf(answer) + " The layout is in the written file."); return; }
+  const written = await answer.json();
+  if (mine !== shown || !circuit) return;
+  if (written.error) outcome("error", written.error);
+  prepareRoutes(written.routes, written.added);
+  if (!written.error && !written.routes.length) {
+    outcome("warning", "The run wrote no centre lines into its layout (centerline-paths is off): "
+      + "the routes are not drawn, the nets stay lines from port to port.");
+  } else if (routes.unrouted.length) {
+    outcome("warning", routes.unrouted.length + " of " + circuit.nets.length + " nets have no route in the layout; they are drawn dashed.");
+  }
+  draw();
+}
+
+// Ask how the run is until it has ended; then show what it wrote. A server that does not
+// answer is said and asked again, for a minute. One chain of questions at a time: a call
+// made while another waits (the button "Stop" while the run is followed) takes over.
+async function follow() {
+  clearTimeout(polling);
+  const chain = ++following;
+  const answer = await api("/api/run");
+  if (chain !== following) return;
+  if (!answer.ok) {
+    unanswered += 1;
+    const again = unanswered < GIVE_UP_AFTER && answer.status !== 403;
+    $("progress").textContent = "The state of the run is not known: "
+      + (answer.status ? "the server answered " + answer.status : "the server does not answer")
+      + (again ? ". Asking again." : ". No longer asking; load the page again when the server runs.");
+    $("route").disabled = false;   // a run can be asked for again; the server says if one goes on
+    if (again) polling = setTimeout(follow, ASK_AGAIN_MS);
+    return;
+  }
+  const run = (await answer.json()).run;
+  if (chain !== following) return;
+  unanswered = 0;
+  showRun(run);
+  if (run && run.status === "running") { polling = setTimeout(follow, 500); return; }
+  if (run && run.result && run.result.gds_file) await fetchRoutes();
+}
+
+async function route() {
+  $("route").disabled = true;
+  const answer = await api("/api/run", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({values: valuesOfForm(), settings: $("settings").value}),
+  });
+  if (!answer.ok) {
+    $("route").disabled = false;
+    $("outcome").replaceChildren();
+    outcome("error", await errorOf(answer));
+    return;
+  }
+  shown += 1;   // a new run: routes of the run before that are still on their way are not its routes
+  routes = null; draw();
+  follow();
+}
+
+$("route").addEventListener("click", route);
+$("stop").addEventListener("click", async () => {
+  const answer = await api("/api/run/stop", {method: "POST"});
+  if (!answer.ok) outcome("error", await errorOf(answer));
+  follow();
+});
+$("klayout").addEventListener("click", async () => {
+  const answer = await api("/api/klayout", {method: "POST"});
+  if (!answer.ok) outcome("error", await errorOf(answer));
+  else if (!(await answer.json()).started) outcome("", "KLayout is already open with this file.");
+});
 
 // --- moving the view --------------------------------------------------------
 
@@ -414,6 +796,7 @@ stage.addEventListener("keydown", (event) => {
 new ResizeObserver(draw).observe(stage);
 
 (async () => {
+  if (!TOKEN) { aboutServer(NO_TOKEN); return; }
   const offered = await api("/api/circuits");
   if (offered.ok) {
     $("circuits").replaceChildren(...(await offered.json()).circuits.map((name) => {
@@ -428,6 +811,8 @@ new ResizeObserver(draw).observe(stage);
     if (answer.source) $("path").value = answer.source;
     describe(answer);
   }
+  if (!circuit) await askForm();
+  follow();   // a page that is opened again while a run goes on, or after one, shows it
 })();
 </script>
 </body>

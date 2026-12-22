@@ -1,18 +1,34 @@
-"""The server of the local page: one circuit, read and sent as data.
+"""The server of the local page: one circuit, read, sent as data and routed.
 
-`create_app(session)` is a Starlette application with four routes: the
-page, the circuits a user can pick (`/api/circuits`) and the circuit
-that is loaded (`/api/circuit`, read with GET and loaded with POST). The
-page draws what it is sent (`circuit_data`); the server draws nothing.
+`create_app(session)` is a Starlette application. Its routes:
+
+    /                 the page
+    /api/circuits     the circuits a user can pick
+    /api/circuit      the circuit that is loaded (GET), load one (POST)
+    /api/form         the settings the page offers, with what a run of the
+                      loaded circuit takes for each (`form.form_for`)
+    /api/run          the run of the loaded circuit (GET), start one (POST)
+    /api/run/stop     end the run that goes on (POST)
+    /api/routes       the routes of the layout the last run wrote, and the
+                      components it added
+    /api/klayout      open that layout in KLayout (POST)
+
+The page draws what it is sent (`circuit_data`, `routes_data`); the server
+draws nothing. A run happens in a process of its own (`run`, `child`), so
+that the server answers while it goes on and can end it. One session has
+one circuit and one run.
 
 Who may ask. The server reads and runs the Python file a request names,
 as the command line does for its user, so a request has to come from
 that user's page:
 
-- every request carries the token of the session, in the header
-  `X-Token` or in the query (`?token=`); the address `serve` prints
-  holds it. Another user of the same machine can reach 127.0.0.1 and
-  does not have the token.
+- every request for data or for an action carries the token of the
+  session in the header `X-Token`. The address `serve` prints holds the
+  token; the script of the page takes it from there and keeps it for
+  its tab. The page itself is served without the token and holds
+  nothing of the session. Another user of the same machine, and
+  another service on another port of it, can reach 127.0.0.1 and do
+  not have the token; a browser sends it to nobody of its own accord.
 - the `Host` of a request is 127.0.0.1 or localhost. A page of another
   site whose name is made to resolve to 127.0.0.1 is refused by it.
 
@@ -23,26 +39,48 @@ from __future__ import annotations
 
 import importlib.util
 import secrets
+import signal
 import socket
+import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NoReturn, TypedDict, cast
 
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.ui.circuit_data import CircuitData, circuit_data
+from photonic_router.ui import run as runs
+from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
+from photonic_router.ui.form import arguments_of, form_for
+from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+#: Sent with every answer: no address of the page (it holds the token until
+#: the page takes it out) goes to another site, and nothing is guessed to be
+#: a script.
+_HEADERS_OF_EVERY_ANSWER = {
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+#: What the page may do: run its one script and use its one style sheet (both
+#: carry the nonce of the answer), and ask this server. Nothing from elsewhere.
+_POLICY_OF_THE_PAGE = (
+    "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+#: answers under this many bytes are not compressed
+_COMPRESS_FROM_BYTES = 1024
 
 
 @dataclass
@@ -54,25 +92,111 @@ class Session:
     source: str | None = None
     #: the loaded circuit as the page draws it; None when none is loaded
     circuit: CircuitData | None = None
+    #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
+    run: runs.Run | None = None
+    _written: Written | None = None
+    #: the file this session last opened in KLayout, and the program it started for it
+    _klayout: tuple[Path, subprocess.Popen[bytes]] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def load(self, source: str) -> CircuitData:
         """Read the circuit `source` (a name, a Python file or a GDS) and make it the loaded one.
 
+        The last run belongs to the circuit that was loaded before and is
+        discarded with it; the layout it wrote stays where it was written.
+
         Raises:
             CircuitError: the circuit cannot be read, or a net of it ends
                 where the layout has no port; the circuit that was loaded
                 before stays.
+            RunGoesOnError: a run goes on; the circuit it routes stays.
         """
+        if self.run_goes_on():
+            raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
         data = circuit_data(read_circuit(source))
         with self._lock:
-            self.source, self.circuit = source, data
+            if self.run is not None:
+                # reading took its time: a run that was started meanwhile is not ended for it
+                if self.run.process.poll() is None:
+                    raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
+                self.run.discard()
+            self.source, self.circuit, self.run, self._written = source, data, None, None
         return data
+
+    def run_goes_on(self) -> bool:
+        """Whether the process of a run lives."""
+        with self._lock:
+            return self.run is not None and self.run.process.poll() is None
+
+    def start(self, arguments: list[str]) -> runs.Run:
+        """Start a run of the loaded circuit with the arguments of the command line `arguments`.
+
+        Raises:
+            LookupError: no circuit is loaded.
+            RunGoesOnError: a run goes on already; one session has one run.
+        """
+        with self._lock:
+            if self.source is None:
+                raise LookupError("no circuit is loaded")
+            if self.run is not None:
+                if self.run.process.poll() is None:
+                    raise RunGoesOnError("a run goes on; stop it before the next one")
+                self.run.discard()
+            self.run, self._written = runs.start(self.source, arguments), None
+            return self.run
+
+    def written(self) -> Written | None:
+        """What the last run wrote, as the page draws it; None when it wrote no layout.
+
+        Read from the file once per run.
+        """
+        with self._lock:
+            run, circuit = self.run, self.circuit
+            if run is None or circuit is None:
+                return None
+            if self._written is not None:
+                return self._written
+        result = run.result()
+        if result is None or result.gds_file is None:
+            return None
+        written = written_data(result.gds_file, placed_boxes(circuit))
+        with self._lock:
+            if self.run is run:
+                self._written = written
+        return written
+
+    def open_in_klayout(self, gds_file: Path) -> bool:
+        """Open `gds_file` in KLayout unless the KLayout this session started for it still runs.
+
+        Returns whether a program was started. A press of the button after
+        the first is then no second window of the same file.
+
+        Raises:
+            runs.NoKLayoutError: KLayout is not there, or ended as soon as it began.
+        """
+        with self._lock:
+            if self._klayout is not None:
+                file, program = self._klayout
+                if file == gds_file and program.poll() is None:
+                    return False
+            self._klayout = (gds_file, runs.open_in_klayout(gds_file))
+            return True
+
+    def close(self) -> None:
+        """End a run that goes on and remove what the session kept of its runs."""
+        with self._lock:
+            if self.run is not None:
+                self.run.discard()
+                self.run = None
 
     def described(self) -> JSONResponse:
         """The loaded circuit and its source for the page; `circuit` is null when none is loaded."""
         with self._lock:
             return JSONResponse({"source": self.source, "circuit": self.circuit})
+
+
+class RunGoesOnError(RuntimeError):
+    """The session has a run whose process lives, and what was asked needs it ended."""
 
 
 def circuits_to_pick(directory: Path) -> list[str]:
@@ -98,62 +222,177 @@ def circuits_to_pick(directory: Path) -> list[str]:
 
 
 class _OnlyThePage(BaseHTTPMiddleware):
-    """Refuse a request without the token of the session or from another host name."""
+    """Refuse a request from another host name, and one for data or an action without the token.
+
+    The page itself (`GET /`) is given to any request under the right host
+    name: it is a shell that holds nothing of the session, no token and no
+    circuit. Its script has the token from the address it was opened
+    with, and every other route asks for it in the header `X-Token`.
+    A token in the query of a request is not taken: an address is kept
+    in histories and logs, and a browser sends no header of its own
+    accord, so only the script of the page can make such a request.
+    """
 
     def __init__(self, app: object, token: str) -> None:
         super().__init__(app)  # type: ignore[arg-type]
         self._token = token
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        answer = await self._answer(request, call_next)
+        for name, value in _HEADERS_OF_EVERY_ANSWER.items():
+            answer.headers.setdefault(name, value)
+        return answer
+
+    async def _answer(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         host = request.headers.get("host", "").rsplit(":", 1)[0]
         if host not in _ALLOWED_HOSTS:
             return JSONResponse({"error": "this server answers 127.0.0.1 only"}, status_code=403)
-        given = request.headers.get("x-token") or request.query_params.get("token") or ""
+        if request.method == "GET" and request.url.path == "/":
+            return await call_next(request)
+        given = request.headers.get("x-token", "")
         # as bytes: `compare_digest` takes no text beyond ASCII
         if not secrets.compare_digest(given.encode(), self._token.encode()):
             return JSONResponse(
                 {
                     "error": "the token of the session is missing; open the address the server printed"
+                    " in its terminal"
                 },
                 status_code=403,
             )
         return await call_next(request)
 
 
-def create_app(session: Session, directory: Path | None = None) -> Starlette:
-    """The application of one session; `directory` is where circuits are offered from."""
-    directory = directory or Path.cwd()
+class _Body(TypedDict, total=False):
+    """What a request of the page may carry; each value is checked where it is used."""
 
-    def page(_request: Request) -> Response:
-        html = _PAGE.read_text(encoding="utf-8").replace("{{token}}", session.token)
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+    path: object
+    values: object
+    settings: object
 
-    def circuits(_request: Request) -> Response:
-        return JSONResponse({"circuits": circuits_to_pick(directory)})
 
-    def circuit(_request: Request) -> Response:
-        return session.described()
-
-    async def load(request: Request) -> Response:
+async def _form_of(request: Request) -> _Body | None:
+    """The body of a request as the object it has to be; None for anything else, JSON or not."""
+    try:
         body = await request.json()
-        source = str(body.get("path", "")).strip() if isinstance(body, dict) else ""
+    except ValueError:  # not JSON, or not text
+        return None
+    return cast(_Body, body) if isinstance(body, dict) else None
+
+
+@dataclass(frozen=True)
+class _Answers:
+    """What the routes of one session answer; each method is the handler of one route."""
+
+    session: Session
+    #: where circuits are offered from
+    directory: Path
+
+    def page(self, _request: Request) -> Response:
+        # the same for every session: the token is not in it
+        nonce = secrets.token_urlsafe(16)
+        return HTMLResponse(
+            _PAGE.read_text(encoding="utf-8").replace("{{nonce}}", nonce),
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": _POLICY_OF_THE_PAGE.format(nonce=nonce),
+            },
+        )
+
+    def circuits(self, _request: Request) -> Response:
+        return JSONResponse({"circuits": circuits_to_pick(self.directory)})
+
+    def circuit(self, _request: Request) -> Response:
+        return self.session.described()
+
+    async def load(self, request: Request) -> Response:
+        body = await _form_of(request)
+        source = str(body.get("path", "")).strip() if body is not None else ""
         if not source:
             return JSONResponse({"error": "no circuit was named", "kind": "CircuitError"}, 400)
         try:
             # read in a worker: a large circuit must not hold the other requests
-            await run_in_threadpool(session.load, source)
+            await run_in_threadpool(self.session.load, source)
         except CircuitError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
-        return session.described()
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        return self.session.described()
 
+    def form(self, _request: Request) -> Response:
+        # for the loaded circuit: what its run takes, its `.toml` applied
+        return JSONResponse(form_for(self.session.source))
+
+    def state_of_run(self, _request: Request) -> Response:
+        run = self.session.run
+        return JSONResponse({"run": None if run is None else run.state()})
+
+    async def start_run(self, request: Request) -> Response:
+        body = await _form_of(request)
+        values = body.get("values", {}) if body is not None else None
+        settings = body.get("settings", "") if body is not None else None
+        if not isinstance(values, dict) or not isinstance(settings, str):
+            return JSONResponse({"error": "a run is asked for with `values` and `settings`"}, 400)
+        try:
+            run = self.session.start(arguments_of(values, settings))
+        except (ValueError, LookupError) as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        return JSONResponse({"run": run.state()})
+
+    async def stop_run(self, _request: Request) -> Response:
+        run = self.session.run
+        if run is not None:
+            # ending a process can take seconds; the other requests go on
+            await run_in_threadpool(run.stop)
+        return JSONResponse({"run": None if run is None else run.state()})
+
+    async def routes(self, _request: Request) -> Response:
+        # reading a large layout takes seconds; the other requests go on
+        try:
+            written = await run_in_threadpool(self.session.written)
+        except (OSError, RuntimeError) as error:
+            # the file is gone or is no layout: said to the page, which goes on without routes
+            return JSONResponse(
+                {"routes": [], "added": [], "error": f"the written layout cannot be read: {error}"}
+            )
+        if written is None:
+            return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
+        return JSONResponse({**written, "error": ""})
+
+    def klayout(self, _request: Request) -> Response:
+        run = self.session.run
+        result = None if run is None else run.result()
+        if result is None or result.gds_file is None:
+            return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
+        try:
+            started = self.session.open_in_klayout(result.gds_file)
+        except runs.NoKLayoutError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        return JSONResponse({"file": str(result.gds_file), "started": started})
+
+
+def create_app(session: Session, directory: Path | None = None) -> Starlette:
+    """The application of one session; `directory` is where circuits are offered from."""
+    answers = _Answers(session, directory or Path.cwd())
     return Starlette(
         routes=[
-            Route("/", page),
-            Route("/api/circuits", circuits),
-            Route("/api/circuit", circuit, methods=["GET"]),
-            Route("/api/circuit", load, methods=["POST"]),
+            Route("/", answers.page),
+            Route("/api/circuits", answers.circuits),
+            Route("/api/circuit", answers.circuit, methods=["GET"]),
+            Route("/api/circuit", answers.load, methods=["POST"]),
+            Route("/api/form", answers.form),
+            Route("/api/run", answers.state_of_run, methods=["GET"]),
+            Route("/api/run", answers.start_run, methods=["POST"]),
+            Route("/api/run/stop", answers.stop_run, methods=["POST"]),
+            Route("/api/routes", answers.routes),
+            Route("/api/klayout", answers.klayout, methods=["POST"]),
         ],
-        middleware=[Middleware(_OnlyThePage, token=session.token)],
+        middleware=[
+            Middleware(_OnlyThePage, token=session.token),
+            # the routes of a large circuit are megabytes of numbers
+            Middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES),
+        ],
     )
 
 
@@ -167,6 +406,11 @@ def free_port() -> int:
 def address(session: Session, port: int) -> str:
     """The address of the page of `session`, with its token."""
     return f"http://127.0.0.1:{port}/?token={session.token}"
+
+
+def _end(asked: int, _frame: object) -> NoReturn:
+    """The handler of a signal that asks the server to end: end as a program does."""
+    raise SystemExit(128 + asked)
 
 
 def serve(source: str | None = None, port: int = 0) -> None:
@@ -186,4 +430,24 @@ def serve(source: str | None = None, port: int = 0) -> None:
     sys.stdout.write(f"photonic router page: {address(session, port)}\n")
     sys.stdout.write("(no browser is opened; Ctrl+C ends the server)\n")
     sys.stdout.flush()
-    uvicorn.run(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+    )
+    hung_up: list[int] = []
+
+    def hang_up(asked: int, _frame: object) -> None:
+        # ask the server to end as it does for Ctrl+C; the exit follows below, outside its loop
+        hung_up.append(asked)
+        server.should_exit = True
+
+    # Ctrl+C and SIGTERM are uvicorn's: it shuts down and then raises the signal again, which
+    # for Ctrl+C is a KeyboardInterrupt. SIGTERM is made an exit for that moment, so that the
+    # `finally` below runs. SIGHUP (the terminal was closed) uvicorn does not know.
+    signal.signal(signal.SIGTERM, _end)
+    signal.signal(signal.SIGHUP, hang_up)
+    try:
+        server.run()
+    finally:
+        session.close()  # a run that goes on ends with the server, and its directory goes
+    if hung_up:
+        raise SystemExit(128 + hung_up[0])

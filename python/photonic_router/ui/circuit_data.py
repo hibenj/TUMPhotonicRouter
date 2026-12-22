@@ -20,6 +20,7 @@ Needs nothing beyond the router's own dependencies.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, TypedDict
 
 import klayout.db as kdb
@@ -86,6 +87,30 @@ class CircuitData(TypedDict):
     nets: list[Net]
     #: what the reader said about the circuit
     warnings: list[str]
+
+
+def placed_boxes(data: CircuitData) -> list[tuple[float, float, float, float]]:
+    """The box of every instance of `data` where it is placed: left, bottom, right, top.
+
+    By the rule of the format: the box of the kind mirrored at the x axis
+    of the cell, then turned, then moved.
+    """
+    boxes = []
+    for instance in data["instances"]:
+        left, bottom, right, top = data["kinds"][instance["kind"]]["box"]
+        angle = math.radians(instance["angle"])
+        cos, sin = math.cos(angle), math.sin(angle)
+        flip = -1.0 if instance["mirror"] else 1.0
+        corners = [
+            (
+                cos * x - sin * flip * y + instance["x"],
+                sin * x + cos * flip * y + instance["y"],
+            )
+            for x, y in ((left, bottom), (right, bottom), (right, top), (left, top))
+        ]
+        xs, ys = [x for x, _y in corners], [y for _x, y in corners]
+        boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    return boxes
 
 
 def _um(value: float) -> float:
