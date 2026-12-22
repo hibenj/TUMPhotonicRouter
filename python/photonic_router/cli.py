@@ -22,6 +22,8 @@ reproduction scripts and the benchmark stable blocks use it).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import sys
 import traceback
 from collections.abc import Callable
@@ -30,7 +32,8 @@ from pathlib import Path
 
 from gdsfactory.component import Component
 
-from photonic_router.circuits import CircuitError, describe, find_circuit
+from photonic_router.circuits import CircuitError, CircuitSource, describe, find_circuit
+from photonic_router.config import RoutingConfig
 from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
@@ -831,6 +834,54 @@ def load_benchmark_defaults(name: str) -> tuple[list[str], dict[str, str]]:
     for key, value in source.flags.items():
         flags += [f"--{key}", value]
     return flags, dict(source.settings)
+
+
+def circuit_defaults(
+    source: CircuitSource, *, preplaced_crossing_grids: bool = False
+) -> tuple[RoutingConfig, FlowOptions]:
+    """What the command line routes `source` with when it is given no flag of its own.
+
+    The `[flags]` of the `.toml` beside the circuit, parsed as `main`
+    parses them (under pre-placed crossing grids without the flags
+    `stable_flags_for_configuration` drops), and its `[config]` table as a
+    `RoutingConfig`. For the call from Python (`python_call.run_file`,
+    decision record 0024), which lays them under what its caller set.
+
+    Raises:
+        CircuitError: the `[flags]` hold `describe-circuit`, a flag that
+            is not known or a value that does not fit, or the `[config]`
+            table holds a setting that is not known or does not fit.
+    """
+    flags: list[str] = []
+    for key, value in source.flags.items():
+        flags += [f"--{key}", value]
+    stable_flags = stable_flags_for_configuration(
+        flags, preplaced_crossing_grids=preplaced_crossing_grids
+    )
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(said):
+            args = _build_arg_parser().parse_args([*stable_flags, source.name])
+    except SystemExit:
+        # argparse ends the program for a flag it cannot take; here the
+        # flag is the circuit's, and a caller from Python gets the error
+        last = (said.getvalue().strip().splitlines() or ["a flag that cannot be taken"])[-1]
+        reason = last.partition("error: ")[2] or last
+        raise CircuitError(f"the `[flags]` of the `.toml` of '{source.name}': {reason}") from None
+    if args.describe_circuit:
+        raise CircuitError(
+            "describe-circuit is a switch of the command line: with it in the `[flags]` "
+            f"of the `.toml`, '{source.name}' would never be routed"
+        )
+    try:
+        config = build_config(dict(source.settings))
+    except ValueError as error:
+        raise CircuitError(f"the `[config]` of the `.toml` of '{source.name}': {error}") from error
+    options = _flow_options(args)
+    preplaced_grids = replace(
+        options.preplaced_grids, standard_router_crossings=_standard_router_crossings(flags)
+    )
+    return config, replace(options, preplaced_grids=preplaced_grids)
 
 
 def _benchmark_stable_defaults(argv: list[str] | None) -> tuple[list[str], dict[str, str]]:

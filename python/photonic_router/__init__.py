@@ -77,7 +77,7 @@ from photonic_router.crossings.crossing_plan import (
     build_crossing_plan,
 )
 from photonic_router.crossings.routing_regions import Column
-from photonic_router.flow import route_circuit, route_file, run_file
+from photonic_router.flow import route_circuit
 from photonic_router.flow_options import FlowOptions
 from photonic_router.plm.path_length_graph import (
     DelayInsertionCandidate,
@@ -93,6 +93,7 @@ from photonic_router.plm.path_length_graph import (
     build_graph_from_schematic,
     list_edges_requiring_meander,
 )
+from photonic_router.python_call import route_file, run_file
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.reporting import show_reports
 from photonic_router.routing_layers import (

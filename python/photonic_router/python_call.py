@@ -1,0 +1,134 @@
+"""The call from Python: route the circuit in a file.
+
+`run_file` and `route_file` route what `python -m photonic_router route
+<file>` routes (decision record 0024): the `[flags]` and `[config]` of the
+`.toml` beside the circuit are applied, and what the caller sets in
+`config` and `options` goes over them, as a flag on the command line goes
+over the `.toml`.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import fields, is_dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from gdsfactory.component import Component
+
+from photonic_router.circuits import find_circuit
+from photonic_router.circuits.reader import CircuitSource
+from photonic_router.config import RoutingConfig
+from photonic_router.flow import run_benchmark
+from photonic_router.flow_options import FlowOptions, LoadingOptions
+from photonic_router.run_result import RunResult
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def run_file(
+    path: str | Path,
+    config: RoutingConfig | None = None,
+    options: FlowOptions | None = None,
+    *,
+    circuit_toml: bool = True,
+) -> RunResult:
+    """Route the circuit in the file `path`, write `build/routed_<name>.gds`, say how the run ended.
+
+    The call from Python that returns for every run: the result holds the
+    verdict, the layout, the written file and, for a run that ended by an
+    error, the error and its end (`run_result.RunResult`).
+
+    The run is the one of the command line for the same file. A field of
+    `config` or `options` that differs from the default of its class is
+    what the caller set and is used; every other field is what the
+    `.toml` beside the circuit says for it (`[config]` and `[flags]`),
+    and the default where the `.toml` says nothing or is not there. A
+    caller therefore cannot set a field back to its default over a
+    `.toml` that sets it; `circuit_toml=False` leaves the `.toml` out, and
+    the run is `config` and `options` as given. What was applied is
+    logged in one line (`photonic_router.show_reports()` shows it).
+
+    Raises:
+        CircuitError: there is no such file, it is not a circuit that
+            can be read, or its `.toml` holds a flag or a setting that
+            cannot be taken; no run began.
+    """
+    found = find_circuit(str(path))
+    config, options = settings_for(found, config, options, circuit_toml=circuit_toml)
+    return run_benchmark(config, options)
+
+
+def route_file(
+    path: str | Path,
+    config: RoutingConfig | None = None,
+    options: FlowOptions | None = None,
+    *,
+    circuit_toml: bool = True,
+) -> Component:
+    """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
+
+    `run_file` for a caller that wants the layout of a run in order and an
+    error for every other run.
+
+    Raises:
+        CircuitError: as `run_file`.
+        RunNotInOrderError: the run finished and its verdict is `ok=no`;
+            it carries the layout.
+        Exception: the error that ended the run, as it was raised.
+    """
+    return run_file(path, config, options, circuit_toml=circuit_toml).layout_or_raise()
+
+
+def settings_for(
+    found: CircuitSource,
+    config: RoutingConfig | None,
+    options: FlowOptions | None,
+    *,
+    circuit_toml: bool = True,
+) -> tuple[RoutingConfig, FlowOptions]:
+    """The configuration and the options `found` is routed with from Python.
+
+    What the caller set (a field that differs from its default) over what
+    the `.toml` of the circuit sets (a field in which the command line
+    with the `.toml` differs from the command line without it).
+    """
+    config = config or RoutingConfig()
+    options = options or FlowOptions()
+    if circuit_toml and (found.flags or found.settings):
+        # Imported here: `import photonic_router` must not load the command
+        # line, or `python -m photonic_router.cli` finds its module loaded
+        # before it runs.
+        from photonic_router import cli
+
+        grids = options.preplaced_grids.preplaced_crossing_grids
+        bare = replace(found, flags={}, settings={})
+        toml_config, toml_options = cli.circuit_defaults(found, preplaced_crossing_grids=grids)
+        plain_config, plain_options = cli.circuit_defaults(bare, preplaced_crossing_grids=grids)
+        config = _laid_under(config, RoutingConfig(), toml_config, plain_config)
+        options = _laid_under(options, FlowOptions(), toml_options, plain_options)
+        _LOGGER.info(
+            f"      - The .toml of '{found.name}' applied: "
+            f"flags: {', '.join(found.flags) or 'none'}; "
+            f"settings: {', '.join(found.settings) or 'none'}"
+        )
+    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
+    return config, replace(options, loading=loading)
+
+
+def _laid_under(given: Any, default: Any, toml: Any, plain: Any) -> Any:
+    """`given` with every field the caller left at `default` taken from `toml` where it sets one.
+
+    The four are values of one dataclass. The `.toml` sets a field when
+    `toml` differs from `plain` in it. Fields that are dataclasses in all
+    four are gone into; any other field is taken whole.
+    """
+    changes: list[tuple[str, Any]] = []
+    for item in fields(given):
+        mine, unset = getattr(given, item.name), getattr(default, item.name)
+        theirs, bare = getattr(toml, item.name), getattr(plain, item.name)
+        if all(is_dataclass(value) for value in (mine, unset, theirs, bare)):
+            changes.append((item.name, _laid_under(mine, unset, theirs, bare)))
+        elif theirs != bare and mine == unset:
+            changes.append((item.name, theirs))
+    return replace(given, **dict(changes))

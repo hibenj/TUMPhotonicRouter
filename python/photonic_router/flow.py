@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import time
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -35,7 +34,6 @@ from gdsfactory.schematic import Schematic
 from photonic_router.circuits import (
     Circuit,
     CircuitError,
-    find_circuit,
     is_gds_circuit,
     read_circuit,
 )
@@ -64,7 +62,6 @@ from photonic_router.flow_optical import (
 )
 from photonic_router.flow_options import (
     FlowOptions,
-    LoadingOptions,
 )
 from photonic_router.flow_plm import (
     attach_and_report_path_length_matching,
@@ -448,62 +445,6 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
         Exception: the error that ended the run, as it was raised.
     """
     return run_benchmark(config, options).layout_or_raise()
-
-
-def run_file(
-    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
-) -> RunResult:
-    """Route the circuit in the file `path`, write `build/routed_<name>.gds`, say how the run ended.
-
-    The call from Python that returns for every run: the result holds the
-    verdict, the layout, the written file and, for a run that ended by an
-    error, the error and its end (`run_result.RunResult`). `config` and
-    `options` default to `RoutingConfig()` and `FlowOptions()`, the
-    defaults of the command line. The `[flags]` and `[config]` of a
-    `.toml` beside the file are the command line's and are not applied
-    here: a `UserWarning` names them, since the same circuit may route
-    differently from the command line.
-
-    Raises:
-        CircuitError: there is no such file, or it is not a circuit that
-            can be read; no run began.
-    """
-    return _run_file(path, config, options, stacklevel=3)
-
-
-def _run_file(
-    path: str | Path, config: RoutingConfig | None, options: FlowOptions | None, *, stacklevel: int
-) -> RunResult:
-    """`run_file`, with the warning about a `.toml` raised `stacklevel` frames above this one."""
-    found = find_circuit(str(path))
-    if found.flags or found.settings:
-        warnings.warn(
-            f"the .toml beside '{path}' is not applied in a call from Python; the command line "
-            f"would apply flags: {', '.join(found.flags) or 'none'}; "
-            f"settings: {', '.join(found.settings) or 'none'}",
-            UserWarning,
-            stacklevel=stacklevel,
-        )
-    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
-    return run_benchmark(
-        config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)
-    )
-
-
-def route_file(
-    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
-) -> Component:
-    """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
-
-    `run_file` for a caller that wants the layout of a run in order and an
-    error for every other run.
-
-    Raises:
-        CircuitError: there is no such file, or it is not a circuit.
-        RunNotInOrderError: as `route_benchmark`.
-        Exception: the error that ended the run, as it was raised.
-    """
-    return _run_file(path, config, options, stacklevel=3).layout_or_raise()
 
 
 def _check_grids_stand_alone(*, crossing_mode: str, enable_crossings: bool) -> None:

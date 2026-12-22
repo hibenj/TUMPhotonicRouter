@@ -1461,7 +1461,7 @@ error is, is sorted in one place, `run_result.end_of_error`, and
 `cli.EXIT_CODE_OF` gives each end its code. A caller of
 `route_benchmark` from Python gets the error itself in place of a
 returned layout; `RunNotInOrderError` carries the layout as its
-`routed_layout`. A caller of `run_benchmark` or `run_file` gets a
+`routed_layout`. A caller of `run_benchmark` or `python_call.run_file` gets a
 `run_result.RunResult` for every run that began: its `end` is that same
 sorting, `ok` and `summary` are the verdict and the fields of the
 SUMMARY line as the run printed it, and the error that ended a run is
@@ -1937,8 +1937,9 @@ Top-level modules (25 files, 6,990 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 90, 1,050 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
-| `flow.py` | 980 | `run_benchmark` and `run_file` (a run as a `RunResult`), `route_benchmark` and `route_file` (the layout or the error), `route_circuit` (the stage outline) |
+| `__main__.py`, `cli.py` | 90, 1,170 | `python -m photonic_router route` and `lengths`; the parser, benchmark defaults, `--configuration`, `--describe-circuit`, `_flow_options` |
+| `flow.py` | 920 | `run_benchmark` (a run as a `RunResult`), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
+| `python_call.py` | 130 | `run_file` and `route_file`, the call from Python: the `.toml` beside the circuit (`cli.circuit_defaults`) laid under what the caller set (decision 0024) |
 | `run_result.py` | 160 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the layout, the error and the written file of one run), `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
 | `circuits/declarations.py` | 190 | `declarations_of_toml`: the tables `[kinds.<kind>]` and `[instances.<name>]` of the `.toml` beside a GDS, their keys and values checked |
 | `circuits/gds_result.py` | 210 | `write_file_with_routes`: the routed result of a GDS circuit as the file with the shapes and instances the router added in its top cell |
