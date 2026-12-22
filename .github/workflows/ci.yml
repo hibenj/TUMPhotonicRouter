@@ -78,8 +78,8 @@ jobs:
 
   # What the author's full check holds, on a machine that is not the
   # author's (docs/design/0005-the-full-check-in-ci.md): the stages that
-  # the header of scripts/check.sh lists for --full. The job took 34 to 45
-  # minutes in four runs on 2026-12-22. The private circuits are not in a
+  # the header of scripts/check.sh lists for --full, which also says how
+  # long it takes. The private circuits are not in a
   # checkout of the runner; their stage says so and passes. The job is
   # advisory: no check is required for a merge (docs/adr/0025).
   full-check:

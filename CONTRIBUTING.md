@@ -70,8 +70,8 @@ the tests of the harness (`tests/test_coding_standards.py` holds
 `docs/standards/CODING.md` to the lint configuration,
 `tests/test_quality_ratchet.py` covers the ratchet); it runs no test of
 the router. The full stage runs once per pull request, on its last state
-([`docs/standards/CHANGES.md`](docs/standards/CHANGES.md), "Ready"), and
-takes about three quarters of an hour.
+([`docs/standards/CHANGES.md`](docs/standards/CHANGES.md), "Ready"); how
+long it takes is in the header of `scripts/check.sh`.
 
 `scripts/logic_check.py <benchmark>` (or `--all`) runs the logic harness:
 after each stage it tests what the stage hands on against statements that
@@ -138,9 +138,8 @@ It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 checks, the Rust tests and the fast Python suite for every pull request and
 for every push to `main` (and to the branches of two earlier pieces of
 work, `do-over/**` and `restructure/**`), and for every
-pull request `scripts/check.sh --full` as a job of its own (34 to 45
-minutes in four runs on 2026-12-22;
-without the private circuits, which no runner has), followed there by
+pull request `scripts/check.sh --full` as a job of its own (without the
+private circuits, which no runner has), followed there by
 `scripts/check_installation.sh`: the wheel, installed into a fresh
 environment, routes a circuit. That step needs the network; locally it is
 the stage `scripts/check.sh --full --installation`.

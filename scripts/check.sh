@@ -44,7 +44,8 @@
 #              About three quarters of an hour (2026-12-22: 45 minutes on
 #              a workstation, 33 to 39 of them the Python suite; 32 to 43
 #              minutes on a runner of GitHub, which has no private
-#              circuits).
+#              circuits, and 34 to 45 for its whole job with the build).
+#              This is the one place that states the durations.
 #   --installation
 #              With --full, as a last stage: scripts/check_installation.sh
 #              builds the wheel, installs it into a fresh environment and
