@@ -292,6 +292,7 @@ def test_a_gds_circuit_gets_the_flags_of_its_toml(tmp_path, monkeypatch):
         ("[flags]\nbend-radius-um = 'wide'\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
         ("[flags]\ndescribe-circuit = true\n", "describe-circuit is a switch of the command line"),
         ("[flags]\nhelp = 1\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
+        ("[flags]\nconfiguration = 'bogus'\n", r"the `\[flags\]` of the `.toml` of 'mine'"),
         ("[flags]\nset = 'router.search.no_such=1'\n", r"the `.toml` of 'mine': --set"),
         ("[config]\nrouter.search.no_such = 1\n", r"the `.toml` of 'mine': \[config\]"),
     ],
@@ -392,3 +393,50 @@ def test_the_clearance_is_in_one_field_whichever_name_it_was_given_under():
     assert older.map_config()[0].clearance_um == 5.0
     assert (both.waveguide_clearance_um, both.obstacle_clearance_um) == (2.0, None)
     assert older == FlowOptions.from_names(waveguide_clearance_um=5.0).obstacles
+
+
+def test_a_configuration_that_is_none_is_the_error_of_the_parser_for_a_caller_and_for_the_program():
+    """The probe that reads the name does not judge it (review of pull request 256, point 6)."""
+    assert run_arguments.configuration_flags(["x", "--configuration", "bogus"]) == []
+    assert run_arguments.configuration_flags(["x", "--configuration", "tiles"]) != []
+
+    with pytest.raises(run_arguments.FlagError, match="invalid choice: 'bogus'"):
+        run_arguments.run_settings(
+            ["benes_8x8", "--configuration", "bogus"],
+            toml_flags=[],
+            toml_settings={},
+            for_a_caller=True,
+        )
+    with pytest.raises(SystemExit) as ended:
+        run_arguments.run_settings(
+            ["benes_8x8", "--configuration", "bogus"], toml_flags=[], toml_settings={}
+        )
+    assert ended.value.code == 2
+
+
+def test_what_was_applied_is_said_in_one_place_for_the_command_line_and_the_page(
+    circuit, capsys, monkeypatch
+):
+    """`cli.main` prints these lines; the process of the page logs the same ones."""
+    Path("mine.toml").write_text(
+        "[flags]\nbend-radius-um = 8.0\n"
+        "[config]\nrouter.search.long_straight_congestion_weight = 1.0\n"
+    )
+    own = ["mine.py", "--configuration", "tiles"]
+    flags, settings = run_arguments.load_benchmark_defaults("mine.py")
+    taken = run_arguments.run_settings(own, toml_flags=flags, toml_settings=settings)
+
+    lines = run_arguments.what_was_applied(taken, own, settings)
+
+    weight = "router.search.long_straight_congestion_weight"
+    assert lines == [
+        "      - Benchmark stable defaults applied: --bend-radius-um 8.0",
+        f"      - Benchmark settings applied: {weight}",
+        "      - Configuration 'tiles' flags applied: --preplaced-crossing-grids true --verbose-routes",
+        f"      - Settings that differ from their defaults: {weight}=1.0",
+    ]
+    monkeypatch.setattr(cli, "route_benchmark", lambda _config, _options: None)
+    cli.main(own)
+    assert capsys.readouterr().out.splitlines() == lines
+    alone = run_arguments.run_settings(["mine.py"], toml_flags=[], toml_settings={})
+    assert run_arguments.what_was_applied(alone, ["mine.py"], {}) == []

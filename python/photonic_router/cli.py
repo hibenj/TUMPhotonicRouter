@@ -24,14 +24,13 @@ from collections.abc import Callable
 from gdsfactory.component import Component
 
 from photonic_router.circuits import CircuitError, describe, find_circuit
-from photonic_router.config_loading import differences_from_defaults
 from photonic_router.flow import route_benchmark
 from photonic_router.reporting import show_reports
 from photonic_router.run_arguments import (
-    alias_notes,
     build_arg_parser,
     load_benchmark_defaults,
     run_settings,
+    what_was_applied,
 )
 from photonic_router.run_result import RunEnd, end_of_error
 
@@ -100,8 +99,6 @@ def main(argv: list[str] | None = None) -> Component:
         sys.stderr.write(f"error: {error}\n")
         raise SystemExit(EXIT_WRONG_INPUT) from error  # as a wrong flag is
     args, config = settings.args, settings.config
-    stable_flags = list(settings.stable_flags)
-    configuration_argv = list(settings.configuration_flags)
     if args.describe_circuit:
         if not build_arg_parser().parse_args(user_argv).describe_circuit:
             raise CircuitError(
@@ -110,23 +107,8 @@ def main(argv: list[str] | None = None) -> Component:
             )
         print(describe(find_circuit(args.benchmark)))
         raise SystemExit(0)
-    if stable_flags:
-        print(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
-    if benchmark_settings:
-        print(f"      - Benchmark settings applied: {' '.join(sorted(benchmark_settings))}")
-    for note in alias_notes(stable_flags + user_argv):
-        print(f"      - {note}")
-    if configuration_argv:
-        print(
-            f"      - Configuration '{args.configuration}' flags applied: "
-            f"{' '.join(configuration_argv)}"
-        )
-    differences = differences_from_defaults(config)
-    if differences:
-        print(
-            "      - Settings that differ from their defaults: "
-            + ", ".join(f"{path}={value!r}" for path, value in differences)
-        )
+    for line in what_was_applied(settings, user_argv, benchmark_settings):
+        print(line)
     return route_benchmark(config, settings.options)
 
 
