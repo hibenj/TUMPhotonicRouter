@@ -173,6 +173,7 @@ when an output differs from a fresh generation.
 | `docs/plm_yardstick.json` | `.venv/bin/python scripts/results/plm_yardstick_table.py results_plm_yardstick --json docs/plm_yardstick.json` (after `scripts/results/plm_yardstick.sh`) | the state of a yardstick case changes, in either direction, or a number of a matched case moves on purpose |
 | `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | tests are removed (the counts are lower bounds) |
 | `tests/baselines/quality_ratchet.json` | `.venv/bin/python scripts/quality_ratchet.py --update` | a count of the coding standards falls |
+| `tests/baselines/generated_circuits.json` | `.venv/bin/python scripts/generated_circuits_check.py --update`, then the issue of each new failure by hand | a generated circuit ends in another way, or the generator changes |
 | `tests/baselines/electrical_suite_metrics.json` | `.venv/bin/python scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | an electrical number moves on purpose |
 | `benchmarks/<slice>.py`, `.toml` | `.venv/bin/python scripts/make_mesh_slice_benchmark.py` | a mesh slice is added |
 

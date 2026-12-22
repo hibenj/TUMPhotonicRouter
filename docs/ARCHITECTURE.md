@@ -1960,7 +1960,7 @@ or the `photonic_router.routing` re-exports.
 
 | path | contents |
 | --- | --- |
-| `benchmarks/` | one module per benchmark (`build_schematic()`), `benchmarks/<name>.toml` defaults, shared builders (`benes.py`, `cascade.py`, `elite.py`), `data/` (mesh YAML; `data/elite/`: seven cases of ELITE as its repository has them, under its BSD 3-Clause licence), `private/` (git-ignored) |
+| `benchmarks/` | one module per benchmark (`build_schematic()`), `benchmarks/<name>.toml` defaults, shared builders (`benes.py`, `cascade.py`, `elite.py`), `generated.py` (circuits made from a seed, no benchmark of its own), `data/` (mesh YAML; `data/elite/`: seven cases of ELITE as its repository has them, under its BSD 3-Clause licence), `private/` (git-ignored) |
 | `scripts/` | `check.sh` (the one entry to every check), `hooks/pre-commit`, `lint.sh`, `test_baseline.sh`, `quality_ratchet.py`, `logic_check.py` (the logic harness on benchmarks), the generators (`generate_config_reference.py`, `generate_rust_stubs.py`), `benchmark_photonic.py`, `benchmark_electrical.py`, `profile_astar.py`, `extract_private_benchmark.py`, `make_mesh_slice_benchmark.py`, `crossing_benchmark_report.py`, `lidar_bridge/`, `path_investigation/` (an exploratory harness kept as written) |
 | `scripts/results/` | the oracles and the archive tooling (section 8) |
 | `tests/` | unit tests by module, `e2e/` (full runs, marker `e2e`), `electrical/` (one module per electrical stage), `fixtures/` (synthetic layouts, sessions, PLM fixtures), `baselines/` (pinned numbers) |
@@ -1981,7 +1981,7 @@ PYO3_PYTHON="$PWD/.venv/bin/python" cargo test --release -p router-py
 .venv/bin/python -m pytest -q tests             # with the end-to-end runs
 scripts/test_baseline.sh                        # both suites against tests/baselines/test_baseline.txt
 scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy, cargo doc
-scripts/check.sh --full                         # all of the above, the two gates and the electrical suite, in one command
+scripts/check.sh --full                         # all of the above, the two gates, the electrical suite and the generated circuits, in one command
 ```
 
 ### 8.1 The oracles
@@ -2059,6 +2059,28 @@ heater cases against their guardrails and
 <root_a> <root_b>` (byte-compares the verification reports of two roots;
 they carry no timing). Routing-loop times are printed as ratios and never
 compared: they depend on the machine.
+
+**Circuits outside the families.** `benchmarks/generated.py` makes a
+circuit of generic PDK components from a kind, a seed and limits (routing
+grid, bend radius, the right angles a component may be turned by, the
+density, the counts); the same three give the same circuit. The kinds are
+`random` and `tangled` (components between two columns of grating
+couplers; nets between ports that lie in front of each other, or between
+any two), and three with one net: `edge` (a port faces the chip edge),
+`obstacle` (a waveguide across the line between two ports) and `offset`
+(two facing ports with a sideways offset).
+`scripts/generated_circuits_check.py` routes each case through the command
+line in a directory of its own and reads how the run ends: the exit code
+(decision record 0022) and, for a failure, its error line with the numbers
+taken out. `tests/baselines/generated_circuits.json` pins 54 cases; a
+known failure of a sensible input is pinned with its issue. The check, a
+stage of `check.sh --full`, is red on a new failure, on a pinned failure
+that ends in another way, on one that routes (its entry is then out of
+date) and on one without an issue. It adds no verification of its own:
+the verdict of a run includes the check of the written GDS (decision
+record 0023). `--sweep N` routes seeds the pin does not hold and lists the
+failures by their end; `--case <kind>-<seed> --keep DIR` keeps the circuit
+file and the output of one case.
 
 A change that moves a pinned number on purpose re-pins it in the same
 commit and says why in the message (CONTRIBUTING.md).
@@ -2247,6 +2269,7 @@ repository names a foundry cell.
 | `docs/plm_yardstick.json` | `scripts/results/plm_yardstick_table.py results_plm_yardstick --json docs/plm_yardstick.json` | `plm_yardstick_gate.sh`, `tests/test_plm_yardstick.py` |
 | `tests/baselines/test_baseline.txt` | `TEST_BASELINE_UPDATE=1 scripts/test_baseline.sh` | `scripts/test_baseline.sh` |
 | `tests/baselines/electrical_suite_metrics.json` | `scripts/benchmark_electrical.py --suite --output tests/baselines/electrical_suite_metrics.json` | `--compare-baseline` |
+| `tests/baselines/generated_circuits.json` | `scripts/generated_circuits_check.py --update`; the issue of a new failure is written in by hand | `scripts/generated_circuits_check.py` |
 | `benchmarks/<slice>.py` + `.toml` | `scripts/make_mesh_slice_benchmark.py` | the slice's own tests |
 
 `docs/paper_table_sources.json` is the paper's `EXPERIMENTS_TABLE_SOURCES.json`

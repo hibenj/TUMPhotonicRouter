@@ -10,8 +10,9 @@
 #              (scripts/hooks/pre-commit) runs this stage.
 #   --full     The kernel is rebuilt, then the fast stage runs and the
 #              behaviour is checked: scripts/test_baseline.sh, the two
-#              gates, the electrical suite and, where benchmarks/private/
-#              exists, the private circuits. The build comes first because
+#              gates, the electrical suite, the generated circuits and,
+#              where benchmarks/private/ exists, the private circuits. The
+#              build comes first because
 #              the fast stage compares python/photonic_router/_rust.pyi
 #              with the built kernel: on a commit that changes the kernel's
 #              interface it would compare with the kernel of the commit
@@ -57,6 +58,8 @@ if [[ "$FULL" == 1 ]]; then
     fi
     rm -f "$electrical_out"
     echo "electrical suite: guardrails hold, metrics match the pin"
+    echo "== generated circuits =="
+    .venv/bin/python scripts/generated_circuits_check.py
     echo "== private circuits =="
     .venv/bin/python scripts/private_circuits_check.py
 fi

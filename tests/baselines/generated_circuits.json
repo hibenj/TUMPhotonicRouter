@@ -1,0 +1,32 @@
+{
+  "routed": {
+    "edge": [0, 1, 2, 3, 4, 5],
+    "obstacle": [0, 1],
+    "offset": [0, 1, 2, 3, 4, 5],
+    "random": [0, 1, 2, 3, 4, 6, 8, 9, 14],
+    "tangled": [1, 4, 5, 6, 8, 9, 10, 11, 13, 15]
+  },
+  "known_failures": {
+    "obstacle-2": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "obstacle-3": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "obstacle-4": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "obstacle-5": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "obstacle-6": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "obstacle-7": {"exit_code": 3, "issue": 242, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "offset-27": {"exit_code": 3, "issue": 236, "says": "error: No route found for n#: a,o# -> b,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "random-5": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> r#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "random-7": {"exit_code": 70, "issue": 244, "says": "internal error: RuntimeError: net 'n#' reached realization without a corrected centerline: Grid-to-port endpoint correction failed for net 'n#' (l#.o# -> c#.o#): crossing-aware endpoint correction pro"},
+    "random-10": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: r#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"},
+    "random-11": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> l#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"},
+    "random-12": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: l#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "random-13": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"},
+    "random-15": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> r#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"},
+    "random-26": {"exit_code": 1, "issue": 245, "says": "error: random_#: the run is not in order: the written GDS does not hold the circuit: route_on_instance: n# lies on c# on layer(s) #/#, first at (#, #) um (# um# after the shrink)"},
+    "tangled-0": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: r#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"},
+    "tangled-2": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> l#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "tangled-3": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: r#,o# -> l#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "tangled-7": {"exit_code": 1, "issue": 245, "says": "error: Photonic geometry verification failed before GDS write: # error(s). waveguide_obstacle_overlap n#: Waveguide for n# overlaps obstacle layer (#, #) on instance c#. (area=#, bbox=(#, #, #, #)); s"},
+    "tangled-12": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=No route found"},
+    "tangled-14": {"exit_code": 3, "issue": 243, "says": "error: No route found for n#: c#,o# -> c#,o#. source=(#, #, #), target=(#, #, #), allow_#_degree_turns=True. error=Negotiated repair did not converge for net # within # rounds; # net(s) still unrouted"}
+  }
+}
