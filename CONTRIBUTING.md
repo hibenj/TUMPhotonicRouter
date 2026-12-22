@@ -4,6 +4,8 @@ TUMPhotonicRouter is a Rust + Python photonic waveguide router. This page is
 how to build it and check a change. The rules a change has to meet are the
 standards under [`docs/standards/`](docs/standards/README.md);
 [`docs/README.md`](docs/README.md) is the map of all documents.
+[`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) walks one change from
+its stage to the merged pull request and is where a first change starts.
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the map of the code and
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) lists every setting.
 
@@ -14,7 +16,7 @@ Python 3.12.
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/pip install -e ".[dev]" pytest     # builds the Rust extension through maturin
+.venv/bin/pip install -e ".[dev]" pytest     # builds the Rust extension; the extra `dev` brings ruff, mypy and maturin
 ```
 
 The Rust side is a Cargo workspace: `crates/router-core` is the engine (no
@@ -55,16 +57,21 @@ Tests sit next to what they test: Rust tests in their module (fixtures in
 ## Check
 
 ```bash
-scripts/check.sh                          # the fast stage, about ten seconds
-scripts/check.sh --full                   # also the kernel build, the test baseline, the two gates and the electrical suite
+scripts/check.sh                          # the fast stage: the form, about a minute
+scripts/check.sh --full                   # once per pull request: also the kernel build, the tests and the gates
+scripts/check.sh --full --installation    # and the installation from a wheel, which needs the network
 git config core.hooksPath scripts/hooks   # once per clone: the fast stage runs before every commit
 ```
 
-`scripts/check.sh` is the one entry to every check. The fast stage is
-`scripts/lint.sh` and the tests of the harness
-(`tests/test_coding_standards.py` holds `docs/standards/CODING.md` to the
-lint configuration, `tests/test_quality_ratchet.py` covers the ratchet). Run
-the full stage before a slice is committed.
+`scripts/check.sh` is the one entry to every check, and its header is the
+one description of them: the stages of both runs in the order they run,
+and what a run took on 2026-12-22. The fast stage is `scripts/lint.sh` and
+the tests of the harness (`tests/test_coding_standards.py` holds
+`docs/standards/CODING.md` to the lint configuration,
+`tests/test_quality_ratchet.py` covers the ratchet); it runs no test of
+the router. The full stage runs once per pull request, on its last state
+([`docs/standards/CHANGES.md`](docs/standards/CHANGES.md), "Ready"); how
+long it takes is in the header of `scripts/check.sh`.
 
 `scripts/logic_check.py <benchmark>` (or `--all`) runs the logic harness:
 after each stage it tests what the stage hands on against statements that
@@ -82,6 +89,42 @@ Benes and ADEPT designs.
 `python -m photonic_router <benchmark> --verify-stages` runs the same checks
 inside a normal run and ends it at the first stage that hands on an error.
 
+## Working in a second worktree
+
+A second worktree (`git worktree add`) has the tracked files only. Three
+things are not tracked, and each one decides what a check measures there:
+
+- **The environment.** `scripts/check.sh` and the other scripts call
+  `.venv/bin/python` of their own checkout, so the worktree needs a
+  `.venv`; a link to the one of the first checkout is enough. That
+  environment holds an editable install: its file `photonic_router_rs.pth`
+  names the folder `python/` of the checkout it was installed from. With
+  nothing else set, every command that imports `photonic_router` in the
+  worktree (pytest, the gates, a run) therefore takes the tests and the
+  scripts from the worktree and the package from the first checkout, and
+  reports on that. The worktree's own folders have to come first:
+
+  ```bash
+  export PYTHONPATH="$PWD/python:$PWD"     # in the root of the worktree, in every shell
+  ```
+
+  `scripts/check.sh` ends with exit code 2 and this line when the package
+  it would import is not its own.
+- **The kernel.** `python/photonic_router/_rust.abi3.so` is built, not
+  tracked. Without it the fast stage fails at its checks of the generated
+  files, and with it the commit hook. While `crates/` is the same in both
+  checkouts the file of the first one can be copied. A worktree that
+  changes `crates/` gets an environment of its own (Build, above):
+  `maturin develop` installs into the environment it is called from, and
+  that one is shared.
+- **The commit hook.** `git config core.hooksPath scripts/hooks` writes
+  into the configuration of the clone, which all its worktrees share; the
+  path is relative, so each worktree runs its own
+  `scripts/hooks/pre-commit`. Nothing sets it: no script and no step of
+  the build. A clone in which the command was never run commits without
+  the fast stage; `git config --get core.hooksPath` shows whether it is
+  set.
+
 ## Lint
 
 ```bash
@@ -92,17 +135,24 @@ scripts/lint.sh --fix    # apply ruff's and clippy's safe fixes
 It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 `mypy` on the whole package, the quality ratchet, `cargo fmt --all -- --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
-checks, the Rust tests and the fast Python suite on every push, and for every
-pull request `scripts/check.sh --full` as a job of its own (about 25 minutes;
-without the private circuits, which no runner has), followed there by
+checks, the Rust tests and the fast Python suite for every pull request and
+for every push to `main` (and to the branches of two earlier pieces of
+work, `do-over/**` and `restructure/**`), and for every
+pull request `scripts/check.sh --full` as a job of its own (without the
+private circuits, which no runner has), followed there by
 `scripts/check_installation.sh`: the wheel, installed into a fresh
-environment, routes a circuit. That step needs the network and is no part
-of `scripts/check.sh`.
+environment, routes a circuit. That step needs the network; locally it is
+the stage `scripts/check.sh --full --installation`.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)
-yet (long signatures and functions, missing docstrings, `print`, imports of private names, three clippy lints) and
-compares the counts with `tests/baselines/quality_ratchet.json`. A count
+yet and compares the counts with `tests/baselines/quality_ratchet.json`:
+13 counts, named in the table of section 8 there (the fields of the shared
+session state, fallbacks nothing takes, imports upward and of private
+names, untyped dictionaries, names only tests use, functions over the
+complexity limit, the exceptions written at a function in both languages,
+workspace-level allows, fields of the kernel without use, and two Rust
+lints: `missing_docs` and `clippy::too_many_lines`). A count
 that rose fails. A count that fell fails until it is pinned with
 `.venv/bin/python scripts/quality_ratchet.py --update`, in the same commit.
 
@@ -196,10 +246,8 @@ today:
 - Comments explain why, not what. Parameters that travel together become a
   dataclass or struct. One implementation per concern: before adding a
   helper, search for the one that exists.
-- A configuration field is added on both sides (`crates/router-core/src/config.rs`,
-  `python/photonic_router/config.py`, with its smallest value in `MINIMUM` of
-  `setting_values.py` when it has one) and `docs/CONFIGURATION.md` is regenerated; a binding change
-  regenerates `_rust.pyi`.
+- The files a configuration field is written in are its row of "Where
+  things go" below; a binding change regenerates `_rust.pyi`.
 - No algorithm reads the environment; no stage reads the command line
   (`docs/ARCHITECTURE.md` section 10).
 
@@ -209,9 +257,8 @@ One slice per commit, one self-contained change per pull request; the
 message and the description follow
 [`docs/standards/CHANGES.md`](docs/standards/CHANGES.md).
 
-Keep `benchmarks/private/` and any foundry GDS out of the repository; the
-extraction scripts work on files read in place. Results roots
-(`results*/`) are not versioned.
+What stays out of every commit (`benchmarks/private/`, any foundry GDS,
+the results roots) is said there, under "Commits".
 
 ## Issues and questions
 
@@ -233,6 +280,6 @@ A confidential circuit is described in an issue and never attached.
 | A search engine or negotiation policy | `docs/ARCHITECTURE.md` sections 4 and 5 |
 | A routing phase | `python/photonic_router/routing/`, typed by a Protocol in `stages.py` |
 | An electrical stage | `python/photonic_router/electrical/`, typed by a Protocol in `stages.py` |
-| A configuration field | `python/photonic_router/config.py` or `flow_options.py`, then regenerate `docs/CONFIGURATION.md`. A field the kernel reads is also written in `crates/router-py/src/types.rs` and `crates/router-core/src/config.rs`; `tests/test_router_config_to_rust.py` holds the three defaults together |
+| A configuration field | A setting of the router: `python/photonic_router/config.py`, with its smallest value in `MINIMUM` of `setting_values.py` when it has one. A field the kernel reads is also written in `crates/router-py/src/types.rs` and `crates/router-core/src/config.rs`; `tests/test_router_config_to_rust.py` holds the three defaults together. A choice of the flow: a field of one group of `FlowOptions` in `flow_options.py` and its flag in `run_arguments.py`. Then regenerate `docs/CONFIGURATION.md`. This row is the one place that names the files |
 | An idea for later, whose changes are not yet known | an issue with the label `idea` (`docs/standards/DESIGN_NOTES.md` section 3) |
 | An experiment and its record | `experiments/<name>/` (`experiments/README.md`) |
