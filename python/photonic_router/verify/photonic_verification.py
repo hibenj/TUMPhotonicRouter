@@ -1057,7 +1057,9 @@ def _foreign_shape_distances(
     """Edge-to-edge distances of routes to foreign shapes on the route layer, smallest first.
 
     The measure is `gds.foreign_distance`, which the hand-off uses for the
-    piece of a route that is fixed at a port before the search.
+    piece of a route that is certain at a port before the search. The
+    shapes of pre-placed tiles (`--configuration tiles`) are not measured
+    here; the hand-off measures them.
     Foreign is what the overlap check calls foreign: a shape of a named
     top-level instance of the layout without routes that is the instance
     of neither port of the route. The route's own two instances are
@@ -1131,9 +1133,15 @@ def _verify_foreign_shape_distances(
 ) -> tuple[_ForeignDistance | None, int]:
     """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
 
-    Still a warning and not an error (issue 187, step 3); the cells the
-    search opens at a port follow `waveguide_clearance_um` since step 2
-    (`routing.handoff`). None at a clearance of 0. Returns the smallest distance of the run with its net and
+    Still a warning and not an error (issue 187, step 3). Since step 2
+    the hand-off refuses a port whose certain piece would be reported
+    here and closes the cells of a port that the map blocks for a foreign
+    shape (`routing.handoff`). A routed result can still be reported:
+    where a port's line lies off the centre of its row of cells and the
+    clearance is a multiple of the cell (up to half a route width short),
+    at a net whose straight route gets a bump from its port on, and
+    beyond the certain piece wherever the map blocks no cell
+    (`docs/ARCHITECTURE.md` 2.8 lists the cases). None at a clearance of 0. Returns the smallest distance of the run with its net and
     instance (None without a foreign shape) and the number of warnings.
     """
     distances = _foreign_shape_distances(

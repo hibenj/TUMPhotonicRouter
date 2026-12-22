@@ -336,6 +336,29 @@ def test_a_shape_named_for_an_instance_whose_box_holds_it_is_found() -> None:
     assert differing(["frame"] * 5) == ["owner frame", "owner inside"]
 
 
+def test_two_instances_of_one_cell_stacked_in_one_place_keep_their_names() -> None:
+    """The layout says the same of both but their names: each shape is read for its own."""
+    cell = gf.Component()
+    cell.add_polygon([(10, 14), (30, 14), (30, 15), (10, 15)], layer=(1, 0))
+    top = gf.Component()
+    top.add_ref(cell).name = "lower"
+    top.add_ref(cell).name = "upper"
+    config = StaticObstacleMapConfig(grid_size_um=1.0, obstacle_layers=((1, 0),))
+    obstacle_map = build_static_obstacle_map(top, config)
+    benchmark = obstacle_map.benchmark
+    assert Counter(benchmark.polygon_owners) == {"lower": 1, "upper": 1}
+
+    def differing(owners: list[str | None]) -> list[str]:
+        relabelled = replace(obstacle_map, benchmark=replace(benchmark, polygon_owners=owners))
+        return [
+            finding.subject
+            for finding in _owner_findings(relabelled, config, ShapeOwners(relabelled, config), top)
+        ]
+
+    assert differing(list(benchmark.polygon_owners)) == []
+    assert differing(["lower", "lower"]) == ["owner lower", "owner upper"]
+
+
 def test_a_window_that_misses_a_shape_that_blocks_is_found() -> None:
     schematic, layout, config, obstacle_map = _map_by_owners(True, clearance_um=3.0)
     owners = ShapeOwners(obstacle_map, config)

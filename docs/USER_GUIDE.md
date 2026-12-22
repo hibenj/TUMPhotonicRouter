@@ -676,11 +676,13 @@ error: No route for <net>: port <instance,port> at (x, y) um blocked by instance
 error: No route for <net>: port <instance,port> at (x, y) um blocked by a shape the top cell draws. Its fan-out stub lies on a shape of it on layer (1, 0) by 0.500 um2. Nothing was searched.
 ```
 
-The piece is the first stretch of a route, which is fixed before the
-search: from the port straight ahead to the far edge of the grid cell
-the route starts in (at most two cells of the grid), or the fan-out stub
-of the port. It is measured against the shapes of the other components
-as the check of a finished route measures them:
+The piece is the first stretch of a route that every route of the net
+contains, whatever the search finds: from the port straight ahead on the
+line of the port for one cell of the grid (2 um by default; less, or
+nothing, where the grid cell the route starts in lies further beside
+the port than ahead of it), or the fan-out stub of the port and one
+cell beyond it. It is measured against the shapes of the other
+components as the check of a finished route measures them:
 
 - `lies on a shape of it on layer ... by ... um2`: the piece, as wide as
   a route, overlaps a shape of a component that is neither end of the
@@ -691,11 +693,21 @@ as the check of a finished route measures them:
   `--waveguide-clearance-um`, edge to edge. With the default of 0 this
   sentence does not occur.
 
-Both hold in both obstacle modes and do not depend on the grid: a port
-3.5 um from a foreign waveguide is free at a clearance of 3 um. A heater
-or metal shape beside a port does not block it; only a route that would
-lie on it does. The band of `--heater-clearance-um` beside a heater is
-not kept in the lane of a port.
+Both hold in both obstacle modes, and the distance is measured on the
+shapes, not in cells of the grid: a port 3.5 um from a foreign waveguide
+is free at a clearance of 3 um. The length of the piece is one cell of
+the grid. A heater or metal shape beside a port does not block it; only
+a route that would lie on it does. The band of `--heater-clearance-um`
+beside a heater is not kept in the lane of a port.
+
+A port is not refused for what a route passes after that piece. That is
+left to the search, which keeps the clearance in whole cells, and to
+the check of the finished route, which warns
+(`waveguide_foreign_distance`). The same holds at a net whose two ports
+face each other in one row of cells without lying on one line: its
+straight route is drawn with a small sideways bump that begins at a
+port, so no stretch is known before the search and no port of it is
+refused.
 
 A route from that port would go through the shape or closer to it than
 the clearance, so none is looked for, for any net. Move one of the two

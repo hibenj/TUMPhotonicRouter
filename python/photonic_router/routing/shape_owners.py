@@ -11,7 +11,7 @@ port.
 
 Which of some cells are static because of a shape of an instance that is
 neither end of the net (`cells_at_foreign_shapes`): those cells are not
-opened (`handoff.states_and_openings`), the cells of the fixed piece and
+opened (`handoff.states_and_openings`), the cells of the certain piece and
 of the clear run ahead of a port excepted. There is no rule of its own for
 that. The shapes of the map come with the instance each belongs to
 (`ExtractedBenchmark.polygon_owners`), and the part of the map that one
@@ -23,8 +23,8 @@ heater counts with its shape, as every shape does, and a clearance of its
 own at heaters is issue 217. A part is built when a net first asks near
 its instance, and kept.
 
-And whether the piece of a route that is fixed before the search, from a
-port into the cell the route starts in, lies on a foreign shape or closer
+And whether the piece of a route that is certain before the search, from a
+port one straight move on, lies on a foreign shape or closer
 to one than the clearance (`what_blocks`): such a port is refused. That
 is measured on the shapes of the layout themselves, in um, with the
 measure the verifier uses on the realised route (`gds.foreign_distance`),
@@ -99,7 +99,7 @@ def _boxes_um(polygons: Sequence[Sequence[tuple[float, float]]]) -> np.ndarray:
 
 @dataclass(frozen=True)
 class PieceAtAForeignShape:
-    """Why a fixed piece of a route is not allowed where it lies.
+    """Why a certain piece of a route is not allowed where it lies.
 
     `owner` is the instance of the shape, None for a shape the top cell
     draws. `distance_um` is the edge-to-edge distance of the piece to the
@@ -218,7 +218,7 @@ class ShapeOwners:
     """The static obstacle map by the instance each of its shapes belongs to.
 
     Built from the map and the configuration it was built with, and for the
-    question about a fixed piece of a route from the layout the map was
+    question about a certain piece of a route from the layout the map was
     extracted from and the layer of the routes. A map whose shapes name no
     owners (geometry that was not extracted from a layout) has no foreign
     shape, and neither has `ShapeOwners.empty()`.
@@ -247,6 +247,7 @@ class ShapeOwners:
         self._number_by_shape = np.asarray([number_of[owner] for owner in owners], dtype=np.int64)
         self._parts: dict[str | None, _PartOfAnOwner] = {}
         self._shapes_um: dict[str | None, dict[Layer, list[shapely.Polygon]]] = {}
+        self._shape_index: dict[tuple[str | None, Layer], shapely.STRtree | None] = {}
 
     @classmethod
     def empty(cls) -> ShapeOwners:
@@ -414,7 +415,7 @@ class ShapeOwners:
     ) -> list[str | None]:
         return [owner for owner in self.owners_near(box) if owner is None or owner not in own]
 
-    # -- the fixed piece of a route at a port ---------------------------------
+    # -- the certain piece of a route at a port -------------------------------
 
     @cached_property
     def _instances_by_name(self) -> dict[str, list[kdb.Instance]]:
@@ -449,6 +450,20 @@ class ShapeOwners:
             shapes[layer] = [shapely_polygon_um(polygon, dbu) for polygon in region.each_merged()]
         self._shapes_um[owner] = shapes
         return shapes
+
+    def _indexed_shapes_of(self, owner: str | None, layer: Layer) -> shapely.STRtree | None:
+        """An index of the shapes of `owner` on `layer` (`shapes_um_of`), built at the first call.
+
+        None when it has none there. The pieces of a route are asked
+        about one after the other, some fourteen per port with a foreign
+        shape near: an index per question cost 8 ms at an owner of 10,000
+        polygons, and the areas of all of them another 2 ms.
+        """
+        key = (owner, layer)
+        if key not in self._shape_index:
+            polygons = self.shapes_um_of(owner).get(layer, ())
+            self._shape_index[key] = shapely.STRtree(polygons) if polygons else None
+        return self._shape_index[key]
 
     def what_blocks(
         self, piece: BaseGeometry, own: Collection[str], clearance_um: float
@@ -498,19 +513,19 @@ class ShapeOwners:
         closer than `clearance_um`."""
         if clearance_um <= 0.0 or self._route_layer is None:
             return None
-        names: list[str] = []
-        pieces: list[shapely.Polygon] = []
+        smallest: dict[tuple[int, str], float] = {}
         for owner in foreign:
             if owner is None:
                 continue
-            for polygon in self.shapes_um_of(owner).get(self._route_layer, ()):
-                names.append(owner)
-                pieces.append(polygon)
-        if not pieces:
-            return None
-        smallest = smallest_distances_to_foreign(
-            [piece], [own], names, pieces, shapely.STRtree(pieces), clearance_um
-        )
+            tree = self._indexed_shapes_of(owner, self._route_layer)
+            if tree is None:
+                continue
+            polygons = self.shapes_um_of(owner)[self._route_layer]
+            smallest.update(
+                smallest_distances_to_foreign(
+                    [piece], [own], [owner] * len(polygons), polygons, tree, clearance_um
+                )
+            )
         if not smallest:
             return None
         (_index, name), distance_um = min(smallest.items(), key=itemgetter(1))
@@ -526,7 +541,13 @@ class ShapeOwners:
         most_by_layer: dict[Layer, tuple[float, str | None]] = {}
         for owner in foreign:
             for layer, polygons in self.shapes_um_of(owner).items():
-                area = math.fsum(piece.intersection(polygon).area for polygon in polygons)
+                tree = self._indexed_shapes_of(owner, layer)
+                if tree is None:
+                    continue
+                area = math.fsum(
+                    piece.intersection(polygons[index]).area
+                    for index in sorted(tree.query(piece, predicate="intersects").tolist())
+                )
                 if area <= 0.0:
                     continue
                 area_by_layer[layer] = area_by_layer.get(layer, 0.0) + area

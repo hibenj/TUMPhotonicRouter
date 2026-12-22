@@ -39,6 +39,11 @@ Errors:
   held by the check of the written file in a run with matching
   (`verify.gds_length_check`)
 - `realized.nets_overlap`: polygons of two nets overlap
+- `realized.certain_piece_outside_route`: the piece of a route at a port
+  that the hand-off took for certain before the search, and refuses a port
+  for (`handoff._certain_start`), does not lie in the net's polygons and
+  crossing footprints: more than `CERTAIN_PIECE_TOLERANCE_UM2` of it is
+  outside
 
 Note:
 
@@ -62,6 +67,10 @@ UNCOVERED_TOLERANCE_UM = 1e-2
 LENGTH_TOLERANCE = 5e-3
 """Relative; an arc is drawn as a polygon, 0.11 % is the most seen."""
 OVERLAP_TOLERANCE_UM2 = 1e-6
+CERTAIN_PIECE_TOLERANCE_UM2 = 5e-3
+"""The area of a certain piece that may lie outside its route: a piece is
+0.5 um wide and 1 um or longer, and its edges lie on the polygon's edges,
+which are on the database grid."""
 
 
 def route_layer_polygons(layout: Any, route_layer: tuple[int, int]) -> list[shapely.Polygon]:
@@ -101,7 +110,13 @@ def check_realized(realized: Any) -> list[Finding]:
     info = realized.crossing_plan_info
     components = (info.realized_crossing_components if info is not None else None) or []
     width_um = float(realized.route_width_um)
-    findings = check_polygons(polygons, realized.records, width_um, components)
+    findings = check_polygons(
+        polygons,
+        realized.records,
+        width_um,
+        components,
+        getattr(realized, "certain_centerlines_by_net", None),
+    )
     if realized.matched is not None:
         measured = polygon_lengths_um(polygons, realized.records, width_um, components)
         lengths = drawn_centerline_lengths_um(
@@ -168,11 +183,14 @@ def check_polygons(
     records: list[Any],
     route_width_um: float,
     crossing_components: list[Any],
+    certain_centerlines_by_net: dict[str, tuple[Any, Any]] | None = None,
 ) -> list[Finding]:
     """`check_realized` on polygons that were already read from the layout.
 
     `crossing_components` are the records of the crossing components that
-    were placed (`CrossingPlanInfo.realized_crossing_components`).
+    were placed (`CrossingPlanInfo.realized_crossing_components`),
+    `certain_centerlines_by_net` the pieces the hand-off took for certain
+    (`RealizedNets.certain_centerlines_by_net`).
     """
     findings = [
         Finding("realized.polygon_not_simple", ERROR, f"polygon {index}", _where(polygon))
@@ -194,12 +212,46 @@ def check_polygons(
         if not own:
             findings.append(Finding("realized.net_without_polygon", ERROR, record.net_name))
             continue
-        findings.extend(
-            _net_findings(
-                record, line, own, footprints.get(str(record.net_name), []), route_width_um
-            )
-        )
+        crossed = footprints.get(str(record.net_name), [])
+        findings.extend(_net_findings(record, line, own, crossed, route_width_um))
+        certain = (certain_centerlines_by_net or {}).get(str(record.net_name))
+        if certain:
+            findings.extend(_certain_piece_findings(record, own, crossed, route_width_um, certain))
     findings.extend(_overlap_findings(polygons, pieces, records))
+    return findings
+
+
+def _certain_piece_findings(
+    record: Any,
+    own: list[shapely.Polygon],
+    footprints: list[shapely.Polygon],
+    route_width_um: float,
+    centerlines: tuple[Any, Any],
+) -> list[Finding]:
+    """The two pieces the hand-off took for certain at a net against the net's polygons.
+
+    `centerlines` are the centre lines of the pieces at the source and the
+    target, in um; an empty one is a port at which nothing was certain. A
+    piece is its centre line as wide as a route with flat ends, the area
+    the hand-off asked the shapes about.
+    """
+    body = shapely.union_all([polygon.buffer(EDGE_TOLERANCE_UM) for polygon in (*own, *footprints)])
+    findings: list[Finding] = []
+    for role, centerline in zip(("source", "target"), centerlines, strict=True):
+        if len(centerline) < 2:
+            continue
+        piece = shapely.LineString(centerline).buffer(route_width_um / 2.0, cap_style="flat")
+        outside_um2 = float(piece.difference(body).area)
+        if outside_um2 > CERTAIN_PIECE_TOLERANCE_UM2:
+            findings.append(
+                Finding(
+                    "realized.certain_piece_outside_route",
+                    ERROR,
+                    f"{record.net_name} {role}",
+                    f"{outside_um2:.3f} of {float(piece.area):.3f} um2 outside, from "
+                    f"({centerline[0][0]:.3f}, {centerline[0][1]:.3f}) um",
+                )
+            )
     return findings
 
 

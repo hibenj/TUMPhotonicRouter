@@ -6,8 +6,9 @@ endpoint bump. An opened cell passes any static blockage, so a cell the map
 blocks for a shape of an instance that is neither end of the net is not
 opened (issue 187). Which cells those are is the map's answer in every
 mode. Whether a port is refused is not decided by cells: the piece of the
-route that is fixed at the port is measured against the shapes, as the
-verifier measures the realised route.
+route that is certain at the port (one straight move from the port, on the
+line of the port) is measured against the shapes, as the verifier measures
+the realised route.
 
 The layout of these tests, on a grid of 1 um: the source `a` has its port
 at (10.5, 20.5) looking east, its own shape is the block x 5..9. The target
@@ -169,6 +170,7 @@ def _state(shapes: dict[Shape, str | None], **more: object):
             "grid": _GRID,
             "rust_backend": _rust,
             "bend_radius_cells": 2,
+            "primitive_cfg": _rust.PrimitiveLibraryConfig(grid_size_um=1.0, bend_radius_cells=2),
             "shape_owners": shape_owners,
             "resolved_obstacle_config": config,
             "access_cells_by_spec": {"a,o1": set(_LANE)},
@@ -298,16 +300,16 @@ def test_a_route_that_would_start_on_a_foreign_shape_ends_the_net_before_the_sea
 
     refused = _refused({_OWN_SHAPE: "a", wall: "wall"})
 
-    # the piece runs from the port at x = 10.5 to the far edge of its cell at x = 12
+    # the piece runs from the port at x = 10.5 for one straight move, to x = 11.5
     assert str(refused) == (
         "No route for n1: port a,o1 at (10.5, 20.5) um blocked by instance wall. "
-        "The piece its route starts with lies on a shape of it on layer (1, 0) by 0.500 um2. "
+        "The piece its route starts with lies on a shape of it on layer (1, 0) by 0.250 um2. "
         "Nothing was searched."
     )
     assert isinstance(refused, NoRouteError)
     (port,) = refused.ports
     assert (port.net_name, port.port_spec, port.found.owner) == ("n1", "a,o1", "wall")
-    assert port.found.overlap_um2 == pytest.approx(0.5)
+    assert port.found.overlap_um2 == pytest.approx(0.25)
 
 
 def test_a_thin_foreign_shape_between_the_port_and_the_centre_of_its_cell_blocks_the_port():
@@ -325,16 +327,16 @@ def test_a_route_that_would_start_closer_to_a_foreign_shape_than_the_clearance_e
     shapes = {_OWN_SHAPE: "a", wall: "wall"}
 
     opened, _candidates = _openings(shapes)
-    at_the_clearance, _candidates = _openings(shapes, clearance_um=1.0)
-    refused = _refused(shapes, clearance_um=1.5)
+    at_the_clearance, _candidates = _openings(shapes, clearance_um=1.5)
+    refused = _refused(shapes, clearance_um=2.0)
 
     assert _SOURCE_CELL in opened and _SOURCE_CELL in at_the_clearance
     assert str(refused) == (
         "No route for n1: port a,o1 at (10.5, 20.5) um blocked by instance wall. "
-        "The piece its route starts with passes a shape of it at 1.000 um, "
-        "below waveguide_clearance_um=1.5. Nothing was searched."
+        "The piece its route starts with passes a shape of it at 1.500 um, "
+        "below waveguide_clearance_um=2. Nothing was searched."
     )
-    assert refused.ports[0].found.distance_um == pytest.approx(1.0)
+    assert refused.ports[0].found.distance_um == pytest.approx(1.5)
 
 
 def test_a_port_is_not_refused_for_the_cells_the_map_rounds_a_clearance_up_to():
@@ -347,7 +349,7 @@ def test_a_port_is_not_refused_for_the_cells_the_map_rounds_a_clearance_up_to():
     assert _SOURCE_CELL in owners.cells_at_foreign_shapes({_SOURCE_CELL}, {"a", "b"})
 
     opened, _candidates = _openings(shapes, clearance_um=1.5)
-    refused = _refused(shapes, clearance_um=2.0)
+    refused = _refused(shapes, clearance_um=2.5)
 
     assert _SOURCE_CELL in opened
     # the lane cells the map blocks around the wall stay closed, the row ahead included:
@@ -355,13 +357,14 @@ def test_a_port_is_not_refused_for_the_cells_the_map_rounds_a_clearance_up_to():
     assert _LANE - opened == {(x, y) for x in range(11, 17) for y in range(_ROW - 3, _ROW + 4)} - {
         _SOURCE_CELL
     }
-    assert refused.ports[0].found.distance_um == pytest.approx(1.9)
+    # the certain piece ends one straight move from the port, at x = 11.5
+    assert refused.ports[0].found.distance_um == pytest.approx(2.4)
 
 
 def test_a_foreign_shape_beside_the_line_of_a_port_and_beyond_the_clearance_leaves_the_row_open():
     # 1.25 um beside the route (its side at y = 20.75, the wall from y = 22): at a clearance
     # of 1.2 um the map blocks two rows around the wall, the row of the port among them
-    wall = (12, _ROW + 2, 16, _ROW + 3)
+    wall = (11, _ROW + 2, 16, _ROW + 3)
     shapes = {_OWN_SHAPE: "a", wall: "wall"}
 
     opened, candidates = _openings(shapes, clearance_um=1.2)
@@ -393,7 +396,7 @@ def test_the_target_port_is_named_when_its_piece_is_the_blocked_one():
 
     assert str(refused) == (
         "No route for n1: port b,o1 at (69.5, 20.5) um blocked by a shape the top cell draws. "
-        "The piece its route ends with lies on a shape of it on layer (1, 0) by 0.750 um2. "
+        "The piece its route ends with lies on a shape of it on layer (1, 0) by 0.500 um2. "
         "Nothing was searched."
     )
 
@@ -500,12 +503,12 @@ def test_in_the_rasterised_mode_a_route_that_would_start_on_a_foreign_shape_is_r
 
     refused = _refused({_OWN_SHAPE: "a", wall: "wall"}, obstacle_mode="rasterized_polygons")
 
-    assert "lies on a shape of it on layer (1, 0) by 0.500 um2" in str(refused)
+    assert "lies on a shape of it on layer (1, 0) by 0.250 um2" in str(refused)
 
 
 def test_a_shape_too_thin_for_a_cell_of_the_rasterised_map_still_blocks_the_port():
     # 0.3 um wide between two cell centres: the rasterised map has no cell for it
-    thin = ((11.6, 10.0), (11.9, 10.0), (11.9, 30.0), (11.6, 30.0))
+    thin = ((11.1, 10.0), (11.4, 10.0), (11.4, 30.0), (11.1, 30.0))
     shapes = {_OWN_SHAPE: "a", thin: "wall"}
     owners, _config = _owners(shapes, obstacle_mode="rasterized_polygons")
     assert not owners.static_part_of("wall").static_cells
@@ -562,7 +565,7 @@ def test_a_foreign_heater_beside_a_port_does_not_block_it_and_one_on_its_way_doe
     refused = _refused({_OWN_SHAPE: "a"}, heater_shapes={across: "wall"}, **split)
 
     assert _LANE - opened == {(x, _ROW + 2) for x in range(11, 23)}
-    assert "lies on a shape of it on layer (47, 0) by 0.500 um2" in str(refused)
+    assert "lies on a shape of it on layer (47, 0) by 0.250 um2" in str(refused)
 
 
 def test_a_foreign_waveguide_beside_a_heater_keeps_the_clearance_of_a_waveguide():
@@ -706,6 +709,136 @@ def test_the_box_the_hand_off_asks_about_holds_the_cells_of_an_endpoint_bump():
         assert box[0] <= x_min and box[1] <= y_min and box[2] >= x_max and box[3] >= y_max
         if angle % 2 == 0:
             assert box == (x_min, y_min, x_max, y_max)
+
+
+# -- what is certain of a route at a port ------------------------------------------------
+
+
+def _shifted_openings(shapes: dict[Shape, str | None], **more: object):
+    """The openings of `n1` with the state of `a,o1` one row below its port (a lane offset)."""
+    state = _state(shapes, state_lane_offsets={("a,o1", False): (0, -1)}, **more)
+    openings = states_and_openings(settings_for_test(), state, _job())
+    assert (int(openings.source_state.x), int(openings.source_state.y)) == (11, _ROW - 1)
+    return openings
+
+
+def test_the_certain_piece_is_one_straight_move_from_the_port_on_the_line_of_the_port():
+    openings = states_and_openings(settings_for_test(), _state({_OWN_SHAPE: "a"}), _job())
+
+    # the search leaves a port with a straight move, one cell of 1 um at the least
+    assert openings.certain_centerlines_um == (
+        ((10.5, 20.5), (11.5, 20.5)),
+        ((69.5, 20.5), (68.5, 20.5)),
+    )
+
+
+def test_the_certain_piece_of_a_shifted_state_lies_on_the_line_of_the_port_not_in_its_row():
+    openings = _shifted_openings({_OWN_SHAPE: "a"})
+
+    # the centre of the cell lies 1 um ahead of the port and 1 um beside its line: a
+    # diagonal run may take up either, so one straight move from the port is certain
+    assert openings.certain_centerlines_um[0] == ((10.5, 20.5), (11.5, 20.5))
+
+
+def test_the_certain_piece_is_shorter_where_the_cell_lies_further_beside_the_port_than_ahead():
+    state = _state({_OWN_SHAPE: "a"}, state_lane_offsets={("a,o1", False): (-1, -1)})
+
+    openings = states_and_openings(settings_for_test(), state, _job())
+
+    # ahead by 0, beside by 1 um: the straight move of 1 um may be moved back by all of it
+    assert (int(openings.source_state.x), int(openings.source_state.y)) == (10, _ROW - 1)
+    assert openings.certain_centerlines_um[0] == ()
+
+
+def test_a_shape_beside_the_row_of_a_shifted_state_does_not_refuse_the_port():
+    # 1.25 um below the row of the state, 2.25 um below the route on the line of the port
+    wall = ((10.0, 17.0), (14.0, 17.0), (14.0, 18.0), (10.0, 18.0))
+
+    openings = _shifted_openings({_OWN_SHAPE: "a", wall: "wall"}, clearance_um=2.0)
+
+    assert (11, _ROW - 1) in openings.opened_cells_set
+
+
+def test_a_shape_on_the_line_of_the_port_of_a_shifted_state_refuses_the_port():
+    # off the row of the state, on the line of the port 0.6 um ahead of it
+    thin = ((11.1, 20.3), (11.4, 20.3), (11.4, 20.7), (11.1, 20.7))
+
+    with pytest.raises(BlockedPortError) as refused:
+        _shifted_openings({_OWN_SHAPE: "a", thin: "wall"})
+
+    assert refused.value.ports[0].found.overlap_um2 == pytest.approx(0.12)
+
+
+def test_the_row_ahead_of_a_shifted_state_is_judged_along_the_line_of_the_port():
+    lane = {(x, _ROW - 1) for x in range(11, 23)}
+    more = {
+        "state_lane_offsets": {("a,o1", False): (0, -1)},
+        "access_cells_by_spec": {"a,o1": set(lane)},
+        "access_candidate_cells_by_spec": {"a,o1": set(lane)},
+        "clearance_um": 1.2,
+    }
+    # 1.25 um below a route in the row of the state and 2.25 um below one on the line of
+    # the port: clear of both, in the cells the map blocks around it
+    below = ((14.0, 17.0), (20.0, 17.0), (20.0, 18.0), (14.0, 18.0))
+    # 1.25 um above a route in the row of the state, 0.25 um above one on the line of the
+    # port: the row is not reopened, though a route in the row itself would be clear
+    above = ((14.0, 21.0), (20.0, 21.0), (20.0, 22.0), (14.0, 22.0))
+
+    clear = states_and_openings(
+        settings_for_test(), _state({_OWN_SHAPE: "a", below: "wall"}, **more), _job()
+    )
+    close = states_and_openings(
+        settings_for_test(), _state({_OWN_SHAPE: "a", above: "wall"}, **more), _job()
+    )
+
+    assert lane <= clear.opened_cells_set
+    # the map blocks two cells around the wall, x = 12 to 21
+    assert close.opened_cells_set & lane == {(11, _ROW - 1), (22, _ROW - 1)}
+
+
+def _bumped_job() -> RouteJob:
+    """`n1` with its target port 0.4 um beside the line of its source port, in the same row."""
+    return _job(target_port=SimpleNamespace(center=(69.5, _ROW + 0.9), orientation=180.0))
+
+
+def test_where_a_straight_route_gets_a_bump_nothing_is_certain_at_either_port():
+    state = _state({_OWN_SHAPE: "a"})
+
+    openings = states_and_openings(settings_for_test(), state, _bumped_job())
+
+    assert (int(openings.source_state.y), int(openings.target_state.y)) == (_ROW, _ROW)
+    assert handoff._a_straight_route_gets_a_bump(
+        state, _bumped_job(), (openings.source_state, openings.target_state)
+    )
+    assert not handoff._a_straight_route_gets_a_bump(
+        state, _job(), (openings.source_state, openings.target_state)
+    )
+    assert openings.certain_centerlines_um == ((), ())
+
+
+def test_a_port_whose_route_may_begin_with_a_bump_is_not_refused_and_its_row_not_reopened():
+    # on the line of the source port 0.6 um ahead of it: a bump from the port on leaves
+    # that line, so the verifier is the one to report what the route passes
+    thin = ((11.1, 20.3), (11.4, 20.3), (11.4, 20.7), (11.1, 20.7))
+    # 1.25 um beside a straight route, in the cells the map blocks at a clearance of 1.2 um
+    beside = (12, _ROW + 2, 16, _ROW + 3)
+
+    on_the_line = states_and_openings(
+        settings_for_test(), _state({_OWN_SHAPE: "a", thin: "wall"}), _bumped_job()
+    )
+    straight = states_and_openings(
+        settings_for_test(), _state({_OWN_SHAPE: "a", beside: "wall"}, clearance_um=1.2), _job()
+    )
+    bumped = states_and_openings(
+        settings_for_test(),
+        _state({_OWN_SHAPE: "a", beside: "wall"}, clearance_um=1.2),
+        _bumped_job(),
+    )
+
+    assert _SOURCE_CELL in on_the_line.opened_cells_set
+    assert straight.opened_cells_set >= _AHEAD
+    # the cell of the state alone: the kernel opens it by itself
+    assert bumped.opened_cells_set & {(x, _ROW) for x in range(11, 19)} == {_SOURCE_CELL}
 
 
 # -- fan-out stubs -----------------------------------------------------------------------

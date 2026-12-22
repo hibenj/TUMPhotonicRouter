@@ -243,9 +243,7 @@ def _unrestricted_correction_jobs(
         target_port = routing_endpoint_center_um(state, job, source=False)
         if source_port is None and target_port is None:
             continue
-        _source_state, _target_state, opened_candidate_cells, _, _ = state_openings_for_job(
-            state, job
-        )
+        opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
         correction_jobs.append(
             (
                 int(net_id),
@@ -516,7 +514,7 @@ def _fanout_stub_correction_jobs(
         target_port = routing_endpoint_center_um(state, job, source=False)
         if source_port is None and target_port is None:
             continue
-        _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
+        opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
         if source_has_fanout_stub:
             opened_candidate_cells.update(
                 fanout_stub_cells_left_open(state, job, f"{job.inst1},{job.port1}")
@@ -957,7 +955,7 @@ def _crossing_correction_scope_and_clearance(
     source_has_fanout_stub = net_id in state.fanout.anchor_source_net_ids
     target_has_fanout_stub = net_id in state.fanout.anchor_target_net_ids
     record_has_fanout_stub = net_id in state.fanout.anchor_net_ids
-    _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
+    opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
     if source_has_fanout_stub:
         opened_candidate_cells.update(
             fanout_stub_cells_left_open(state, job, f"{job.inst1},{job.port1}")

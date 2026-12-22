@@ -318,6 +318,11 @@ class StateOpenings(NamedTuple):
     """The cells the net opens."""
     opened_cells: list[tuple[int, int]]
     """`opened_cells_set` as a sorted list."""
+    certain_centerlines_um: tuple[
+        tuple[tuple[float, float], ...], tuple[tuple[float, float], ...]
+    ] = ((), ())
+    """Per end the centre line of the piece every route of the net contains
+    (`handoff._certain_start`), from the port, in um; empty where none is certain."""
 
 
 @dataclass(frozen=True)
@@ -397,6 +402,9 @@ class RealizedNets(NamedTuple):
     """The session's crossing plan info with the crossing components that were placed."""
     matched: MatchedLengths | None = None
     """What path-length matching handed on, None when the run does not match lengths."""
+    certain_centerlines_by_net: dict[str, tuple[Any, Any]] | None = None
+    """Per net name and end, the centre line of the piece the hand-off took for
+    certain before the search (`StateOpenings.certain_centerlines_um`), in um."""
 
 
 class LoadedDesign(NamedTuple):

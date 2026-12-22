@@ -204,7 +204,9 @@ def native_route_jobs(state: SessionState, jobs: Iterable[RouteJob]) -> list[Any
     rust_route_job = state.rust_backend.RouteJob
     native_jobs: list[Any] = []
     for job in jobs:
-        source_state, target_state, _, _, opened_cells = state_openings_for_job(state, job)
+        openings = state_openings_for_job(state, job)
+        source_state, target_state = openings.source_state, openings.target_state
+        opened_cells = openings.opened_cells
         native_jobs.append(
             rust_route_job(
                 net_id=int(job.net_id),

@@ -64,7 +64,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 import klayout.db as kdb
@@ -313,6 +313,31 @@ def _cells_of_a_part_outside_another(part: Any, other: Any) -> int:
     )
 
 
+def _instance_key(instance: kdb.Instance) -> tuple[int, str, int]:
+    return (instance.cell_index, str(instance.dcplx_trans), instance.prop_id)
+
+
+def _names_of_the_instances(layout: Any) -> Callable[[kdb.Instance], str]:
+    """A function from an instance of the top cell, as the shape iterator gives it, to its name."""
+    # by what the layout says of an instance; several only where instances are stacked alike
+    placed_by_key: dict[tuple[int, str, int], list[tuple[kdb.Instance, str]]] = {}
+    for placed in layout.insts:
+        instance = placed.instance
+        placed_by_key.setdefault(_instance_key(instance), []).append((instance, str(placed.name)))
+
+    def name_of(instance: kdb.Instance) -> str:
+        candidates = placed_by_key.get(_instance_key(instance), ())
+        if len(candidates) == 1:
+            return candidates[0][1]
+        for candidate, name in candidates:
+            if candidate == instance:
+                return name
+        # an instance the layout does not list: an owner the map cannot have
+        return f"<instance of cell {instance.cell_index} that the layout does not list>"
+
+    return name_of
+
+
 def _layout_shapes_by_owner(
     layout: Any, layers: Collection[tuple[int, int]], *, as_boxes: bool
 ) -> Counter[tuple[str | None, tuple[int, int], tuple[int, int, int, int]]]:
@@ -330,17 +355,7 @@ def _layout_shapes_by_owner(
     kdb_layout = layout.kcl.layout
     # the iterator reads the sorted instance lists of a layout that is up to date
     kdb_layout.update()
-    placed_instances = list(layout.insts)
-    names: dict[tuple[int, str, int], str] = {}
-
-    def name_of(instance: kdb.Instance) -> str:
-        key = (instance.cell_index, str(instance.dcplx_trans), instance.prop_id)
-        if key not in names:
-            names[key] = next(
-                str(placed.name) for placed in placed_instances if placed.instance == instance
-            )
-        return names[key]
-
+    name_of = _names_of_the_instances(layout)
     found: Counter[tuple[str | None, tuple[int, int], tuple[int, int, int, int]]] = Counter()
     for layer in layers:
         layer_index = kdb_layout.find_layer(layer[0], layer[1])

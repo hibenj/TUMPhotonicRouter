@@ -853,6 +853,7 @@ def route_match_and_realize(
             debug_artifacts = replace(
                 debug_artifacts, routed_net_records=list(records_for_realization)
             )
+        certain_centerlines_by_net = session.certain_centerlines_by_net()
 
     t_realization_start = time.perf_counter()
     debug_artifacts, plan_info = _realize(
@@ -876,6 +877,7 @@ def route_match_and_realize(
             route_width_um=float(realization.route_width_um),
             crossing_plan_info=plan_info,
             matched=matching_result.matched if matching_result is not None else None,
+            certain_centerlines_by_net=certain_centerlines_by_net,
         ),
     )
     return RouteRustPipelineResult(

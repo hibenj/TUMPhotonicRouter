@@ -21,6 +21,7 @@ from photonic_router.routing import finalize as routing_finalize
 from photonic_router.routing import obstacle_context as routing_obstacle_context
 from photonic_router.routing import route_jobs as routing_route_jobs
 from photonic_router.routing import session as routing_session
+from photonic_router.routing.products import StateOpenings
 from photonic_router.routing.session import load_rust_backend, route_nets_rust
 from photonic_router.routing.state import SessionState
 from photonic_router.routing_layers import ComponentPortAccessRule
@@ -1142,7 +1143,7 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
     monkeypatch.setattr(
         routing_finalize,
         "state_openings_for_job",
-        lambda _state, _job: (None, None, set(), None, None),
+        lambda _state, _job: StateOpenings(None, None, set(), set(), []),
     )
     monkeypatch.setattr(
         routing_finalize,

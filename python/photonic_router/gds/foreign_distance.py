@@ -2,10 +2,14 @@
 
 The verifier measures a realised route with it and warns below
 `waveguide_clearance_um` (`verify.photonic_verification`). The hand-off
-measures the piece of a route that is fixed before the search, from a port
-into the cell the route starts in, and refuses the port below the same
-value (`routing.handoff`). So "the port is refused" and "the verifier
-would report this piece" are one rule.
+measures the piece of a route that is certain before the search, the
+stretch from a port that every route of the net contains
+(`routing.handoff._certain_start`), and refuses the port below the same
+value. So a port is refused only for what the verifier would report of
+every route of the net. It is not refused for everything the verifier
+may report: what a route passes beyond that piece is found after
+routing. And the two do not ask about the same shapes in one case: the
+hand-off measures the shapes of pre-placed tiles, the verifier does not.
 
 Foreign is an instance that is not named among a route's own: the
 instances of its two ports are exempt everywhere.

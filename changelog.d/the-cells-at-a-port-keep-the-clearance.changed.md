@@ -4,33 +4,47 @@
   stub of a port used to be opened whatever lay there, which took the
   clearance away near a port. Foreign is an instance that is neither end
   of the net, and a shape the top cell draws. Two rules:
-  - The piece of a route that is fixed before the search (from the port
-    straight ahead to the far edge of the cell the route starts in, or
-    the fan-out stub) is measured against the shapes in um with the
-    measure the verifier uses on the realised route
-    (`gds/foreign_distance.py`). A run with a port whose piece lies on a
+  - The piece of a route that every route of the net contains (from the
+    port straight ahead on the line of the port for one straight move
+    of the search, one cell; or the fan-out stub and one cell beyond)
+    is measured against the shapes in um with the measure the verifier
+    uses on the realised route (`gds/foreign_distance.py`). The length
+    is read from the code that realises a route: the search leaves a
+    port with a straight move, and the realisation puts that move on
+    the line of the port, also where the route's state lies in the
+    next row of cells (two ports of an MMI in one row). A run with a
+    port whose piece lies on a
     foreign shape, or passes a shape of a foreign instance closer than
     `waveguide_clearance_um`, ends before the search and names every
     such port of the circuit in one line: `error: No route for <net>:
     port <instance,port> at (x, y) um blocked by instance <name>. The
     piece its route starts with lies on a shape of it on layer (1, 0) by
-    0.250 um2.` or `... passes a shape of it at 1.750 um, below
+    0.125 um2.` or `... passes a shape of it at 1.750 um, below
     waveguide_clearance_um=3.` (or `blocked by a shape the top cell
     draws`), exit code 3, where the run used to go through the shape and
     fail its verification with exit code 1, or pass with a warning.
-    `BlockedPortError` is a `NoRouteError`. A port is refused exactly
-    when the verifier would report that piece, in both obstacle modes
-    and whatever the grid is: two components side by side at a pitch of
-    4 um route at a clearance of 3 um, where the cells the map blocks
-    around a shape (two cells of 2 um) cover the neighbour's port.
+    `BlockedPortError` is a `NoRouteError`. A port is refused only for
+    a piece that every route of the net contains and the verifier would
+    report, in both obstacle modes and whatever the grid is: two
+    components side by side at a pitch of 4 um route at a clearance of
+    3 um, where the cells the map blocks around a shape (two cells of
+    2 um) cover the neighbour's port. What a route passes beyond that
+    piece is left to the search and to the verifier. Nothing is asked
+    at a net whose two ports face each other in one row of cells
+    without lying on one line: its straight route is realised with an
+    offset bump that begins at a port, so no stretch is known before
+    the search. The hand-off measures the shapes of pre-placed tiles,
+    which the verifier does not measure.
   - Of the other cells opened at a port (its lane, the cells of an
     endpoint bump, the cells around a fan-out stub), those the obstacle
     map blocks for a foreign shape stay closed: with bounding boxes the
     box of a shape widened by `waveguide_clearance_um`, with
     `--obstacle-mode rasterized_polygons` the cells under a shape. The
     row straight ahead of a port is judged by the shapes instead, cell
-    by cell, so that a port the first rule leaves free has a way out.
-    The cells blocked around the net's own two instances stay open.
+    by cell along the line of the port, on which the route is realised,
+    so that a port the first rule leaves free has a way out. Not at a
+    net with a bump: its line is not known. The cells blocked around
+    the net's own two instances stay open.
   A heater or metal shape counts with its shape alone: the band the map
   keeps beside a heater (`heater_clearance_um`) refuses no port and
   closes no cell of a lane, as before this change; a clearance of its
@@ -63,6 +77,24 @@
   and the endpoint states and opened cells of all jobs, which now ask the
   two rules, 1.5 s where they took 1.3 s; on `benes_16x16_flat` with
   tiles 0.68, 0.22 and 0.53 s where they took 0.85, 0.22 and 0.50 s.
+- The logic harness holds the first rule against every routed net: the
+  piece taken for certain at each port must lie in the polygons of its
+  net, to 0.005 um2 (`realized.certain_piece_outside_route`; the pieces
+  come with the stage `realized`). One case the rule does not cover by
+  its derivation and the check would name: a crossing component on the
+  first straight run of a route whose port lies off its row of cells,
+  where the stretch between port and crossing gets a bump from the port
+  on.
+- Left for step 3 of issue 187, when the verifier's warning becomes an
+  error (`docs/ARCHITECTURE.md` 2.8): a routed result still gets a
+  `waveguide_foreign_distance` warning where the line of a port lies
+  off the centre of its row of cells and the clearance is a multiple
+  of the cell (3.900 um at a clearance of 4 um, as before this change);
+  a start that is legal by a bend right after the first move ends as
+  `No route found` where the map rounds the clearance up (a foreign
+  waveguide 2.9 um beside the line of a port at 3 um; it used to route
+  with a warning at 2.9 um); a corridor between two foreign waveguides
+  ends as `No route found` on the grid of 2 um, as before.
 - The logic check of the obstacle map compares the owner of every shape
   with the layout, read a second way (per instance the shapes below it,
   and the shapes of the top cell, by layer, box and number), so a wrong

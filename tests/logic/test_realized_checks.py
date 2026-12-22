@@ -57,7 +57,9 @@ def cascade():
     return _realized("cascade_8_compact")
 
 
-def _counts(product, *, polygons=None, records=None, width=None, components=None) -> dict[str, int]:
+def _counts(
+    product, *, polygons=None, records=None, width=None, components=None, certain=None
+) -> dict[str, int]:
     realized = product.realized
     return count_by_check(
         check_polygons(
@@ -65,6 +67,7 @@ def _counts(product, *, polygons=None, records=None, width=None, components=None
             realized.records if records is None else records,
             realized.route_width_um if width is None else width,
             _components(product) if components is None else components,
+            certain,
         )
     )
 
@@ -167,3 +170,34 @@ def test_the_polygons_of_two_nets_do_not_overlap(benes) -> None:
     counts = _counts(benes, polygons=polygons)
     assert counts["realized.nets_overlap"] >= 1
     assert counts["realized.length_not_the_record"] == 1
+
+
+def test_the_pieces_taken_for_certain_at_the_ports_lie_in_the_routes(benes, cascade) -> None:
+    for product, nets in ((benes, 48), (cascade, 81)):
+        certain = product.realized.certain_centerlines_by_net
+        assert set(certain) == {record.net_name for record in product.realized.records}
+        # a piece at every port of these two: no net of them is one a straight route bumps
+        assert sum(len(line) >= 2 for pair in certain.values() for line in pair) == 2 * nets
+        assert "realized.certain_piece_outside_route" not in _counts(product, certain=certain)
+
+    certain = dict(benes.realized.certain_centerlines_by_net)
+    name = benes.realized.records[0].net_name
+    (start, end), target = certain[name]
+    way = (end[0] - start[0], end[1] - start[1])
+    length = (way[0] ** 2 + way[1] ** 2) ** 0.5
+    # the piece 0.1 um beside the line of its port: a fifth of its width is outside
+    beside = (-way[1] / length * 0.1, way[0] / length * 0.1)
+    certain[name] = (
+        ((start[0] + beside[0], start[1] + beside[1]), (end[0] + beside[0], end[1] + beside[1])),
+        target,
+    )
+    assert _counts(benes, certain=certain) == {"realized.certain_piece_outside_route": 1}
+    # the piece as it is, begun 1 um behind the port, where the component stands
+    certain[name] = (
+        ((start[0] - way[0] / length, start[1] - way[1] / length), end),
+        target,
+    )
+    assert _counts(benes, certain=certain) == {"realized.certain_piece_outside_route": 1}
+    # a port at which nothing is certain is not asked about
+    certain[name] = ((), target)
+    assert _counts(benes, certain=certain) == {}

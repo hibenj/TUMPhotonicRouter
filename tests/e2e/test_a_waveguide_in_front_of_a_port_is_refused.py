@@ -4,8 +4,10 @@ The circuit of issue 179: the unconnected `wall` stands 2 um in front of
 the port `s,o2`, across the way of the net `n1`, in the cell the route of
 `n1` starts in. The search used to go through it (the cell of a net's own
 endpoint was opened for it whatever lay there) and the verifier refused
-the result. Since issue 187 the piece of a route that is fixed at its
-port is measured against the shapes of foreign instances as the verifier
+the result. Since issue 187 the piece of a route that is certain at its
+port (the stretch every route of the net contains: one straight move from
+the port, on the line of the port) is measured against the shapes of
+foreign instances as the verifier
 measures the realised route: a net whose piece lies on one, or closer to
 one than `waveguide_clearance_um`, ends before the search with the port
 and the instance named. A port is not refused for the cells the obstacle
@@ -101,9 +103,10 @@ def test_a_port_with_a_foreign_waveguide_in_front_of_it_ends_the_run_as_blocked(
     # a net without a route: exit code 3 (decision 0022)
     assert run.returncode == 3, run.stderr[-1500:]
     assert "Traceback" not in run.stderr
+    # the certain piece is one straight move of 2 um from the port; the wall begins at 111.75
     assert run.stderr.strip() == (
         "error: No route for n1: port s,o2 at (110, 0) um blocked by instance wall. "
-        "The piece its route starts with lies on a shape of it on layer (1, 0) by 0.250 um2. "
+        "The piece its route starts with lies on a shape of it on layer (1, 0) by 0.125 um2. "
         "Nothing was searched."
     )
     assert " ok=no " in _summary(run)
@@ -129,8 +132,8 @@ def test_a_foreign_waveguide_a_fifth_of_a_micrometre_in_front_of_a_port_blocks_i
 def test_a_port_within_the_clearance_of_a_foreign_waveguide_ends_the_run_as_blocked(
     tmp_path: Path,
 ) -> None:
-    # the wall 4 um in front of the port, from x = 113.75: 1.243 um beyond the far edge of
-    # the cell the route starts in, which the grid of this circuit has at x = 112.507
+    # the wall 4 um in front of the port, from x = 113.75: 1.75 um beyond the piece every
+    # route of the net contains, one straight move of 2 um from the port
     run = _route(
         tmp_path, "within", _with_the_wall(100.0, 114, -50, 90), "--waveguide-clearance-um", "3"
     )
@@ -139,7 +142,7 @@ def test_a_port_within_the_clearance_of_a_foreign_waveguide_ends_the_run_as_bloc
     assert "Traceback" not in run.stderr
     assert run.stderr.strip() == (
         "error: No route for n1: port s,o2 at (110, 0) um blocked by instance wall. "
-        "The piece its route starts with passes a shape of it at 1.243 um, "
+        "The piece its route starts with passes a shape of it at 1.750 um, "
         "below waveguide_clearance_um=3. Nothing was searched."
     )
 
@@ -328,3 +331,137 @@ def test_a_foreign_waveguide_beside_the_way_out_of_a_port_is_gone_around(tmp_pat
     assert metrics["foreign_distance_shortfall_count"] == 0
     assert metrics["smallest_foreign_distance_instance"] == "wall"
     assert metrics["smallest_foreign_distance_um"] >= 3.0
+
+
+# -- the piece that is judged is a piece the route contains -------------------------------
+
+_MMI_CIRCUIT = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    s = Schematic()
+    gc = Instance(component="grating_coupler_te")
+    s.add_instance("m", Instance(component="mmi2x2"), Placement(x=60, y=0))
+    s.add_instance("b1", gc, Placement(B1))
+    s.add_instance("b2", gc, Placement(B2))
+    s.add_instance(
+        "wall", Instance(component="straight", settings={"length": LENGTH}), Placement(WALL)
+    )
+    s.add_net(Net(p1="m,o3", p2="b1,o1", name="n1"))
+    s.add_net(Net(p1="m,o4", p2="b2,o1", name="n2"))
+    return s
+"""
+
+
+def _mmi(
+    wall_length_um: float, wall: str, b1: str = "x=300, y=40", b2: str = "x=300, y=-40"
+) -> str:
+    """Two nets out of the two outputs of an MMI, 1.25 um apart in one row of cells of 2 um.
+
+    The state of `m,o4` is shifted into the row below, 1.35 um beside the line of its port
+    at (75.5, -0.625); its route is realised on that line.
+    """
+    return (
+        _MMI_CIRCUIT.replace("LENGTH", str(wall_length_um))
+        .replace("WALL", wall)
+        .replace("B1", b1)
+        .replace("B2", b2)
+    )
+
+
+def test_a_waveguide_beside_the_row_of_a_shifted_state_and_clear_of_its_route_is_no_refusal(
+    tmp_path: Path,
+) -> None:
+    # 2 um of waveguide 3.6 um below the route of `n2` on the line of its port, and 2.25 um
+    # below a route in the row of its state, which no route of the net runs in
+    run = _route(
+        tmp_path, "shifted", _mmi(2.0, "x=76.5, y=-4.725"), "--waveguide-clearance-um", "3"
+    )
+
+    assert run.returncode == 0, run.stderr[-1500:]
+    assert " ok=yes " in _summary(run)
+    assert " verifier_warnings=0 " in _summary(run)
+    metrics = _metrics(tmp_path, "shifted")
+    assert metrics["smallest_foreign_distance_instance"] == "wall"
+    assert round(metrics["smallest_foreign_distance_um"], 6) == 3.6
+
+
+def test_a_waveguide_on_the_line_of_the_port_of_a_shifted_state_blocks_the_port(
+    tmp_path: Path,
+) -> None:
+    # 0.6 um of waveguide on the line of `m,o4` from 1.7 um ahead of the port, off the row
+    # of its state: the certain piece, 2 um from the port on that line, lies on it
+    run = _route(tmp_path, "on_the_line", _mmi(0.6, "x=77.2, y=-0.625"))
+
+    assert run.returncode == 3, run.stderr[-1500:]
+    assert run.stderr.strip() == (
+        "error: No route for n2: port m,o4 at (75.5, -0.625) um blocked by instance wall. "
+        "The piece its route starts with lies on a shape of it on layer (1, 0) by 0.150 um2. "
+        "Nothing was searched."
+    )
+
+
+def test_the_row_ahead_of_a_shifted_state_is_not_reopened_for_a_route_that_would_pass_too_close(
+    tmp_path: Path,
+) -> None:
+    # 12 um of waveguide from x = 92, its lower edge at y = 2: 2.375 um from a route of `n2`
+    # straight on the line of its port, 3.72 um from the row of its state. The row stays as
+    # the map blocks it, and the route goes another way
+    circuit = _mmi(12.0, "x=92, y=2.25", b1="x=150, y=60", b2="x=300, y=-0.625").replace(
+        '    s.add_net(Net(p1="m,o3"',
+        '    s.add_instance("z", gc, Placement(x=330, y=-40))\n    s.add_net(Net(p1="m,o3"',
+    )
+    assert '"z"' in circuit
+
+    run = _route(tmp_path, "row", circuit, "--waveguide-clearance-um", "3")
+
+    assert run.returncode == 0, run.stderr[-1500:]
+    assert " ok=yes " in _summary(run)
+    assert " verifier_warnings=0 " in _summary(run)
+    assert _metrics(tmp_path, "row")["foreign_distance_shortfall_count"] == 0
+
+
+_BUMP_CIRCUIT = _CIRCUIT.replace("Placement(x=300, y=0)", "Placement(x=300, y=0.6)")
+
+
+def test_where_a_straight_route_gets_a_bump_the_port_is_left_to_the_verifier(
+    tmp_path: Path,
+) -> None:
+    # the ports of `n1` face each other 0.6 um beside each other's line, in one row of
+    # cells: a straight route is realised with a bump that begins at a port, so no piece
+    # is certain before the search. 0.6 um of waveguide on the line of `s,o2`, 0.9 um
+    # ahead of it, refuses the port of a net without a bump and not this one
+    assert _BUMP_CIRCUIT != _CIRCUIT
+    thin = (
+        ('{"length": 100.0}', '{"length": 0.6}'),
+        (
+            "Placement(x=112, y=-50, rotation=90)",
+            "Placement(x=111.2, y=0)",
+        ),
+    )
+    straight, bumped = _CIRCUIT, _BUMP_CIRCUIT
+    for old, new in thin:
+        straight, bumped = straight.replace(old, new), bumped.replace(old, new)
+
+    refused = _route(tmp_path, "straight", straight)
+    left = _route(tmp_path, "bumped", bumped)
+    free = _route(
+        tmp_path,
+        "free",
+        _BUMP_CIRCUIT.replace("Placement(x=112, y=-50, rotation=90)", "Placement(x=200, y=60)"),
+        "--verify-stages",
+    )
+
+    assert refused.returncode == 3
+    assert "port s,o2 at (110, 0) um blocked by instance wall" in refused.stderr
+    # the route is searched, lies on the waveguide and the verifier says so
+    assert left.returncode == 1, left.stderr[-1500:]
+    assert "blocked by" not in left.stderr
+    assert "waveguide_obstacle_overlap n1" in left.stderr
+    # and without a shape in the way the bump is routed; the stage checks hold, among them
+    # that every certain piece lies in its route (`realized.certain_piece_outside_route`)
+    assert free.returncode == 0, free.stderr[-1500:]
+    assert " ok=yes " in _summary(free)
