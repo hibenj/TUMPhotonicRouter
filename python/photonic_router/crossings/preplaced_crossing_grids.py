@@ -343,17 +343,6 @@ def _register_grid_cell(name: str, component: Component, *, access_length_um: fl
 
 CROSSING_TILE_PREFIX = "crossing_tile_"
 CROSSING_LINK_PREFIX = "crossing_link_"
-
-
-def is_grid_element(instance_name: str) -> bool:
-    """Whether an instance is one the tile router adds: a crossing tile or a pre-wired link.
-
-    Read from the name, which only this module gives (`CROSSING_TILE_PREFIX`,
-    `CROSSING_LINK_PREFIX`); a circuit should not name its own instances so.
-    """
-    return instance_name.startswith((CROSSING_TILE_PREFIX, CROSSING_LINK_PREFIX))
-
-
 VIA_GRID_SUFFIX = "__via"
 # Two consecutive elements of a lane (tiles, corners) whose ports face each
 # other closer than this are joined by a static straight instead of a router

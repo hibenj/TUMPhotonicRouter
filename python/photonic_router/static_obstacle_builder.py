@@ -151,6 +151,7 @@ def _static_obstacle_data_of_shapes(
     config: StaticObstacleMapConfig,
     *,
     rects_and_raw_cells_only: bool = False,
+    heater_band: bool = True,
 ) -> StaticObstacleMapData:
     """What the map holds for the shapes of `benchmark`: the one rule of every mode.
 
@@ -159,7 +160,10 @@ def _static_obstacle_data_of_shapes(
     a shape is widened by itself, so the map is the union of its parts.
     `rects_and_raw_cells_only` leaves out what a part is not read for:
     the cells of the widened heater rectangles one by one, the counts and
-    the kernel's handle of the merged map.
+    the kernel's handle of the merged map. `heater_band=False` leaves the
+    shapes of a heater layer as they are, without the band of
+    `heater_clearance_um` beside them (only with
+    `rects_and_raw_cells_only`).
     """
     split_layers = _split_obstacle_layers_for_heater_clearance(config)
     if split_layers is not None:
@@ -168,6 +172,7 @@ def _static_obstacle_data_of_shapes(
             config,
             split_layers=split_layers,
             rects_and_raw_cells_only=rects_and_raw_cells_only,
+            heater_band=heater_band,
         )
     return _build_static_obstacle_map_rust(benchmark, config, _require_rust_backend())
 
@@ -192,8 +197,14 @@ def kernel_reads_rects(data: StaticObstacleMapData) -> bool:
     """Whether the kernel is handed the map as rectangles; otherwise as the cells under its shapes.
 
     The hand-off gives the kernel `blocked_static_rects` when the map has
-    any, and `raw_blocked_cells` when it has none (the rasterised mode
-    without a heater clearance: no clearance is added to those cells).
+    any, and `raw_blocked_cells` when it has none. The rasterised mode
+    makes no rectangle of a shape, so two things hold there, both older
+    than the rule that reads this and both issue 252: without a heater
+    shape the kernel gets the cells under the shapes and no clearance
+    around them, and a shape narrower than a cell that covers no cell
+    centre has no cell at all; with a heater shape in the layout the band
+    beside it is the only rectangle, the kernel gets that alone, and the
+    rasterised cells of every other shape never reach it.
     """
     return bool(data.blocked_static_rects)
 
@@ -212,12 +223,22 @@ def static_part_of_shapes(
     obstacle_map: StaticObstacleMapData,
     config: StaticObstacleMapConfig,
     shape_indices: Sequence[int],
+    *,
+    heater_band: bool = True,
 ) -> StaticPart:
     """The part of `obstacle_map` that the shapes `shape_indices` of its benchmark make.
 
     Built by the call that built the map, for those shapes alone, on the
     map's grid and without ports: the cells a shape blocks do not depend on
     the other shapes. `config` is the configuration the map was built with.
+
+    With `heater_band` the part is read as the kernel reads the map
+    (`kernel_reads_rects`), and the parts of all shapes together are what
+    the kernel holds static. Without it a shape of a heater layer is left
+    as it is, without the band of `heater_clearance_um` beside it, and the
+    part is its rectangles where the mode makes rectangles and the cells
+    under its shapes where it does not: what a net keeps closed at a port
+    for a foreign shape (`routing.shape_owners`).
 
     Raises:
         ValueError: the part comes out on another grid than the map's.
@@ -244,6 +265,7 @@ def static_part_of_shapes(
         ),
         part_config,
         rects_and_raw_cells_only=True,
+        heater_band=heater_band,
     )
     if (part.grid.width, part.grid.height, part.grid.origin) != (
         obstacle_map.grid.width,
@@ -254,7 +276,8 @@ def static_part_of_shapes(
             f"the part of a static obstacle map came out on the grid {part.grid}, "
             f"not on the map's {obstacle_map.grid}"
         )
-    return static_part(part, as_rects=kernel_reads_rects(obstacle_map))
+    as_rects = kernel_reads_rects(obstacle_map) if heater_band else kernel_reads_rects(part)
+    return static_part(part, as_rects=as_rects)
 
 
 def _attach_chip_boundary_keepout(
@@ -267,11 +290,6 @@ def _attach_chip_boundary_keepout(
         routable_bbox=routable_bbox,
         chip_boundary_rects=chip_boundary_keepout_rects(data.grid, routable_bbox),
     )
-
-
-def heater_clearance_applies(config: StaticObstacleMapConfig) -> bool:
-    """Whether the map of `config` keeps `heater_clearance_um` beside the shapes of a heater layer."""
-    return _split_obstacle_layers_for_heater_clearance(config) is not None
 
 
 def _split_obstacle_layers_for_heater_clearance(
@@ -298,6 +316,7 @@ def _build_static_obstacle_map_split_by_heater_clearance(
     *,
     split_layers: tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]],
     rects_and_raw_cells_only: bool = False,
+    heater_band: bool = True,
 ) -> StaticObstacleMapData:
     waveguide_layers, heater_layers = split_layers
     heater_clearance_um = config.heater_clearance_um
@@ -329,11 +348,12 @@ def _build_static_obstacle_map_split_by_heater_clearance(
         ),
         rust_backend,
     )
-    heater_data = _apply_perpendicular_heater_clearance(
-        heater_data,
-        clearance_um=float(heater_clearance_um),
-        materialize_cells=not rects_and_raw_cells_only,
-    )
+    if heater_band or not rects_and_raw_cells_only:
+        heater_data = _apply_perpendicular_heater_clearance(
+            heater_data,
+            clearance_um=float(heater_clearance_um),
+            materialize_cells=not rects_and_raw_cells_only,
+        )
     if rects_and_raw_cells_only:
         return StaticObstacleMapData(
             grid=waveguide_data.grid,

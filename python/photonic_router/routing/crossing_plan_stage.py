@@ -177,14 +177,58 @@ def _in_box(point_um: tuple[float, float], box: tuple[float, float, float, float
     return box[0] <= point_um[0] <= box[1] and box[2] <= point_um[1] <= box[3]
 
 
+def _windows_of_an_instance(
+    state: SessionState, instance_name: str
+) -> (
+    tuple[tuple[float, float, float, float], tuple[int, int, int, int], tuple[int, int, int, int]]
+    | None
+):
+    """The windows `_instance_static_geometry_open_cells` works in, or None without one.
+
+    The box of the instance in um (left, bottom, right, top), the cells of
+    it widened by half a cell (min_x, max_x, min_y, max_y), and the cells
+    searched for static geometry: those widened by the margin of the
+    opening, as x_min, y_min, x_max, y_max. Every cell the function
+    returns lies in the last.
+    """
+    ref = _instance_ref_by_name(state, instance_name)
+    if ref is None:
+        return None
+    bounds = bbox_bounds_um(ref)
+    if bounds is None:
+        return None
+    left, bottom, right, top = bounds
+    grid_size = float(state.obstacles.grid.grid_size_um)
+    if grid_size <= 0.0:
+        return None
+    bbox_margin = 0.5 * grid_size
+    low_um = (float(left) - bbox_margin, float(bottom) - bbox_margin)
+    high_um = (float(right) + bbox_margin, float(top) + bbox_margin)
+    min_x, max_x, min_y, max_y = _clamped_cell_window(state, low_um, high_um, 0)
+    if min_x > max_x or min_y > max_y:
+        return None
+    opening_margin_cells = _opening_margin_cells(state, grid_size)
+    search = (
+        max(0, min_x - opening_margin_cells),
+        max(0, min_y - opening_margin_cells),
+        min(state.kernel.frame.grid_width - 1, max_x + opening_margin_cells),
+        min(state.kernel.frame.grid_height - 1, max_y + opening_margin_cells),
+    )
+    return (left, bottom, right, top), (min_x, max_x, min_y, max_y), search
+
+
 def _instance_static_geometry_open_cells(
     state: SessionState,
     *,
     instance_name: str,
     center_um: tuple[float, float],
     orientation: float | None,
+    searched: dict[str, tuple[int, int, int, int]],
 ) -> set[tuple[int, int]]:
     """Static cells of the port's own instance to open on the port-facing side.
+
+    `searched` takes, by the name of the instance, the box of cells the
+    cells were looked for in: every returned cell lies in it.
 
     Only called for ports whose access rule declares
     ``opens_instance_static_geometry`` (today: heater optical ports, whose
@@ -198,16 +242,15 @@ def _instance_static_geometry_open_cells(
     """
     if orientation is None:
         return set()
-    ref = _instance_ref_by_name(state, instance_name)
-    if ref is None:
+    windows = _windows_of_an_instance(state, instance_name)
+    if windows is None:
         return set()
-    bounds = bbox_bounds_um(ref)
-    if bounds is None:
-        return set()
-    left, bottom, right, top = bounds
+    (left, bottom, right, top), (min_x, max_x, min_y, max_y), search = windows
+    search_min_x, search_min_y, search_max_x, search_max_y = search
+    searched[instance_name] = search
     grid_size = float(state.obstacles.grid.grid_size_um)
-    if grid_size <= 0.0:
-        return set()
+    bbox_margin = 0.5 * grid_size
+    opening_margin_cells = _opening_margin_cells(state, grid_size)
 
     angle_rad = math.radians(float(orientation))
     dir_x = math.cos(angle_rad)
@@ -215,18 +258,6 @@ def _instance_static_geometry_open_cells(
     if not math.isfinite(dir_x) or not math.isfinite(dir_y):
         return set()
 
-    bbox_margin = 0.5 * grid_size
-    low_um = (float(left) - bbox_margin, float(bottom) - bbox_margin)
-    high_um = (float(right) + bbox_margin, float(top) + bbox_margin)
-    min_x, max_x, min_y, max_y = _clamped_cell_window(state, low_um, high_um, 0)
-    if min_x > max_x or min_y > max_y:
-        return set()
-
-    opening_margin_cells = _opening_margin_cells(state, grid_size)
-    search_min_x = max(0, min_x - opening_margin_cells)
-    search_max_x = min(state.kernel.frame.grid_width - 1, max_x + opening_margin_cells)
-    search_min_y = max(0, min_y - opening_margin_cells)
-    search_max_y = min(state.kernel.frame.grid_height - 1, max_y + opening_margin_cells)
     opening_margin_distance = float(opening_margin_cells) * grid_size + bbox_margin
     opening_left = float(left) - opening_margin_distance
     opening_right = float(right) + opening_margin_distance
@@ -259,6 +290,63 @@ class _PortAccess(NamedTuple):
     candidate_cells_by_spec: dict[str, set[tuple[int, int]]]
     rule_by_spec: dict[str, str | None]
     runway_cells_by_spec: dict[str, set[tuple[int, int]]]
+    candidate_box_by_spec: dict[str, tuple[int, int, int, int]]
+
+
+def _cells_and_their_box(
+    raw_cells: Any,
+) -> tuple[set[tuple[int, int]], tuple[int, int, int, int] | None]:
+    """The cells the kernel returned for one port as a set, and x_min, y_min, x_max, y_max of them."""
+    # the binding returns a list of pairs of int, so the cells need no conversion
+    cells: set[tuple[int, int]] = set(raw_cells)
+    if not cells:
+        return cells, None
+    columns, rows = zip(*raw_cells, strict=True)
+    return cells, (min(columns), min(rows), max(columns), max(rows))
+
+
+def _boxes_with_the_cells_of_a_rule(
+    state: SessionState,
+    extra_open_cells_by_spec: dict[str, set[tuple[int, int]]],
+    searched_by_instance: dict[str, tuple[int, int, int, int]],
+    box_by_spec: dict[str, tuple[int, int, int, int]],
+) -> dict[str, tuple[int, int, int, int]]:
+    """Per port whose rule opens cells of its own: a box of the footprint and those cells.
+
+    The cells of a rule lie in the box their instance was searched in
+    (`_instance_static_geometry_open_cells`), so the box is the one of
+    the footprint joined with that, without a pass over the cells.
+    """
+    boxes: dict[str, tuple[int, int, int, int]] = {}
+    for port_spec, extra_open_cells in extra_open_cells_by_spec.items():
+        if not extra_open_cells:
+            continue
+        box = searched_by_instance[state.endpoints.ports_by_spec[port_spec][0]]
+        footprint = box_by_spec.get(port_spec, box)
+        boxes[port_spec] = (
+            min(box[0], footprint[0]),
+            min(box[1], footprint[1]),
+            max(box[2], footprint[2]),
+            max(box[3], footprint[3]),
+        )
+    return boxes
+
+
+def _footprints_of_the_kernel(
+    state: SessionState,
+    port_footprint_inputs: list[tuple[str, float, float, float | None, int, int]],
+    raw_footprint_cells_by_spec: dict[str, set[tuple[int, int]]],
+) -> dict[str, tuple[int, int, int, int]]:
+    """Fill in the footprint cells of every port from the kernel; return the box of each."""
+    box_by_spec: dict[str, tuple[int, int, int, int]] = {}
+    for port_spec, raw_cells in state.kernel.router.build_port_footprint_cells(
+        port_footprint_inputs
+    ):
+        cells, box = _cells_and_their_box(raw_cells)
+        raw_footprint_cells_by_spec[str(port_spec)] = cells
+        if box is not None:
+            box_by_spec[str(port_spec)] = box
+    return box_by_spec
 
 
 def _endpoint_state_for_lane_assignment(state: SessionState, port: Port, *, as_target: bool) -> Any:
@@ -367,10 +455,10 @@ def _build_port_access(
         )
 
     port_rule_extra_open_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
+    searched_by_instance: dict[str, tuple[int, int, int, int]] = {}
     access_rule_by_spec: dict[str, str | None] = {}
     access_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
     access_candidate_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
-    runway_cells_by_spec: dict[str, set[tuple[int, int]]] = {}
     t_port_opening_prep_start = timing.pipeline_timer_start(settings)
     port_opening_inputs: list[
         tuple[str, float, float, float | None, str | None, float | None, float | None]
@@ -398,6 +486,7 @@ def _build_port_access(
                 instance_name=instance_name,
                 center_um=(float(center[0]), float(center[1])),
                 orientation=orientation,
+                searched=searched_by_instance,
             )
             if rule is not None and rule.opens_instance_static_geometry
             else set()
@@ -452,22 +541,26 @@ def _build_port_access(
             )
         )
 
-    for port_spec, raw_cells in state.kernel.router.build_port_footprint_cells(
-        port_footprint_inputs
-    ):
-        raw_footprint_cells_by_spec[str(port_spec)] = {
-            (int(cell[0]), int(cell[1])) for cell in raw_cells
-        }
+    candidate_box_by_spec = _footprints_of_the_kernel(
+        state, port_footprint_inputs, raw_footprint_cells_by_spec
+    )
+    # a rule's own cells may lie outside the footprint the kernel sized
+    candidate_box_by_spec |= _boxes_with_the_cells_of_a_rule(
+        state, port_rule_extra_open_cells_by_spec, searched_by_instance, candidate_box_by_spec
+    )
 
     for port_spec, raw_footprint_cells in raw_footprint_cells_by_spec.items():
-        open_cells = raw_footprint_cells - cells_in_raw_static_geometry(state, raw_footprint_cells)
-        access_cells_by_spec[port_spec] = set(open_cells)
+        access_cells_by_spec[port_spec] = raw_footprint_cells - cells_in_raw_static_geometry(
+            state, raw_footprint_cells
+        )
         access_candidate_cells_by_spec[port_spec] = set(raw_footprint_cells)
         extra_open_cells = port_rule_extra_open_cells_by_spec.get(port_spec, set())
         if extra_open_cells:
             access_cells_by_spec[port_spec].update(extra_open_cells)
             access_candidate_cells_by_spec[port_spec].update(extra_open_cells)
-        runway_cells_by_spec[port_spec] = set(raw_footprint_cells)
+    runway_cells_by_spec = {
+        port_spec: set(cells) for port_spec, cells in raw_footprint_cells_by_spec.items()
+    }
     timing.record_pipeline_timing(settings, state, "port_opening_batch", t_port_opening_batch_start)
 
     return _PortAccess(
@@ -475,6 +568,7 @@ def _build_port_access(
         access_candidate_cells_by_spec,
         access_rule_by_spec,
         runway_cells_by_spec,
+        candidate_box_by_spec,
     )
 
 
@@ -705,5 +799,6 @@ def build_crossing_plan_and_port_footprints(
         normal_runway_cells=normal_runway_cells,
         dense_lateral_owner_groups=owner_groups,
         state_lane_offsets=_assign_lane_offsets(state, route_jobs, owner_groups),
+        access_box_by_spec=access.candidate_box_by_spec,
     )
     return PlannedJobs(route_jobs)

@@ -6,18 +6,23 @@ directory builds it); each test breaks one thing in a copy.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 
+import gdsfactory as gf
 import pytest
 from photonic_router.logic_checks import ERROR, NOTE, count_by_check
-from photonic_router.logic_checks.obstacle_map import check_obstacle_map
+from photonic_router.logic_checks.obstacle_map import _owner_findings, check_obstacle_map
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
 )
 from photonic_router.routing.shape_owners import ShapeOwners
-from photonic_router.static_obstacle_builder import build_static_obstacle_map
+from photonic_router.static_obstacle_builder import (
+    StaticObstacleMapConfig,
+    build_static_obstacle_map,
+)
 
 from benchmarks.heater_single import build_schematic
 
@@ -248,6 +253,87 @@ def test_a_part_that_is_not_the_maps_and_a_wrong_owner_are_found() -> None:
     assert _owner_errors(schematic, layout, config, obstacle_map, short) == {
         "obstacle_map.shape_owners_differ": 1
     }
+
+
+def test_a_shape_named_for_another_owner_than_the_layout_holds_it_below_is_found() -> None:
+    schematic, layout, config, obstacle_map = _map_by_owners(True, clearance_um=3.0)
+    benchmark = obstacle_map.benchmark
+    instances = sorted(set(benchmark.polygon_owners))
+
+    def errors_with(owners: list[str | None]) -> list:
+        relabelled = replace(obstacle_map, benchmark=replace(benchmark, polygon_owners=owners))
+        findings = check_obstacle_map(
+            schematic, relabelled, config, ShapeOwners(relabelled, config), layout
+        )
+        return [finding for finding in findings if finding.severity == ERROR]
+
+    # every shape named a shape of the top cell: the parts together are still the map
+    as_top_cell = errors_with([None] * len(benchmark.polygons))
+    assert {finding.check for finding in as_top_cell} == {"obstacle_map.shape_owners_differ"}
+    assert [finding.subject for finding in as_top_cell] == [
+        "owner None",
+        *(f"owner {name}" for name in instances),
+    ]
+    assert as_top_cell[0].detail == (
+        f"the layout holds 0 shape(s) of the top cell, the map names {len(benchmark.polygons)}; "
+        f"{len(benchmark.polygons)} of the map's are not the layout's"
+    )
+
+    # one shape named for another instance: one finding for each of the two
+    first = benchmark.polygon_owners[0]
+    other = next(name for name in instances if name != first)
+    one_moved = errors_with([other, *benchmark.polygon_owners[1:]])
+    assert sorted(finding.subject for finding in one_moved) == sorted(
+        [f"owner {first}", f"owner {other}"]
+    )
+    of_the_other = Counter(benchmark.polygon_owners)[other]
+    assert next(f.detail for f in one_moved if f.subject == f"owner {other}") == (
+        f"the layout holds {of_the_other} shape(s) of instance {other}, the map names "
+        f"{of_the_other + 1}; 1 of the map's are not the layout's"
+    )
+
+    # a shape the layout does not hold at all, in the place of one it holds
+    moved = [(x + 1.0, y) for x, y in benchmark.polygons[0]]
+    shifted = replace(
+        obstacle_map, benchmark=replace(benchmark, polygons=[moved, *benchmark.polygons[1:]])
+    )
+    findings = check_obstacle_map(schematic, shifted, config, ShapeOwners(shifted, config), layout)
+    assert f"owner {first}" in {
+        finding.subject
+        for finding in findings
+        if finding.check == "obstacle_map.shape_owners_differ"
+    }
+
+
+def test_a_shape_named_for_an_instance_whose_box_holds_it_is_found() -> None:
+    """The box of an instance does not say whose shape it is: a frame holds what it surrounds."""
+    frame = gf.Component()
+    for corners in (
+        [(0, 0), (40, 0), (40, 2), (0, 2)],
+        [(0, 28), (40, 28), (40, 30), (0, 30)],
+        [(0, 0), (2, 0), (2, 30), (0, 30)],
+        [(38, 0), (40, 0), (40, 30), (38, 30)],
+    ):
+        frame.add_polygon(corners, layer=(1, 0))
+    inside = gf.Component()
+    inside.add_polygon([(10, 14), (30, 14), (30, 15), (10, 15)], layer=(1, 0))
+    top = gf.Component()
+    top.add_ref(frame).name = "frame"
+    top.add_ref(inside).name = "inside"
+    config = StaticObstacleMapConfig(grid_size_um=1.0, obstacle_layers=((1, 0),))
+    obstacle_map = build_static_obstacle_map(top, config)
+    benchmark = obstacle_map.benchmark
+    assert Counter(benchmark.polygon_owners) == {"frame": 4, "inside": 1}
+
+    def differing(owners: list[str | None]) -> list[str]:
+        relabelled = replace(obstacle_map, benchmark=replace(benchmark, polygon_owners=owners))
+        return [
+            finding.subject
+            for finding in _owner_findings(relabelled, config, ShapeOwners(relabelled, config), top)
+        ]
+
+    assert differing(list(benchmark.polygon_owners)) == []
+    assert differing(["frame"] * 5) == ["owner frame", "owner inside"]
 
 
 def test_a_window_that_misses_a_shape_that_blocks_is_found() -> None:

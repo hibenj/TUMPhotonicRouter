@@ -199,10 +199,11 @@ def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     end: the flow routes it with the standard router, and the run gets the
     note `fallback.flow.standard_router` (`findings_for_benchmark`).
     """
-    message = str(error).splitlines()[0][:300]
+    first_line = str(error).splitlines()[0]
     if "routed" not in seen and isinstance(error, NoRouteError):
-        return Finding("routing.net_not_routed", ERROR, benchmark, message)
-    return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {message}")
+        # the whole line: a net that ends before the search names every blocked port in it
+        return Finding("routing.net_not_routed", ERROR, benchmark, first_line)
+    return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {first_line[:300]}")
 
 
 PinnedCounts = dict[str, dict[str, dict[str, int]]]

@@ -35,7 +35,7 @@ plain sets because their consumers take sets.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -284,6 +284,9 @@ class PortFootprints:
     dense_lateral_owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]]
     #: the lane offset of each (port spec, as_target) that shares a grid state
     state_lane_offsets: dict[tuple[str, bool], tuple[int, int]]
+    #: per port the box of its candidate cells, x_min, y_min, x_max, y_max in cells; the
+    #: hand-off asks one question about it before it looks at the cells of a port
+    access_box_by_spec: dict[str, tuple[int, int, int, int]] = field(default_factory=dict)
 
     @classmethod
     def empty(cls) -> PortFootprints:

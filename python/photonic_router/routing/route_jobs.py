@@ -278,10 +278,11 @@ def state_cell_center_um(state: SessionState, cell_x: int, cell_y: int) -> tuple
     return grid_cell_center(cell_x, cell_y, state.obstacles.grid)
 
 
-def _centerline_grid_cells(
+def centerline_grid_cells(
     state: SessionState,
     centerline_um: Iterable[tuple[float, float]],
 ) -> tuple[tuple[int, int], ...]:
+    """The cells of the routing grid a centre line in um passes, in its order, each once in a row."""
     points = [
         (float(point[0]), float(point[1]))
         for point in centerline_um
@@ -863,7 +864,7 @@ def _fanout_anchor(
         state_y=anchor_cell[1],
         physical_angle=angle,
         center_um=center_um,
-        stub_center_cells=_centerline_grid_cells(state, centerline),
+        stub_center_cells=centerline_grid_cells(state, centerline),
         stub_centerline_um=centerline,
     )
 

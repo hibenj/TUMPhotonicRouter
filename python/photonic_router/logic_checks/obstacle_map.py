@@ -32,17 +32,25 @@ Errors (the map contradicts itself or the design):
   of the data it describes (ports, port-open cells, polygons, rectangles,
   blocked cells)
 - `obstacle_map.shape_owners_differ`: the map by the owners of its shapes
-  (`ObstacleContext.shape_owners`) is not the map. Either the parts of
-  all owners together are not what the kernel holds static (its
-  rectangles, or in the rasterised mode the cells under its shapes), or
-  the owners are not one per shape, or a shape lies outside the bounding
-  box of the instance named as its owner. The hand-off keeps a net out
-  of the cells of foreign owners; with a wrong part or a wrong owner it
-  would close cells the map has free or open cells of a foreign shape
-- `obstacle_map.shape_owner_out_of_reach`: a cell an owner makes static
-  lies further from all its shapes than the window the hand-off looks
-  for shapes in (`ShapeOwners.window_reach_um`): a net asking about that
-  cell would not find the owner
+  (`ObstacleContext.shape_owners`) is not the map. One of: the owners
+  are not one per shape; the parts of all owners, with the band beside a
+  heater, are together not what the kernel holds static (its rectangles,
+  or in the rasterised mode the cells under its shapes); the part a net
+  is closed out of for an owner, without that band, has a cell that is
+  neither static for that owner nor under a shape of it; or the shapes named for an owner are not
+  the shapes the layout holds below that instance (for no owner: the
+  shapes the top cell draws itself), by layer, box and number, read from
+  the layout with one iterator over the hierarchy and not instance by
+  instance as the owners were. The hand-off keeps a net out of the cells
+  of foreign owners and refuses a port by the shapes of foreign owners;
+  with a wrong part or a wrong owner it would close cells the map has
+  free, open cells of a foreign shape, or measure against the net's own
+  shapes
+- `obstacle_map.shape_owner_out_of_reach`: a cell a net is closed out of
+  for an owner lies further from all shapes of that owner than the
+  window the hand-off looks for shapes in
+  (`ShapeOwners.window_reach_um`): a net asking about that cell would
+  not find the owner
 
 Notes:
 
@@ -56,9 +64,10 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
+import klayout.db as kdb
 import numpy as np
 import shapely
 
@@ -138,9 +147,9 @@ def check_obstacle_map(
     `config` is the resolved `StaticObstacleMapConfig` the map was built
     with (`ObstacleContext.resolved_obstacle_config`), `shape_owners` the
     map by the owners of its shapes (`ObstacleContext.shape_owners`);
-    without it the two statements about the owners are not made. `layout`
-    is the placed layout the map was built from; without it the owners are
-    not compared with the boxes of the instances.
+    without it the statements about the owners are not made. `layout` is
+    the placed layout the map was built from; without it the owners are
+    not compared with the shapes the layout holds below each instance.
     """
     grid = _Grid(obstacle_map)
     findings = [
@@ -150,7 +159,7 @@ def check_obstacle_map(
     if str(config.obstacle_mode) == "bounding_boxes":
         findings.extend(_unblocked_obstacles(obstacle_map, grid))
     if shape_owners is not None:
-        findings.extend(_owner_findings(obstacle_map, shape_owners, layout))
+        findings.extend(_owner_findings(obstacle_map, config, shape_owners, layout))
     findings.extend(_keep_out_findings(obstacle_map, grid))
     findings.extend(_port_findings(schematic, obstacle_map, grid))
     findings.extend(_stats_findings(obstacle_map, grid))
@@ -198,8 +207,18 @@ def _unblocked_obstacles(obstacle_map: Any, grid: _Grid) -> list[Finding]:
     return findings
 
 
-def _owner_findings(obstacle_map: Any, shape_owners: Any, layout: Any) -> list[Finding]:
-    """The statements about the map by the owners of its shapes, in every obstacle mode."""
+def _owner_findings(
+    obstacle_map: Any, config: Any, shape_owners: Any, layout: Any
+) -> list[Finding]:
+    """The statements about the map by the owners of its shapes, in every obstacle mode.
+
+    The parts of all owners with the band beside a heater are together
+    what the kernel holds static. The part a net is closed out of, without
+    that band, lies in the part with it and within the reach of the
+    window the hand-off looks for shapes in. And the owner of a shape is
+    the instance the layout holds it below, read from the layout a second
+    way (`_layout_shapes_by_owner`).
+    """
     polygons = obstacle_map.benchmark.polygons
     owners = tuple(shape_owners.owners)
     if not owners:
@@ -217,10 +236,12 @@ def _owner_findings(obstacle_map: Any, shape_owners: Any, layout: Any) -> list[F
     findings: list[Finding] = []
     as_rects = kernel_reads_rects(obstacle_map)
     whole = static_part(obstacle_map, as_rects=as_rects)
-    parts = {owner: shape_owners.static_part_of(owner) for owner in shape_owners.names}
-    rects_of_parts = Counter(rect for part in parts.values() for rect in part.static_rects)
+    with_band = {
+        owner: shape_owners.static_part_of(owner, heater_band=True) for owner in shape_owners.names
+    }
+    rects_of_parts = Counter(rect for part in with_band.values() for rect in part.static_rects)
     rects_of_map = Counter(tuple(int(value) for value in rect) for rect in whole.static_rects)
-    cells_of_parts = frozenset().union(*(part.static_cells for part in parts.values()))
+    cells_of_parts = frozenset().union(*(part.static_cells for part in with_band.values()))
     if rects_of_parts != rects_of_map or cells_of_parts != whole.static_cells:
         findings.append(
             Finding(
@@ -234,6 +255,18 @@ def _owner_findings(obstacle_map: Any, shape_owners: Any, layout: Any) -> list[F
                 f"{len(cells_of_parts - whole.static_cells)} cell(s) of the parts are not static",
             )
         )
+    rule = {owner: shape_owners.static_part_of(owner) for owner in shape_owners.names}
+    for owner, part in rule.items():
+        beyond = _cells_of_a_part_outside_another(part, with_band[owner])
+        if beyond:
+            findings.append(
+                Finding(
+                    "obstacle_map.shape_owners_differ",
+                    ERROR,
+                    f"owner {owner}",
+                    f"{beyond} cell(s) a net is closed out of for it are not blocked for it",
+                )
+            )
     boxes = np.asarray(
         [
             (
@@ -247,55 +280,135 @@ def _owner_findings(obstacle_map: Any, shape_owners: Any, layout: Any) -> list[F
         dtype=float,
     ).reshape(-1, 4)
     if layout is not None:
-        findings.extend(_shapes_outside_their_instance(layout, shape_owners, boxes))
-    findings.extend(_static_cells_out_of_reach(obstacle_map, shape_owners, parts, boxes))
+        findings.extend(_owners_the_layout_names_otherwise(obstacle_map, config, layout, boxes))
+    findings.extend(_static_cells_out_of_reach(obstacle_map, shape_owners, rule, boxes))
     return findings
 
 
-def _shapes_outside_their_instance(
-    layout: Any, shape_owners: Any, boxes: np.ndarray
+def _cells_in(rects: Any, cells: Any) -> set[tuple[int, int]]:
+    return set(cells) | {
+        (x, y)
+        for x_min, y_min, x_max, y_max in rects
+        for x in range(x_min, x_max + 1)
+        for y in range(y_min, y_max + 1)
+    }
+
+
+def _cells_of_a_part_outside_another(part: Any, other: Any) -> int:
+    """How many static cells of `part` are neither static in `other` nor under a shape of it.
+
+    The rasterised map of a circuit with a heater shape hands the kernel
+    its rectangles alone, the bands beside the heaters, while the cells
+    under its waveguides are blocked in the map (`kernel_reads_rects`):
+    they count as the owner's as well.
+    """
+    if part.static_cells == other.static_cells and Counter(part.static_rects) == Counter(
+        other.static_rects
+    ):
+        return 0
+    return len(
+        _cells_in(part.static_rects, part.static_cells)
+        - _cells_in(other.static_rects, other.static_cells)
+        - _cells_in(other.raw_rects, other.raw_cells)
+    )
+
+
+def _layout_shapes_by_owner(
+    layout: Any, layers: Collection[tuple[int, int]], *, as_boxes: bool
+) -> Counter[tuple[str | None, tuple[int, int], tuple[int, int, int, int]]]:
+    """Every shape the layout holds on `layers`: its top-level instance, its layer and its box.
+
+    Read with one iterator over the whole hierarchy of the top cell, which
+    gives a shape with the instances it lies below: not the instance by
+    instance reading of `gds.instance_shapes`, which the map's owners come
+    from. The owner is the name of the first instance on the way down to
+    the shape, None for a shape of the top cell; the box is in database
+    units. `as_boxes` is whether the map holds a shape as its bounding
+    box, as it does in the bounding-box mode; otherwise a shape with fewer
+    than three points is none, as for the map.
+    """
+    kdb_layout = layout.kcl.layout
+    # the iterator reads the sorted instance lists of a layout that is up to date
+    kdb_layout.update()
+    placed_instances = list(layout.insts)
+    names: dict[tuple[int, str, int], str] = {}
+
+    def name_of(instance: kdb.Instance) -> str:
+        key = (instance.cell_index, str(instance.dcplx_trans), instance.prop_id)
+        if key not in names:
+            names[key] = next(
+                str(placed.name) for placed in placed_instances if placed.instance == instance
+            )
+        return names[key]
+
+    found: Counter[tuple[str | None, tuple[int, int], tuple[int, int, int, int]]] = Counter()
+    for layer in layers:
+        layer_index = kdb_layout.find_layer(layer[0], layer[1])
+        if layer_index is None:
+            continue
+        shapes = kdb.RecursiveShapeIterator(
+            kdb_layout, kdb_layout.cell(layout.cell_index()), layer_index
+        )
+        while not shapes.at_end():
+            polygon = shapes.shape().polygon
+            if polygon is not None:
+                polygon = polygon.transformed(shapes.trans())
+                if as_boxes or polygon.num_points_hull() >= 3:
+                    way = shapes.path()
+                    owner = name_of(way[0].inst()) if way else None
+                    box = polygon.bbox()
+                    found[(owner, layer, (box.left, box.bottom, box.right, box.top))] += 1
+            shapes.next()
+    return found
+
+
+def _owners_the_layout_names_otherwise(
+    obstacle_map: Any, config: Any, layout: Any, boxes: np.ndarray
 ) -> list[Finding]:
-    """One finding per owner with a shape outside the bounding box of the instances of its name."""
-    box_by_name: dict[str, tuple[float, float, float, float]] = {}
-    for placed in layout.insts:
-        box = placed.dbbox()
-        name = str(placed.name)
-        known = box_by_name.get(name)
-        box_by_name[name] = (
-            (float(box.left), float(box.bottom), float(box.right), float(box.top))
-            if known is None
-            else (
-                min(known[0], float(box.left)),
-                min(known[1], float(box.bottom)),
-                max(known[2], float(box.right)),
-                max(known[3], float(box.top)),
+    """One finding per owner whose shapes in the map are not the ones the layout holds below it.
+
+    Compared are, per owner, the shapes by layer and box, with their
+    number: for an instance the shapes below it, for no owner the shapes
+    the top cell draws itself.
+    """
+    benchmark = obstacle_map.benchmark
+    dbu = float(layout.kcl.dbu)
+    in_dbu = np.rint(boxes / dbu).astype(np.int64).tolist()
+    of_the_map = Counter(
+        (owner, (int(layer[0]), int(layer[1])), tuple(box))
+        for owner, layer, box in zip(
+            benchmark.polygon_owners, benchmark.polygon_layers, in_dbu, strict=True
+        )
+    )
+    layers = {layer for _owner, layer, _box in of_the_map}
+    for layer in getattr(config, "obstacle_layers", None) or ():
+        if isinstance(layer, (tuple, list)) and len(layer) == 2:
+            layers.add((int(layer[0]), int(layer[1])))
+    of_the_layout = _layout_shapes_by_owner(
+        layout, sorted(layers), as_boxes=str(config.obstacle_mode) == "bounding_boxes"
+    )
+    map_only = of_the_map - of_the_layout
+    layout_only = of_the_layout - of_the_map
+    count_in_map = Counter(benchmark.polygon_owners)
+    count_in_layout: Counter[str | None] = Counter()
+    for (owner, _layer, _box), count in of_the_layout.items():
+        count_in_layout[owner] += count
+    differing: Counter[str | None] = Counter()
+    for (owner, _layer, _box), count in (map_only + layout_only).items():
+        differing[owner] += count
+    findings: list[Finding] = []
+    for owner in sorted(differing, key=lambda name: (name is not None, str(name))):
+        whose = "the top cell" if owner is None else f"instance {owner}"
+        findings.append(
+            Finding(
+                "obstacle_map.shape_owners_differ",
+                ERROR,
+                f"owner {owner}",
+                f"the layout holds {count_in_layout[owner]} shape(s) of {whose}, the map names "
+                f"{count_in_map[owner]}; {sum(c for (o, _l, _b), c in map_only.items() if o == owner)} "
+                "of the map's are not the layout's",
             )
         )
-    tolerance = float(layout.kcl.dbu)
-    findings: list[Finding] = []
-    for owner in shape_owners.names:
-        if owner is None:
-            continue
-        indices = shape_owners.shapes_of(owner)
-        instance_box = box_by_name.get(owner)
-        if instance_box is None:
-            outside = len(indices)
-            what = f"{outside} shape(s) of an owner that is no instance of the layout"
-        else:
-            own = boxes[indices]
-            outside = int(
-                (
-                    (own[:, 0] < instance_box[0] - tolerance)
-                    | (own[:, 1] < instance_box[1] - tolerance)
-                    | (own[:, 2] > instance_box[2] + tolerance)
-                    | (own[:, 3] > instance_box[3] + tolerance)
-                ).sum()
-            )
-            what = f"{outside} of {len(indices)} shape(s) outside the box {instance_box} of it"
-        if outside:
-            findings.append(
-                Finding("obstacle_map.shape_owners_differ", ERROR, f"owner {owner}", what)
-            )
     return findings
 
 

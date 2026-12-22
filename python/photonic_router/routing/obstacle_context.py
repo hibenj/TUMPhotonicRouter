@@ -49,7 +49,12 @@ def build_static_obstacle_context(
     obstacle_map = build_static_obstacle_map(
         settings.unrouted_layout, config=resolved_obstacle_config
     )
-    shape_owners = ShapeOwners(obstacle_map, resolved_obstacle_config)
+    shape_owners = ShapeOwners(
+        obstacle_map,
+        resolved_obstacle_config,
+        settings.unrouted_layout,
+        (int(settings.route_layer[0]), int(settings.route_layer[1])),
+    )
     timing.record_elapsed(settings, timings_s, "obstacle_map", t_obstacle_start)
     if settings.debug_timing and settings.verbose_route_diagnostics:
         _LOGGER.info(f"      - Obstacle Map time: {timings_s.get('obstacle_map', 0.0):.4f} s")

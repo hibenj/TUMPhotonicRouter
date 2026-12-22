@@ -809,8 +809,12 @@ def test_route_nets_rust_opened_port_cell_in_bounding_box_mode(monkeypatch, tmp_
 
     monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
 
+    # the box the port stands in is a shape of the port's own instance: on a shape the
+    # top cell draws no route may start (issue 187)
+    left = gf.Component("bounding_box_opened_cells_left")
+    left.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
     layout = gf.Component("bounding_box_opened_cells")
-    layout.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
+    layout.add_ref(left).name = "left"
 
     schematic = _DummySchematic(
         netlist=_DummyNetlist(

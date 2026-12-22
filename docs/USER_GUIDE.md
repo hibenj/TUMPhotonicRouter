@@ -617,25 +617,31 @@ A run can also end before anything is searched, with one sentence per
 blocked port of the circuit, all on one line:
 
 ```
-error: No route for <net>: port <instance,port> blocked by instance <name>. The cell its route starts in, (x, y) around (x, y) um, lies under a shape of it. Nothing was searched.
-error: No route for <net>: port <instance,port> blocked by a shape the top cell draws. The cell its route ends in, ...
+error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.250 um2. Nothing was searched.
+error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route ends with passes a shape of it at 1.750 um, below waveguide_clearance_um=3. Nothing was searched.
+error: No route for <net>: port <instance,port> at (x, y) um blocked by a shape the top cell draws. Its fan-out stub lies on a shape of it on layer (1, 0) by 0.500 um2. Nothing was searched.
 ```
 
-The second form names a shape that belongs to no component: one the top
-cell of the circuit draws itself. The cell is the one the route starts
-or ends in, or one its fan-out stub passes. The sentence says where the
-cell lies:
+The piece is the first stretch of a route, which is fixed before the
+search: from the port straight ahead to the far edge of the grid cell
+the route starts in (at most two cells of the grid), or the fan-out stub
+of the port. It is measured against the shapes of the other components
+as the check of a finished route measures them:
 
-- `lies under a shape of it`: the shape covers the cell.
-- `lies in the bounding box of a shape of it`: with `--obstacle-mode
-  bounding_boxes` (the default) the whole bounding box of a shape is
-  blocked, also where the shape itself is not, as inside the box of a
-  bend. `--obstacle-mode rasterized_polygons` blocks the shape alone.
-- `is one of the cells the obstacle map blocks around a shape of it`: the
-  cell lies within `--waveguide-clearance-um` of the shape, or beside a
-  heater within `--heater-clearance-um`, counted in cells of the grid.
-  One more sentence gives these values (`The map keeps 3 um to a shape
-  and 10 um beside a heater, in cells of 2 um.`).
+- `lies on a shape of it on layer ... by ... um2`: the piece, as wide as
+  a route, overlaps a shape of a component that is neither end of the
+  net, or a shape the top cell of the circuit draws itself, by the area
+  named. This holds at every clearance, also at the default of 0.
+- `passes a shape of it at ... um, below waveguide_clearance_um=...`:
+  the piece comes closer to a waveguide of another component than
+  `--waveguide-clearance-um`, edge to edge. With the default of 0 this
+  sentence does not occur.
+
+Both hold in both obstacle modes and do not depend on the grid: a port
+3.5 um from a foreign waveguide is free at a clearance of 3 um. A heater
+or metal shape beside a port does not block it; only a route that would
+lie on it does. The band of `--heater-clearance-um` beside a heater is
+not kept in the lane of a port.
 
 A route from that port would go through the shape or closer to it than
 the clearance, so none is looked for, for any net. Move one of the two
