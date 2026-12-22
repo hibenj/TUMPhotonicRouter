@@ -9,11 +9,10 @@ the port along its line) is held against the shapes of foreign instances
 before the search: a net whose every realised route would lie on one
 there ends with the port and the instance named.
 
-A distance below `waveguide_clearance_um` refuses no port. The straight
-approach to a port is where the placement puts it, its cells stay open,
-and the verifier reports what the realised route passes, as it does
-without the rule. The cells beside the approach, which are a choice of
-the search, follow the obstacle map with its clearance.
+A distance below `waveguide_clearance_um` refuses no port, and no cell a
+net opens at a port is closed for one: every circuit in this file that
+is not refused routes as it does without the rule, and the verifier
+reports what the realised route passes.
 
 The port `s,o2` stands at (110, 0) um, a route is 0.5 um wide, the grid
 has cells of 2 um.
@@ -137,7 +136,8 @@ def test_a_port_within_the_clearance_of_a_foreign_waveguide_is_not_refused_for_t
     tmp_path: Path,
 ) -> None:
     # the wall 4 um in front of the port, from x = 113.75: 1.75 um beyond the start of the
-    # route, at a clearance of 3 um. The search finds no way past it, as without the rule
+    # route, at a clearance of 3 um. The search finds no way past it, as without the rule:
+    # the port is not refused, the error is the search's
     run = _route(
         tmp_path, "within", _with_the_wall(100.0, 114, -50, 90), "--waveguide-clearance-um", "3"
     )
@@ -172,7 +172,7 @@ def test_a_foreign_waveguide_beside_a_port_and_beyond_the_clearance_leaves_it_fr
 ) -> None:
     # 4 um of waveguide parallel to the way of `n1`, its near side 4.5 um and 3.5 um from the
     # side of a straight route. At a clearance of 3 um the map blocks two cells around it,
-    # the cell the route starts in among them: the port is free all the same.
+    # the cell the route starts in among them: the port is free all the same
     for name, x, y, distance_um in (("beside5", 112, 5, 4.5), ("beside4", 114, 4, 3.5)):
         run = _route(tmp_path, name, _with_the_wall(4.0, x, y, 0), "--waveguide-clearance-um", "3")
 
@@ -269,7 +269,7 @@ def test_end_components_side_by_side_route_with_the_distance_the_placement_force
 ) -> None:
     # twelve end components, each with a neighbour 2 um beside it that reaches 3 um beyond
     # its port: the straight approach to `end_k,o2` passes `stop_k` at 1.5 um, and no route
-    # can do better. With the clearance in the cells of that approach, none of them routed
+    # can do better. A rule that closed the cells of that approach left none of them routed
     run = _route(
         tmp_path,
         "ends",
@@ -374,7 +374,7 @@ def test_a_foreign_waveguide_beside_the_straight_approach_is_the_verifiers_to_re
 ) -> None:
     # 4 um of waveguide parallel to the way of `n1`, 18 um in front of the port and 3 um
     # beside its line: 2.5 um edge to edge from a straight route, inside the lane of the
-    # port, whose cells on the line of the port stay open
+    # port. The search could pass it further away; it runs straight on, as without the rule
     beside = _CIRCUIT.replace('{"length": 100.0}', '{"length": 4.0}').replace(
         "Placement(x=112, y=-50, rotation=90)", "Placement(x=128, y=3)"
     )
@@ -476,12 +476,12 @@ def test_a_waveguide_across_the_line_of_the_port_of_a_shifted_state_blocks_the_p
     )
 
 
-def test_the_straight_approach_of_a_shifted_state_stays_open_beside_a_foreign_waveguide(
+def test_two_nets_out_of_an_mmi_pass_a_foreign_waveguide_within_the_clearance_and_are_warned_of(
     tmp_path: Path,
 ) -> None:
     # 12 um of waveguide from x = 92, its lower edge at y = 2: 2.375 um from a route of `n2`
-    # straight on the line of its port. The row of the state stays open, and the verifier
-    # reports the distance
+    # straight on the line of its port, and `n1` turns upwards 1.537 um in front of it. No
+    # cell is closed for either, and the verifier reports both distances
     circuit = _mmi(12.0, "x=92, y=2.25", b1="x=150, y=60", b2="x=300, y=-0.625").replace(
         '    s.add_net(Net(p1="m,o3"',
         '    s.add_instance("z", gc, Placement(x=330, y=-40))\n    s.add_net(Net(p1="m,o3"',
@@ -492,10 +492,11 @@ def test_the_straight_approach_of_a_shifted_state_stays_open_beside_a_foreign_wa
 
     assert run.returncode == 0, run.stderr[-1500:]
     assert " ok=yes " in _summary(run)
-    assert run.stderr.strip() == (
-        "WARNING: Waveguide for n2 (m,o4 -> b2,o1) passes instance wall at 2.375 um, "
+    assert sorted(run.stderr.strip().splitlines()) == [
+        f"WARNING: Waveguide for {net} passes instance wall at {distance_um} um, "
         "below waveguide_clearance_um=3."
-    )
+        for net, distance_um in (("n1 (m,o3 -> b1,o1)", "1.537"), ("n2 (m,o4 -> b2,o1)", "2.375"))
+    ]
 
 
 _BUMP_CIRCUIT = _CIRCUIT.replace("Placement(x=300, y=0)", "Placement(x=300, y=0.6)")
@@ -527,7 +528,7 @@ def test_where_a_straight_route_gets_a_bump_the_start_is_held_against_the_shapes
         assert refused.stderr.strip() == (
             "error: No route for n1: port s,o2 at (110, 0) um blocked by instance wall. "
             "The piece its route starts with lies on a shape of it on layer (1, 0) by "
-            "0.031 um2. Nothing was searched."
+            "0.030 um2. Nothing was searched."
         )
     # without a shape in the way the bump is routed; the stage checks hold, among them that
     # the route covers what was asked about (`realized.judged_piece_outside_route`)
@@ -555,8 +556,7 @@ def test_a_net_with_a_bump_routes_past_a_waveguide_beyond_the_clearance_beside_i
 ) -> None:
     # 30 um of waveguide along the row of `n1`, 4.1 um above and 3.5 um below the route. At
     # a clearance of 3 um the map blocks two cells of 2 um around it, the row in front of
-    # the port among them; where the bump finds room is not known before the search, so no
-    # cell of such a net is closed
+    # the port among them; the cells the net opens there are not closed for it
     for name, y, distance_um in (("above", 4.6, 4.1), ("below", -4.0, 3.5)):
         metrics = _routes_clean(
             tmp_path,
@@ -621,6 +621,52 @@ def test_a_port_that_does_not_face_along_the_grid_is_left_to_the_search_and_the_
             _with_the_wall(0.4, 108.6, wall_y, 0, turned),
             "--waveguide-clearance-um",
             "1",
+        )
+
+        assert metrics["smallest_foreign_distance_instance"] == "wall"
+        assert round(metrics["smallest_foreign_distance_um"], 3) == distance_um
+
+
+_TURN_CIRCUIT = _CIRCUIT.replace("Placement(x=300, y=0)", "Placement(x=200, y=120)")
+
+
+def test_a_route_turns_in_front_of_a_foreign_waveguide_across_the_row_ahead_of_its_port(
+    tmp_path: Path,
+) -> None:
+    # the target lies above: `n1` leaves `s,o2` for 3.5 um and bends upwards. 18 um of
+    # waveguide across the row ahead, its near side between the clearance and 1.5 um more
+    # from the outside of that bend. The map blocks the cells out to the clearance rounded
+    # outward to cells, and the first turn of the search lands in them: a rule that closed
+    # the opened cells there left all ten without a route (issue 187, the fifth review)
+    assert _TURN_CIRCUIT != _CIRCUIT
+    cases = (
+        ("3", 6.6, 0.0, 3.093),
+        ("3", 7.0, 0.0, 3.493),
+        ("3", 7.4, 0.0, 3.893),
+        ("3", 8.0, 0.0, 4.493),
+        # the line of the port 0.7 um off the centre of its row of cells
+        ("3", 7.0, 0.7, 3.493),
+        ("3", 8.0, 0.7, 4.493),
+        ("1", 4.6, 0.0, 1.093),
+        ("1", 5.0, 0.0, 1.493),
+        ("1", 5.4, 0.0, 1.893),
+        ("1", 6.0, 0.0, 2.493),
+    )
+    for clearance_um, ahead_um, off_um, distance_um in cases:
+        circuit = _with_the_wall(18.0, 116.5 + ahead_um, -9, 90, _TURN_CIRCUIT)
+        if off_um:
+            shifted = circuit.replace("x=0, y=0, mirror", f"x=0, y={off_um}, mirror").replace(
+                "Placement(x=60, y=0)", f"Placement(x=60, y={off_um})"
+            )
+            assert shifted.count(f"y={off_um}") == 2
+            circuit = shifted
+        metrics = _routes_clean(
+            tmp_path,
+            f"turn_c{clearance_um}_{round(ahead_um * 10)}_{round(off_um * 10)}",
+            circuit,
+            "--waveguide-clearance-um",
+            clearance_um,
+            "--verify-stages",
         )
 
         assert metrics["smallest_foreign_distance_instance"] == "wall"

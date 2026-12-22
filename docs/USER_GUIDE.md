@@ -686,27 +686,32 @@ along the fan-out stub of the port. The area named is what lies under
 the route whichever way it turns at the port, so a waveguide across the
 way of the route counts with all of it, and a shape that only touches
 the side of a straight route may not block the port at all: a route can
-bend away from it. This holds at every clearance, also at the default
-of 0, and in both obstacle modes. A heater or metal shape beside a port
-does not block it; only a route that would lie on it does.
+bend away from it. An area of at most 0.01 um2 blocks no port, as the
+check of the finished route lets it pass. The clearance and the obstacle
+mode change nothing about it. A heater or metal shape beside a port does
+not block it; only a route that would lie on it does. The stretch that
+is asked about ends where a bend could already have turned the route
+away: with `--bend-radius-um 2` on the grid of 2 um it is 1.5 um, and
+with a bend radius of at most half the route width, or at a port that
+does not face along the grid, nothing is asked. The check of the
+finished route then reports a route on a shape as an error.
 
-A port is never blocked for a distance. Where two components stand so
-close that the way into a port passes the neighbour closer than
-`--waveguide-clearance-um`, the net is routed, and the check of the
-finished route says so, one line per net and component:
+For a blocked port: a route from that port would go through the shape,
+so none is looked for, for any net. Move one of the two components.
+
+A port is never blocked for a distance, and the search is not kept from
+any cell for one. Where a route passes a component closer than
+`--waveguide-clearance-um`, because two components stand so close that
+the way into a port passes the neighbour or because the search chose
+that way, the net is routed, and the check of the finished route says
+so, one line per net and component:
 
 ```
 WARNING: Waveguide for <net> (<instance,port> -> <instance,port>) passes instance <name> at 1.500 um, below waveguide_clearance_um=3.
 ```
 
-The run still ends `ok=yes`. The straight way out of a port (the cells
-on the line of the port, as far as its lane reaches) is open whatever
-stands beside it; the clearance is kept in the cells beside that line
-and wherever else the search has a choice. Move one of the two
-components to get rid of the warning.
-
-For a blocked port: a route from that port would go through the shape,
-so none is looked for, for any net. Move one of the two components.
+The run still ends `ok=yes`. Where the placement forces the distance,
+move one of the two components to get rid of the warning.
 
 | Exit code | The run |
 | --- | --- |

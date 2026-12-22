@@ -39,18 +39,22 @@ Errors:
   held by the check of the written file in a run with matching
   (`verify.gds_length_check`)
 - `realized.nets_overlap`: polygons of two nets overlap
-- `realized.judged_piece_outside_route`: what the hand-off held against
-  the foreign shapes at a port before the search, and refuses a port for
-  (`handoff._start_at_a_port`), does not hold of the net's polygons and
-  crossing footprints. The fan-out stub lies outside them, or they cover
-  less of the slices of the start than a route that passes them: each
-  by more than `JUDGED_PIECE_TOLERANCE_UM2`.
-  Every end of every routed net is held against it; a net without a
-  polygon as well, with nothing to lie in
+- `realized.judged_piece_outside_route`: what the hand-off asked of the
+  foreign shapes at a port before the search, and refuses a port for
+  (`blocked_ports`), does not hold of the net's polygons and crossing
+  footprints. The fan-out stub lies outside them, or they cover less of
+  the slices of the start than a route that passes them: each by more
+  than `JUDGED_PIECE_TOLERANCE_UM2`. Every end of every routed net the
+  hand-off asked about is held against it; a net without a polygon as
+  well, with nothing to lie in
 
-Note:
+Notes:
 
 - `realized.net_with_meander`: a net whose polygon carries a meander
+- `realized.start_not_asked`: an end of a routed net of which the
+  hand-off asked nothing before the search (a port that does not face
+  along the heading of its state, a bend radius of at most half a route
+  width), so nothing is compared at it; one note per such end
 """
 
 from __future__ import annotations
@@ -72,7 +76,7 @@ LENGTH_TOLERANCE = 5e-3
 """Relative; an arc is drawn as a polygon, 0.11 % is the most seen."""
 OVERLAP_TOLERANCE_UM2 = 1e-6
 JUDGED_PIECE_TOLERANCE_UM2 = 5e-3
-"""The area of what the hand-off held against the foreign shapes at a port
+"""The area of what the hand-off asked of the foreign shapes at a port
 that may lie outside its route: half of the area the verifier lets a
 route lie on a shape (`MIN_OBSTACLE_OVERLAP_AREA_UM2`). The edges of a
 stub lie on the polygon's edges, which are on the database grid, and an
@@ -241,12 +245,15 @@ def _judged_piece_findings(
     The fan-out stub, as wide as a route, lies in the polygons, and of
     every slice of the start all but its spare area is covered by them.
     A net without a polygon is held against nothing, so each of these is
-    a finding.
+    a finding. An end of which nothing was asked is a note
+    (`realized.start_not_asked`), so that what was not compared is counted.
     """
     body = shapely.union_all([polygon.buffer(EDGE_TOLERANCE_UM) for polygon in (*own, *footprints)])
     half_width_um = route_width_um / 2.0
     findings: list[Finding] = []
     for role, at_port in zip(("source", "target"), judged, strict=True):
+        if not at_port.slices and len(at_port.stub_um) < 2:
+            findings.append(Finding("realized.start_not_asked", NOTE, f"{record.net_name} {role}"))
         if len(at_port.stub_um) >= 2:
             stub = shapely.LineString(at_port.stub_um).buffer(half_width_um, cap_style="flat")
             outside_um2 = float(stub.difference(body).area)

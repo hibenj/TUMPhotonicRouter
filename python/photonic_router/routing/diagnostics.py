@@ -255,9 +255,7 @@ def route_attempt_diagnostics(
     then empty and the cost is None.
     """
     dynamic_cells_before = _committed_dynamic_cells_for_attempt(state, exclude_net_id=job.net_id)
-    openings = state_openings_for_job(state, job)
-    source_state, target_state = openings.source_state, openings.target_state
-    opened_cells = openings.opened_cells
+    source_state, target_state, _, _, opened_cells = state_openings_for_job(state, job)
     source_x = int(source_state.x)
     source_y = int(source_state.y)
     source_angle = int(source_state.angle)
@@ -441,7 +439,7 @@ def _opened_cells_shown(
     route a debug run stops after, those of the next job when they can be computed."""
     if opened_cells is None:
         try:
-            opened_cells = state_openings_for_job(state, job).opened_cells
+            _, _, _, _, opened_cells = state_openings_for_job(state, job)
         except (KeyError, TypeError):
             # a job the run stored no openings for
             opened_cells = []
@@ -453,7 +451,7 @@ def _opened_cells_shown(
         )
         if next_job is not None:
             with contextlib.suppress(Exception):
-                opened_cells = states_and_openings(settings, state, next_job).opened_cells
+                _, _, _, _, opened_cells = states_and_openings(settings, state, next_job)
     return opened_cells
 
 

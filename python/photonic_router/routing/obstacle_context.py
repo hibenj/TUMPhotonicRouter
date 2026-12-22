@@ -25,8 +25,8 @@ def build_static_obstacle_context(
 ) -> ObstacleContext:
     """Phase 1: build the static obstacle map and resolve what depends on it.
 
-    Resolves the obstacle configuration, builds the map, whose shapes come
-    with the instance each belongs to (`ShapeOwners`), resolves the
+    Resolves the obstacle configuration, builds the map, sets up the
+    shapes of the layout by their instance (`ShapeOwners`), resolves the
     crossing footprint against the grid, writes the obstacle SVG and clears
     the route artifacts of an earlier run when a debug directory is set, and
     prints the "Routing N nets..." header.
@@ -50,10 +50,7 @@ def build_static_obstacle_context(
         settings.unrouted_layout, config=resolved_obstacle_config
     )
     shape_owners = ShapeOwners(
-        obstacle_map,
-        resolved_obstacle_config,
-        settings.unrouted_layout,
-        (int(settings.route_layer[0]), int(settings.route_layer[1])),
+        settings.unrouted_layout, resolved_obstacle_config.obstacle_layers or ()
     )
     timing.record_elapsed(settings, timings_s, "obstacle_map", t_obstacle_start)
     if settings.debug_timing and settings.verbose_route_diagnostics:

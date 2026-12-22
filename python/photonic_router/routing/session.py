@@ -115,15 +115,15 @@ class RouteNetsRustSession:
         """Per net name, what the hand-off held against the foreign shapes at its two ports.
 
         As the hand-off put it together before the search
-        (`StateOpenings.judged_at_the_ports`); empty for a session that
+        (`RunPlan.judged_at_the_ports_by_id`); empty for a session that
         is not open.
         """
         if self._state is None:
             return {}
         run = self._state.run
         return {
-            str(run.route_jobs_by_id[net_id].net_name): openings.judged_at_the_ports
-            for net_id, openings in run.state_openings_by_id.items()
+            str(run.route_jobs_by_id[net_id].net_name): judged
+            for net_id, judged in run.judged_at_the_ports_by_id.items()
             if net_id in run.route_jobs_by_id
         }
 

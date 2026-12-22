@@ -2,16 +2,13 @@
 
 One copy of the answer to "whose shape is this" for the verifier, which
 judges a route on the shape of an instance that owns neither of its ports
-(`verify.photonic_verification`), and for the obstacle map, whose shapes
-are extracted here with their owners (`benchmark_extractor`) so that the
-search can keep the cells a foreign shape blocks closed at a port
-(`routing.shape_owners`).
+(`verify.photonic_verification`), and for the hand-off, which refuses a
+port whose route starts on such a shape (`routing.shape_owners`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import klayout.db as kdb
 
@@ -19,63 +16,6 @@ if TYPE_CHECKING:
     from gdsfactory.component import Component
 
 Layer = tuple[int, int]
-
-
-def layers_of(component: Component) -> list[Layer]:
-    """Every layer the layout of `component` knows, as (layer, datatype)."""
-    return [(int(info.layer), int(info.datatype)) for info in component.kcl.layout.layer_infos()]
-
-
-def resolved_layer(component: Component, layer: Any) -> Layer:
-    """A layer given as (layer, datatype), as a name of the active PDK or as a layer index.
-
-    The three forms `Component.get_polygons(layers=...)` takes.
-
-    Raises:
-        ValueError: `layer` is none of the three; the message names it.
-    """
-    if isinstance(layer, (tuple, list)) and len(layer) == 2:
-        try:
-            return (int(layer[0]), int(layer[1]))
-        except (TypeError, ValueError):
-            pass
-    elif isinstance(layer, (str, int)):
-        import gdsfactory as gf
-
-        layout = component.kcl.layout
-        try:
-            index = int(gf.get_layer(layer))
-        except (ValueError, TypeError, KeyError):
-            index = -1
-        if index >= 0 and layout.is_valid_layer(index):
-            info = layout.get_info(index)
-            return (int(info.layer), int(info.datatype))
-    raise ValueError(
-        f"layer {layer!r} is not a layer of the layout: give (layer, datatype) as two "
-        "integers, the name of a layer of the active PDK, or a layer index of the layout"
-    )
-
-
-def shapes_with_owners(
-    component: Component, layers: Iterable[Any] | None
-) -> Iterator[tuple[Layer, str | None, kdb.Polygon]]:
-    """Every shape of `component` on `layers`, with its layer and the instance it belongs to.
-
-    The owner is the name of the top-level instance the shape lies below,
-    None for a shape the top cell draws itself. `layers=None` takes every
-    layer of the layout; a layer is given in one of the forms of
-    `resolved_layer`. The shapes are the ones
-    `Component.get_polygons(merge=False, layers=layers)` gives, point for
-    point in database units; only their order differs (per layer the top
-    cell first, then instance by instance).
-    """
-    for raw_layer in layers_of(component) if layers is None else layers:
-        layer = resolved_layer(component, raw_layer)
-        for polygon in top_cell_layer_region(component, layer).each():
-            yield layer, None, polygon
-        for owner, region in instance_layer_regions(component, layer).items():
-            for polygon in region.each():
-                yield layer, owner, polygon
 
 
 def instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.Region]:
@@ -102,7 +42,13 @@ def instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.
     return regions
 
 
-def region_below(layout: kdb.Layout, instance: kdb.Instance, layer_index: int) -> kdb.Region:
+def region_below(
+    layout: kdb.Layout,
+    instance: kdb.Instance,
+    layer_index: int,
+    *,
+    touching: kdb.Box | None = None,
+) -> kdb.Region:
     """The shapes on a layer below one instance of the top cell, in the top cell's coordinates.
 
     A shape is transformed once, by the placement of the instance and the
@@ -110,21 +56,43 @@ def region_below(layout: kdb.Layout, instance: kdb.Instance, layer_index: int) -
     transformed in two steps, a shape of a child placed at an angle that is
     no multiple of 90 degrees came out 1 dbu beside where
     `Component.get_polygons` has it.
+
+    With `touching`, a box of the top cell, only the shapes whose own box
+    touches it, found by the index of the cell and not by a pass over
+    all its shapes.
     """
     region = kdb.Region()
     cell = layout.cell(instance.cell_index)
     for trans in _instance_transformations(instance):
-        region += kdb.Region(cell.begin_shapes_rec(layer_index), trans)
+        if touching is None:
+            shapes = cell.begin_shapes_rec(layer_index)
+        else:
+            # one unit wider: the box is rounded when it is turned into the cell
+            shapes = cell.begin_shapes_rec_touching(
+                layer_index, touching.enlarged(1, 1).transformed(trans.inverted())
+            )
+        region += kdb.Region(shapes, trans)
     return region
 
 
-def top_cell_layer_region(component: Component, layer: Layer) -> kdb.Region:
-    """The shapes on `layer` that the top cell draws itself, below no instance; not merged."""
+def top_cell_layer_region(
+    component: Component, layer: Layer, *, touching: kdb.Box | None = None
+) -> kdb.Region:
+    """The shapes on `layer` that the top cell draws itself, below no instance; not merged.
+
+    With `touching`, only the shapes whose own box touches that box, found
+    by the index of the cell.
+    """
     layout = component.kcl.layout
     layer_index = layout.find_layer(layer[0], layer[1])
     if layer_index is None:
         return kdb.Region()
-    return kdb.Region(layout.cell(component.cell_index()).shapes(layer_index))
+    cell = layout.cell(component.cell_index())
+    if touching is None:
+        return kdb.Region(cell.shapes(layer_index))
+    shapes = cell.begin_shapes_rec_touching(layer_index, touching)
+    shapes.max_depth = 0
+    return kdb.Region(shapes)
 
 
 def _instance_transformations(instance: kdb.Instance) -> list[kdb.ICplxTrans]:

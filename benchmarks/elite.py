@@ -33,11 +33,7 @@ How a case becomes a circuit (section 4.1 of the note):
   rectangle on the waveguide layer: the points grown by half a pitch less
   the clearance and half the width, so that a centre line is refused
   exactly within half a pitch of a blocked point. Where the range holds a
-  pin, the rectangle begins at the pin's face and is drawn as a shape of
-  that pin's instance: the pin sits on the edge of the blocked body, so
-  the body is the pin's own and no foreign shape in front of its port
-  (the router keeps its clearance to foreign shapes also at a port, and
-  would refuse a port with a foreign shape at its face).
+  pin, the rectangle begins at the pin's face.
 - All nets are one group: the modules route with path-length matching of
   the outputs, and no combiner is placed.
 - `metric.external_length_grid` (ODL6) becomes the internal delay of the
@@ -51,7 +47,6 @@ from __future__ import annotations
 
 import ast
 import itertools
-import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -315,99 +310,6 @@ def _pin_cell(width_um: float) -> str:
     return name
 
 
-def _pin_cell_with_body(width_um: float, body: tuple[float, float, float, float]) -> str:
-    """Register the cell of a pin that sits on a blocked body and return its name.
-
-    `body` is the rectangle of the body in the frame of the pin (port at
-    the origin, looking along +x), (xmin, ymin, xmax, ymax) in um.
-    """
-    pdk = get_generic_pdk()
-    pdk.activate()
-    # `+ 0.0` turns a negative zero, which a turn of the frame leaves, into zero
-    xmin, ymin, xmax, ymax = (round(value, 6) + 0.0 for value in body)
-    name = f"elite_pin_{width_um:g}_on_body_{xmin}_{ymin}_{xmax}_{ymax}".replace("-", "m").replace(
-        ".", "p"
-    )
-    if name not in pdk.cells:
-        cell = Component(name=name)
-        cell.add_polygon(
-            [
-                (-PIN_STUB_UM, -width_um / 2),
-                (0.0, -width_um / 2),
-                (0.0, width_um / 2),
-                (-PIN_STUB_UM, width_um / 2),
-            ],
-            layer=WAVEGUIDE_LAYER,
-        )
-        cell.add_polygon(
-            [(xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)], layer=WAVEGUIDE_LAYER
-        )
-        cell.add_port(
-            name="o1", center=(0.0, 0.0), width=width_um, orientation=0.0, layer=WAVEGUIDE_LAYER
-        )
-        pdk.register_cells(**{name: (lambda made=cell: made)})
-    return name
-
-
-def _in_the_frame_of_a_pin(
-    box: tuple[float, float, float, float], pin_um: tuple[float, float], orientation: float
-) -> tuple[float, float, float, float]:
-    """The rectangle `box` of the circuit in the frame of a pin at `pin_um` that looks along `orientation`."""
-    turn = math.radians(-orientation)
-    cos, sin = round(math.cos(turn)), round(math.sin(turn))
-    corners = [
-        (
-            (x - pin_um[0]) * cos - (y - pin_um[1]) * sin,
-            (x - pin_um[0]) * sin + (y - pin_um[1]) * cos,
-        )
-        for x, y in ((box[0], box[1]), (box[2], box[3]))
-    ]
-    xs, ys = [x for x, _ in corners], [y for _, y in corners]
-    return (min(xs), min(ys), max(xs), max(ys))
-
-
-def pin_of_obstacle(case: EliteCase) -> dict[int, tuple[int, int]]:
-    """For each obstacle of `case` that holds a pin: (net, end) of that pin, end 0 the source.
-
-    An obstacle that holds a pin becomes a shape of the pin's instance, so
-    the two have to pair off: one pin in an obstacle, and one obstacle
-    around a pin. No vendored case has it otherwise.
-
-    Raises:
-        ValueError: an obstacle holds two pins, or a pin lies in two obstacles.
-    """
-    found: dict[int, tuple[int, int]] = {}
-    obstacles_of_pin: dict[tuple[int, int], list[int]] = {}
-    for obstacle, (x0, x1, y0, y1) in enumerate(case.obstacles):
-        held = [
-            (net, end)
-            for net, pins in enumerate(case.nets)
-            for end, pin in enumerate(pins)
-            if x0 <= pin.point[0] <= x1 and y0 <= pin.point[1] <= y1
-        ]
-        if len(held) > 1:
-            raise ValueError(
-                f"ELITE case {case.name}: obstacle {obstacle} holds {len(held)} pins "
-                f"({', '.join(_pin_name(net, end) for net, end in held)}); an obstacle that "
-                "holds a pin becomes a shape of that pin's instance, so it can hold one only"
-            )
-        for pin_key in held:
-            found[obstacle] = pin_key
-            obstacles_of_pin.setdefault(pin_key, []).append(obstacle)
-    for (net, end), obstacles in obstacles_of_pin.items():
-        if len(obstacles) > 1:
-            raise ValueError(
-                f"ELITE case {case.name}: pin {_pin_name(net, end)} lies in "
-                f"{len(obstacles)} obstacles ({', '.join(str(index) for index in obstacles)}); "
-                "the cell of a pin holds one body"
-            )
-    return found
-
-
-def _pin_name(net: int, end: int) -> str:
-    return source_name(net) if end == 0 else target_name(net)
-
-
 def _rectangle(width_um: float, height_um: float) -> Instance:
     """A rectangle of the generic PDK on the waveguide layer, without ports, centred on its origin."""
     return Instance(
@@ -459,44 +361,24 @@ def build_schematic_after_elite(case: EliteCase) -> Schematic:
     """Build the unrouted circuit of `case`.
 
     Instances: `src_<n>` and `tgt_<n>` for the two pins of net `n` (the
-    order of the file), `obstacle_<n>` for each obstacle that holds no
-    pin, and the two corner markers `corner_low` and `corner_high`. An
-    obstacle that holds a pin is a shape of that pin's instance. Net
-    `net_<n>` runs from `src_<n>,o1` to `tgt_<n>,o1`.
+    order of the file), `obstacle_<n>`, and the two corner markers
+    `corner_low` and `corner_high`. Net `net_<n>` runs from `src_<n>,o1`
+    to `tgt_<n>,o1`.
     """
     pin = Instance(component=_pin_cell(case.width_um))
-    boxes = obstacle_boxes_um(case)
-    body_of_pin = {pin_key: boxes[obstacle] for obstacle, pin_key in pin_of_obstacle(case).items()}
     schematic = Schematic()
     for index, (source, target) in enumerate(case.nets):
-        for position, (name, end) in enumerate(
-            ((source_name(index), source), (target_name(index), target))
-        ):
-            body = body_of_pin.get((index, position))
+        for name, end in ((source_name(index), source), (target_name(index), target)):
             schematic.add_instance(
                 name,
-                pin
-                if body is None
-                else Instance(
-                    component=_pin_cell_with_body(
-                        case.width_um,
-                        _in_the_frame_of_a_pin(
-                            body,
-                            (end.point[0] * case.pitch_um, end.point[1] * case.pitch_um),
-                            _ORIENTATION_OF_DIRECTION[end.direction],
-                        ),
-                    )
-                ),
+                pin,
                 Placement(
                     x=end.point[0] * case.pitch_um,
                     y=end.point[1] * case.pitch_um,
                     rotation=_ORIENTATION_OF_DIRECTION[end.direction],
                 ),
             )
-    with_a_pin = pin_of_obstacle(case)
-    for index, (xmin, ymin, xmax, ymax) in enumerate(boxes):
-        if index in with_a_pin:
-            continue
+    for index, (xmin, ymin, xmax, ymax) in enumerate(obstacle_boxes_um(case)):
         schematic.add_instance(
             f"obstacle_{index}",
             _rectangle(xmax - xmin, ymax - ymin),

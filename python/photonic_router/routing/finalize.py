@@ -39,7 +39,6 @@ from photonic_router.routing.dispatch import (
     state_openings_for_job,
     timing_start,
 )
-from photonic_router.routing.handoff import fanout_stub_cells_left_open
 from photonic_router.routing.products import RoutedRecords
 from photonic_router.routing.route_jobs import state_cell_center_um
 from photonic_router.routing.settings import SessionSettings
@@ -243,7 +242,9 @@ def _unrestricted_correction_jobs(
         target_port = routing_endpoint_center_um(state, job, source=False)
         if source_port is None and target_port is None:
             continue
-        opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
+        _source_state, _target_state, opened_candidate_cells, _, _ = state_openings_for_job(
+            state, job
+        )
         correction_jobs.append(
             (
                 int(net_id),
@@ -514,14 +515,14 @@ def _fanout_stub_correction_jobs(
         target_port = routing_endpoint_center_um(state, job, source=False)
         if source_port is None and target_port is None:
             continue
-        opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
+        _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
         if source_has_fanout_stub:
             opened_candidate_cells.update(
-                fanout_stub_cells_left_open(state, job, f"{job.inst1},{job.port1}")
+                state.fanout.stub_static_cells_by_spec.get(f"{job.inst1},{job.port1}", set())
             )
         if target_has_fanout_stub:
             opened_candidate_cells.update(
-                fanout_stub_cells_left_open(state, job, f"{job.inst2},{job.port2}")
+                state.fanout.stub_static_cells_by_spec.get(f"{job.inst2},{job.port2}", set())
             )
         clearance_exempt_cells = clearance_exempt_cells_for_job(state, job)
         correction_jobs.append(
@@ -955,14 +956,14 @@ def _crossing_correction_scope_and_clearance(
     source_has_fanout_stub = net_id in state.fanout.anchor_source_net_ids
     target_has_fanout_stub = net_id in state.fanout.anchor_target_net_ids
     record_has_fanout_stub = net_id in state.fanout.anchor_net_ids
-    opened_candidate_cells = state_openings_for_job(state, job).opened_candidate_cells
+    _, _, opened_candidate_cells, _, _ = state_openings_for_job(state, job)
     if source_has_fanout_stub:
         opened_candidate_cells.update(
-            fanout_stub_cells_left_open(state, job, f"{job.inst1},{job.port1}")
+            state.fanout.stub_static_cells_by_spec.get(f"{job.inst1},{job.port1}", set())
         )
     if target_has_fanout_stub:
         opened_candidate_cells.update(
-            fanout_stub_cells_left_open(state, job, f"{job.inst2},{job.port2}")
+            state.fanout.stub_static_cells_by_spec.get(f"{job.inst2},{job.port2}", set())
         )
     clearance_exempt_cells = clearance_exempt_cells_for_job(state, job)
     scope = EndpointCorrectionScope(

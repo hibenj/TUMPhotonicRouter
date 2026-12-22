@@ -124,160 +124,29 @@ def build_static_obstacle_map(
     """
 
     config = config or StaticObstacleMapConfig()
+    data = _build_static_obstacle_map_data(component, config)
+    return _attach_chip_boundary_keepout(data, config)
+
+
+def _build_static_obstacle_map_data(
+    component: object,
+    config: StaticObstacleMapConfig,
+) -> StaticObstacleMapData:
+    split_layers = _split_obstacle_layers_for_heater_clearance(config)
+    if split_layers is not None:
+        return _build_static_obstacle_map_split_by_heater_clearance(
+            component,
+            config,
+            split_layers=split_layers,
+        )
+
     benchmark = extract_benchmark(
         component,
         layers=config.obstacle_layers,
         as_bounding_boxes=config.obstacle_mode == "bounding_boxes",
     )
-    return build_static_obstacle_map_of_shapes(benchmark, config)
 
-
-def build_static_obstacle_map_of_shapes(
-    benchmark: ExtractedBenchmark,
-    config: StaticObstacleMapConfig,
-) -> StaticObstacleMapData:
-    """The static obstacle map of shapes and ports that are already extracted.
-
-    `build_static_obstacle_map` is this after the extraction. With a heater
-    clearance the shapes are split by their layer, so `benchmark` has to
-    say the layer of each (`polygon_layers`).
-    """
-    data = _static_obstacle_data_of_shapes(benchmark, config)
-    return _attach_chip_boundary_keepout(data, config)
-
-
-def _static_obstacle_data_of_shapes(
-    benchmark: ExtractedBenchmark,
-    config: StaticObstacleMapConfig,
-    *,
-    rects_and_raw_cells_only: bool = False,
-    heater_band: bool = True,
-) -> StaticObstacleMapData:
-    """What the map holds for the shapes of `benchmark`: the one rule of every mode.
-
-    The map of a layout is this for all its shapes, and the part of one
-    instance is this for the shapes of that instance (`static_part_of_shapes`):
-    a shape is widened by itself, so the map is the union of its parts.
-    `rects_and_raw_cells_only` leaves out what a part is not read for:
-    the cells of the widened heater rectangles one by one, the counts and
-    the kernel's handle of the merged map. `heater_band=False` leaves the
-    shapes of a heater layer as they are, without the band of
-    `heater_clearance_um` beside them (only with
-    `rects_and_raw_cells_only`).
-    """
-    split_layers = _split_obstacle_layers_for_heater_clearance(config)
-    if split_layers is not None:
-        return _build_static_obstacle_map_split_by_heater_clearance(
-            benchmark,
-            config,
-            split_layers=split_layers,
-            rects_and_raw_cells_only=rects_and_raw_cells_only,
-            heater_band=heater_band,
-        )
     return _build_static_obstacle_map_rust(benchmark, config, _require_rust_backend())
-
-
-@dataclass(frozen=True)
-class StaticPart:
-    """The cells the kernel holds static for some shapes of the map, and the cells under them.
-
-    A cell is static when it lies in one of `static_rects` or is one of
-    `static_cells`; it lies under a shape when it lies in one of
-    `raw_rects` (the bounding box of the shape) or is one of `raw_cells`
-    (the shape itself, rasterised).
-    """
-
-    static_rects: tuple[GridRect, ...]
-    static_cells: frozenset[GridCell]
-    raw_rects: tuple[GridRect, ...]
-    raw_cells: frozenset[GridCell]
-
-
-def kernel_reads_rects(data: StaticObstacleMapData) -> bool:
-    """Whether the kernel is handed the map as rectangles; otherwise as the cells under its shapes.
-
-    The hand-off gives the kernel `blocked_static_rects` when the map has
-    any, and `raw_blocked_cells` when it has none. The rasterised mode
-    makes no rectangle of a shape, so two things hold there, both older
-    than the rule that reads this and both issue 252: without a heater
-    shape the kernel gets the cells under the shapes and no clearance
-    around them, and a shape narrower than a cell that covers no cell
-    centre has no cell at all; with a heater shape in the layout the band
-    beside it is the only rectangle, the kernel gets that alone, and the
-    rasterised cells of every other shape never reach it.
-    """
-    return bool(data.blocked_static_rects)
-
-
-def static_part(data: StaticObstacleMapData, *, as_rects: bool) -> StaticPart:
-    """What the kernel holds static of `data`, read as the whole map is read (`as_rects`)."""
-    return StaticPart(
-        static_rects=tuple(data.blocked_static_rects) if as_rects else (),
-        static_cells=frozenset() if as_rects else frozenset(data.raw_blocked_cells),
-        raw_rects=tuple(data.raw_static_rects),
-        raw_cells=frozenset(data.raw_blocked_cells),
-    )
-
-
-def static_part_of_shapes(
-    obstacle_map: StaticObstacleMapData,
-    config: StaticObstacleMapConfig,
-    shape_indices: Sequence[int],
-    *,
-    heater_band: bool = True,
-) -> StaticPart:
-    """The part of `obstacle_map` that the shapes `shape_indices` of its benchmark make.
-
-    Built by the call that built the map, for those shapes alone, on the
-    map's grid and without ports: the cells a shape blocks do not depend on
-    the other shapes. `config` is the configuration the map was built with.
-
-    With `heater_band` the part is read as the kernel reads the map
-    (`kernel_reads_rects`), and the parts of all shapes together are what
-    the kernel holds static. Without it a shape of a heater layer is left
-    as it is, without the band of `heater_clearance_um` beside it, and the
-    part is its rectangles where the mode makes rectangles and the cells
-    under its shapes where it does not: what a net keeps closed at a port
-    for a foreign shape (`routing.shape_owners`).
-
-    Raises:
-        ValueError: the part comes out on another grid than the map's.
-    """
-    whole = obstacle_map.benchmark
-    part_config = replace(
-        config,
-        die_bbox=obstacle_map.grid.die_bbox,
-        clear_port_open_cells_from_static=False,
-        materialize_bbox_cells=False,
-        materialize_cell_sets=True,
-        populate_obstacle_map=False,
-    )
-    part = _static_obstacle_data_of_shapes(
-        ExtractedBenchmark(
-            polygons=[whole.polygons[index] for index in shape_indices],
-            ports=[],
-            bbox=whole.bbox,
-            polygon_layers=(
-                [whole.polygon_layers[index] for index in shape_indices]
-                if whole.polygon_layers
-                else []
-            ),
-        ),
-        part_config,
-        rects_and_raw_cells_only=True,
-        heater_band=heater_band,
-    )
-    if (part.grid.width, part.grid.height, part.grid.origin) != (
-        obstacle_map.grid.width,
-        obstacle_map.grid.height,
-        obstacle_map.grid.origin,
-    ):
-        raise ValueError(
-            f"the part of a static obstacle map came out on the grid {part.grid}, "
-            f"not on the map's {obstacle_map.grid}"
-        )
-    as_rects = kernel_reads_rects(obstacle_map) if heater_band else kernel_reads_rects(part)
-    return static_part(part, as_rects=as_rects)
 
 
 def _attach_chip_boundary_keepout(
@@ -311,22 +180,26 @@ def _split_obstacle_layers_for_heater_clearance(
 
 
 def _build_static_obstacle_map_split_by_heater_clearance(
-    all_benchmark: ExtractedBenchmark,
+    component: object,
     config: StaticObstacleMapConfig,
     *,
     split_layers: tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]],
-    rects_and_raw_cells_only: bool = False,
-    heater_band: bool = True,
 ) -> StaticObstacleMapData:
     waveguide_layers, heater_layers = split_layers
     heater_clearance_um = config.heater_clearance_um
     if heater_clearance_um is None:
         raise ValueError("heater_clearance_um is required when splitting heater obstacles")
 
+    all_benchmark = extract_benchmark(
+        component,
+        layers=config.obstacle_layers,
+        as_bounding_boxes=config.obstacle_mode == "bounding_boxes",
+    )
     shared_die_bbox = resolve_die_bbox(all_benchmark, config)
 
     rust_backend = _require_rust_backend()
     waveguide_data = _build_layer_group_static_obstacles(
+        component,
         all_benchmark,
         replace(
             config,
@@ -338,6 +211,7 @@ def _build_static_obstacle_map_split_by_heater_clearance(
         rust_backend,
     )
     heater_data = _build_layer_group_static_obstacles(
+        component,
         all_benchmark,
         replace(
             config,
@@ -348,24 +222,10 @@ def _build_static_obstacle_map_split_by_heater_clearance(
         ),
         rust_backend,
     )
-    if heater_band or not rects_and_raw_cells_only:
-        heater_data = _apply_perpendicular_heater_clearance(
-            heater_data,
-            clearance_um=float(heater_clearance_um),
-            materialize_cells=not rects_and_raw_cells_only,
-        )
-    if rects_and_raw_cells_only:
-        return StaticObstacleMapData(
-            grid=waveguide_data.grid,
-            raw_blocked_cells=waveguide_data.raw_blocked_cells | heater_data.raw_blocked_cells,
-            blocked_cells=set(),
-            port_open_cells=set(),
-            benchmark=all_benchmark,
-            raw_static_rects=waveguide_data.raw_static_rects + heater_data.raw_static_rects,
-            blocked_static_rects=(
-                waveguide_data.blocked_static_rects + heater_data.blocked_static_rects
-            ),
-        )
+    heater_data = _apply_perpendicular_heater_clearance(
+        heater_data,
+        clearance_um=float(heater_clearance_um),
+    )
     return _merge_static_obstacle_data(
         all_benchmark,
         waveguide_data,
@@ -375,36 +235,23 @@ def _build_static_obstacle_map_split_by_heater_clearance(
 
 
 def _build_layer_group_static_obstacles(
+    component: object,
     all_benchmark: ExtractedBenchmark,
     config: StaticObstacleMapConfig,
     rust_backend: Any,
 ) -> StaticObstacleMapData:
-    """The obstacles of the shapes of `all_benchmark` on `config.obstacle_layers`.
-
-    Raises:
-        ValueError: the shapes do not say their layers.
-    """
-    if all_benchmark.polygons and len(all_benchmark.polygon_layers) != len(all_benchmark.polygons):
-        raise ValueError(
-            "a static obstacle map with a heater clearance splits its shapes by layer; "
-            "the benchmark it is built from has to give `polygon_layers`"
+    if config.obstacle_layers:
+        benchmark = extract_benchmark(
+            component,
+            layers=config.obstacle_layers,
+            as_bounding_boxes=config.obstacle_mode == "bounding_boxes",
         )
-    group_layers = set(_normalize_layers(config.obstacle_layers or ()))
-    indices = [
-        index for index, layer in enumerate(all_benchmark.polygon_layers) if layer in group_layers
-    ]
-    # the die box is given, so the box of the shapes is not read again
-    benchmark = ExtractedBenchmark(
-        polygons=[all_benchmark.polygons[index] for index in indices],
-        ports=all_benchmark.ports,
-        bbox=all_benchmark.bbox,
-        polygon_layers=[all_benchmark.polygon_layers[index] for index in indices],
-        polygon_owners=(
-            [all_benchmark.polygon_owners[index] for index in indices]
-            if all_benchmark.polygon_owners
-            else []
-        ),
-    )
+    else:
+        benchmark = ExtractedBenchmark(
+            polygons=[],
+            ports=all_benchmark.ports,
+            bbox=all_benchmark.bbox,
+        )
 
     if not benchmark.polygons:
         return _empty_layer_group_static_obstacles(benchmark, config)
@@ -415,7 +262,6 @@ def _apply_perpendicular_heater_clearance(
     data: StaticObstacleMapData,
     *,
     clearance_um: float,
-    materialize_cells: bool = True,
 ) -> StaticObstacleMapData:
     radius = math.ceil(max(0.0, clearance_um) / data.grid.grid_size_um)
     raw_rects = data.raw_static_rects or tuple(
@@ -439,9 +285,7 @@ def _apply_perpendicular_heater_clearance(
     blocked_rects = tuple(
         _expand_rect_perpendicular_to_long_axis(rect, radius) for rect in raw_rects
     )
-    blocked_cells = (
-        set(_materialize_grid_rects(blocked_rects, data.grid)) if materialize_cells else set()
-    )
+    blocked_cells = set(_materialize_grid_rects(blocked_rects, data.grid))
     return StaticObstacleMapData(
         grid=data.grid,
         raw_blocked_cells=data.raw_blocked_cells,

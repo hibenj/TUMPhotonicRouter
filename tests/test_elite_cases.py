@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -133,84 +132,6 @@ def test_an_obstacle_that_holds_a_pin_begins_at_the_face_of_the_pin() -> None:
     assert case.obstacles == ((40, 42, 22, 22),)
     assert pin.direction == 3  # the wire leaves to the west
     assert elite.obstacle_boxes_um(case) == [(400.0, 218.25, 421.75, 221.75)]
-
-
-def test_an_obstacle_that_holds_a_pin_is_a_shape_of_the_instance_of_that_pin() -> None:
-    from photonic_router.gds.instance_shapes import instance_layer_regions
-
-    case = elite.read_case("OPA9")
-    schematic = elite.build_schematic_after_elite(case)
-
-    assert elite.pin_of_obstacle(case) == {0: (7, 1)}  # the target of net 7
-    assert not [name for name in schematic.netlist.instances if name.startswith("obstacle_")]
-    # the body lies where the rectangle of the obstacle lay, now owned by the pin
-    regions = instance_layer_regions(layout_from_schematic(schematic), elite.WAVEGUIDE_LAYER)
-    box = regions["tgt_7"].merged().bbox()
-    dbu = 0.001
-    assert (box.left * dbu, box.bottom * dbu, box.right * dbu, box.top * dbu) == pytest.approx(
-        (400.0, 218.25, 421.75, 221.75)
-    )
-    # a pin without an obstacle keeps the cell of the stub alone
-    stub = regions["tgt_0"].merged().bbox()
-    assert (stub.width() * dbu, stub.height() * dbu) == pytest.approx((elite.PIN_STUB_UM, 0.5))
-
-
-def test_an_obstacle_that_holds_two_pins_is_refused_by_name() -> None:
-    case = elite.read_case("OPA9")
-    (x0, x1, y0, y1) = case.obstacles[0]
-    second = case.nets[6][1].point
-    wide = replace(
-        case,
-        obstacles=(
-            (min(x0, second[0]), max(x1, second[0]), min(y0, second[1]), max(y1, second[1])),
-        ),
-    )
-
-    with pytest.raises(ValueError, match="obstacle that holds a pin") as refused:
-        elite.build_schematic_after_elite(wide)
-
-    message = str(refused.value)
-    assert message.startswith("ELITE case OPA9: obstacle 0 holds ")
-    assert "tgt_6" in message and "tgt_7" in message
-
-
-def test_a_pin_in_two_obstacles_is_refused_by_name() -> None:
-    case = elite.read_case("OPA9")
-    twice = replace(case, obstacles=(case.obstacles[0], case.obstacles[0]))
-
-    with pytest.raises(ValueError) as refused:
-        elite.build_schematic_after_elite(twice)
-
-    assert str(refused.value) == (
-        "ELITE case OPA9: pin tgt_7 lies in 2 obstacles (0, 1); the cell of a pin holds one body"
-    )
-
-
-def test_the_cell_of_a_pin_on_a_body_is_named_by_its_width_and_its_body() -> None:
-    narrow = elite._pin_cell_with_body(0.5, (-0.0, -1.75, 21.75, 1.75))
-    wide = elite._pin_cell_with_body(0.8, (0.0, -1.75, 21.75, 1.75))
-
-    assert narrow == "elite_pin_0p5_on_body_0p0_m1p75_21p75_1p75"
-    assert wide == "elite_pin_0p8_on_body_0p0_m1p75_21p75_1p75"
-    assert elite._pin_cell_with_body(0.5, (0.0, -1.75, 21.75, 1.75)) == narrow
-
-
-@pytest.mark.parametrize(
-    ("orientation", "expected"),
-    [
-        (0.0, (10.0, -1.0, 30.0, 1.0)),
-        (90.0, (-1.0, -30.0, 1.0, -10.0)),
-        (180.0, (-30.0, -1.0, -10.0, 1.0)),
-        (270.0, (-1.0, 10.0, 1.0, 30.0)),
-    ],
-)
-def test_a_rectangle_of_the_circuit_is_turned_into_the_frame_of_a_pin(
-    orientation: float, expected: tuple[float, float, float, float]
-) -> None:
-    # a rectangle 10 to 30 um east of a pin at (100, 50)
-    box = (110.0, 49.0, 130.0, 51.0)
-
-    assert elite._in_the_frame_of_a_pin(box, (100.0, 50.0), orientation) == pytest.approx(expected)
 
 
 def test_the_delays_of_odl6_are_the_external_lengths_by_the_place_of_the_source() -> None:

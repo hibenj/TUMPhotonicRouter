@@ -12,7 +12,6 @@ import pytest
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
 from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
-from photonic_router.flow_verification import _warn_of_routes_closer_than_the_clearance
 from photonic_router.gds.instance_shapes import instance_layer_regions
 from photonic_router.records.polygon_realization import (
     RealizationGeometry,
@@ -1545,7 +1544,7 @@ def test_a_foreign_shape_inside_a_legal_crossing_region_is_legal(monkeypatch):
 _CLEARANCE_OF_3_UM = VerificationChecks(waveguide_clearance_um=3.0)
 
 
-def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch, capsys):
+def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch):
     # 0.2 um beside the route, which reaches to y = 0.25: no overlap at all
     strip = [("wall", (1, 0), (10.0, 0.45, 30.0, 0.95))]
 
@@ -1563,9 +1562,6 @@ def test_a_foreign_strip_beside_the_route_is_measured_and_warned_of(monkeypatch,
     )
     assert at_three.success is True
     assert at_three.metrics["foreign_distance_shortfall_count"] == 1
-    # the flow prints the warning; no pinned circuit has one since issue 187, step 2
-    _warn_of_routes_closer_than_the_clearance(at_three)
-    assert capsys.readouterr().err == f"WARNING: {warning.message}\n"
 
 
 def test_the_routes_own_instances_and_a_legal_crossing_are_not_measured(monkeypatch):

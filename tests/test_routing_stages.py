@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
 from photonic_router.routing import products
 from photonic_router.routing.products import KernelSetup, RawStaticGeometry
-from photonic_router.routing.shape_owners import box_of_cells
 
 from tests.fixtures.sessions import Pipeline
 from tests.fixtures.synthetic_layouts import GRID_HEIGHT, GRID_WIDTH, LINKS, ObstacleMapStandIn
@@ -226,15 +225,6 @@ def test_phase4_stores_the_port_footprints_as_one_frozen_record(pipeline: Pipeli
 
     assert set(ports.access_cells_by_spec) == set(pipeline.state.endpoints.ports_by_spec)
     assert ports.normal_runway_cells == set().union(*ports.runway_cells_by_spec.values())
-    # the box of a port holds its candidate cells, and is their box where no rule adds cells
-    assert set(ports.access_box_by_spec) == {
-        spec for spec, cells in ports.access_candidate_cells_by_spec.items() if cells
-    }
-    for spec, (x_min, y_min, x_max, y_max) in ports.access_box_by_spec.items():
-        cells = ports.access_candidate_cells_by_spec[spec]
-        assert all(x_min <= x <= x_max and y_min <= y <= y_max for x, y in cells)
-        if cells == ports.runway_cells_by_spec[spec]:
-            assert (x_min, y_min, x_max, y_max) == box_of_cells(cells)
     with pytest.raises(FrozenInstanceError):
         ports.state_lane_offsets = {}  # type: ignore[misc]
 

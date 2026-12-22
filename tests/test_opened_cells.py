@@ -21,16 +21,12 @@ from photonic_router.routing import finalize as routing_finalize
 from photonic_router.routing import obstacle_context as routing_obstacle_context
 from photonic_router.routing import route_jobs as routing_route_jobs
 from photonic_router.routing import session as routing_session
-from photonic_router.routing.products import StateOpenings
 from photonic_router.routing.session import load_rust_backend, route_nets_rust
 from photonic_router.routing.state import SessionState
 from photonic_router.routing_layers import ComponentPortAccessRule
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
 from tests.fixtures.sessions import settings_for_test, state_for_test
-from tests.fixtures.synthetic_layouts import (
-    NO_SHAPES,
-)
 from tests.fixtures.synthetic_layouts import (
     DummyBundle as _DummyBundle,
 )
@@ -68,8 +64,6 @@ class _DummyObstacleData:
         self.raw_static_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.blocked_static_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
-        # cells given by hand come from no shape of a layout: none has an owner
-        self.benchmark = NO_SHAPES
         if port_open_cells is not None:
             self.port_open_cells = port_open_cells
 
@@ -810,8 +804,8 @@ def test_route_nets_rust_opened_port_cell_in_bounding_box_mode(monkeypatch, tmp_
 
     monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
 
-    # the box the port stands in is a shape of the port's own instance: on a shape the
-    # top cell draws no route may start (issue 187)
+    # the box the port stands in is a shape of the port's own instance: a route that
+    # starts on a shape the top cell draws is refused before the search (issue 187)
     left = gf.Component("bounding_box_opened_cells_left")
     left.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
     layout = gf.Component("bounding_box_opened_cells")
@@ -1143,7 +1137,7 @@ def test_apply_checked_fanout_stub_endpoint_corrections_corrects_target_of_both_
     monkeypatch.setattr(
         routing_finalize,
         "state_openings_for_job",
-        lambda _state, _job: StateOpenings(None, None, set(), set(), []),
+        lambda _state, _job: (None, None, set(), None, None),
     )
     monkeypatch.setattr(
         routing_finalize,

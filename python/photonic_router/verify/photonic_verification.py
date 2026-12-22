@@ -13,14 +13,12 @@ import shapely
 from gdsfactory.component import Component
 from shapely.geometry import LineString, Point
 
-from photonic_router.gds.foreign_distance import (
-    MIN_OBSTACLE_OVERLAP_AREA_UM2,
-    below_the_clearance,
-    pieces_of_instances,
-    shapely_polygon_um,
-    smallest_distances_to_foreign,
-)
 from photonic_router.gds.instance_shapes import instance_layer_regions
+from photonic_router.gds.obstacle_overlap import (
+    MIN_OBSTACLE_OVERLAP_AREA_UM2,
+    area_um2,
+    is_an_overlap,
+)
 from photonic_router.records.polygon_realization import (
     RealizationRouter,
     realization_router,
@@ -1013,7 +1011,7 @@ def _verify_route_obstacle_overlaps(
             pieces, route_regions_by_key, legal.of_layer(layer)
         ):
             overlap_area_um2 = _region_area_um2(overlap, dbu)
-            if overlap_area_um2 <= float(min_overlap_area_um2):
+            if not is_an_overlap(overlap_area_um2, min_overlap_area_um2):
                 continue
             overlap_count += 1
             whose = f" on instance {', '.join(instance_names)}" if instance_names else ""
@@ -1056,10 +1054,6 @@ def _foreign_shape_distances(
 ) -> list[_ForeignDistance]:
     """Edge-to-edge distances of routes to foreign shapes on the route layer, smallest first.
 
-    The measure is `gds.foreign_distance`, which the hand-off uses for the
-    piece of a route that is certain at a port before the search. The
-    shapes of pre-placed tiles (`--configuration tiles`) are not measured
-    here; the hand-off measures them.
     Foreign is what the overlap check calls foreign: a shape of a named
     top-level instance of the layout without routes that is the instance
     of neither port of the route. The route's own two instances are
@@ -1078,14 +1072,19 @@ def _foreign_shape_distances(
     if source_component is None or not route_regions_by_key:
         return []
     instance_regions = instance_layer_regions(source_component, layer)
-    owners, pieces = pieces_of_instances(instance_regions, dbu)
+    owners: list[str] = []
+    pieces: list[shapely.Polygon] = []
+    for name, region in instance_regions.items():
+        for polygon in region.each_merged():
+            owners.append(name)
+            pieces.append(_shapely_polygon_um(polygon, dbu))
     if not pieces:
         return []
     keys = list(route_regions_by_key)
     routes = [
         shapely.MultiPolygon(
             [
-                shapely_polygon_um(polygon, dbu)
+                _shapely_polygon_um(polygon, dbu)
                 for polygon in route_regions_by_key[key].each_merged()
             ]
         )
@@ -1098,7 +1097,17 @@ def _foreign_shape_distances(
     farthest_um = math.hypot(xmax - xmin, ymax - ymin)
     reach = max(float(reach_um), _FOREIGN_DISTANCE_FIRST_REACH_UM)
     while True:
-        smallest = smallest_distances_to_foreign(routes, own, owners, pieces, tree, reach)
+        smallest: dict[tuple[int, str], float] = {}
+        route_indices, piece_indices = tree.query(routes, predicate="dwithin", distance=reach)
+        for route_index, piece_index in zip(
+            route_indices.tolist(), piece_indices.tolist(), strict=True
+        ):
+            pair = (route_index, owners[piece_index])
+            if pair[1] in own[route_index]:
+                continue
+            distance = routes[route_index].distance(pieces[piece_index])
+            if distance < smallest.get(pair, math.inf):
+                smallest[pair] = distance
         found = sorted(
             _ForeignDistance(distance, keys[route_index], name)
             for (route_index, name), distance in smallest.items()
@@ -1122,6 +1131,17 @@ def _covers_in_legal_crossings_only(
     return not covered.is_empty() and (covered - legal_everywhere).is_empty()
 
 
+def _shapely_polygon_um(polygon: kdb.Polygon, dbu: float) -> shapely.Polygon:
+    # As arrays: a tuple per point cost 0.2 s of 0.3 s on heater_s_mod (121,000 points).
+    def ring(points: Iterator[kdb.Point]) -> np.ndarray:
+        return np.array([(point.x, point.y) for point in points], dtype=float) * dbu
+
+    return shapely.Polygon(
+        ring(polygon.each_point_hull()),
+        [ring(polygon.each_point_hole(hole)) for hole in range(polygon.holes())],
+    )
+
+
 def _verify_foreign_shape_distances(
     issues: list[PhotonicVerificationIssue],
     route_regions_by_key: dict[RouteKey, kdb.Region],
@@ -1133,16 +1153,12 @@ def _verify_foreign_shape_distances(
 ) -> tuple[_ForeignDistance | None, int]:
     """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
 
-    Still a warning and not an error (issue 187, step 3). Since step 2
-    the hand-off closes the cells of a port that the map blocks for a
-    foreign shape, except those of the straight approach to the port
-    (`routing.handoff`); it refuses no port for a distance. So a routed
-    result is still reported where a foreign shape lies closer than the
-    clearance beside the straight approach to a port, where a port's
-    line lies off the centre of its row of cells and the clearance is a
-    multiple of the cell (up to half a route width short), and at a net
-    whose straight route gets a bump
-    (`docs/ARCHITECTURE.md` 2.8 lists the cases). None at a clearance of 0. Returns the smallest distance of the run with its net and
+    A warning and not an error: the search can route closer to a foreign
+    shape than `waveguide_clearance_um` where it had a choice, and a
+    distance the placement forces stays a warning (issue 187;
+    `docs/ARCHITECTURE.md` 2.8 lists what is open). The hand-off refuses
+    no port for a distance and closes no cell for one. None at a clearance
+    of 0. Returns the smallest distance of the run with its net and
     instance (None without a foreign shape) and the number of warnings.
     """
     distances = _foreign_shape_distances(
@@ -1150,7 +1166,7 @@ def _verify_foreign_shape_distances(
     )
     count = 0
     for distance_um, key, instance in distances:
-        if not below_the_clearance(distance_um, clearance_um):
+        if distance_um >= clearance_um - 1e-9:
             break
         count += 1
         net = f"{key[0]} ({','.join(key[1])} -> {','.join(key[2])})"
@@ -1665,7 +1681,7 @@ def _dbu_to_um(value_dbu: float, dbu: float) -> float:
 
 
 def _region_area_um2(region: kdb.Region, dbu: float) -> float:
-    return float(region.area()) * float(dbu) * float(dbu)
+    return area_um2(region.area(), dbu)
 
 
 def _region_bbox_um(region: kdb.Region, dbu: float) -> tuple[float, float, float, float] | None:

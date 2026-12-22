@@ -205,9 +205,9 @@ def test_the_routes_cover_what_was_held_against_the_shapes_at_their_ports(benes,
     # a fan-out stub that the route does not hold
     judged[name] = (source._replace(stub_um=((near_x, near_y + 5.0), (far_x, far_y + 5.0))), target)
     assert _counts(benes, certain=judged) == {"realized.judged_piece_outside_route": 1}
-    # a port at which nothing was asked is not held against the route
+    # a port at which nothing was asked is not held against the route, and is counted
     judged[name] = (source._replace(slices=()), target)
-    assert _counts(benes, certain=judged) == {}
+    assert _counts(benes, certain=judged) == {"realized.start_not_asked": 1}
 
 
 def test_a_net_without_a_polygon_is_held_against_what_was_asked_at_its_ports(benes) -> None:

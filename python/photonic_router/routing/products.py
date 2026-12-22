@@ -74,7 +74,7 @@ class ObstacleContext:
     resolved_crossing_half_size_cells: int
     #: the debug artifact directory; None writes no artifacts
     debug_path: Path | None
-    #: the map by the instance each of its shapes belongs to
+    #: the shapes of the layout by the instance each lies below
     shape_owners: ShapeOwners
 
     @property
@@ -269,8 +269,7 @@ class DenseRunways:
 class PortFootprints:
     """Phase 4's record: what every port opens, keeps clear and is offset by."""
 
-    #: cells opened for each port's access (the footprint minus static geometry); the
-    #: hand-off takes those at a foreign shape away again per net (`states_and_openings`)
+    #: cells opened for each port's access (the footprint minus static geometry)
     access_cells_by_spec: dict[str, set[tuple[int, int]]]
     #: cells a port's access rule may open (the whole footprint)
     access_candidate_cells_by_spec: dict[str, set[tuple[int, int]]]
@@ -284,9 +283,6 @@ class PortFootprints:
     dense_lateral_owner_groups: dict[str, tuple[float, float, tuple[tuple[str, float], ...]]]
     #: the lane offset of each (port spec, as_target) that shares a grid state
     state_lane_offsets: dict[tuple[str, bool], tuple[int, int]]
-    #: per port the box of its candidate cells, x_min, y_min, x_max, y_max in cells; the
-    #: hand-off asks one question about it before it looks at the cells of a port
-    access_box_by_spec: dict[str, tuple[int, int, int, int]] = field(default_factory=dict)
 
     @classmethod
     def empty(cls) -> PortFootprints:
@@ -306,15 +302,17 @@ def owner_of_lateral_position(owners: Iterable[tuple[str, float]], lateral_posit
 
 
 class JudgedAtAPort(NamedTuple):
-    """What `handoff._blocked_ports` held against the foreign shapes at one end of a net, in um.
+    """What `blocked_ports` asked of the foreign shapes at one end of a net, in um.
 
     The logic check `realized.judged_piece_outside_route` holds the same
-    against the realised route.
+    against the realised route. Both empty where nothing was asked: a
+    port that does not face along the heading of its state, or a bend
+    radius of at most half a route width.
     """
 
     slices: tuple[Slice, ...] = ()
     """The start of the route in slices that hold it wherever it is realised
-    (`handoff._Start.slices`), asked whether it lies on a foreign shape."""
+    (`blocked_ports._Start.slices`), asked whether it lies on a foreign shape."""
     stub_um: tuple[tuple[float, float], ...] = ()
     """The centre line of the fan-out stub, which is laid as it stands; empty without one."""
 
@@ -332,11 +330,6 @@ class StateOpenings(NamedTuple):
     """The cells the net opens."""
     opened_cells: list[tuple[int, int]]
     """`opened_cells_set` as a sorted list."""
-    judged_at_the_ports: tuple[JudgedAtAPort, JudgedAtAPort] = (
-        JudgedAtAPort(),
-        JudgedAtAPort(),
-    )
-    """Per end what the hand-off held against the foreign shapes before the search."""
 
 
 @dataclass(frozen=True)
@@ -378,6 +371,10 @@ class RunPlan:
     collect_timing: bool
     #: whether committed dynamic cells are tracked per net
     track_dynamic_cells: bool
+    #: per net and end, what the hand-off asked of the foreign shapes before the search
+    judged_at_the_ports_by_id: dict[int, tuple[JudgedAtAPort, JudgedAtAPort]] = field(
+        default_factory=dict
+    )
 
     @classmethod
     def empty(cls) -> RunPlan:
@@ -418,7 +415,7 @@ class RealizedNets(NamedTuple):
     """What path-length matching handed on, None when the run does not match lengths."""
     judged_at_the_ports_by_net: dict[str, tuple[Any, Any]] | None = None
     """Per net name and end, what the hand-off held against the foreign shapes
-    before the search (`StateOpenings.judged_at_the_ports`)."""
+    before the search (`RunPlan.judged_at_the_ports_by_id`)."""
 
 
 class LoadedDesign(NamedTuple):
