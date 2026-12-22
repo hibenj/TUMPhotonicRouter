@@ -47,7 +47,11 @@ takes a few seconds and leaves three things:
 | the verification reports | `build/verification/<benchmark>_{photonic,crossing}_verification.json`; the crossing report only for a run with crossings |
 | the SUMMARY line | the last line of the output |
 
-`--show-klayout` also opens the layout in KLayout.
+`--show-klayout` also opens the layout in KLayout. `--output-dir
+<directory>` puts everything the run writes into that directory in place
+of `build`: the layout, the folders of the reports (verification,
+crossings) and the debug artefacts; the directory is made when it is
+not there.
 
 Beside the waveguides on layer 1/0 the layout holds the centre line of
 every net as a path on layer 201/0: its points are whole database units,
@@ -586,7 +590,9 @@ gdsfactory `Component`; a run that returns is `ok=yes`. `config` is a
 `photonic_router.RoutingConfig` and `options` a
 `photonic_router.FlowOptions`; left out, both are the defaults of the
 command line, and `FlowOptions.from_names(enable_path_length_matching=True)`
-sets single options. The `[flags]` and `[config]` of a `.toml` beside
+sets single options; `FlowOptions.from_names(directory=Path("runs/a"))`
+is the `--output-dir` of the command line, with which two runs in one
+process keep their files apart. The `[flags]` and `[config]` of a `.toml` beside
 the file are applied by the command line only: `route_file` warns in one
 line that names them, since the same circuit may then route differently
 from the command line.

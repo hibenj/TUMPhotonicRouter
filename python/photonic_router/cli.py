@@ -26,6 +26,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 
 from gdsfactory.component import Component
 
@@ -260,7 +261,8 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
             "selectors like '5', '5-10', or '2,5-10'. Pass 'all' explicitly for "
             "every route (large benchmarks then write hundreds of multi-MB "
             "files; a bare --debug-svgs is deliberately not accepted). The "
-            "files are written under build/ and not opened."
+            "files are written into the output directory (--output-dir, by default "
+            "build) and not opened."
         ),
     )
     parser.add_argument(
@@ -317,6 +319,17 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         default=SCRIPT_SHOW_KLAYOUT,
         help="Open the routed layout in KLayout instead of only writing GDS.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=OutputOptions().directory,
+        metavar="DIRECTORY",
+        help=(
+            "The directory the run writes into: routed_<name>.gds, the reports under "
+            "verification/ and crossings/, the debug artefacts. Relative to where the "
+            f"run is started unless it is absolute (default: {OutputOptions().directory})."
+        ),
     )
     parser.add_argument(
         "--centerline-paths",
@@ -1051,6 +1064,7 @@ def _flow_options(args: argparse.Namespace) -> FlowOptions:
         output=OutputOptions(
             show_klayout=args.show_klayout,
             write_centerline_paths=args.centerline_paths,
+            directory=args.output_dir,
         ),
     )
 

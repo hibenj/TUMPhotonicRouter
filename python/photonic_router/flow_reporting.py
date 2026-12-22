@@ -24,6 +24,7 @@ from photonic_router.records.route_types import (
     RouteSearchSummary,
     RustRouteDebugArtifacts,
 )
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -206,20 +207,20 @@ def _format_slowest_route_net_lines(
     return lines
 
 
-def cleanup_debug_artifacts(benchmark_name: str) -> None:
-    """Remove stale debug artifacts for a benchmark before writing fresh ones."""
+def cleanup_debug_artifacts(benchmark_name: str, directory: Path = DEFAULT_OUTPUT_DIR) -> None:
+    """Remove stale debug artifacts for a benchmark in `directory` before writing fresh ones."""
     prefix = benchmark_name.lower()
     for pattern in (
-        f"build/static_obstacles/{prefix}_*.svg",
-        f"build/routes/{prefix}_*.svg",
-        f"build/routes/{prefix}_*_diagnostics.txt",
-        f"build/routes/{prefix}_*_FAILED.txt",
-        f"build/crossings/{prefix}_*.json",
-        f"build/crossings/{prefix}_*.txt",
-        f"build/verification/{prefix}_*.json",
-        f"build/electrical/{prefix}_*.svg",
+        f"static_obstacles/{prefix}_*.svg",
+        f"routes/{prefix}_*.svg",
+        f"routes/{prefix}_*_diagnostics.txt",
+        f"routes/{prefix}_*_FAILED.txt",
+        f"crossings/{prefix}_*.json",
+        f"crossings/{prefix}_*.txt",
+        f"verification/{prefix}_*.json",
+        f"electrical/{prefix}_*.svg",
     ):
-        for path in Path(".").glob(pattern):
+        for path in directory.glob(pattern):
             with contextlib.suppress(OSError):
                 path.unlink()
 
@@ -229,15 +230,16 @@ def report_partial_debug_artifacts(
     *,
     debug_svgs_enabled: bool,
     open_in_browser: bool = False,
+    directory: Path = DEFAULT_OUTPUT_DIR,
 ) -> None:
-    """Print the debug artifacts that exist after a failed run.
+    """Print the debug artifacts that exist in `directory` after a failed run.
 
     The SVGs are opened in the browser only with `open_in_browser`.
     """
     if not debug_svgs_enabled:
         return
     prefix = benchmark_name.lower()
-    build_dir = Path("build")
+    build_dir = directory
     obstacle_dir = build_dir / "static_obstacles"
     routes_dir = build_dir / "routes"
     electrical_dir = build_dir / "electrical"
@@ -535,9 +537,9 @@ def report_debug_svgs(
         _open_svgs_in_browser([Path(str(svg)) for svg in svgs])
 
 
-def routed_gds_file(benchmark_name: str) -> Path:
-    """The file a run writes its routed layout to, relative to where it runs."""
-    return Path(f"build/routed_{benchmark_name}.gds")
+def routed_gds_file(benchmark_name: str, directory: Path = DEFAULT_OUTPUT_DIR) -> Path:
+    """The file a run that writes into `directory` writes its routed layout to."""
+    return directory / f"routed_{benchmark_name}.gds"
 
 
 def write_or_show_routed_layout(
@@ -546,6 +548,7 @@ def write_or_show_routed_layout(
     routed_layout: Component,
     show_klayout: bool,
     circuit_file: Path | None = None,
+    directory: Path = DEFAULT_OUTPUT_DIR,
 ) -> Path | None:
     """Show the final layout in KLayout or write the benchmark GDS.
 
@@ -565,7 +568,8 @@ def write_or_show_routed_layout(
         return None
 
     _LOGGER.info("      - Write GDS...")
-    out_file = routed_gds_file(benchmark_name)
+    out_file = routed_gds_file(benchmark_name, directory)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
     if circuit_file is not None and is_gds_circuit(circuit_file):
         if write_file_with_routes(circuit_file, routed_layout, out_file):
             return out_file

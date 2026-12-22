@@ -35,6 +35,7 @@ from photonic_router.records.route_types import (
 )
 from photonic_router.routing.api import route_match_and_realize
 from photonic_router.routing.options import (
+    DEFAULT_OUTPUT_DIR,
     CircuitMetadata,
     CrossingOptions,
     DebugOptions,
@@ -82,6 +83,8 @@ class OpticalRoutingStageConfig:
     debug_svgs_enabled: bool
     #: open the SVGs of a failed run in the browser (`--open-debug-svgs`)
     open_debug_svgs: bool = False
+    #: the directory the run writes into (`OutputOptions.directory`)
+    output_directory: Path = DEFAULT_OUTPUT_DIR
 
 
 def build_optical_routing_stage_config(
@@ -114,6 +117,7 @@ def build_optical_routing_stage_config(
         ),
         debug=DebugOptions(
             debug_dir=inputs.debug_dir,
+            output_dir=options.output.directory,
             debug_prefix=options.loading.benchmark_name.lower(),
             debug_route_indices=inputs.debug_route_indices,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,
@@ -145,6 +149,7 @@ def build_optical_routing_stage_config(
         matching=matching,
         debug_svgs_enabled=inputs.debug_svgs_enabled,
         open_debug_svgs=debug.open_debug_svgs,
+        output_directory=options.output.directory,
     )
 
 
@@ -209,6 +214,7 @@ def run_photonic_routing_stage(
             benchmark_name,
             debug_svgs_enabled=config.debug_svgs_enabled,
             open_in_browser=config.open_debug_svgs,
+            directory=config.output_directory,
         )
         raise
 

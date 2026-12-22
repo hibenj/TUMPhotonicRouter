@@ -91,12 +91,22 @@ class PortAccessOptions:
     fanout_access_mode: str | None = None
 
 
+#: where a run writes when nothing else is said, relative to where it runs
+DEFAULT_OUTPUT_DIR = Path("build")
+
+
 @dataclass(frozen=True)
 class DebugOptions:
     """Debug artifacts, printing and the collection of statistics."""
 
     #: directory for the debug SVGs; None writes none
     debug_dir: str | Path | None = None
+    #: directory of what every session writes, whether or not it writes
+    #: debug SVGs (the record of the crossings, in its folder crossings).
+    #: None is `debug_dir` when that is set and `DEFAULT_OUTPUT_DIR`
+    #: otherwise; `SessionSettings` resolves it once. The flow sets both
+    #: to the output directory of the run.
+    output_dir: str | Path | None = None
     debug_prefix: str = "route"
     #: 1-based net indices that get a per-route SVG; None means every net
     debug_route_indices: set[int] | None = None

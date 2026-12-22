@@ -13,6 +13,7 @@ from photonic_router.records.route_types import (
     DEFAULT_MEANDER_MAX_HEIGHT_UM,
     DEFAULT_PATH_LENGTH_CLAIM_ROUNDS,
 )
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 DebugSvgSelector = bool | int | str | range | set[int] | list[int] | tuple[int, ...]
@@ -182,9 +183,14 @@ def debug_artifact_routing_options(
     debug_svgs_enabled: bool,
     debug_route_indices: set[int] | None,
     collect_attempt_diagnostics: bool,
+    directory: Path = DEFAULT_OUTPUT_DIR,
 ) -> tuple[Path | None, set[int] | None]:
-    """Return the debug directory and route selector passed to optical routing."""
-    debug_dir = Path("build") if debug_svgs_enabled or collect_attempt_diagnostics else None
+    """Return the debug directory and route selector passed to optical routing.
+
+    The debug directory is `directory`, the output directory of the run, when
+    the run writes debug artefacts, and None when it writes none.
+    """
+    debug_dir = directory if debug_svgs_enabled or collect_attempt_diagnostics else None
     route_debug_indices = debug_route_indices
     if not debug_svgs_enabled and collect_attempt_diagnostics:
         route_debug_indices = set()

@@ -99,7 +99,11 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
             unrouted_layout=object(),  # type: ignore[arg-type]
             total_steps=3,
             config=SimpleNamespace(  # type: ignore[arg-type]
-                session=None, matching=None, debug_svgs_enabled=False, open_debug_svgs=False
+                session=None,
+                matching=None,
+                debug_svgs_enabled=False,
+                open_debug_svgs=False,
+                output_directory=Path("build"),
             ),
         )
 
