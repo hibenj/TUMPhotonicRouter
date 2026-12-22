@@ -95,6 +95,7 @@ def stage_findings(stage: str, settings: Any, product: Any) -> list[Finding]:
             product.obstacle_map,
             product.resolved_obstacle_config,
             product.shape_owners,
+            settings.unrouted_layout,
         )
     if stage == "router_setup":
         return check_router_setup(settings, product)

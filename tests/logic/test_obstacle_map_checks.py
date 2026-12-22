@@ -16,7 +16,7 @@ from photonic_router.records.obstacle_config import (
     resolve_obstacle_config,
     with_bbox_cell_materialization,
 )
-from photonic_router.routing.shape_owners import ShapeOwners, owners_of_static_shapes
+from photonic_router.routing.shape_owners import ShapeOwners
 from photonic_router.static_obstacle_builder import build_static_obstacle_map
 
 from benchmarks.heater_single import build_schematic
@@ -173,24 +173,91 @@ def test_the_build_stats_count_what_the_map_holds(design) -> None:
     assert (finding.check, finding.subject) == ("obstacle_map.stats_disagree", "port_count")
 
 
-def test_the_list_of_shape_owners_holds_the_raw_rectangles_of_the_map() -> None:
+_MODES = [
+    {},
+    {"clearance_um": 3.0},
+    {"clearance_um": 3.0, "clearance_metric": "manhattan"},
+    {"clearance_um": 3.0, "obstacle_mode": "rasterized_polygons"},
+    {"clearance_um": 3.0, "heater_clearance_um": 10.0},
+    {"clearance_um": 0.0, "heater_clearance_um": 10.0, "obstacle_mode": "rasterized_polygons"},
+]
+
+
+def _map_by_owners(heater: bool, **fields):
     schematic = build_schematic()
     layout = layout_from_schematic(schematic)
-    for heater in (False, True):
-        config = resolve_obstacle_config(None, route_layer=(1, 0), include_heater_obstacles=heater)
-        obstacle_map = build_static_obstacle_map(layout, config)
-        owners = owners_of_static_shapes(layout, obstacle_map.grid, config.obstacle_layers)
-        assert len(owners.rects) == len(obstacle_map.raw_static_rects) > 0
+    config = replace(
+        resolve_obstacle_config(None, route_layer=(1, 0), include_heater_obstacles=heater),
+        **fields,
+    )
+    obstacle_map = build_static_obstacle_map(layout, config)
+    return schematic, layout, config, obstacle_map
 
-        def errors(listed: ShapeOwners, obstacle_map=obstacle_map, config=config) -> dict[str, int]:
-            findings = check_obstacle_map(schematic, obstacle_map, config, listed)
-            return count_by_check(finding for finding in findings if finding.severity == ERROR)
 
-        assert errors(owners) == {}
-        one_short = ShapeOwners(owners.rects[1:], owners.owners[1:])
-        assert errors(one_short) == {"obstacle_map.shape_owners_differ": 1}
-        x_min, y_min, x_max, y_max = owners.rects[0]
-        one_moved = ShapeOwners(
-            ((x_min, y_min, x_max + 1, y_max), *owners.rects[1:]), owners.owners
-        )
-        assert errors(one_moved) == {"obstacle_map.shape_owners_differ": 1}
+def _owner_errors(schematic, layout, config, obstacle_map, owners) -> dict[str, int]:
+    findings = check_obstacle_map(schematic, obstacle_map, config, owners, layout)
+    return count_by_check(
+        finding
+        for finding in findings
+        if finding.severity == ERROR and finding.check.startswith("obstacle_map.shape_owner")
+    )
+
+
+@pytest.mark.parametrize("heater", [False, True])
+@pytest.mark.parametrize("fields", _MODES)
+def test_the_map_by_its_owners_is_the_map_in_every_mode(heater: bool, fields: dict) -> None:
+    schematic, layout, config, obstacle_map = _map_by_owners(heater, **fields)
+    owners = ShapeOwners(obstacle_map, config)
+
+    assert len(owners.owners) == len(obstacle_map.benchmark.polygons) > 0
+    assert _owner_errors(schematic, layout, config, obstacle_map, owners) == {}
+
+
+def test_a_part_that_is_not_the_maps_and_a_wrong_owner_are_found() -> None:
+    schematic, layout, config, obstacle_map = _map_by_owners(True, clearance_um=3.0)
+
+    # the kernel is handed a rectangle no shape makes
+    one_more = replace(
+        obstacle_map, blocked_static_rects=(*obstacle_map.blocked_static_rects, (0, 0, 1, 1))
+    )
+    assert _owner_errors(schematic, layout, config, one_more, ShapeOwners(one_more, config)) == {
+        "obstacle_map.shape_owners_differ": 1
+    }
+
+    # the parts are built with another clearance than the map
+    other = replace(config, clearance_um=5.0)
+    assert _owner_errors(
+        schematic, layout, config, obstacle_map, ShapeOwners(obstacle_map, other)
+    ) == {"obstacle_map.shape_owners_differ": 1}
+
+    # the owners of the shapes are shifted by one: every part is still the map's
+    benchmark = obstacle_map.benchmark
+    shifted = replace(
+        obstacle_map,
+        benchmark=replace(
+            benchmark,
+            polygon_owners=[*benchmark.polygon_owners[1:], benchmark.polygon_owners[0]],
+        ),
+    )
+    errors = _owner_errors(schematic, layout, config, shifted, ShapeOwners(shifted, config))
+    assert set(errors) == {"obstacle_map.shape_owners_differ"}
+
+    # an owner short
+    short = ShapeOwners(obstacle_map, config)
+    short.owners = short.owners[1:]
+    assert _owner_errors(schematic, layout, config, obstacle_map, short) == {
+        "obstacle_map.shape_owners_differ": 1
+    }
+
+
+def test_a_window_that_misses_a_shape_that_blocks_is_found() -> None:
+    schematic, layout, config, obstacle_map = _map_by_owners(True, clearance_um=3.0)
+    owners = ShapeOwners(obstacle_map, config)
+    assert owners.window_reach_um == pytest.approx(3.0 + 3 * config.grid_size_um)
+
+    # as if the hand-off looked for shapes no further than the cells it asks about
+    owners.__dict__["window_reach_um"] = 0.0
+
+    errors = _owner_errors(schematic, layout, config, obstacle_map, owners)
+    assert set(errors) == {"obstacle_map.shape_owner_out_of_reach"}
+    assert errors["obstacle_map.shape_owner_out_of_reach"] == len(owners.names)

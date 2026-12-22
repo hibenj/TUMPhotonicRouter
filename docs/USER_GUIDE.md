@@ -613,18 +613,33 @@ re-routing other nets. When the bounding boxes of the net's two instances
 overlap, one more line says so (`The bounding boxes of a and b overlap by
 21.000 x 2.000 um.`).
 
-A net can also end before anything is searched:
+A run can also end before anything is searched, with one sentence per
+blocked port of the circuit, all on one line:
 
 ```
-error: No route for <net>: port <instance,port> blocked by instance <name>. The cell its route starts or ends in, ...
+error: No route for <net>: port <instance,port> blocked by instance <name>. The cell its route starts in, (x, y) around (x, y) um, lies under a shape of it. Nothing was searched.
+error: No route for <net>: port <instance,port> blocked by a shape the top cell draws. The cell its route ends in, ...
 ```
 
-The cell in front of that port lies under a waveguide or another obstacle
-shape of a component the net does not connect to, or within
-`--waveguide-clearance-um` of one, counted in cells of the grid. A route
-from that port would go through the shape or closer to it than the
-clearance, so none is looked for. Move one of the two components, or
-lower the clearance.
+The second form names a shape that belongs to no component: one the top
+cell of the circuit draws itself. The cell is the one the route starts
+or ends in, or one its fan-out stub passes. The sentence says where the
+cell lies:
+
+- `lies under a shape of it`: the shape covers the cell.
+- `lies in the bounding box of a shape of it`: with `--obstacle-mode
+  bounding_boxes` (the default) the whole bounding box of a shape is
+  blocked, also where the shape itself is not, as inside the box of a
+  bend. `--obstacle-mode rasterized_polygons` blocks the shape alone.
+- `is one of the cells the obstacle map blocks around a shape of it`: the
+  cell lies within `--waveguide-clearance-um` of the shape, or beside a
+  heater within `--heater-clearance-um`, counted in cells of the grid.
+  One more sentence gives these values (`The map keeps 3 um to a shape
+  and 10 um beside a heater, in cells of 2 um.`).
+
+A route from that port would go through the shape or closer to it than
+the clearance, so none is looked for, for any net. Move one of the two
+components, or lower the clearance.
 
 | Exit code | The run |
 | --- | --- |

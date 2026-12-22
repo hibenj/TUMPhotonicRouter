@@ -21,6 +21,7 @@ from uuid import uuid4
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
+from photonic_router.benchmark_extractor import ExtractedBenchmark
 from photonic_router.static_obstacle_builder import GridSpec
 
 from benchmarks import heater_lanes_20, heater_lanes_ripup, heater_single
@@ -88,6 +89,10 @@ LINKS = {
 }
 
 
+#: the extracted geometry of a stand-in for the obstacle map: no shape, so no owner of one
+NO_SHAPES = ExtractedBenchmark(polygons=[], ports=[], bbox=(0.0, 0.0, 0.0, 0.0))
+
+
 class ObstacleMapStandIn:
     """What phase 1 expects of `build_static_obstacle_map`: a grid and no obstacle."""
 
@@ -105,6 +110,7 @@ class ObstacleMapStandIn:
         self.blocked_static_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.port_open_cells: set[tuple[int, int]] = set()
+        self.benchmark = NO_SHAPES
 
     def export_debug_svg(self, path: Any) -> None:  # pragma: no cover - debug only
         path.write_text("<svg/>", encoding="utf-8")

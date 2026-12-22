@@ -82,7 +82,8 @@ pub struct StaticObstacleBuildConfig {
     /// `raw_blocked_cells` and `blocked_cells`. When false both stay empty.
     pub materialize_bbox_cells: bool,
     /// Whether the blocked cells or rectangles are written into the
-    /// returned map. When false the map comes back empty.
+    /// returned map. When false the map comes back without a cell (0 x 0)
+    /// and nothing of the grid's size is allocated.
     pub populate_obstacle_map: bool,
     /// The area the grid covers, in micrometers. `None` = the bounding box
     /// of all polygons and ports, expanded by `security_margin_um`.
@@ -192,8 +193,8 @@ pub struct StaticObstacleBuildResult {
     /// The cells within the port-open radius of a port, sorted and clipped
     /// to the grid.
     pub port_open_cells: Vec<GridCell>,
-    /// The map of the grid's size with the static obstacles; empty when
-    /// `populate_obstacle_map` is false.
+    /// The map of the grid's size with the static obstacles; a map of no
+    /// cell (0 x 0) when `populate_obstacle_map` is false.
     pub obstacle_map: ObstacleMap,
     /// Timings and counts of this build.
     pub stats: StaticObstacleBuildStats,
@@ -450,7 +451,14 @@ pub fn build_static_obstacle_map_from_geometry(
     stats.bbox_time_s = elapsed_s(bbox_start);
 
     let raster_start = Instant::now();
-    let mut obstacle_map = ObstacleMap::new(grid.width, grid.height);
+    // A map that is not filled is not allocated either: a caller that reads the
+    // rectangles or the cells alone would pay for the whole grid on every call
+    // (the owner of a shape is found by one call per instance, issue 187).
+    let mut obstacle_map = if config.populate_obstacle_map {
+        ObstacleMap::new(grid.width, grid.height)
+    } else {
+        ObstacleMap::new(0, 0)
+    };
     let clearance_radius = ceil_to_i32(config.clearance_um / config.grid_size_um)?;
     let port_radius = ceil_to_i32(config.port_open_radius_um / config.grid_size_um)?;
     let port_open_keys = port_open_cells_or_empty(ports, &grid, port_radius).unwrap_or_default();

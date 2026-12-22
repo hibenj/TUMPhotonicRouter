@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from gdsfactory.typings import Port
 
 from photonic_router.config import ALL_NETS
+from photonic_router.crossings.preplaced_crossing_grids import is_grid_element
 from photonic_router.records.route_order import depth_by_node_from_jobs, order_route_jobs
 from photonic_router.records.route_types import RipupRerouteConfig, RouteJob
 from photonic_router.routing import timing
@@ -25,9 +26,18 @@ from photonic_router.routing.products import (
 )
 from photonic_router.routing.route_jobs import angle_to_step, cell_in_grid, port_to_grid_state
 from photonic_router.routing.settings import SessionSettings
-from photonic_router.routing.shape_owners import clearance_reach_cells
+from photonic_router.routing.shape_owners import (
+    AROUND_A_SHAPE,
+    IN_THE_BOX_OF_A_SHAPE,
+    UNDER_A_SHAPE,
+    CellsAtForeignShapes,
+)
 from photonic_router.routing.state import SearchLog, SessionState
-from photonic_router.static_obstacle_builder import grid_cell_center
+from photonic_router.static_obstacle_builder import (
+    grid_cell_center,
+    heater_clearance_applies,
+    kernel_reads_rects,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -356,82 +366,181 @@ def _endpoint_grid_state(
 
 
 def _cells_at_foreign_shapes(
-    state: SessionState, job: RouteJob, cells: set[tuple[int, int]]
-) -> dict[tuple[int, int], str | None]:
+    state: SessionState,
+    job: RouteJob,
+    cells: Iterable[tuple[int, int]],
+    *,
+    around: Sequence[tuple[int, int]] = (),
+) -> CellsAtForeignShapes:
     """Those of `cells` that `job` does not open: the ones at a shape of a foreign instance.
 
-    Foreign is an instance that is neither end of the net, and a shape the
-    top cell draws; the verifier draws the same line when it measures the
-    distance of a route to foreign shapes. A cell is at such a shape when
-    it lies under it or within `waveguide_clearance_um` of it, counted in
-    cells as the obstacle map widens a shape (`ShapeOwners.foreign_near`).
-    At a clearance of 0 these are the cells under a foreign shape.
+    `around` names a cell at each of the two ports, so that the shapes are
+    looked for around a port and not along the whole net.
 
-    The net's own two instances are treated otherwise. Their halo stays
-    open: the ports of one component lie closer together than any
-    clearance. And a cell under one of their shapes is closed only when
-    it lies under a foreign shape too, not for the halo of one: the piece
-    of a route from its port to the cell in front of it lies in such a
-    cell, and where the component stands is not the route's to choose
-    (`elite_odl6`: a marker of the chip corner two cells from the cell of
-    a pin's port, 4 um from its centre line at a clearance of 3 um).
+    A cell the kernel holds static because of a shape of an instance that
+    is neither end of the net, or of a shape the top cell draws: under
+    the shape, or in the cells the obstacle map blocks around it. Which
+    cells those are is the map's answer, in whatever mode and with
+    whatever clearances it was built (`ShapeOwners`); the verifier draws
+    the same line between own and foreign when it measures the distance of
+    a route to foreign shapes.
 
-    Returns:
-        Per cell the owner of one such shape, None for a shape of the top cell.
+    The net's own two instances are treated otherwise. The cells blocked
+    around their shapes stay open: the ports of one component lie closer
+    together than any clearance. And a cell under one of their shapes is
+    closed only when it lies under a foreign shape too, not for the cells
+    blocked around one: the piece of a route from its port to the cell in
+    front of it lies in such a cell, and where the component stands is not
+    the route's to choose (`elite_odl6`: a marker of the chip corner two
+    cells from the cell of a pin's port, 4 um from its centre line at a
+    clearance of 3 um).
+
+    A net that ends at an element of a pre-placed crossing grid (a tile or
+    a pre-wired link) stays out of the other elements of the grids, and
+    not out of the cells blocked around them: the tile router places the
+    elements at its own pitch, a link abuts the tile it wires, and the
+    port of a tile lies within any clearance of its neighbours
+    (`multiportmmi_8x8` with tiles at 3 um: ten ports of tiles, each two
+    cells from the link at the next port of its tile).
     """
-    owners = state.obstacles.shape_owners
     own = {job.inst1, job.inst2}
-    reach_cells = clearance_reach_cells(
-        state.kernel.radii.route_clearance_um, state.obstacles.grid.grid_size_um
+    return state.obstacles.shape_owners.cells_at_foreign_shapes(
+        cells,
+        own,
+        around=around,
+        body_only=is_grid_element if any(is_grid_element(name) for name in own) else None,
     )
-    near = owners.foreign_near(cells, own, reach_cells)
-    if reach_cells == 0 or not near:
-        return near
-    in_the_halo_only = owners.under_shapes_of(near.keys(), own)
-    for cell in owners.foreign_near(in_the_halo_only, own, 0):
-        in_the_halo_only.discard(cell)
-    return {cell: owner for cell, owner in near.items() if cell not in in_the_halo_only}
 
 
-def _refuse_a_blocked_port(
+def fanout_stub_cells_left_open(
+    state: SessionState, job: RouteJob, port_spec: str
+) -> set[tuple[int, int]]:
+    """The cells around the fan-out stub of `port_spec` that its net `job` may open.
+
+    The static cells of the stub without those at a shape of a foreign
+    instance: the endpoint correction opens them on top of what
+    `states_and_openings` gives, and takes the same filter.
+    """
+    cells = state.fanout.stub_static_cells_by_spec.get(port_spec)
+    if not cells:
+        return set()
+    return set(cells).difference(_cells_at_foreign_shapes(state, job, cells))
+
+
+@dataclass(frozen=True)
+class BlockedPort:
+    """A port whose net cannot start or end: a cell of its way lies at a foreign shape."""
+
+    net_name: str
+    port_spec: str
+    #: the instance the shape belongs to; None for a shape the top cell draws
+    owner: str | None
+    cell: tuple[int, int]
+    center_um: tuple[float, float]
+    #: what of the net lies in the cell: "its route starts", "its route ends"
+    #: or "its fan-out stub passes"
+    what: str
+    #: how the cell lies to the shape (`shape_owners.UNDER_A_SHAPE`, ...)
+    where: str
+
+    def sentence(self) -> str:
+        """The port, the shape's owner and the cell, as one sentence of the error."""
+        whose = "a shape the top cell draws" if self.owner is None else f"instance {self.owner}"
+        where = {
+            UNDER_A_SHAPE: "lies under a shape of it",
+            IN_THE_BOX_OF_A_SHAPE: "lies in the bounding box of a shape of it",
+            AROUND_A_SHAPE: "is one of the cells the obstacle map blocks around a shape of it",
+        }[self.where]
+        return (
+            f"No route for {self.net_name}: port {self.port_spec} blocked by {whose}. "
+            f"The cell {self.what} in, {self.cell} around "
+            f"({self.center_um[0]:g}, {self.center_um[1]:g}) um, {where}."
+        )
+
+
+class BlockedPortError(NoRouteError):
+    """Nets end before the search: each has a port blocked by a foreign shape.
+
+    `ports` lists every blocked port the error speaks of, one sentence
+    each in the message.
+    """
+
+    def __init__(self, ports: Sequence[BlockedPort], clearances: str) -> None:
+        self.ports = tuple(ports)
+        self.clearances = clearances
+        nets = len({port.net_name for port in self.ports})
+        searched = "Nothing was searched." if nets == 1 else f"None of {nets} nets was searched."
+        around = any(port.where == AROUND_A_SHAPE for port in self.ports)
+        super().__init__(
+            " ".join(
+                [
+                    *(port.sentence() for port in self.ports),
+                    *([clearances] if around else []),
+                    searched,
+                ]
+            )
+        )
+
+
+def _clearances_of_the_map(state: SessionState) -> str:
+    """The clearances the obstacle map was built with, as a sentence of the error."""
+    config = state.obstacles.resolved_obstacle_config
+    grid_size_um = float(state.obstacles.grid.grid_size_um)
+    text = (
+        f"The map keeps {float(config.clearance_um):g} um to a shape"
+        if config is not None
+        else "The map keeps its clearance to a shape"
+    )
+    if config is not None and heater_clearance_applies(config):
+        text += f" and {float(config.heater_clearance_um or 0.0):g} um beside a heater"
+    return f"{text}, in cells of {grid_size_um:g} um."
+
+
+def _blocked_ports(
     state: SessionState,
     job: RouteJob,
     grid_states: tuple[Any, Any],
-    at_foreign_shapes: Mapping[tuple[int, int], str | None],
-) -> None:
-    """End a net whose route would start or end in a cell at a foreign shape.
+    anchors: tuple[Any | None, Any | None],
+    at_foreign_shapes: CellsAtForeignShapes,
+) -> list[BlockedPort]:
+    """The ends of `job` whose route cannot start or end, at most one finding per end.
 
     The kernel opens the cells of the two states of a search by itself
     (`anchor_open_cells` in `crates/router-core/src/search/mod.rs`), so a
     net with such a state must not reach it: its route would go through
-    the foreign shape, or closer to it than the clearance.
-
-    Raises:
-        NoRouteError: naming the net, the port and the owner of the shape.
+    the foreign shape, or closer to it than the map allows. The stub of a
+    fan-out anchor is laid as it stands, from the port to the anchor; a
+    cell of it at a foreign shape blocks the port in the same way.
     """
-    ends = ((job.inst1, job.port1), (job.inst2, job.port2))
-    for (instance, port_name), grid_state in zip(ends, grid_states, strict=True):
-        cell = (int(grid_state.x), int(grid_state.y))
-        if cell not in at_foreign_shapes:
-            continue
-        under = state.obstacles.shape_owners.foreign_near({cell}, {job.inst1, job.inst2}, 0)
-        owner = under.get(cell, at_foreign_shapes[cell])
-        whose = "a shape the top cell draws" if owner is None else f"instance {owner}"
-        clearance_um = float(state.kernel.radii.route_clearance_um)
-        grid_size_um = float(state.obstacles.grid.grid_size_um)
-        reach_cells = clearance_reach_cells(clearance_um, grid_size_um)
-        where = (
-            "lies under a shape of it"
-            if cell in under
-            else f"lies within {reach_cells} cell(s) of a shape of it, the clearance of "
-            f"{clearance_um:g} um in cells of {grid_size_um:g} um"
-        )
-        x_um, y_um = grid_cell_center(cell[0], cell[1], state.obstacles.grid)
-        raise NoRouteError(
-            f"No route for {job.net_name}: port {instance},{port_name} blocked by {whose}. "
-            f"The cell its route starts or ends in, {cell} around ({x_um:g}, {y_um:g}) um, "
-            f"{where} (`--waveguide-clearance-um` is {clearance_um:g}). Nothing was searched."
-        )
+    ends = (
+        (f"{job.inst1},{job.port1}", "its route starts"),
+        (f"{job.inst2},{job.port2}", "its route ends"),
+    )
+    blocked: list[BlockedPort] = []
+    for (port_spec, what), grid_state, anchor in zip(ends, grid_states, anchors, strict=True):
+        candidates = [((int(grid_state.x), int(grid_state.y)), what)]
+        if anchor is not None:
+            candidates.extend(
+                ((int(cell[0]), int(cell[1])), "its fan-out stub passes")
+                for cell in anchor.stub_center_cells
+            )
+        for cell, what_lies_there in candidates:
+            if cell not in at_foreign_shapes:
+                continue
+            center_um = grid_cell_center(cell[0], cell[1], state.obstacles.grid)
+            blocked.append(
+                BlockedPort(
+                    net_name=str(job.net_name),
+                    port_spec=port_spec,
+                    owner=at_foreign_shapes.owner_by_cell[cell],
+                    cell=cell,
+                    center_um=(float(center_um[0]), float(center_um[1])),
+                    what=what_lies_there,
+                    where=at_foreign_shapes.where_by_cell[cell],
+                )
+            )
+            break
+    return blocked
 
 
 def states_and_openings(
@@ -449,12 +558,15 @@ def states_and_openings(
         The source state, the target state, the opened candidate cells (the access
         candidate cells of both ports plus the endpoint-bump cells), the opened cells
         (the access cells of both ports) and the opened cells as a sorted list. Both
-        cell sets also contain the anchor cells,
-        and exclude the fan-out stub cells of other ports and the cells at
-        a shape of a foreign instance (`_cells_at_foreign_shapes`).
+        cell sets also hold the cells of the two states and of the states
+        before a snap, and exclude the fan-out stub cells of other ports. The
+        cells at a shape of a foreign instance (`_cells_at_foreign_shapes`)
+        are taken out of both last, so a cell of a state before a snap that
+        lies at one is not in them.
 
     Raises:
-        NoRouteError: one of the two states lies in a cell at a foreign shape.
+        BlockedPortError: the cell of one of the two states, or a cell of
+            the fan-out stub of one of the two ports, lies at a foreign shape.
     """
     port1_spec = f"{job.inst1},{job.port1}"
     port2_spec = f"{job.inst2},{job.port2}"
@@ -528,12 +640,24 @@ def states_and_openings(
     )
     opened_candidate_cells.update(source_endpoint_bump_open_cells)
     opened_candidate_cells.update(target_endpoint_bump_open_cells)
-    # the two state cells are asked about by name: the kernel opens them whether listed or not
-    state_cells = {(int(end.x), int(end.y)) for end in (source_state, target_state)}
+    # the cells of the two states and of the fan-out stubs are asked about by name:
+    # the kernel opens the first and lays the second whether they are listed or not
+    anchors = (source_fanout_anchor, target_fanout_anchor)
+    named_cells = {source_anchor_cell, target_anchor_cell}
+    for anchor in anchors:
+        if anchor is not None:
+            named_cells.update((int(cell[0]), int(cell[1])) for cell in anchor.stub_center_cells)
     at_foreign_shapes = _cells_at_foreign_shapes(
-        state, job, opened_candidate_cells | opened_cells_set | state_cells
+        state,
+        job,
+        opened_candidate_cells | opened_cells_set | named_cells,
+        around=(source_anchor_cell, target_anchor_cell),
     )
-    _refuse_a_blocked_port(state, job, (source_state, target_state), at_foreign_shapes)
+    blocked_ports = _blocked_ports(
+        state, job, (source_state, target_state), anchors, at_foreign_shapes
+    )
+    if blocked_ports:
+        raise BlockedPortError(blocked_ports, _clearances_of_the_map(state))
     opened_candidate_cells.difference_update(at_foreign_shapes)
     opened_cells_set.difference_update(at_foreign_shapes)
     trace_endpoint_bumps = settings.router_config.diagnostics.trace_endpoint_bump_nets
@@ -612,7 +736,7 @@ def _hand_static_cells_to_kernel(
         for rect in obstacle_map.blocked_static_rects
     ]
     blocked_rects_for_diagnostics = list(blocked_static_rects)
-    if blocked_static_rects:
+    if kernel_reads_rects(obstacle_map):
         if not hasattr(state.kernel.router, "set_static_rects"):
             raise RuntimeError(
                 "The loaded photonic_router._rust extension does not expose "
@@ -726,9 +850,16 @@ def _precompute_openings(
         )
 
     t_state_opening_precompute_start = timing.pipeline_timer_start(settings)
-    state_openings_by_id = {
-        int(job.net_id): states_and_openings(settings, state, job) for job in route_jobs
-    }
+    state_openings_by_id: dict[int, StateOpenings] = {}
+    blocked_ports: list[BlockedPort] = []
+    for job in route_jobs:
+        try:
+            state_openings_by_id[int(job.net_id)] = states_and_openings(settings, state, job)
+        except BlockedPortError as blocked:
+            blocked_ports.extend(blocked.ports)
+    if blocked_ports:
+        # every blocked port of the circuit in one error, not the first net's alone
+        raise BlockedPortError(blocked_ports, _clearances_of_the_map(state))
     timing.record_pipeline_timing(
         settings,
         state,

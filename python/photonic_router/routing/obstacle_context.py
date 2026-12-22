@@ -14,7 +14,7 @@ from photonic_router.records.route_types import as_float
 from photonic_router.routing import timing
 from photonic_router.routing.products import ObstacleContext
 from photonic_router.routing.settings import SessionSettings
-from photonic_router.routing.shape_owners import owners_of_static_shapes
+from photonic_router.routing.shape_owners import ShapeOwners
 from photonic_router.static_obstacle_builder import build_static_obstacle_map
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,8 +25,8 @@ def build_static_obstacle_context(
 ) -> ObstacleContext:
     """Phase 1: build the static obstacle map and resolve what depends on it.
 
-    Resolves the obstacle configuration, builds the map, lists the static
-    shapes with the instance each belongs to, resolves the
+    Resolves the obstacle configuration, builds the map, whose shapes come
+    with the instance each belongs to (`ShapeOwners`), resolves the
     crossing footprint against the grid, writes the obstacle SVG and clears
     the route artifacts of an earlier run when a debug directory is set, and
     prints the "Routing N nets..." header.
@@ -49,9 +49,7 @@ def build_static_obstacle_context(
     obstacle_map = build_static_obstacle_map(
         settings.unrouted_layout, config=resolved_obstacle_config
     )
-    shape_owners = owners_of_static_shapes(
-        settings.unrouted_layout, obstacle_map.grid, resolved_obstacle_config.obstacle_layers
-    )
+    shape_owners = ShapeOwners(obstacle_map, resolved_obstacle_config)
     timing.record_elapsed(settings, timings_s, "obstacle_map", t_obstacle_start)
     if settings.debug_timing and settings.verbose_route_diagnostics:
         _LOGGER.info(f"      - Obstacle Map time: {timings_s.get('obstacle_map', 0.0):.4f} s")

@@ -74,7 +74,7 @@ class ObstacleContext:
     resolved_crossing_half_size_cells: int
     #: the debug artifact directory; None writes no artifacts
     debug_path: Path | None
-    #: the raw rectangle of every static shape with the instance it belongs to
+    #: the map by the instance each of its shapes belongs to
     shape_owners: ShapeOwners
 
     @property

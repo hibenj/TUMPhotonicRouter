@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from photonic_router.gds.instance_shapes import shapes_with_owners
 
 Point = tuple[float, float]
 Polygon = list[Point]
 BBox = tuple[float, float, float, float]
+Layer = tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -31,11 +34,20 @@ class ExtractedBenchmark:
         polygons: Flattened fixed layout polygons in micrometers.
         ports: Top-level and direct component-reference ports.
         bbox: Bounding box `(xmin, ymin, xmax, ymax)` in micrometers.
+        polygon_layers: Per polygon its layer as (layer, datatype).
+        polygon_owners: Per polygon the name of the top-level instance it
+            lies below, None for a shape the top cell draws itself.
+
+    The two lists are as long as `polygons`, or both empty for geometry
+    that was not extracted from a layout (a benchmark put together by
+    hand): its shapes have no layer to split by and no owner.
     """
 
     polygons: list[Polygon]
     ports: list[Port]
     bbox: BBox
+    polygon_layers: list[Layer] = field(default_factory=list)
+    polygon_owners: list[str | None] = field(default_factory=list)
 
 
 def extract_benchmark(
@@ -48,7 +60,7 @@ def extract_benchmark(
 
     Args:
         component: A `gdsfactory.Component`.
-        layers: Optional layer filter passed to `component.get_polygons`.
+        layers: The layers to take the shapes of; None takes every layer.
         as_bounding_boxes: If true, represent each polygon by its physical
             bounding box. This is equivalent for bounding-box obstacle mode and
             avoids expensive hull-point conversion.
@@ -57,36 +69,29 @@ def extract_benchmark(
         Extracted benchmark data in physical micrometer units.
     """
 
-    polygons = _extract_polygons(
-        component,
-        layers=layers,
-        as_bounding_boxes=as_bounding_boxes,
-    )
+    dbu = float(getattr(component.kcl, "dbu", 1.0))
+    polygons: list[Polygon] = []
+    polygon_layers: list[Layer] = []
+    polygon_owners: list[str | None] = []
+    for layer, owner, polygon in shapes_with_owners(component, layers):
+        points = (
+            _polygon_bbox_points_um(polygon, dbu)
+            if as_bounding_boxes
+            else _polygon_points_um(polygon, dbu)
+        )
+        if len(points) >= 3:
+            polygons.append(points)
+            polygon_layers.append(layer)
+            polygon_owners.append(owner)
     ports = _extract_ports(component)
     bbox = _compute_bbox(polygons, ports)
-    return ExtractedBenchmark(polygons=polygons, ports=ports, bbox=bbox)
-
-
-def _extract_polygons(
-    component: Any,
-    layers: Iterable[Any] | None = None,
-    *,
-    as_bounding_boxes: bool = False,
-) -> list[Polygon]:
-    polygon_map = component.get_polygons(merge=False, by="tuple", layers=layers)
-    dbu = float(getattr(component.kcl, "dbu", 1.0))
-
-    polygons: list[Polygon] = []
-    for layer_polygons in polygon_map.values():
-        for polygon in layer_polygons:
-            points = (
-                _polygon_bbox_points_um(polygon, dbu)
-                if as_bounding_boxes
-                else _polygon_points_um(polygon, dbu)
-            )
-            if len(points) >= 3:
-                polygons.append(points)
-    return polygons
+    return ExtractedBenchmark(
+        polygons=polygons,
+        ports=ports,
+        bbox=bbox,
+        polygon_layers=polygon_layers,
+        polygon_owners=polygon_owners,
+    )
 
 
 def _polygon_bbox_points_um(polygon: Any, dbu: float) -> Polygon:

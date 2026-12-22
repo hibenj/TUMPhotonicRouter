@@ -190,7 +190,9 @@ def _findings_of_run(benchmark: str, configuration: str, last: str) -> list[Find
 def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     """What a run that the flow ended with an exception is reported as.
 
-    - `routing.net_not_routed` (error): the kernel batch gave up on a net
+    - `routing.net_not_routed` (error): a net has no route: the kernel batch
+      gave up on it, or the hand-off ended it before the search because a
+      port of it is blocked by a foreign shape
     - `flow.run_failed` (error): anything else
 
     A run of the tile router on a design that is not band-layered does not
@@ -198,7 +200,7 @@ def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     note `fallback.flow.standard_router` (`findings_for_benchmark`).
     """
     message = str(error).splitlines()[0][:300]
-    if "handoff" in seen and "routed" not in seen and isinstance(error, NoRouteError):
+    if "routed" not in seen and isinstance(error, NoRouteError):
         return Finding("routing.net_not_routed", ERROR, benchmark, message)
     return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {message}")
 

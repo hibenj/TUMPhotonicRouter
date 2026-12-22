@@ -28,6 +28,9 @@ from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapC
 
 from tests.fixtures.sessions import settings_for_test, state_for_test
 from tests.fixtures.synthetic_layouts import (
+    NO_SHAPES,
+)
+from tests.fixtures.synthetic_layouts import (
     DummyBundle as _DummyBundle,
 )
 from tests.fixtures.synthetic_layouts import (
@@ -64,6 +67,8 @@ class _DummyObstacleData:
         self.raw_static_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.blocked_static_rects: tuple[tuple[int, int, int, int], ...] = ()
         self.chip_boundary_rects: tuple[tuple[int, int, int, int], ...] = ()
+        # cells given by hand come from no shape of a layout: none has an owner
+        self.benchmark = NO_SHAPES
         if port_open_cells is not None:
             self.port_open_cells = port_open_cells
 
