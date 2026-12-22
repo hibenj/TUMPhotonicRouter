@@ -581,8 +581,8 @@ function showRun(run) {
   if (running) { $("progress").textContent = "Routing, " + time; return; }
   $("progress").textContent = {done: "Ended after ", stopped: "Stopped after ", lost: "Lost after "}[run.status] + time;
   if (run.status === "stopped") {
-    outcome("warning", "The run was stopped and has no result. If it was stopped while it wrote its layout, "
-      + "the file in the output directory may be whole, half written, or the one of an earlier run.");
+    outcome("warning", "The run was stopped and has no result. A layout in the output directory is whole: "
+      + "the one of an earlier run, or the one of this run if it was stopped after it wrote.");
     return;
   }
   if (run.status === "lost") {

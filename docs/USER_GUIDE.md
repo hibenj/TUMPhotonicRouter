@@ -785,8 +785,9 @@ as `--set` takes it (section 8).
 
 While the run goes on the page names the stages that began and the
 time it took so far; where the router is within a stage is not said.
-"Stop" ends the run, which has no result then; a run stopped while it
-wrote its layout can leave that file half written. At
+"Stop" ends the run, which has no result then. A layout in the output
+directory is whole in every case: the one of an earlier run, or the one
+of this run if it was stopped after it wrote (section 2). At
 the end the page says how the run ended: in order; not in order, with
 what is not; or ended by an error, with its class, its message and the
 traceback to unfold. "What the run reports" unfolds the fields of the
