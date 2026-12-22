@@ -43,7 +43,9 @@ keeps its sections in this order; a section that does not apply says
 
 1. **What and why**: the problem, and the approach taken.
 2. **Changes**: grouped by area (documents, kernel, Python, harnesses).
-3. **Change of behaviour**: what a run does differently.
+3. **Change of behaviour**: what a run does differently; where a circuit
+   can end differently, what `main` does with it today (the paragraph
+   on such changes below).
 4. **Pinned numbers**: every pin that moved, old and new value, and the
    reason.
 5. **Tests**: each check, the commit it ran on and its result; then what
@@ -72,7 +74,8 @@ shows gets a public stand-in with the same geometry as a test, with what
 `main` does as its expectation. Issue 187 is the reason: four rounds
 refused a port by its distance to a neighbour before one run on `main`
 showed a circuit whose placement forces that distance, routed with twelve
-warnings.
+warnings. The template asks for the baseline, and question 3 of the
+review reports a description without it as a finding.
 
 **The changelog.** A change that alters behaviour, a pin, a check or a
 rule adds its entry as a file under `changelog.d/`

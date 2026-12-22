@@ -5,3 +5,5 @@
   and their warnings read before the rule is fixed; a case only a private
   circuit shows gets a public stand-in as a test. Reason: issue 187, step
   2.
+  The pull request template asks for that baseline, and question 3 of
+  the review by Claude reports a description without it as a finding.
