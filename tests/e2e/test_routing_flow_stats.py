@@ -77,6 +77,15 @@ from tests.fixtures.sessions import route_electrical_benchmark_result, session_o
 from tests.fixtures.synthetic_layouts import path_length_schematic
 
 
+def _write_a_file(path: Path, **_options: object) -> None:
+    """The `write_gds` of a stand-in layout: it leaves a file, as every writer of a layout does.
+
+    The flow moves the file it asked for to the name of the layout; a
+    writer that leaves none is an error of the run.
+    """
+    Path(path).write_bytes(b"")
+
+
 def test_default_bend_radius_is_ten_um_on_routing_grid():
     assert DEFAULT_BEND_RADIUS_UM == 10.0
     assert bend_radius_cells_from_um(None, grid_size_um=0.5) == 20
@@ -827,7 +836,8 @@ def test_component_internal_delay_reads_kfactory_info_attributes():
     assert benchmark_metadata.component_internal_delay_um("straight_heater_metal") == 320.0
 
 
-def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
+def test_the_flow_uses_strict_default_obstacle_config(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # the stand-in layout writes its file, into `build/` below here
     leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     captured = {}
 
@@ -854,7 +864,7 @@ def test_the_flow_uses_strict_default_obstacle_config(monkeypatch):
         captured["collect_route_stats"] = options.debug.collect_route_stats
         captured["bend_radius_um"] = options.realization.bend_radius_um
         routed_layout = SimpleNamespace(name="routed_design", info={})
-        routed_layout.write_gds = lambda *_args, **_kwargs: None
+        routed_layout.write_gds = _write_a_file
         return RouteRustPipelineResult(
             routed_layout=routed_layout,
             debug_artifacts=RustRouteDebugArtifacts(
@@ -945,7 +955,7 @@ def test_the_flow_writes_crossing_verification_report(monkeypatch, tmp_path):
         **_kwargs: object,
     ):
         routed_layout = SimpleNamespace(name="routed_design", info={})
-        routed_layout.write_gds = lambda *_args, **_kwargs: None
+        routed_layout.write_gds = _write_a_file
         return RouteRustPipelineResult(
             routed_layout=routed_layout,
             debug_artifacts=RustRouteDebugArtifacts(
@@ -1262,7 +1272,8 @@ def test_the_flow_rejects_photonic_geometry_before_gds(monkeypatch, tmp_path):
     assert payload["issues"][0]["code"] == "cross_net_waveguide_overlap"
 
 
-def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
+def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # the stand-in layout writes its file, into `build/` below here
     leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED)  # the fake routing below verifies nothing
     captured = {}
@@ -1287,7 +1298,7 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
     ):
         captured["collect_route_stats"] = options.debug.collect_route_stats
         routed_layout = SimpleNamespace(name="routed_design", info={})
-        routed_layout.write_gds = lambda *_args, **_kwargs: None
+        routed_layout.write_gds = _write_a_file
         return RouteRustPipelineResult(
             routed_layout=routed_layout,
             debug_artifacts=RustRouteDebugArtifacts(
@@ -1502,7 +1513,8 @@ def test_the_flow_collects_route_summary_when_stats_requested(monkeypatch):
     ]
 
 
-def test_the_flow_can_append_electrical_routing(monkeypatch):
+def test_the_flow_can_append_electrical_routing(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # the stand-in layout writes its file, into `build/` below here
     leave_the_written_file_unchecked(monkeypatch)  # the fake layout writes no file
     # the fake routing below verifies nothing, and a fake stands in for the wiring
     leave_out_of_the_verdict(monkeypatch, NOT_VERIFIED, NOT_WIRED)
@@ -1527,7 +1539,12 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
         name="electrical_routed",
         info={},
     )
-    electrical_layout.write_gds = lambda path, **_kwargs: captured.setdefault("gds_path", path)
+
+    def write_and_say_where(path: Path, **_options: object) -> None:
+        captured["gds_path"] = Path(path)
+        _write_a_file(path)
+
+    electrical_layout.write_gds = write_and_say_where
 
     def fake_load_benchmark(_benchmark_name: str):
         return schematic
@@ -1630,7 +1647,10 @@ def test_the_flow_can_append_electrical_routing(monkeypatch):
     assert captured["electrical_config"] is electrical_config
     assert captured["debug_dir"] == Path("build")
     assert captured["debug_prefix"] == "fake"
-    assert captured["gds_path"] == Path("build/routed_FAKE.gds")
+    # written beside its place and moved there when it is whole
+    assert captured["gds_path"].parent == Path("build")
+    assert captured["gds_path"].name.startswith("unfinished_routed_FAKE_")
+    assert [file.name for file in Path("build").glob("*.gds")] == ["routed_FAKE.gds"]
     assert electrical_layout.info["optical_marker"] == "kept"
     summary = electrical_layout.info["electrical_routing"]
     assert summary["terminal_group_count"] == 2
