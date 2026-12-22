@@ -754,11 +754,14 @@ photonic router page: http://127.0.0.1:<port>/?token=<token>
 
 Open that address in a browser on the same machine; the command opens
 none. The page shows the circuit as it is placed, before any routing:
-the components, and each net as a straight line from port to port. Drag
-to move, turn the wheel to zoom, "Show all" to see the whole circuit
-again; the arrow keys and `+` and `-` do the same from the keyboard. The
-lists on the right name the instances and the nets, and a click on one
-shows it. Another circuit is loaded from the field at the top: a
+the components as their outline with their ports, and each net as a
+straight line from port to port. Drag to move, turn the wheel to zoom,
+"Show all" to see the whole circuit again; the arrow keys and `+` and
+`-` do the same from the keyboard. A click on a component or on a net
+picks it: it is drawn in the accent colour and marked in the lists on
+the right, which name the instances and the nets; a click on an entry
+there picks it and shows it, and Escape picks nothing. Close up, a
+component shows its name and the names of its ports. Another circuit is loaded from the field at the top: a
 benchmark name, a Python file or a GDS, as for `route`; a circuit
 that cannot be read is said on the page with the text of its error.
 What the reader warns of is shown under the name of the circuit.
@@ -766,8 +769,13 @@ What the reader warns of is shown under the name of the circuit.
 The page does not route yet; `route` and `run_file` do (sections 2 and
 7.3).
 
-- The layout is drawn by the server (with KLayout) and the page gets
-  images, so a large circuit moves as fast as a small one.
+- The page draws the circuit itself: the server sends it once as data
+  (the kinds of component with outline and ports, where each instance
+  is put, the nets), and moving, zooming and picking need no request.
+  It is a drawing of its own, not the layout: a component is its
+  outline over all layers. The exact view of a layout is KLayout's, on
+  the written GDS (`--show-klayout`). A component that is a few pixels
+  small is drawn as a box.
 - `--port N` fixes the port. For a run on another machine, forward the
   port (`ssh -L <port>:127.0.0.1:<port> <machine>`) and open the same
   address locally.

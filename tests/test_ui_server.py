@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import struct
 from pathlib import Path
 
 import pytest
@@ -64,33 +63,29 @@ def test_a_request_under_another_host_name_is_refused(session, page):
 
     assert other.get("/").status_code == 403
     assert other.post("/api/circuit", json={"path": "mine.py"}).status_code == 403
-    assert session.view is None
+    assert session.circuit is None
 
 
-def test_without_a_circuit_the_description_says_so_and_there_is_no_image(page):
-    assert page.get("/api/circuit").json() == {"name": None}
-    assert page.get("/api/image").status_code == 404
+def test_without_a_circuit_the_answer_says_so(page):
+    assert page.get("/api/circuit").json() == {"source": None, "circuit": None}
+    assert page.get("/api/image").status_code == 404  # the server draws nothing
 
 
-def test_a_circuit_is_loaded_and_described(page, session):
+def test_a_circuit_is_loaded_and_sent_as_data(page, session):
     answer = page.post("/api/circuit", json={"path": "mine.py"})
 
     assert answer.status_code == 200
-    described = answer.json()
-    assert described["name"] == "mine" and described["source"] == "mine.py"
-    assert [i["name"] for i in described["instances"]] == ["a", "b"]
-    assert described["instances"][0]["component"] == "straight"
-    assert described["nets"] == [
-        {
-            "name": "n0",
-            "from": "a,o2",
-            "to": "b,o1",
-            "line": pytest.approx([20.0, 0.0, 120.0, 60.0]),
-        }
+    assert answer.json()["source"] == "mine.py"
+    sent = answer.json()["circuit"]
+    assert sent["name"] == "mine"
+    assert [(i["name"], i["component"]) for i in sent["instances"]] == [
+        ("a", "straight"),
+        ("b", "straight"),
     ]
-    assert described["warnings"] == []
-    assert len(described["box"]) == 4
-    assert page.get("/api/circuit").json() == described
+    assert sent["nets"] == [{"name": "n0", "from": "a,o2", "to": "b,o1"}]
+    assert sent["warnings"] == []
+    assert set(sent["kinds"]) == {i["kind"] for i in sent["instances"]}
+    assert page.get("/api/circuit").json() == answer.json()
 
 
 def test_a_circuit_that_cannot_be_read_is_said_and_the_loaded_one_stays(page, session):
@@ -101,39 +96,17 @@ def test_a_circuit_that_cannot_be_read_is_said_and_the_loaded_one_stays(page, se
     assert answer.status_code == 400
     assert answer.json()["kind"] == "CircuitError"
     assert "not_there.py" in answer.json()["error"]
-    assert page.get("/api/circuit").json()["name"] == "mine"
+    assert page.get("/api/circuit").json()["circuit"]["name"] == "mine"
     assert page.post("/api/circuit", json={"path": "  "}).status_code == 400
 
 
-def test_an_image_is_a_png_of_the_size_asked_for_and_says_what_it_shows(page):
-    page.post("/api/circuit", json={"path": "mine.py"})
+def test_the_page_draws_what_it_is_sent_and_asks_for_no_image(page):
+    """The names the page reads are the names of the data (`circuit_data.py`)."""
+    html = page.get("/").text
 
-    answer = page.get(
-        "/api/image", params={"x0": 0, "y0": 0, "x1": 100, "y1": 50, "w": 320, "h": 200}
-    )
-
-    assert answer.status_code == 200
-    assert answer.headers["content-type"] == "image/png"
-    assert struct.unpack(">II", answer.content[16:24]) == (320, 200)
-    shown = [float(value) for value in answer.headers["x-box"].split(",")]
-    assert shown == pytest.approx([0.0, -6.25, 100.0, 56.25])
-
-
-def test_an_image_without_a_box_shows_the_whole_circuit(page):
-    box = page.post("/api/circuit", json={"path": "mine.py"}).json()["box"]
-
-    answer = page.get("/api/image", params={"w": 300, "h": 300})
-
-    shown = [float(value) for value in answer.headers["x-box"].split(",")]
-    assert shown[0] <= box[0] + 1e-6 and shown[2] >= box[2] - 1e-6
-    assert shown[2] - shown[0] == pytest.approx(shown[3] - shown[1])
-
-
-def test_an_image_asked_for_with_words_is_a_wrong_request(page):
-    page.post("/api/circuit", json={"path": "mine.py"})
-
-    assert page.get("/api/image", params={"w": "wide"}).status_code == 400
-    assert page.get("/api/image", params={"x0": 0}).status_code == 400
+    assert "<canvas" in html and "/api/image" not in html and "<img" not in html
+    for name in ("kinds", "instances", "nets", "warnings", "outline", "ports", "mirror", "angle"):
+        assert f".{name}" in html, name
 
 
 def test_the_circuits_offered_are_the_files_of_the_directory_then_the_benchmarks(tmp_path):
@@ -173,15 +146,6 @@ def test_a_token_beyond_ascii_is_refused_like_any_wrong_token(session, page):
     assert "token" in answer.json()["error"]
 
 
-@pytest.mark.parametrize("x0", ["nan", "inf", "-inf"])
-def test_an_image_of_a_box_that_is_not_finite_is_a_wrong_request(page, x0):
-    page.post("/api/circuit", json={"path": "mine.py"})
-
-    answer = page.get("/api/image", params={"x0": x0, "y0": 0, "x1": 10, "y1": 10})
-
-    assert answer.status_code == 400
-
-
 def test_a_circuit_with_a_net_at_a_port_the_layout_lacks_is_refused_with_its_class(page, session):
     """The page shows no circuit the run would refuse; the loaded one stays."""
     page.post("/api/circuit", json={"path": "mine.py"})
@@ -192,7 +156,7 @@ def test_a_circuit_with_a_net_at_a_port_the_layout_lacks_is_refused_with_its_cla
     assert answer.status_code == 400
     assert answer.json()["kind"] == "CircuitContentError"
     assert "the layout has no b,o9" in answer.json()["error"]
-    assert session.view is not None and session.view.name == "mine"
+    assert session.circuit is not None and session.circuit["name"] == "mine"
 
 
 def test_a_package_missing_that_is_not_of_the_extra_is_not_called_the_extra(monkeypatch):

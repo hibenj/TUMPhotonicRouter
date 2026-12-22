@@ -1,0 +1,126 @@
+"""A circuit as the page draws it (`photonic_router.ui.circuit_data`)."""
+
+from __future__ import annotations
+
+import json
+import math
+
+import pytest
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+from photonic_router.circuit_error import CircuitContentError
+from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.ui import circuit_data as module
+from photonic_router.ui.circuit_data import circuit_data
+
+from tests.fixtures.circuits import circuit_of
+
+
+def _schematic(*nets: Net, second: Placement | None = None) -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    schematic.add_instance(
+        "a", Instance(component="straight", settings={"length": 20}), Placement(x=0, y=0)
+    )
+    schematic.add_instance(
+        "b",
+        Instance(component="mmi2x2"),
+        second or Placement(x=120, y=60, rotation=90, mirror=True),
+    )
+    for net in nets:
+        schematic.add_net(net)
+    return schematic
+
+
+def _placed(instance: dict, x: float, y: float) -> tuple[float, float]:
+    """Where an instance puts a point of its kind: mirrored at the x axis, turned, moved."""
+    if instance["mirror"]:
+        y = -y
+    angle = math.radians(instance["angle"])
+    return (
+        instance["x"] + math.cos(angle) * x - math.sin(angle) * y,
+        instance["y"] + math.sin(angle) * x + math.cos(angle) * y,
+    )
+
+
+def test_the_instances_name_their_component_their_kind_and_their_place():
+    data = circuit_data(circuit_of(_schematic(Net(p1="a,o2", p2="b,o1", name="n0"))))
+
+    first, second = data["instances"]
+    assert (first["name"], first["component"]) == ("a", "straight")
+    assert (first["x"], first["y"], first["angle"], first["mirror"]) == (0.0, 0.0, 0.0, False)
+    assert (second["name"], second["component"]) == ("b", "mmi2x2")
+    assert set(data["kinds"]) == {first["kind"], second["kind"]} and first["kind"] != second["kind"]
+    assert data["nets"] == [{"name": "n0", "from": "a,o2", "to": "b,o1"}]
+    assert data["name"] and data["warnings"] == []
+
+
+def test_a_kind_has_its_box_its_outline_and_its_ports_in_the_coordinates_of_the_cell():
+    data = circuit_data(circuit_of(_schematic()))
+
+    straight = data["kinds"][data["instances"][0]["kind"]]
+    assert straight["box"] == pytest.approx([0.0, -0.25, 20.0, 0.25])
+    assert [(p["name"], p["x"], p["y"], p["angle"]) for p in straight["ports"]] == [
+        ("o1", 0.0, 0.0, 180.0),
+        ("o2", 20.0, 0.0, 0.0),
+    ]
+    (outline,) = straight["outline"]
+    assert sorted(map(tuple, outline)) == [(0.0, -0.25), (0.0, 0.25), (20.0, -0.25), (20.0, 0.25)]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        Placement(x=120, y=60),
+        Placement(x=120, y=60, rotation=90),
+        Placement(x=120, y=60, mirror=True),
+        Placement(x=-40, y=7.5, rotation=270, mirror=True),
+    ],
+)
+def test_a_port_placed_as_the_data_say_is_where_the_layout_has_it(second):
+    """The page places every port itself: the order mirror, turn, move must be the layout's."""
+    schematic = _schematic(second=second)
+    data = circuit_data(circuit_of(schematic))
+    placed = {instance.name: instance for instance in layout_from_schematic(schematic).insts}
+
+    for instance in data["instances"]:
+        ports = {port.name: port.center for port in placed[instance["name"]].ports}
+        for port in data["kinds"][instance["kind"]]["ports"]:
+            assert _placed(instance, port["x"], port["y"]) == pytest.approx(
+                ports[port["name"]], abs=2e-3
+            )
+        box = placed[instance["name"]].dbbox()
+        left, bottom, right, top = data["kinds"][instance["kind"]]["box"]
+        corners = [_placed(instance, x, y) for x in (left, right) for y in (bottom, top)]
+        assert min(c[0] for c in corners) == pytest.approx(box.left, abs=2e-3)
+        assert max(c[1] for c in corners) == pytest.approx(box.top, abs=2e-3)
+
+
+@pytest.mark.parametrize("end", ["b,o9", "c,o1"])
+def test_a_net_that_ends_where_the_layout_has_no_port_is_refused_as_the_run_refuses_it(end):
+    broken = circuit_of(_schematic(Net(p1="a,o2", p2=end, name="n1")))
+
+    with pytest.raises(CircuitContentError, match=f"net n1: the layout has no {end}"):
+        circuit_data(broken)
+
+
+def test_an_outline_with_too_many_points_is_smoothed_further_and_at_last_the_box(monkeypatch):
+    plain = circuit_data(circuit_of(_schematic()))
+    mmi = plain["instances"][1]["kind"]
+    points = sum(len(polygon) for polygon in plain["kinds"][mmi]["outline"])
+    assert points > 4
+
+    monkeypatch.setattr(module, "MAX_OUTLINE_POINTS", 4)
+    capped = circuit_data(circuit_of(_schematic()))
+
+    (box,) = capped["kinds"][mmi]["outline"]
+    left, bottom, right, top = capped["kinds"][mmi]["box"]
+    assert sorted(map(tuple, box)) == sorted(
+        [(left, bottom), (right, bottom), (right, top), (left, top)]
+    )
+
+
+def test_the_data_are_plain_json():
+    data = circuit_data(circuit_of(_schematic(Net(p1="a,o2", p2="b,o1", name="n0"))))
+
+    assert json.loads(json.dumps(data)) == data

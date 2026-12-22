@@ -1,9 +1,9 @@
-"""The server of the local page: one circuit, read and drawn on request.
+"""The server of the local page: one circuit, read and sent as data.
 
-`create_app(session)` is a Starlette application with five routes: the
-page, the circuits a user can pick (`/api/circuits`), the circuit that
-is loaded (`/api/circuit`, read with GET and loaded with POST) and an
-image of it (`/api/image`).
+`create_app(session)` is a Starlette application with four routes: the
+page, the circuits a user can pick (`/api/circuits`) and the circuit
+that is loaded (`/api/circuit`, read with GET and loaded with POST). The
+page draws what it is sent (`circuit_data`); the server draws nothing.
 
 Who may ask. The server reads and runs the Python file a request names,
 as the command line does for its user, so a request has to come from
@@ -22,14 +22,12 @@ Needs `starlette` and `uvicorn` (the optional extra `ui`).
 from __future__ import annotations
 
 import importlib.util
-import math
 import secrets
 import socket
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypedDict
 
 import uvicorn
 from starlette.applications import Starlette
@@ -41,12 +39,10 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.ui.view import Box, CircuitView
+from photonic_router.ui.circuit_data import CircuitData, circuit_data
 
 _PAGE = Path(__file__).with_name("page.html")
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
-#: the size of an image when a request names none
-_DEFAULT_PIXELS = (1200, 700)
 
 
 @dataclass
@@ -56,61 +52,27 @@ class Session:
     token: str = field(default_factory=lambda: secrets.token_urlsafe(16))
     #: the source the loaded circuit was read from, as the user gave it
     source: str | None = None
-    view: CircuitView | None = None
+    #: the loaded circuit as the page draws it; None when none is loaded
+    circuit: CircuitData | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def load(self, source: str) -> CircuitView:
+    def load(self, source: str) -> CircuitData:
         """Read the circuit `source` (a name, a Python file or a GDS) and make it the loaded one.
 
         Raises:
-            CircuitError: the circuit cannot be read; the circuit that was
-                loaded before stays.
+            CircuitError: the circuit cannot be read, or a net of it ends
+                where the layout has no port; the circuit that was loaded
+                before stays.
         """
-        view = CircuitView(read_circuit(source))
+        data = circuit_data(read_circuit(source))
         with self._lock:
-            self.source, self.view = source, view
-        return view
+            self.source, self.circuit = source, data
+        return data
 
-
-class _InstanceEntry(TypedDict):
-    name: str
-    component: str
-    box: list[float]
-
-
-_NetEntry = TypedDict("_NetEntry", {"name": str, "from": str, "to": str, "line": list[float]})
-
-
-class _Description(TypedDict, total=False):
-    """The loaded circuit as the page lists it; without a circuit only `name`, which is null."""
-
-    name: str | None
-    source: str | None
-    box: list[float]
-    instances: list[_InstanceEntry]
-    nets: list[_NetEntry]
-    warnings: list[str]
-
-
-def _description(session: Session) -> _Description:
-    """The loaded circuit as the page lists it; `name` is null when none is loaded."""
-    view = session.view
-    if view is None:
-        return {"name": None}
-    return {
-        "name": view.name,
-        "source": session.source,
-        "box": view.box.as_list(),
-        "instances": [
-            {"name": instance.name, "component": instance.component, "box": instance.box.as_list()}
-            for instance in view.instances
-        ],
-        "nets": [
-            {"name": net.name, "from": net.source, "to": net.target, "line": net.line.as_list()}
-            for net in view.nets
-        ],
-        "warnings": list(view.warnings),
-    }
+    def described(self) -> JSONResponse:
+        """The loaded circuit and its source for the page; `circuit` is null when none is loaded."""
+        with self._lock:
+            return JSONResponse({"source": self.source, "circuit": self.circuit})
 
 
 def circuits_to_pick(directory: Path) -> list[str]:
@@ -158,18 +120,6 @@ class _OnlyThePage(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-def _coordinate(text: str) -> float:
-    """A coordinate of the layout as a request names it.
-
-    Raises:
-        ValueError: `text` is no number, or one that is not finite.
-    """
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError(f"{text} is not a coordinate")
-    return value
-
-
 def create_app(session: Session, directory: Path | None = None) -> Starlette:
     """The application of one session; `directory` is where circuits are offered from."""
     directory = directory or Path.cwd()
@@ -182,7 +132,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
         return JSONResponse({"circuits": circuits_to_pick(directory)})
 
     def circuit(_request: Request) -> Response:
-        return JSONResponse(_description(session))
+        return session.described()
 
     async def load(request: Request) -> Response:
         body = await request.json()
@@ -194,32 +144,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             await run_in_threadpool(session.load, source)
         except CircuitError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
-        return JSONResponse(_description(session))
-
-    def image(request: Request) -> Response:
-        view = session.view
-        if view is None:
-            return JSONResponse({"error": "no circuit is loaded"}, status_code=404)
-        query = request.query_params
-        try:
-            box = (
-                Box(*(_coordinate(query[key]) for key in ("x0", "y0", "x1", "y1")))
-                if "x0" in query
-                else view.box
-            )
-            width = int(query.get("w", _DEFAULT_PIXELS[0]))
-            height = int(query.get("h", _DEFAULT_PIXELS[1]))
-        except (KeyError, ValueError):
-            return JSONResponse({"error": "x0, y0, x1, y1, w and h are numbers"}, status_code=400)
-        png, shown = view.image(box, width, height)
-        return Response(
-            png,
-            media_type="image/png",
-            headers={
-                "X-Box": ",".join(repr(value) for value in shown.as_list()),
-                "Cache-Control": "no-store",
-            },
-        )
+        return session.described()
 
     return Starlette(
         routes=[
@@ -227,7 +152,6 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/circuits", circuits),
             Route("/api/circuit", circuit, methods=["GET"]),
             Route("/api/circuit", load, methods=["POST"]),
-            Route("/api/image", image),
         ],
         middleware=[Middleware(_OnlyThePage, token=session.token)],
     )
