@@ -11,9 +11,12 @@
     /api/run/stop     end the run that goes on (POST)
     /api/routes       the routes of the layout the last run wrote, and the
                       components it added
+    /api/result       what the last run found out about that layout: per net
+                      its length and crossings, the matched groups, the
+                      findings of the file check (`result_data`)
     /api/klayout      open that layout in KLayout (POST)
 
-The page draws what it is sent (`circuit_data`, `routes_data`); the server
+The page draws what it is sent (`circuit_data`, `routes_data`, `result_data`); the server
 draws nothing. A run happens in a process of its own (`run`, `child`), so
 that the server answers while it goes on and can end it. One session has
 one circuit and one run.
@@ -62,6 +65,7 @@ from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
+from photonic_router.ui.result_data import ResultData, result_data
 from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
@@ -95,6 +99,7 @@ class Session:
     #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
     run: runs.Run | None = None
     _written: Written | None = None
+    _found: ResultData | None = None
     #: the file this session last opened in KLayout, and the program it started for it
     _klayout: tuple[Path, subprocess.Popen[bytes]] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -120,7 +125,8 @@ class Session:
                 if self.run.process.poll() is None:
                     raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
                 self.run.discard()
-            self.source, self.circuit, self.run, self._written = source, data, None, None
+            self.source, self.circuit, self.run = source, data, None
+            self._written, self._found = None, None
         return data
 
     def run_goes_on(self) -> bool:
@@ -142,7 +148,7 @@ class Session:
                 if self.run.process.poll() is None:
                     raise RunGoesOnError("a run goes on; stop it before the next one")
                 self.run.discard()
-            self.run, self._written = runs.start(self.source, arguments), None
+            self.run, self._written, self._found = runs.start(self.source, arguments), None, None
             return self.run
 
     def written(self) -> Written | None:
@@ -164,6 +170,26 @@ class Session:
             if self.run is run:
                 self._written = written
         return written
+
+    def found(self) -> ResultData | None:
+        """What the last run found out about the layout it wrote; None when it wrote none.
+
+        Measured and read once per run.
+        """
+        with self._lock:
+            run, circuit = self.run, self.circuit
+            if run is None or circuit is None:
+                return None
+            if self._found is not None:
+                return self._found
+        result = run.result()
+        if result is None or result.gds_file is None:
+            return None
+        found = result_data(result.gds_file, result.name, circuit["nets"])
+        with self._lock:
+            if self.run is run:
+                self._found = found
+        return found
 
     def open_in_klayout(self, gds_file: Path) -> bool:
         """Open `gds_file` in KLayout unless the KLayout this session started for it still runs.
@@ -360,6 +386,13 @@ class _Answers:
             return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
         return JSONResponse({**written, "error": ""})
 
+    async def result(self, _request: Request) -> Response:
+        # measuring a large layout takes seconds; the other requests go on
+        found = await run_in_threadpool(self.session.found)
+        if found is None:
+            return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
+        return JSONResponse(found)
+
     def klayout(self, _request: Request) -> Response:
         run = self.session.run
         result = None if run is None else run.result()
@@ -386,6 +419,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/run", answers.start_run, methods=["POST"]),
             Route("/api/run/stop", answers.stop_run, methods=["POST"]),
             Route("/api/routes", answers.routes),
+            Route("/api/result", answers.result),
             Route("/api/klayout", answers.klayout, methods=["POST"]),
         ],
         middleware=[

@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -33,6 +34,7 @@ from photonic_router.ui import run as runs
 from photonic_router.ui.server import Session, address, create_app, free_port
 
 from tests.test_route_file import _CIRCUIT
+from tests.test_ui_result_data import _report_beside
 from tests.test_ui_routes_data import _written
 from tests.test_ui_run import Process
 
@@ -129,15 +131,17 @@ def test_the_script_of_the_page_shows_the_loaded_circuit(session, served, tmp_pa
     assert _one(document, "outcome").strip() == ""  # no run, nothing said of one
 
 
-def _a_run_that_ended(session: Session, tmp_path: Path) -> None:
-    """Give `session` a run that ended in order and wrote a layout with two routes."""
+def _a_run_that_ended(session: Session, tmp_path: Path) -> Path:
+    """Give `session` a run that ended in order and wrote a layout with two routes; the layout."""
     run_directory = tmp_path / "run"
     run_directory.mkdir()
     run = runs.Run(source="mine.py", arguments=(), directory=run_directory, process=Process())  # type: ignore[arg-type]
     result = result_of_run(RoutingFlowStats(benchmark_name="mine"), error=None)
-    child.write_whole(dataclasses.replace(result, gds_file=_written(tmp_path)), run.result_file)
+    gds = _written(tmp_path)
+    child.write_whole(dataclasses.replace(result, gds_file=gds), run.result_file)
     run.process.code = 0  # type: ignore[attr-defined]
     session.run = run
+    return gds
 
 
 def test_the_script_of_the_page_follows_a_run_that_ended_and_says_what_it_wrote(
@@ -292,3 +296,132 @@ def test_a_server_that_does_not_answer_is_said_and_asked_again(session, served, 
     assert "not known" in str(said["progress"]) and "Asking again" in str(said["progress"])
     assert said["route_disabled"] is False
     assert said["failed"] == 2 and "In order" in str(said["outcome"]) and said["server_after"] == ""
+
+
+# --- what a run found out about its layout ---------------------------------------
+
+#: a report of the file check about the net `n0` of the circuit of the tests
+_REPORT_OF_N0 = {
+    "connectivity": {
+        "crossings": {"crossing_0001_0_1": ["n0", "another"], "bend_3": ["n0"]},
+        "nets": [{"net": "n0", "connected": False, "through": []}],
+        "findings": [
+            {
+                "kind": "meet_without_crossing",
+                "text": "n0 and another meet without a crossing",
+                "nets": ["n0", "another"],
+                "instances": [],
+                "at_um": [60.0, 30.0],
+            },
+            {
+                "kind": "not_connected",
+                "text": "n0: the file does not join a,o2 and b,o1",
+                "nets": ["n0"],
+                "instances": [],
+                "at_um": None,
+            },
+        ],
+    },
+    "lengths": {
+        "groups": [
+            {
+                "name": "combiner",
+                "kind": "group",
+                "spread_um": 0.004,
+                "between": "n0 at 1 um and another at 1.004 um",
+                "within_tolerance": True,
+                "declared_unmatched": False,
+            },
+            {
+                "name": "output_arrivals",
+                "kind": "outputs",
+                "spread_um": 3.25,
+                "between": "x and y",
+                "within_tolerance": False,
+                "declared_unmatched": False,
+            },
+        ]
+    },
+}
+
+
+def test_the_page_says_of_each_net_what_the_run_found_and_marks_the_findings(
+    session, served, played, tmp_path
+):
+    _report_beside(_a_run_that_ended(session, tmp_path), _REPORT_OF_N0)
+
+    said = played(
+        served,
+        """
+        for (let i = 0; i < 200 && !found; i++) await wait(50);
+        said.net = $("nets").querySelector("small.found").textContent;
+        said.amiss = $("nets").querySelector("small.found").className;
+        said.outcome = $("outcome").textContent;
+        const findings = [...$("outcome").querySelectorAll("ul li")];
+        said.findings = findings.map((li) => li.firstChild.textContent);
+        // the first finding has a place: a click shows it, with its ring around the centre
+        findings[0].click();
+        await wait(300);
+        said.view = [view.x, view.y];
+        drawNow();   // a window that is not shown is given no frame to draw in
+        const ratio = window.devicePixelRatio || 1;
+        const [x, y] = pixelOf(60, 30);
+        said.ring = [...pen.getImageData(Math.round((x + FINDING_RING) * ratio), Math.round(y * ratio), 1, 1).data];
+        said.beside = [...pen.getImageData(Math.round((x + 3 * FINDING_RING) * ratio), Math.round((y + 3 * FINDING_RING) * ratio), 1, 1).data];
+        // the second has none and names a net: a click picks the net
+        findings[1].click();
+        await wait(100);
+        said.picked = picked;
+        said.groups = [...$("outcome").querySelectorAll("table.summary")].map((t) => t.textContent).join("|");
+        """,
+    )
+
+    # the layout of the test holds no port of the net: it has no length; the report gives the rest
+    assert said["net"] == "not measured · 1 crossing · not connected in the file"
+    assert "amiss" in str(said["amiss"])
+    assert "The check of the written file has 2 findings" in str(said["outcome"])
+    assert said["findings"] == ["meet_without_crossing", "not_connected"]
+    assert said["view"] == [60, 30]
+    red, green, blue, alpha = said["ring"]  # type: ignore[misc]
+    assert red > 100 and green < 80 and blue < 80 and alpha > 0, said["ring"]  # the ink of an error
+    assert said["beside"] != said["ring"]
+    assert said["picked"] == {"what": "net", "name": "n0"}
+    assert "Matched groups: 2, 1 over tolerance" in str(said["outcome"])
+    assert "combiner0.004 umin tolerance" in str(said["groups"])
+    assert "the outputs3.250 umover tolerance" in str(said["groups"])
+
+
+def test_the_page_says_when_no_report_belongs_to_the_layout(session, served, tmp_path):
+    gds = _a_run_that_ended(session, tmp_path)
+    report = _report_beside(gds, _REPORT_OF_N0)
+    written = gds.stat().st_mtime_ns
+    os.utime(report, ns=(written - 1_000_000_000, written - 1_000_000_000))
+
+    document = _document(served, tmp_path / "profile")
+
+    outcome = _text(document, "outcome")
+    assert "no report of the file check belongs to this layout" in outcome
+    assert "older than the layout" in outcome and "is not shown" in outcome
+    assert "The check of the written file has" not in outcome
+    assert "crossing" not in _one(document, "nets")
+
+
+def test_the_page_shows_the_length_of_a_net_of_a_real_run(session, served, tmp_path):
+    """The circuit of the tests routed as the page routes it, then the page of that run."""
+    run_directory = tmp_path / "run"
+    run_directory.mkdir()
+    run = runs.Run(source="mine.py", arguments=(), directory=run_directory, process=Process())  # type: ignore[arg-type]
+    result = child.result_of("mine.py", [f"--output-dir={tmp_path / 'out'}"])
+    assert result.gds_file is not None
+    child.write_whole(result, run.result_file)
+    run.process.code = 0  # type: ignore[attr-defined]
+    session.run = run
+
+    document = _document(served, tmp_path / "profile")
+
+    outcome = _text(document, "outcome")
+    assert "In order" in outcome
+    assert "Lengths: 1 of 1 nets measured" in outcome
+    assert "The check of the written file has no finding." in outcome
+    (length,) = re.findall(r"(\d+\.\d{3}) um · 0 crossings", _one(document, "nets"))
+    assert float(length) >= 116.619  # from (20, 0) to (120, 60): no route is shorter

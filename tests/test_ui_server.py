@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from photonic_router.ui.server import Session, address, circuits_to_pick, create
 from starlette.testclient import TestClient
 
 from tests.test_route_file import _CIRCUIT
+from tests.test_ui_result_data import _report_beside
 from tests.test_ui_routes_data import _written
 from tests.test_ui_run import Process, Program
 
@@ -88,7 +90,7 @@ def _nonce(answer) -> str:
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes"]
+    "path", ["/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes", "/api/result"]
 )
 def test_a_request_without_the_token_is_refused(page, path):
     answer = page.get(path, headers={"X-Token": "guessed"})
@@ -122,6 +124,7 @@ _ROUTES_WITH_THE_TOKEN = [
     ("POST", "/api/run"),
     ("POST", "/api/run/stop"),
     ("GET", "/api/routes"),
+    ("GET", "/api/result"),
     ("POST", "/api/klayout"),
 ]
 
@@ -159,6 +162,7 @@ _ROUTES = [
     ("POST", "/api/run"),
     ("POST", "/api/run/stop"),
     ("GET", "/api/routes"),
+    ("GET", "/api/result"),
     ("POST", "/api/klayout"),
 ]
 _FORM = {"path": "mine.py", "values": {}, "settings": ""}
@@ -578,7 +582,14 @@ def test_closing_the_session_ends_its_run(page, session, started):
 def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     html = page.get("/").text
 
-    for asked in ("/api/form", "/api/run", "/api/run/stop", "/api/routes", "/api/klayout"):
+    for asked in (
+        "/api/form",
+        "/api/run",
+        "/api/run/stop",
+        "/api/routes",
+        "/api/result",
+        "/api/klayout",
+    ):
         assert f'"{asked}"' in html, asked
     for name in (
         "stages",
@@ -598,6 +609,14 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     assert "written.routes" in html and "written.added" in html and "part.box" in html
     assert "written.error" in html and ".started" in html
     assert "run.net" not in html  # where the router is within a stage is not said (point 3)
+    for name in ("length_um", "pieces", "pieces_um", "why", "crossings", "connected"):
+        assert f"row.{name}" in html, name  # the names of `result_data.NetOfResult`
+    for name in ("name", "kind", "spread_um", "between", "within_tolerance", "declared_unmatched"):
+        assert f"group.{name}" in html, name  # the names of `result_data.Group`
+    for name in ("kind", "text", "nets", "at"):
+        assert f"finding.{name}" in html, name  # the names of `result_data.Finding`
+    for name in ("nets", "groups", "findings", "measure", "notes"):
+        assert f"found.{name}" in html, name  # the names of `result_data.ResultData`
 
 
 def test_the_form_says_when_what_is_set_beside_the_circuit_cannot_be_taken(page):
@@ -637,3 +656,80 @@ def test_routes_read_for_a_run_are_not_kept_for_the_run_that_followed(
     assert session.run is started[1]
     assert session.written() is None  # the second run wrote nothing yet; nothing was kept for it
     assert page.get("/api/routes").status_code == 404
+
+
+def test_what_a_run_found_out_is_sent_and_read_once(page, started, tmp_path):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    assert page.get("/api/result").status_code == 404  # the run goes on
+    gds = _ends_with_a_layout(started[0], tmp_path)
+    report = _report_beside(gds)
+
+    found = page.get("/api/result").json()
+    report.unlink()
+    gds.unlink()
+    again = page.get("/api/result").json()
+
+    # the net of the circuit; the layout of the test holds no port of it, so it has no length
+    assert [(row["net"], row["length_um"]) for row in found["nets"]] == [("n0", None)]
+    assert [finding["kind"] for finding in found["findings"]] == [
+        "meet_without_crossing",
+        "not_connected",
+    ]
+    assert [group["name"] for group in found["groups"]] == ["combiner", "output_arrivals"]
+    assert again == found
+
+
+def test_a_layout_whose_report_is_of_an_earlier_run_is_said_with_the_result(
+    page, started, tmp_path
+):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    gds = _ends_with_a_layout(started[0], tmp_path)
+    report = _report_beside(gds)
+    written = gds.stat().st_mtime_ns
+    os.utime(report, ns=(written - 1_000_000_000, written - 1_000_000_000))
+
+    found = page.get("/api/result").json()
+
+    assert found["findings"] == [] and "older than the layout" in found["notes"][0]
+
+
+def test_without_a_run_or_a_layout_nothing_was_found_out(page, started):
+    assert page.get("/api/result").status_code == 404  # no circuit
+    page.post("/api/circuit", json={"path": "mine.py"})
+    assert page.get("/api/result").status_code == 404  # no run
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    result = result_of_run(RoutingFlowStats(benchmark_name="mine"), error=None)
+    child.write_whole(result, started[0].result_file)  # a run that ended and wrote no layout
+    started[0].process.code = 0
+
+    answer = page.get("/api/result")
+
+    assert answer.status_code == 404 and "no run of this circuit" in answer.json()["error"]
+
+
+def test_what_was_found_out_for_a_run_is_not_kept_for_the_run_that_followed(
+    page, session, started, tmp_path, monkeypatch
+):
+    """Measuring a layout takes seconds: a run started meanwhile must not get the result of the one before."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    _ends_with_a_layout(started[0], tmp_path)
+    real = server.result_data
+    reads: list[Path] = []
+
+    def read_while_the_next_run_starts(gds_file, name, nets):
+        reads.append(gds_file)
+        if len(reads) == 1:
+            session.start([])  # the first run has ended: a second is started while it is measured
+        return real(gds_file, name, nets)
+
+    monkeypatch.setattr(server, "result_data", read_while_the_next_run_starts)
+
+    of_the_first = session.found()
+
+    assert of_the_first is not None and len(of_the_first["nets"]) == 1
+    assert session.run is started[1]
+    assert session.found() is None  # the second run wrote nothing yet; nothing was kept for it
+    assert page.get("/api/result").status_code == 404
