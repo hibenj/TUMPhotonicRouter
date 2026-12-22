@@ -213,3 +213,32 @@ def test_the_installation_stage_needs_the_full_stages() -> None:
     assert refused.returncode == 2
     assert "give --full with it" in refused.stderr
     assert "==" not in refused.stdout, "a stage ran"
+
+
+#: `CLAUDE.md` at the root, the map for an agent (decision record 0025).
+AGENT_MAP = REPO_ROOT / "CLAUDE.md"
+#: Paths the map names that no checkout has to hold, each with what it is.
+NOT_IN_EVERY_CHECKOUT = {
+    "benchmarks/private/": "confidential, kept out by .gitignore",
+    ".venv/bin/python": "the environment of the build",
+    ".venv/bin/maturin": "the environment of the build",
+    "origin/main": "a branch, not a path",
+}
+_NAMED_PATH = re.compile(r"(?<![\w./=\-])(?:[\w.\-]+/)+[\w.\-]*|(?<![\w./\-])[A-Z_]+\.md\b")
+
+
+def test_the_map_for_agents_is_short() -> None:
+    """A map points; at more than 40 lines it has begun to hold the rules itself."""
+    assert len(AGENT_MAP.read_text(encoding="utf-8").splitlines()) <= 40
+
+
+def test_the_map_for_agents_names_only_paths_that_exist() -> None:
+    """Every path of the map, in the text and in its commands, is in the checkout."""
+    named = set(_NAMED_PATH.findall(AGENT_MAP.read_text(encoding="utf-8")))
+    assert len(named) >= 15, "the pattern lost the paths"
+    missing = sorted(
+        path
+        for path in named - set(NOT_IN_EVERY_CHECKOUT)
+        if not (REPO_ROOT / path.rstrip(".")).exists()
+    )
+    assert missing == []

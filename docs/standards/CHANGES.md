@@ -132,6 +132,12 @@ commit:
 8. The description is filled from the template, and the change has its
    entry under `changelog.d/` where the paragraph above asks for one.
 
+A condition is met by the code, not by the check: no check, pin or test
+is changed so that a run passes, and no commit skips the commit hook
+(`git commit --no-verify`). A pin moves with its `Pin:` paragraph
+("Commits" above); a test changes when what it states is wrong, and the
+message says so.
+
 Why it is written down: on 2026-12-22 a selection of the end-to-end tests
 was run for a pull request and four failing tests were not in it, and the
 full check of pull request 256 on GitHub was red for 100 minutes before it
