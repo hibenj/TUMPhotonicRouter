@@ -158,9 +158,10 @@ const stage = $("stage"), canvas = $("canvas"), pen = canvas.getContext("2d");
 const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const INK = {part: colour("--part"), partFill: colour("--part-fill"), port: colour("--port"),
              net: colour("--net"), accent: colour("--accent"), text: colour("--ink"), route: colour("--route"),
-             finding: colour("--error-ink")};
+             finding: colour("--error-ink"), nameGround: "rgba(255, 255, 255, .88)"};
 // What is drawn of a component depends on how large it is on the screen, in pixels of its longer side.
 const AS_A_BOX_BELOW = 6, PORTS_FROM = 60, NAME_FROM = 90, PORT_NAMES_FROM = 420;
+const NAME_PAD = 3, NAME_HIGH = 16;   // pixels, the ground under the name of a component
 const FINDING_RING = 8;   // pixels, the radius of the ring around the place of a finding
 const AROUND_A_FINDING = 25;   // micrometres shown on each side of the place of a finding
 const PICK_WITHIN = 6;   // pixels around a net line that still pick it
@@ -433,6 +434,10 @@ function drawNow() {
   for (const [instance, kind, pixels] of named) {
     const b = instance.box, [x, y] = pixelOf((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
     pen.font = "12px system-ui, sans-serif"; pen.textAlign = "center";
+    // on a light ground of its own: the name lies on the shape, whose lines would strike it through
+    const wide = pen.measureText(instance.name).width + 2 * NAME_PAD;
+    pen.fillStyle = INK.nameGround; pen.fillRect(x - wide / 2, y - NAME_HIGH / 2, wide, NAME_HIGH);
+    pen.fillStyle = INK.text;
     pen.fillText(instance.name, x, y);
     if (pixels < PORT_NAMES_FROM) continue;
     pen.font = "10px system-ui, sans-serif";
