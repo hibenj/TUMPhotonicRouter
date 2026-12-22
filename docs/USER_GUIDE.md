@@ -599,6 +599,32 @@ the layout as `routed_layout`. A circuit already read is routed by
 outputs after `options.loading.benchmark_name` and raises no
 `RunNotInOrderError`.
 
+`run_file(path, config=None, options=None)` is the same run for a caller
+that wants an answer in every case and no error to catch:
+
+```python
+result = photonic_router.run_file("mine.py")
+if result.ok:
+    print(result.gds_file)
+else:
+    print(result.end, result.not_in_order, result.error)
+```
+
+| Field | What it holds |
+| --- | --- |
+| `ok` | the verdict, the `ok=` of the SUMMARY line |
+| `end` | how the run ended, a `photonic_router.RunEnd`: `IN_ORDER`, `NOT_IN_ORDER` (exit code 1 of the command line), `WRONG_INPUT` (2), `NO_ROUTE` (3), `DEFECT` (70) |
+| `not_in_order` | the parts of the run that are not in order, one phrase each; empty when `ok` |
+| `summary`, `summary_line` | the fields of the SUMMARY line by name, each as it is printed, and the line |
+| `layout` | the routed layout; `None` when the run ended by an error |
+| `error` | the error that ended the run; `None` when the run finished |
+| `gds_file` | the GDS the run wrote; `None` when none was written |
+| `name` | the name of the circuit, as its outputs are named |
+
+`result.layout_or_raise()` is what `route_file` returns or raises. A file
+that is not there or is not a circuit is a `CircuitError` from `run_file`
+too: no run began.
+
 ## 8. When a net does not route
 
 The run prints `ok=no` in its SUMMARY line and ends with one line on

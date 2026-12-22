@@ -41,7 +41,7 @@ class ResultRefusedError(RuntimeError):
 
     Raised before the GDS is written. The command line ends such a run with
     the message and exit code 1, no traceback (`cli.run_as_program`): the
-    result is not in order, as for `flow.RunNotInOrderError`.
+    result is not in order, as for `run_result.RunNotInOrderError`.
     """
 
 

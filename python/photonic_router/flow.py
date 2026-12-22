@@ -80,7 +80,6 @@ from photonic_router.flow_stats import (
     FlowRun,
     RoutingFlowStats,
     format_flow_summary_line,
-    parts_not_in_order,
     populate_route_stats,
     record_initial_route_stats,
 )
@@ -107,6 +106,7 @@ from photonic_router.routing.options import (
     SessionOptions,
 )
 from photonic_router.routing.products import LoadedDesign
+from photonic_router.run_result import RunResult, result_of_run
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
 
@@ -235,8 +235,8 @@ def _print_flow_header(benchmark_name: str) -> None:
     _LOGGER.info(f"{'=' * 60}")
 
 
-def _print_flow_footer(stats: RoutingFlowStats | None = None) -> None:
-    _LOGGER.info(format_flow_summary_line(stats))
+def _print_flow_footer(summary_line: str) -> None:
+    _LOGGER.info(summary_line)
     _LOGGER.info(f"\n{'=' * 60}\n")
 
 
@@ -245,21 +245,6 @@ _LOGGER = logging.getLogger(__name__)
 #: start of the warning a run logs when the tile router is asked for on a design
 #: that is not band-layered and the standard router routes it instead
 STANDARD_ROUTER_FALLBACK = "fallback to the standard router"
-
-
-class RunNotInOrderError(RuntimeError):
-    """A run finished without an error and its verdict is `ok=no`.
-
-    Raised by `route_benchmark` after the SUMMARY line is printed and the
-    GDS is written, so that the exit code of a run says what the line says
-    (decision record 0006). A run that ends by another error does not get
-    this one on top. `routed_layout` is the layout of the run, for a caller
-    that wants to look at it all the same.
-    """
-
-    def __init__(self, message: str, *, routed_layout: Component) -> None:
-        super().__init__(message)
-        self.routed_layout = routed_layout
 
 
 def _standard_router_fallback(analysis: PlacementAnalysis) -> bool:
@@ -373,24 +358,28 @@ def _preplaced_crossing_grids_stage(
     )
 
 
-def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
-    """Load the benchmark named in `options.loading` and route it.
+def run_benchmark(config: RoutingConfig, options: FlowOptions) -> RunResult:
+    """Load the benchmark named in `options.loading`, route it and say how the run ended.
 
     This is the human entry point underneath the command line (D6): the flow
     header, the benchmark load, the flow timer and the footer, with every
-    routing stage in `route_circuit`.
+    routing stage in `route_circuit`. The run that ends by an error ends
+    here: the error is in the result (`RunResult.error`), with its end
+    (decision record 0022), and `RunResult.layout_or_raise` raises it. This
+    is no blind `except` of rule 4.9 of `docs/standards/CODING.md` in
+    substance: nothing is swallowed, the error is handed on as a value.
+    `KeyboardInterrupt` and `SystemExit` are not caught; the SUMMARY line
+    is printed before they go on.
 
     Raises:
-        RunNotInOrderError: the run finished without an error and its
-            verdict is `ok=no`; raised after the SUMMARY line and the GDS,
-            and it carries the layout.
+        CircuitError: the circuit cannot be read; no run began and no
+            SUMMARY line is printed for it.
     """
     benchmark_name = options.loading.benchmark_name
-    if options.stats.stats is None:
-        # Every run ends with the SUMMARY line, so every run has a stats
-        # record; per-route collection stays behind `collect_route_stats`.
-        options = replace(options, stats=replace(options.stats, stats=RoutingFlowStats()))
-    stats = options.stats.stats
+    # Every run ends with the SUMMARY line, so every run has a stats
+    # record; per-route collection stays behind `collect_route_stats`.
+    stats = options.stats.stats or RoutingFlowStats()
+    options = replace(options, stats=replace(options.stats, stats=stats))
     debug_svgs, _show_klayout = resolve_legacy_display_options(
         debug_svgs=options.debug.debug_svgs,
         show_klayout=options.output.show_klayout,
@@ -404,10 +393,9 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
 
     _print_flow_header(benchmark_name)
 
-    if stats is not None:
-        stats.benchmark_name = benchmark_name
-        stats.path_length_matching_requested = options.path_length.enable_path_length_matching
-        stats.electrical_routing_requested = options.electrical.enable_electrical_routing
+    stats.benchmark_name = benchmark_name
+    stats.path_length_matching_requested = options.path_length.enable_path_length_matching
+    stats.electrical_routing_requested = options.electrical.enable_electrical_routing
 
     t_flow_start = time.perf_counter()
 
@@ -421,30 +409,83 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
         stats=stats,
         debug_meanders=options.debug.debug_meanders,
     )
+    routed_layout: Component | None = None
+    error: Exception | None = None
     try:
         routed_layout = route_circuit(circuit, config, options)
         if options.debug.debug_timing:
             total = time.perf_counter() - t_flow_start
             _LOGGER.info(f"\nTiming summary for {benchmark_name}:\n  total: {total:.4f} s")
+    except Exception as raised:  # noqa: BLE001 (handed on in the result; see the docstring)
+        stats.run_failed = True
+        error = raised
     except BaseException:
-        if stats is not None:
-            stats.run_failed = True
+        # an interrupt: the run still ends with its SUMMARY line
+        stats.run_failed = True
+        stats.total_time_s = float(time.perf_counter() - t_flow_start)
+        _print_flow_footer(format_flow_summary_line(stats))
         raise
-    finally:
-        # Every run ends with the SUMMARY line, a failed one too: the stages
-        # that did not run print `-` (merge review 2026-10-05).
-        if stats is not None:
-            stats.total_time_s = float(time.perf_counter() - t_flow_start)
-        _print_flow_footer(stats)
+    stats.total_time_s = float(time.perf_counter() - t_flow_start)
+    result = result_of_run(stats, layout=routed_layout, error=error)
+    # Every run ends with the SUMMARY line, a failed one too: the stages
+    # that did not run print `-` (merge review 2026-10-05).
+    _print_flow_footer(result.summary_line)
+    return result
 
-    if stats is not None:
-        not_in_order = parts_not_in_order(stats)
-        if not_in_order:
-            raise RunNotInOrderError(
-                f"{benchmark_name}: the run is not in order: " + "; ".join(not_in_order),
-                routed_layout=routed_layout,
-            )
-    return routed_layout
+
+def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
+    """Load the benchmark named in `options.loading`, route it and return the layout.
+
+    `run_benchmark` for a caller that wants the layout of a run in order
+    and an error for every other run.
+
+    Raises:
+        RunNotInOrderError: the run finished without an error and its
+            verdict is `ok=no`; raised after the SUMMARY line and the GDS,
+            and it carries the layout.
+        Exception: the error that ended the run, as it was raised.
+    """
+    return run_benchmark(config, options).layout_or_raise()
+
+
+def run_file(
+    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
+) -> RunResult:
+    """Route the circuit in the file `path`, write `build/routed_<name>.gds`, say how the run ended.
+
+    The call from Python that returns for every run: the result holds the
+    verdict, the layout, the written file and, for a run that ended by an
+    error, the error and its end (`run_result.RunResult`). `config` and
+    `options` default to `RoutingConfig()` and `FlowOptions()`, the
+    defaults of the command line. The `[flags]` and `[config]` of a
+    `.toml` beside the file are the command line's and are not applied
+    here: a `UserWarning` names them, since the same circuit may route
+    differently from the command line.
+
+    Raises:
+        CircuitError: there is no such file, or it is not a circuit that
+            can be read; no run began.
+    """
+    return _run_file(path, config, options, stacklevel=3)
+
+
+def _run_file(
+    path: str | Path, config: RoutingConfig | None, options: FlowOptions | None, *, stacklevel: int
+) -> RunResult:
+    """`run_file`, with the warning about a `.toml` raised `stacklevel` frames above this one."""
+    found = find_circuit(str(path))
+    if found.flags or found.settings:
+        warnings.warn(
+            f"the .toml beside '{path}' is not applied in a call from Python; the command line "
+            f"would apply flags: {', '.join(found.flags) or 'none'}; "
+            f"settings: {', '.join(found.settings) or 'none'}",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
+    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
+    return run_benchmark(
+        config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)
+    )
 
 
 def route_file(
@@ -452,31 +493,15 @@ def route_file(
 ) -> Component:
     """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
 
-    The call from Python: `route_benchmark` with the circuit put into
-    `options.loading`, which `FlowOptions()` leaves at the default benchmark.
-    `config` and `options` default to `RoutingConfig()` and `FlowOptions()`,
-    the defaults of the command line. The `[flags]` and `[config]` of a
-    `.toml` beside the file are the command line's and are not applied
-    here: a `UserWarning` names them, since the same circuit may route
-    differently from the command line.
+    `run_file` for a caller that wants the layout of a run in order and an
+    error for every other run.
 
     Raises:
         CircuitError: there is no such file, or it is not a circuit.
         RunNotInOrderError: as `route_benchmark`.
+        Exception: the error that ended the run, as it was raised.
     """
-    found = find_circuit(str(path))
-    if found.flags or found.settings:
-        warnings.warn(
-            f"route_file does not apply the .toml beside '{path}'; the command line would apply "
-            f"flags: {', '.join(found.flags) or 'none'}; "
-            f"settings: {', '.join(found.settings) or 'none'}",
-            UserWarning,
-            stacklevel=2,
-        )
-    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
-    return route_benchmark(
-        config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)
-    )
+    return _run_file(path, config, options, stacklevel=3).layout_or_raise()
 
 
 def _check_grids_stand_alone(*, crossing_mode: str, enable_crossings: bool) -> None:
@@ -717,7 +742,7 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
         forget_failed_matching_report(options.loading.benchmark_name)
     if options.path_length.enable_path_length_matching and circuit.missing_for_matching:
         raise CircuitError(_what_matching_lacks(circuit))
-    reached_the_write: list[bool] = []
+    reached_the_write: list[Path | None] = []
     try:
         if not options.debug.verify_stages:
             return _route_circuit(circuit, config, options, reached_the_write)
@@ -752,18 +777,22 @@ def route_circuit(circuit: Circuit, config: RoutingConfig, options: FlowOptions)
                 ENDED_BEFORE_THE_GDS, matching=options.path_length.enable_path_length_matching
             )
         raise
+    finally:
+        if reached_the_write and options.stats.stats is not None:
+            options.stats.stats.gds_file = reached_the_write[0]
 
 
 def _route_circuit(
     circuit: Circuit,
     config: RoutingConfig,
     options: FlowOptions,
-    reached_the_write: list[bool],
+    reached_the_write: list[Path | None],
 ) -> Component:
     """The stages of `route_circuit`.
 
     `reached_the_write` gets one entry when the layout was written or shown,
-    so that the caller can tell an error before the write from one after it.
+    the file or None for a layout that was shown, so that the caller can
+    tell an error before the write from one after it and name the file.
 
     Keep the body below as the stage outline; detailed behavior belongs in the
     stage modules and the small helpers above.
@@ -922,7 +951,7 @@ def _route_circuit(
         show_klayout=show_klayout,
         circuit_file=options.loading.circuit_file,
     )
-    reached_the_write.append(True)
+    reached_the_write.append(gds_file)
     if debug.debug_timing:
         _LOGGER.info(f"      - GDS write time: {time.perf_counter() - t_write_start:.4f} s")
     given_gds = options.loading.circuit_file
