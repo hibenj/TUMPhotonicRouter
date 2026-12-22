@@ -377,7 +377,7 @@ def _run(
     here, and so does one that never began because its circuit could not
     be read (no such module, a circuit file that raises): for that one
     no SUMMARY line is printed, by its name as by its path, and the
-    result is the one of `result_without_a_run`. The error is handed on,
+    result holds the fields of a line no stage filled. The error is handed on,
     as text in the result and as itself beside it; nothing is swallowed.
     That is the second `except Exception` of the package, beside
     `cli.run_as_program` (rule 4.9 of `docs/standards/CODING.md` names
