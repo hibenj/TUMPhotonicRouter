@@ -37,7 +37,18 @@ pytestmark = [
 _SLOW = (
     "import sys, time\n"
     "if 'photonic_router.ui.child' in ' '.join(sys.orig_argv):\n"
+    "    open('reached', 'w').close()\n"
     "    time.sleep(120)\n" + _CIRCUIT
+)
+
+
+#: A circuit that, read in the process of a run, stays inside one call of the interpreter that
+#: lets no other thread run, as a call into the kernel of the router does while it routes.
+_HOLDS_THE_INTERPRETER = (
+    "import sys\n"
+    "if 'photonic_router.ui.child' in ' '.join(sys.orig_argv):\n"
+    "    open('reached', 'w').close()\n"
+    "    sum(range(40_000_000_000))\n" + _CIRCUIT
 )
 
 
@@ -65,9 +76,9 @@ def _until(condition, seconds: float = 20.0) -> bool:
 
 
 @pytest.fixture
-def server_with_a_run(tmp_path: Path):
+def server_with_a_run(tmp_path: Path, request: pytest.FixtureRequest):
     """The command `ui` with a run that goes on: the server, the process of the run, its directory."""
-    (tmp_path / "slow.py").write_text(_SLOW)
+    (tmp_path / "slow.py").write_text(getattr(request, "param", _SLOW))
     (tmp_path / "tmp").mkdir()
     server = subprocess.Popen(
         [sys.executable, "-m", "photonic_router", "ui", "slow.py", "--port", str(free_port())],
@@ -93,6 +104,10 @@ def server_with_a_run(tmp_path: Path):
             assert json.load(answer)["run"]["status"] == "running"
         assert _until(lambda: len(_children(server.pid)) == 1)
         (run,) = _children(server.pid)
+        # the run is inside its circuit: past its imports and past the start of its watch
+        assert _until((tmp_path / "reached").exists, seconds=60), (
+            "the run did not get to its circuit"
+        )
         yield server, run, tmp_path / "tmp"
     finally:
         for pid in [server.pid, *_children(server.pid)]:
@@ -120,6 +135,11 @@ def test_a_server_asked_to_end_ends_its_run_and_removes_what_it_kept(server_with
     server.wait(20)
     assert _until(lambda: not _lives(run)), "the run outlived its server"
     assert list(kept.glob("photonic-router-run-*")) == []
+    # it ends as a program that was asked to: no traceback on the terminal
+    assert server.stdout is not None
+    printed = server.stdout.read()
+    assert "Traceback" not in printed and "Error" not in printed, printed
+    assert server.returncode in (0, 128 + asked, -asked)
 
 
 def test_a_server_that_is_killed_does_not_leave_its_run_going(server_with_a_run):
@@ -131,3 +151,20 @@ def test_a_server_that_is_killed_does_not_leave_its_run_going(server_with_a_run)
 
     server.wait(20)
     assert _until(lambda: not _lives(run)), "the run outlived its server"
+
+
+@pytest.mark.parametrize("server_with_a_run", [_HOLDS_THE_INTERPRETER], indirect=True)
+def test_a_run_inside_a_long_call_ends_with_a_server_that_is_killed(server_with_a_run):
+    """The run cannot look at its parent here: only the signal of the system ends it.
+
+    Without `prctl(PR_SET_PDEATHSIG)` in the child this test fails: the
+    thread that watches the parent does not get to run while one call
+    holds the interpreter, which is what routing does for most of a run.
+    """
+    server, run, _kept = server_with_a_run
+    assert _lives(run)
+
+    server.kill()
+
+    server.wait(20)
+    assert _until(lambda: not _lives(run), seconds=5), "the run outlived its server"

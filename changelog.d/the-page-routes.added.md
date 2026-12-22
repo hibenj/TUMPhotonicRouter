@@ -16,6 +16,9 @@
   in KLayout. A stopped run leaves no half
   layout. A run ends with the server that started it, however that
   server ends. A net without a route in the layout stays a dashed line
-  from port to port. The answers are compressed, the token leaves the
-  address bar once the page is loaded, and the page runs under a
+  from port to port. The answers are compressed. The page is
+  served without the token: its script takes it from the address,
+  keeps it for its tab and sends it in a header only, and a token in
+  the query of a request opens nothing. A server that does not answer
+  is said on the page, for every request. The page runs under a
   content security policy that allows its own script only.

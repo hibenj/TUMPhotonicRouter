@@ -22,10 +22,13 @@ Who may ask. The server reads and runs the Python file a request names,
 as the command line does for its user, so a request has to come from
 that user's page:
 
-- every request carries the token of the session, in the header
-  `X-Token` or in the query (`?token=`); the address `serve` prints
-  holds it. Another user of the same machine can reach 127.0.0.1 and
-  does not have the token.
+- every request for data or for an action carries the token of the
+  session in the header `X-Token`. The address `serve` prints holds the
+  token; the script of the page takes it from there and keeps it for
+  its tab. The page itself is served without the token and holds
+  nothing of the session. Another user of the same machine, and
+  another service on another port of it, can reach 127.0.0.1 and do
+  not have the token; a browser sends it to nobody of its own accord.
 - the `Host` of a request is 127.0.0.1 or localhost. A page of another
   site whose name is made to resolve to 127.0.0.1 is refused by it.
 
@@ -219,7 +222,16 @@ def circuits_to_pick(directory: Path) -> list[str]:
 
 
 class _OnlyThePage(BaseHTTPMiddleware):
-    """Refuse a request without the token of the session or from another host name."""
+    """Refuse a request from another host name, and one for data or an action without the token.
+
+    The page itself (`GET /`) is given to any request under the right host
+    name: it is a shell that holds nothing of the session, no token and no
+    circuit. Its script has the token from the address it was opened
+    with, and every other route asks for it in the header `X-Token`.
+    A token in the query of a request is not taken: an address is kept
+    in histories and logs, and a browser sends no header of its own
+    accord, so only the script of the page can make such a request.
+    """
 
     def __init__(self, app: object, token: str) -> None:
         super().__init__(app)  # type: ignore[arg-type]
@@ -235,17 +247,15 @@ class _OnlyThePage(BaseHTTPMiddleware):
         host = request.headers.get("host", "").rsplit(":", 1)[0]
         if host not in _ALLOWED_HOSTS:
             return JSONResponse({"error": "this server answers 127.0.0.1 only"}, status_code=403)
-        given = request.headers.get("x-token") or request.query_params.get("token") or ""
-        if not given and request.method == "GET" and request.url.path == "/":
-            # the page loaded again: its address no longer holds the token (the page took it
-            # out), the browser still holds the cookie of the first load. For the page only:
-            # every other request has to carry the token itself, which no other site can.
-            given = request.cookies.get(_cookie_of(request), "")
+        if request.method == "GET" and request.url.path == "/":
+            return await call_next(request)
+        given = request.headers.get("x-token", "")
         # as bytes: `compare_digest` takes no text beyond ASCII
         if not secrets.compare_digest(given.encode(), self._token.encode()):
             return JSONResponse(
                 {
                     "error": "the token of the session is missing; open the address the server printed"
+                    " in its terminal"
                 },
                 status_code=403,
             )
@@ -258,11 +268,6 @@ class _Body(TypedDict, total=False):
     path: object
     values: object
     settings: object
-
-
-def _cookie_of(request: Request) -> str:
-    """The name of the cookie of this server: a browser keeps cookies by host, not by port."""
-    return f"photonic-router-page-{request.url.port or 80}"
 
 
 async def _form_of(request: Request) -> _Body | None:
@@ -282,26 +287,16 @@ class _Answers:
     #: where circuits are offered from
     directory: Path
 
-    def page(self, request: Request) -> Response:
+    def page(self, _request: Request) -> Response:
+        # the same for every session: the token is not in it
         nonce = secrets.token_urlsafe(16)
-        html = (
-            _PAGE.read_text(encoding="utf-8")
-            .replace("{{token}}", self.session.token)
-            .replace("{{nonce}}", nonce)
-        )
-        answer = HTMLResponse(
-            html,
+        return HTMLResponse(
+            _PAGE.read_text(encoding="utf-8").replace("{{nonce}}", nonce),
             headers={
                 "Cache-Control": "no-store",
                 "Content-Security-Policy": _POLICY_OF_THE_PAGE.format(nonce=nonce),
             },
         )
-        # For loading the page again (see `_OnlyThePage`). Not readable by a script, not sent
-        # with a request that comes from another site, gone when the browser is closed.
-        answer.set_cookie(
-            _cookie_of(request), self.session.token, httponly=True, samesite="strict", path="/"
-        )
-        return answer
 
     def circuits(self, _request: Request) -> Response:
         return JSONResponse({"circuits": circuits_to_pick(self.directory)})
@@ -435,12 +430,24 @@ def serve(source: str | None = None, port: int = 0) -> None:
     sys.stdout.write(f"photonic router page: {address(session, port)}\n")
     sys.stdout.write("(no browser is opened; Ctrl+C ends the server)\n")
     sys.stdout.flush()
-    # Ctrl+C is a KeyboardInterrupt. The two other ways a terminal or a system asks a
-    # program to end are made an exit here, so that the `finally` below runs for them
-    # too: uvicorn shuts down on SIGTERM and then raises the signal again.
-    for asked in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(asked, _end)
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+    )
+    hung_up: list[int] = []
+
+    def hang_up(asked: int, _frame: object) -> None:
+        # ask the server to end as it does for Ctrl+C; the exit follows below, outside its loop
+        hung_up.append(asked)
+        server.should_exit = True
+
+    # Ctrl+C and SIGTERM are uvicorn's: it shuts down and then raises the signal again, which
+    # for Ctrl+C is a KeyboardInterrupt. SIGTERM is made an exit for that moment, so that the
+    # `finally` below runs. SIGHUP (the terminal was closed) uvicorn does not know.
+    signal.signal(signal.SIGTERM, _end)
+    signal.signal(signal.SIGHUP, hang_up)
     try:
-        uvicorn.run(create_app(session), host="127.0.0.1", port=port, log_level="warning")
+        server.run()
     finally:
         session.close()  # a run that goes on ends with the server, and its directory goes
+    if hung_up:
+        raise SystemExit(128 + hung_up[0])

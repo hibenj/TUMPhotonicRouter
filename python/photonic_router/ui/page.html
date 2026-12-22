@@ -98,6 +98,7 @@
     <div id="where" hidden></div>
   </div>
   <aside>
+    <div id="server" class="note error" role="alert" hidden></div>
     <section>
       <div id="name">No circuit</div>
       <div id="counts"></div>
@@ -132,7 +133,22 @@
 </main>
 <script nonce="{{nonce}}">
 "use strict";
-const TOKEN = "{{token}}";
+// The token of the session. The server does not put it into the page: the address the
+// server printed holds it. It is kept for this tab and this server (the storage of a session
+// is per origin, port included, and survives loading the page again), taken out of the
+// address bar, and sent in a header only.
+const TOKEN = (() => {
+  const given = new URLSearchParams(location.search).get("token");
+  let kept = null;
+  try {
+    if (given) sessionStorage.setItem("token", given);
+    kept = sessionStorage.getItem("token");
+  } catch (error) { /* a browser without storage: the token lives as long as this page */ }
+  if (given) history.replaceState(null, "", location.pathname);
+  return given || kept || "";
+})();
+const NO_TOKEN = "This page does not have the token of its server. Open the address the server printed "
+  + "in its terminal: it ends in ?token=...";
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), canvas = $("canvas"), pen = canvas.getContext("2d");
 const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -149,13 +165,47 @@ let drag = null;
 let waiting = false;  // a drawing is asked for and not yet done
 let routes = null;    // the routes of the last run as the server sent them, with what `prepareRoutes` adds
 let polling = null;   // the timer that asks for the state of a run while it goes on
+let following = 0;    // counts the calls of `follow`: an earlier one that still waits gives way
 let shown = 0;        // counts the circuits shown: an answer that arrives for an earlier one is dropped
 let unanswered = 0;   // requests for the state of the run in a row that the server did not answer
 const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
+// Requests that take their time: a large circuit is read, a large layout is read.
+const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "GET /api/routes": 300000};
+
+// What the server has to be told about itself, above everything else; "" takes it away.
+function aboutServer(text) { $("server").textContent = text; $("server").hidden = !text; }
+
+// Every request of the page. It never rejects: a server that is gone, one that does not answer
+// within the limit and one that refuses the token are said in one place, and the caller gets
+// an answer that is not ok (status 0 for no answer) whose `error` is the sentence shown.
 async function api(path, options = {}) {
+  const none = (error) => ({ok: false, status: 0, json: async () => ({error})});
+  if (!TOKEN) { aboutServer(NO_TOKEN); return none(NO_TOKEN); }
   const headers = Object.assign({"X-Token": TOKEN}, options.headers || {});
-  return fetch(path, Object.assign({}, options, {headers}));
+  const limit = LIMITS_MS[(options.method || "GET") + " " + path] || LIMIT_MS;
+  const end = new AbortController(), timer = setTimeout(() => end.abort(), limit);
+  try {
+    const answer = await fetch(path, Object.assign({}, options, {headers, signal: end.signal}));
+    aboutServer(answer.status === 403 ? NO_TOKEN : "");
+    return answer;
+  } catch (error) {
+    const said = end.signal.aborted
+      ? "The server did not answer within " + limit / 1000 + " s. Its terminal shows whether it still runs."
+      : "The server does not answer (" + (error.message || error) + "). It has ended, or is not reachable; "
+        + "start it again and open the address it prints.";
+    aboutServer(said);
+    return none(said);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// What to say of an answer that is not ok.
+async function errorOf(answer) {
+  if (answer.status === 0 || answer.status === 400 || answer.status === 404 || answer.status === 409) return (await answer.json()).error;
+  if (answer.status === 403) return NO_TOKEN;
+  return "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.";
 }
 
 function note(kind, text) {
@@ -495,12 +545,7 @@ async function load(path) {
     });
     if (answer.ok) { describe(await answer.json()); return; }
     $("notes").replaceChildren();
-    if (answer.status === 400 || answer.status === 409) {
-      const said = await answer.json();
-      note("error", said.error);
-    } else {
-      note("error", "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.");
-    }
+    note("error", await errorOf(answer));
   } finally {
     $("load").disabled = false;
   }
@@ -620,16 +665,12 @@ function showRun(run) {
 
 async function fetchRoutes() {
   const mine = shown;
-  let written;
-  try {
-    const answer = await api("/api/routes");
-    if (!answer.ok) { outcome("error", "The routes could not be fetched (" + answer.status + "); the layout is in the written file."); return; }
-    written = await answer.json();
-  } catch (error) {
-    outcome("error", "The routes could not be fetched: " + error + ". The layout is in the written file.");
-    return;
-  }
-  if (mine !== shown || !circuit) return;   // another circuit was loaded meanwhile: these are not its routes
+  const answer = await api("/api/routes");
+  // another circuit was loaded or another run was started meanwhile: these are not its routes
+  if (mine !== shown || !circuit) return;
+  if (!answer.ok) { outcome("error", "The routes could not be fetched: " + await errorOf(answer) + " The layout is in the written file."); return; }
+  const written = await answer.json();
+  if (mine !== shown || !circuit) return;
   if (written.error) outcome("error", written.error);
   prepareRoutes(written.routes, written.added);
   if (!written.error && !written.routes.length) {
@@ -642,22 +683,25 @@ async function fetchRoutes() {
 }
 
 // Ask how the run is until it has ended; then show what it wrote. A server that does not
-// answer is said and asked again, for a minute.
+// answer is said and asked again, for a minute. One chain of questions at a time: a call
+// made while another waits (the button "Stop" while the run is followed) takes over.
 async function follow() {
   clearTimeout(polling);
-  let run;
-  try {
-    const answer = await api("/api/run");
-    if (!answer.ok) throw new Error("the server answered " + answer.status);
-    run = (await answer.json()).run;
-  } catch (error) {
+  const chain = ++following;
+  const answer = await api("/api/run");
+  if (chain !== following) return;
+  if (!answer.ok) {
     unanswered += 1;
-    const again = unanswered < GIVE_UP_AFTER;
-    $("progress").textContent = "The state of the run is not known: " + (error.message || error)
-      + (again ? ". Asking again." : ". No longer asking; load the page again from the address the server printed.");
+    const again = unanswered < GIVE_UP_AFTER && answer.status !== 403;
+    $("progress").textContent = "The state of the run is not known: "
+      + (answer.status ? "the server answered " + answer.status : "the server does not answer")
+      + (again ? ". Asking again." : ". No longer asking; load the page again when the server runs.");
+    $("route").disabled = false;   // a run can be asked for again; the server says if one goes on
     if (again) polling = setTimeout(follow, ASK_AGAIN_MS);
     return;
   }
+  const run = (await answer.json()).run;
+  if (chain !== following) return;
   unanswered = 0;
   showRun(run);
   if (run && run.status === "running") { polling = setTimeout(follow, 500); return; }
@@ -673,21 +717,24 @@ async function route() {
   if (!answer.ok) {
     $("route").disabled = false;
     $("outcome").replaceChildren();
-    outcome("error", answer.status === 400 || answer.status === 409 ? (await answer.json()).error
-      : "The server ended this request by an internal error (" + answer.status + "); its terminal shows the traceback.");
+    outcome("error", await errorOf(answer));
     return;
   }
+  shown += 1;   // a new run: routes of the run before that are still on their way are not its routes
   routes = null; draw();
   follow();
 }
 
 $("route").addEventListener("click", route);
-$("stop").addEventListener("click", async () => { await api("/api/run/stop", {method: "POST"}); follow(); });
+$("stop").addEventListener("click", async () => {
+  const answer = await api("/api/run/stop", {method: "POST"});
+  if (!answer.ok) outcome("error", await errorOf(answer));
+  follow();
+});
 $("klayout").addEventListener("click", async () => {
   const answer = await api("/api/klayout", {method: "POST"});
-  const said = await answer.json();
-  if (!answer.ok) outcome("error", said.error);
-  else if (!said.started) outcome("", "KLayout is already open with this file.");
+  if (!answer.ok) outcome("error", await errorOf(answer));
+  else if (!(await answer.json()).started) outcome("", "KLayout is already open with this file.");
 });
 
 // --- moving the view --------------------------------------------------------
@@ -749,10 +796,7 @@ stage.addEventListener("keydown", (event) => {
 new ResizeObserver(draw).observe(stage);
 
 (async () => {
-  // The address held the token. The script has it now and sends it in a header, so it is
-  // taken out of the address bar and the history. A page loaded again is let in by the
-  // cookie the server set with this answer.
-  history.replaceState(null, "", location.pathname);
+  if (!TOKEN) { aboutServer(NO_TOKEN); return; }
   const offered = await api("/api/circuits");
   if (offered.ok) {
     $("circuits").replaceChildren(...(await offered.json()).circuits.map((name) => {

@@ -796,7 +796,7 @@ SUMMARY line. The routes of the written layout are drawn over the
 circuit, each as its centre line with the width of the waveguide; a
 click on a route picks its net. A net that has no route in the layout
 stays its line from port to port, dashed, and the page says how many
-there are; a run with `--no-centerline-paths` writes no centre lines,
+there are; a run with `--centerline-paths false` writes no centre lines,
 which the page says as well. The components the run placed itself,
 the crossings above all, are drawn as boxes in the colour of the routes. "GDS in KLayout" opens the written file
 in KLayout, which is where the exact shapes are.
@@ -812,8 +812,11 @@ in KLayout, which is where the exact shapes are.
   goes on. One page has one run at a time, and its circuit stays loaded
   until the run has ended or was stopped. A run ends with its server,
   however the server ends: Ctrl+C, a closed terminal, `kill`, and on
-  Linux a server that was killed outright (elsewhere the run notices
-  within a second or two, between two calls into the router's kernel).
+  Linux a server that was killed outright (`kill -9`): the system ends
+  the run in the same moment. On another system a run whose server was
+  killed outright looks for its server once a second, but only while it
+  is not routing: routing is one long step that lets nothing else of
+  the run happen, so such a run can go on to the end of its routing.
 - A run writes where `route` writes: `build/` below the directory the
   server was started in, or the output directory of the form.
 - The routes drawn are the centre lines the run writes into its GDS
@@ -829,10 +832,13 @@ in KLayout, which is where the exact shapes are.
   address locally.
 - The address holds a token: a request without it is refused, and so is
   a request under another host name than 127.0.0.1 or localhost. The
-  page takes the token out of the address bar once it is loaded, so it
-  is in no history. Loading the page again works in the same browser
-  until it is closed (a cookie that only the page itself is let in by);
-  in another browser, open the address the server printed. The
+  page takes the token out of the address bar once it is loaded and
+  keeps it for its tab, so loading the page again works in that tab;
+  in another tab or browser, open the address the server printed. The
+  address with the token can stay in the history of the browser; it
+  opens nothing once the server has ended, since every server makes a
+  token of its own. The page as such is served to anyone on this
+  machine and holds nothing: no token, no circuit. The
   server reads the circuit file a request names, and a Python circuit is
   Python that runs; the token keeps that to you.
 - Ctrl+C in the terminal ends the server.

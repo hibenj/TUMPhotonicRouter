@@ -67,17 +67,28 @@ def _ends_with_a_layout(run: runs.Run, tmp_path: Path) -> Path:
     return gds
 
 
-def test_the_page_is_served_with_the_token_of_its_session(page, session):
-    answer = page.get("/")
+def test_the_page_is_a_shell_that_holds_nothing_of_its_session(page, session):
+    """Second review of 256, point 1: the page is given without the token and without a token."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    stranger = TestClient(create_app(session), base_url="http://127.0.0.1")
 
-    assert answer.status_code == 200
-    assert answer.headers["content-type"].startswith("text/html")
-    assert f'const TOKEN = "{session.token}";' in answer.text
-    assert "{{token}}" not in answer.text
+    for answer in (page.get("/"), stranger.get("/"), stranger.get(f"/?token={session.token}")):
+        assert answer.status_code == 200
+        assert answer.headers["content-type"].startswith("text/html")
+        assert session.token not in answer.text and "{{token}}" not in answer.text
+        assert "mine.py" not in answer.text  # nothing of the loaded circuit either
+        assert "set-cookie" not in answer.headers
+        assert f'<script nonce="{_nonce(answer)}">' in answer.text
+    assert "sessionStorage" in page.get("/").text and "history.replaceState" in page.get("/").text
+
+
+def _nonce(answer) -> str:
+    (nonce,) = set(re.findall(r"'nonce-([^']+)'", answer.headers["content-security-policy"]))
+    return nonce
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes"]
+    "path", ["/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes"]
 )
 def test_a_request_without_the_token_is_refused(page, path):
     answer = page.get(path, headers={"X-Token": "guessed"})
@@ -102,11 +113,39 @@ def test_nothing_is_loaded_started_stopped_or_opened_without_the_token(
     assert started == [] and opened == [] and session.run is None
 
 
-def test_the_token_is_also_taken_from_the_address(session, page):
-    stranger = TestClient(create_app(session), base_url="http://127.0.0.1")
+_ROUTES_WITH_THE_TOKEN = [
+    ("GET", "/api/circuits"),
+    ("GET", "/api/circuit"),
+    ("POST", "/api/circuit"),
+    ("GET", "/api/form"),
+    ("GET", "/api/run"),
+    ("POST", "/api/run"),
+    ("POST", "/api/run/stop"),
+    ("GET", "/api/routes"),
+    ("POST", "/api/klayout"),
+]
 
-    assert stranger.get("/").status_code == 403
-    assert stranger.get(f"/?token={session.token}").status_code == 200
+
+@pytest.mark.parametrize(("method", "path"), _ROUTES_WITH_THE_TOKEN)
+def test_the_token_in_the_address_of_a_request_or_in_a_cookie_opens_no_route(
+    session, page, started, monkeypatch, method, path
+):
+    """Only the header counts: a browser sends an address and cookies of its own accord, no header."""
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    stranger = TestClient(
+        create_app(session),
+        base_url="http://127.0.0.1",
+        cookies={"token": session.token, "photonic-router-page-80": session.token},
+    )
+
+    answer = stranger.request(
+        method, f"{path}?token={session.token}", json=_FORM if method == "POST" else None
+    )
+
+    assert answer.status_code == 403 and "token" in answer.json()["error"]
+    assert started == [] and opened == [] and session.run is None
     assert address(session, 8000) == f"http://127.0.0.1:8000/?token={session.token}"
 
 
@@ -144,7 +183,7 @@ def test_a_request_under_another_host_name_is_refused(
     assert session.circuit is None and started == [] and opened == []
 
 
-@pytest.mark.parametrize(("method", "path"), _ROUTES)
+@pytest.mark.parametrize(("method", "path"), _ROUTES_WITH_THE_TOKEN)
 def test_a_request_with_no_token_at_all_is_refused(
     session, page, started, monkeypatch, method, path
 ):
@@ -175,10 +214,6 @@ def test_every_answer_says_how_it_is_to_be_treated_and_the_page_what_it_may_do(p
     assert html.count("<script") == 1 and html.count("<style") == 1 and "{{nonce}}" not in html
     assert " style=" not in html and "innerHTML" not in html  # nothing the policy would refuse
     assert nonce not in page.get("/").headers["content-security-policy"]  # one per answer
-
-
-def test_the_page_takes_the_token_out_of_its_address(page):
-    assert 'history.replaceState(null, "", location.pathname)' in page.get("/").text
 
 
 def test_a_large_answer_is_compressed(page):
@@ -561,58 +596,8 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     for name in ("points", "width", "net"):
         assert f"piece.{name}" in html, name  # the names of `routes_data.RoutePiece`
     assert "written.routes" in html and "written.added" in html and "part.box" in html
-    assert "written.error" in html and "said.started" in html
+    assert "written.error" in html and ".started" in html
     assert "run.net" not in html  # where the router is within a stage is not said (point 3)
-
-
-def _cookie(answer) -> tuple[str, str, str]:
-    """The name, the value and the attributes of the one cookie `answer` sets."""
-    (header,) = answer.headers.get_list("set-cookie")
-    pair, _, attributes = header.partition(";")
-    name, _, value = pair.partition("=")
-    return name, value, attributes.lower()
-
-
-def test_the_page_can_be_loaded_again_without_the_token_in_its_address(session, page):
-    """The page takes the token out of its address; the cookie of the first load lets it in again."""
-    name, value, attributes = _cookie(page.get("/"))
-    assert value == session.token and name == "photonic-router-page-80"
-    assert "httponly" in attributes and "samesite=strict" in attributes and "path=/" in attributes
-    assert "max-age" not in attributes and "expires" not in attributes  # gone with the browser
-    again = TestClient(create_app(session), base_url="http://127.0.0.1", cookies={name: value})
-
-    answer = again.get("/")
-
-    assert answer.status_code == 200 and f'const TOKEN = "{session.token}";' in answer.text
-
-
-@pytest.mark.parametrize(("method", "path"), [route for route in _ROUTES if route != ("GET", "/")])
-def test_the_cookie_lets_in_the_page_and_nothing_else(
-    session, page, started, monkeypatch, method, path
-):
-    """A request another site makes a browser send carries cookies, never the header."""
-    opened: list[Path] = []
-    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
-    page.post("/api/circuit", json={"path": "mine.py"})
-    with_cookie = TestClient(
-        create_app(session),
-        base_url="http://127.0.0.1",
-        cookies={"photonic-router-page-80": session.token},
-    )
-
-    answer = with_cookie.request(method, path, json=_FORM if method == "POST" else None)
-
-    assert answer.status_code == 403
-    assert started == [] and opened == [] and session.run is None
-
-
-def test_a_cookie_of_another_server_or_a_wrong_one_lets_nobody_in(session, page):
-    for cookies in (
-        {"photonic-router-page-81": session.token},  # the cookie of a server on another port
-        {"photonic-router-page-80": "guessed"},
-    ):
-        stranger = TestClient(create_app(session), base_url="http://127.0.0.1", cookies=cookies)
-        assert stranger.get("/").status_code == 403
 
 
 def test_the_form_says_when_what_is_set_beside_the_circuit_cannot_be_taken(page):
@@ -624,3 +609,31 @@ def test_the_form_says_when_what_is_set_beside_the_circuit_cannot_be_taken(page)
 
     assert "abc" in form["note"] and len(form["fields"]) == 17
     assert "answer.note" in page.get("/").text
+
+
+def test_routes_read_for_a_run_are_not_kept_for_the_run_that_followed(
+    page, session, started, tmp_path, monkeypatch
+):
+    """Reading a layout takes seconds: a run started meanwhile must not get the routes of the one before."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    _ends_with_a_layout(started[0], tmp_path)
+    real = server.written_data
+    reads: list[Path] = []
+
+    def read_while_the_next_run_starts(gds_file, placed):
+        reads.append(gds_file)
+        if len(reads) == 1:
+            session.start(
+                []
+            )  # the first run has ended: a second is started while its layout is read
+        return real(gds_file, placed)
+
+    monkeypatch.setattr(server, "written_data", read_while_the_next_run_starts)
+
+    of_the_first = session.written()
+
+    assert of_the_first is not None and len(of_the_first["routes"]) == 2
+    assert session.run is started[1]
+    assert session.written() is None  # the second run wrote nothing yet; nothing was kept for it
+    assert page.get("/api/routes").status_code == 404
