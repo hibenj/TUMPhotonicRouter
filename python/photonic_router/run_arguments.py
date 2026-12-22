@@ -136,26 +136,30 @@ def alias_notes(argv: list[str]) -> list[str]:
     return notes
 
 
-def configuration_flags(argv: list[str]) -> list[str]:
+def configuration_flags(argv: list[str], *, for_a_caller: bool = False) -> list[str]:
     """The flags `--configuration <name>` in `argv` expands to (empty if absent).
 
     They are parsed before the caller's own flags, which therefore win: a
     `--configuration guided --crossing-mode discover` run is the guided
     configuration with the crossing mode overridden. An older name of a
-    configuration expands to the same flags as its new name, and a name
-    that is no configuration to none.
+    configuration expands to the same flags as its new name.
+
+    Raises:
+        SystemExit: a name that is no configuration, or the flag without a
+            name: argparse ends the program with the short usage of this
+            one flag; not with `for_a_caller`.
+        FlagError: the same, with `for_a_caller`.
     """
-    # The name is only read here. Whether it is one of the configurations is
-    # for the parser of the flags to say, which parses `argv` after this: it
-    # ends the program for the command line and raises `FlagError` for a
-    # caller. A probe that judged the name would end the program for both.
-    probe = argparse.ArgumentParser(add_help=False)
-    probe.add_argument("--configuration", default=None)
+    # `_ParserOfACaller` is defined below; it is looked up when this is called.
+    kind = _ParserOfACaller if for_a_caller else argparse.ArgumentParser
+    probe = kind(add_help=False)
+    probe.add_argument("--configuration", choices=_CONFIGURATION_CHOICES, default=None)
     known, _ = probe.parse_known_args(argv)
     if known.configuration is None:
         return []
-    name = _CONFIGURATION_ALIASES.get(known.configuration, known.configuration)
-    return list(_CONFIGURATION_FLAGS.get(name, ()))
+    return list(
+        _CONFIGURATION_FLAGS[_CONFIGURATION_ALIASES.get(known.configuration, known.configuration)]
+    )
 
 
 def _parse_bool_flag(value: str) -> bool:
@@ -1023,7 +1027,7 @@ def run_settings(
         ValueError: a setting of `--set` or of the `[config]` table that
             is not known or whose value does not fit.
     """
-    configuration_argv = configuration_flags(own)
+    configuration_argv = configuration_flags(own, for_a_caller=for_a_caller)
     standard_router_crossings = _standard_router_crossings(toml_flags)
     stable_flags = stable_flags_for_configuration(
         toml_flags,

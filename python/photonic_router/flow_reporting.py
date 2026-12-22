@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import secrets
 import webbrowser
 from collections.abc import Mapping
 from pathlib import Path
@@ -563,7 +565,8 @@ def write_or_show_routed_layout(
     `unfinished_file_of` beside it and moved to its name at the end. A
     write that fails leaves the file of an earlier run as it was. A
     process that is ended while it writes leaves that neighbouring file
-    behind; the next run into the directory writes over it.
+    behind (`unfinished_routed_<name>_<process>_<random>.gds`); nothing
+    removes it.
     """
     if show_klayout:
         try:
@@ -588,15 +591,20 @@ def write_or_show_routed_layout(
 
 
 def unfinished_file_of(out_file: Path) -> Path:
-    """The file a layout is written into before it is moved to `out_file`.
+    """A file to write a layout into before it is moved to `out_file`; another with every call.
 
     In the same directory, so that the move is one step of the file
     system, and with the ending of `out_file`, which says the format.
-    Its name begins with `unfinished_`: a search for the layouts of a
-    directory (`routed_*.gds`, as the scripts under `scripts/results/`
-    do it) does not find one that a killed process left behind.
+    Its name holds the process and a random part: two runs that write the
+    same name into one directory, in two processes or in two threads,
+    each write a file of their own, and the layout under the name is the
+    whole one of the run that moved last. It begins with `unfinished_`:
+    a search for the layouts of a directory (`routed_*.gds`, as the
+    scripts under `scripts/results/` do it) does not find one that a
+    killed process left behind.
     """
-    return out_file.with_name(f"unfinished_{out_file.name}")
+    own = f"{os.getpid()}_{secrets.token_hex(4)}"
+    return out_file.with_name(f"unfinished_{out_file.stem}_{own}{out_file.suffix}")
 
 
 def _write_layout(
