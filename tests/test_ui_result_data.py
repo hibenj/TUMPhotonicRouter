@@ -249,6 +249,21 @@ def test_a_part_of_another_layout_or_of_none_is_said_and_not_shown(tmp_path):
     assert "`lengths`" in second and "does not say which layout" in second
 
 
+def test_a_part_that_names_what_is_no_path_is_of_another_layout(tmp_path):
+    """Review by Claude of 259, round 3, question 9: a NUL in the name ends nothing."""
+    gds = _written(tmp_path)
+    report = report_of(gds)
+    report["connectivity"]["summary"]["gds_file"] = "routed\x00.gds"
+    _report_beside(gds, report)
+
+    found = result_data(gds, "mine", _CIRCUIT_OF_TWO)
+
+    assert found["circuit_checked"] is False and found["lengths"] is not None
+    (note,) = found["notes"]
+    assert "`connectivity`" in note and "is of another layout" in note
+    json.dumps(found, allow_nan=False)
+
+
 def test_a_layout_named_another_way_in_the_report_is_the_same_layout(tmp_path, monkeypatch):
     """A run names its layout as it was given its output directory: relative to where it runs."""
     gds = _written(tmp_path)

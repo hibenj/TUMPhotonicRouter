@@ -318,11 +318,16 @@ def _part_of_this_layout(
             _Summary(),
             f"the part `{key}` of the report does not say which layout it is of and is not shown",
         )
-    if Path(of).resolve() != gds_file.resolve():
+    try:
+        this_layout = Path(of).resolve() == gds_file.resolve()
+    except (OSError, ValueError):
+        # what the report names is no path (a NUL in it): then it is not this layout
+        this_layout = False
+    if not this_layout:
         return (
             None,
             _Summary(),
-            f"the part `{key}` of the report is of another layout ({of}) and is not shown",
+            f"the part `{key}` of the report is of another layout ({of[:200]!r}) and is not shown",
         )
     return cast("_Part", part), cast("_Summary", summary), ""
 
