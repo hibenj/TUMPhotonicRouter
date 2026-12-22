@@ -12,14 +12,23 @@ printed.
 
 What is in the value is meant as an interface. The counters and timings
 of a run are not (decision record 0004) and are not in it.
+
+The value holds no object of the run: no layout, no exception with its
+frames, no option. It is frozen, can be hashed and compared, and can be
+pickled, so it is what a run in another process sends back
+(`RunResult`). The layout of a run is its written file, `gds_file`; a
+caller in the same process that wants the layout object calls
+`route_benchmark` or `route_file`, which return it.
 """
 
 from __future__ import annotations
 
 import enum
+import traceback
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from gdsfactory.component import Component
 
@@ -80,8 +89,33 @@ def end_of_error(error: BaseException) -> RunEnd:
 
 
 @dataclass(frozen=True)
+class RunError:
+    """The error that ended a run, as text: nothing of the run is held by it."""
+
+    #: the name of the class of the error (`NoRoomAtChipEdgeError`); it says
+    #: more than the end of the run does
+    kind: str
+    message: str
+    #: the traceback as Python prints it, for a report of a defect
+    traceback: str
+
+    @classmethod
+    def of(cls, error: BaseException) -> RunError:
+        """The text of `error`."""
+        return cls(
+            kind=type(error).__name__,
+            message=str(error),
+            traceback="".join(traceback.format_exception(error)),
+        )
+
+
+@dataclass(frozen=True)
 class RunResult:
-    """What one run gave: its end, its verdict, its layout and its file."""
+    """What one run gave: its end, its verdict and its file.
+
+    A value without an object of the run (see the module): it crosses a
+    process boundary as it is.
+    """
 
     #: the name of the circuit, as the outputs of the run are named
     name: str
@@ -90,16 +124,14 @@ class RunResult:
     #: the parts of the run that are not in order, one phrase each, as the
     #: message of `RunNotInOrderError` lists them; empty exactly when `ok`
     not_in_order: tuple[str, ...]
-    #: the fields of the SUMMARY line in its order, each as it is printed
-    #: (`-` for a stage that did not run); `summary["ok"]` is the verdict
-    summary: Mapping[str, str]
-    #: the routed layout; None when the run ended by an error
-    layout: Component | None = None
-    #: the error that ended the run, with its traceback; None when the run
-    #: finished. Its class says more than `end` (`NoRoomAtChipEdgeError`).
-    error: Exception | None = field(default=None, compare=False)
-    #: the GDS the run wrote; None when none was written (the run ended
-    #: before, or the layout was shown in KLayout instead)
+    #: the fields of the SUMMARY line in its order, name and value as it is
+    #: printed (`-` for a stage that did not run); read by name with `summary`
+    summary_fields: tuple[tuple[str, str], ...]
+    #: the error that ended the run; None when the run finished
+    error: RunError | None = None
+    #: the GDS the run wrote, as an absolute path; None when none was
+    #: written (the run ended before, or the layout was shown in KLayout
+    #: instead). The file is the layout of the run.
     gds_file: Path | None = None
 
     @property
@@ -108,34 +140,22 @@ class RunResult:
         return self.end is RunEnd.IN_ORDER
 
     @property
+    def summary(self) -> Mapping[str, str]:
+        """The fields of the SUMMARY line by name; `summary["ok"]` is the verdict. Read only."""
+        return MappingProxyType(dict(self.summary_fields))
+
+    @property
     def summary_line(self) -> str:
         """The SUMMARY line of the run, as the run printed it."""
-        return summary_line_of(self.summary)
+        return summary_line_of(dict(self.summary_fields))
 
-    def layout_or_raise(self) -> Component:
-        """The layout of a run that is in order; any other run ends here by its error.
-
-        Raises:
-            RunNotInOrderError: the run finished and is `ok=no`; the error
-                carries the layout.
-            Exception: the error that ended the run, as it was raised.
-        """
-        if self.error is not None:
-            raise self.error
-        if self.layout is None:
-            raise AssertionError("a run without an error has a layout")
-        if self.not_in_order:
-            raise RunNotInOrderError(
-                f"{self.name}: the run is not in order: " + "; ".join(self.not_in_order),
-                routed_layout=self.layout,
-            )
-        return self.layout
+    def not_in_order_message(self) -> str:
+        """The message of `RunNotInOrderError` for this run."""
+        return f"{self.name}: the run is not in order: " + "; ".join(self.not_in_order)
 
 
-def result_of_run(
-    stats: RoutingFlowStats, *, layout: Component | None, error: Exception | None
-) -> RunResult:
-    """The result of the run `stats` was filled by, which gave `layout` or ended by `error`.
+def result_of_run(stats: RoutingFlowStats, *, error: Exception | None) -> RunResult:
+    """The result of the run `stats` was filled by, which finished or ended by `error`.
 
     Called once per run, when the statistics are complete: the verdict,
     the parts and the SUMMARY line are computed here and nowhere else for
@@ -152,8 +172,16 @@ def result_of_run(
         name=stats.benchmark_name or "",
         end=end,
         not_in_order=parts,
-        summary=summary_fields(stats),
-        layout=layout,
-        error=error,
-        gds_file=stats.gds_file,
+        summary_fields=tuple(summary_fields(stats).items()),
+        error=None if error is None else RunError.of(error),
+        gds_file=None if stats.gds_file is None else stats.gds_file.resolve(),
     )
+
+
+def result_without_a_run(name: str, error: Exception) -> RunResult:
+    """The result for a circuit that no run began for, because `error` came first.
+
+    A file that is not there, or one that is not a circuit: the same value
+    a run gives, with the fields of a SUMMARY line no stage filled.
+    """
+    return result_of_run(RoutingFlowStats(benchmark_name=name, run_failed=True), error=error)

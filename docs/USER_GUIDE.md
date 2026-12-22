@@ -607,7 +607,7 @@ result = photonic_router.run_file("mine.py")
 if result.ok:
     print(result.gds_file)
 else:
-    print(result.end, result.not_in_order, result.error)
+    print(result.end, result.not_in_order, result.error)  # error.kind, .message, .traceback
 ```
 
 | Field | What it holds |
@@ -616,14 +616,17 @@ else:
 | `end` | how the run ended, a `photonic_router.RunEnd`: `IN_ORDER`, `NOT_IN_ORDER` (exit code 1 of the command line), `WRONG_INPUT` (2), `NO_ROUTE` (3), `DEFECT` (70) |
 | `not_in_order` | the parts of the run that are not in order, one phrase each; empty when `ok` |
 | `summary`, `summary_line` | the fields of the SUMMARY line by name, each as it is printed, and the line |
-| `layout` | the routed layout; `None` when the run ended by an error |
-| `error` | the error that ended the run; `None` when the run finished |
-| `gds_file` | the GDS the run wrote; `None` when none was written |
+| `error` | the error that ended the run, as text: `kind` (the name of its class), `message`, `traceback`; `None` when the run finished |
+| `gds_file` | the GDS the run wrote, as an absolute path; `None` when none was written. The file is the layout of the run |
 | `name` | the name of the circuit, as its outputs are named |
 
-`result.layout_or_raise()` is what `route_file` returns or raises. A file
-that is not there or is not a circuit is a `CircuitError` from `run_file`
-too: no run began.
+`run_file` returns in every case. A file that is not there or is not a
+circuit is a result with `WRONG_INPUT`, a circuit file that raises is one
+with `DEFECT` and the traceback; the error is logged in one line as the
+command line writes it. The result holds no object of the run (no
+layout, no exception): it can be compared, hashed and pickled, and it
+is what a run in another process sends back. For the layout as an
+object in the same process, call `route_file`.
 
 ## 8. When a net does not route
 
