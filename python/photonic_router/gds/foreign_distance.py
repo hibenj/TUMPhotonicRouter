@@ -1,15 +1,11 @@
-"""The distance of a route to the shapes of foreign instances: one measure for two askers.
+"""The distance of a route to the shapes of foreign instances, as the verifier measures it.
 
 The verifier measures a realised route with it and warns below
 `waveguide_clearance_um` (`verify.photonic_verification`). The hand-off
-measures the piece of a route that is certain before the search, the
-stretch from a port that every route of the net contains
-(`routing.handoff._certain_start`), and refuses the port below the same
-value. So a port is refused only for what the verifier would report of
-every route of the net. It is not refused for everything the verifier
-may report: what a route passes beyond that piece is found after
-routing. And the two do not ask about the same shapes in one case: the
-hand-off measures the shapes of pre-placed tiles, the verifier does not.
+refuses no port for a distance (`routing.handoff._blocked_ports`): the
+straight approach to a port is where the placement puts it. It holds
+the area a route lies on a foreign shape against the threshold kept
+here (`MIN_OBSTACLE_OVERLAP_AREA_UM2`), as the verifier does.
 
 Foreign is an instance that is not named among a route's own: the
 instances of its two ports are exempt everywhere.

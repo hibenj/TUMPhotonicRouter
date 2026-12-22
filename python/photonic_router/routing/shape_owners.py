@@ -11,8 +11,8 @@ port.
 
 Which of some cells are static because of a shape of an instance that is
 neither end of the net (`cells_at_foreign_shapes`): those cells are not
-opened (`handoff.states_and_openings`), the cells of the certain piece and
-of the clear run ahead of a port excepted. There is no rule of its own for
+opened (`handoff.states_and_openings`), the cells of the straight approach
+to a port excepted. There is no rule of its own for
 that. The shapes of the map come with the instance each belongs to
 (`ExtractedBenchmark.polygon_owners`), and the part of the map that one
 instance makes is built by the call that built the map, for the shapes of
@@ -23,12 +23,13 @@ heater counts with its shape, as every shape does, and a clearance of its
 own at heaters is issue 217. A part is built when a net first asks near
 its instance, and kept.
 
-And whether the piece of a route that is certain before the search, from a
-port one straight move on, lies on a foreign shape or closer
-to one than the clearance (`what_blocks`): such a port is refused. That
-is measured on the shapes of the layout themselves, in um, with the
-measure the verifier uses on the realised route (`gds.foreign_distance`),
-so it does not depend on the grid or on the obstacle mode.
+And whether a route lies on a foreign shape where it starts, from a port
+one straight move on, wherever it is realised (`certainly_lies_on`; a
+fan-out stub, which is laid as it stands, `lies_on`): such a port is
+refused. That is measured on the shapes of the layout themselves, in um,
+against the area the verifier lets a realised route lie on a shape, so it
+does not depend on the grid or on the obstacle mode. No port is refused
+for a distance: the verifier reports that on the realised route.
 """
 
 from __future__ import annotations
@@ -39,19 +40,15 @@ from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain
 from operator import itemgetter
-from typing import Any
+from typing import Any, NamedTuple
 
 import klayout.db as kdb
 import numpy as np
 import shapely
+import shapely.affinity
 from shapely.geometry.base import BaseGeometry
 
-from photonic_router.gds.foreign_distance import (
-    MIN_OBSTACLE_OVERLAP_AREA_UM2,
-    below_the_clearance,
-    shapely_polygon_um,
-    smallest_distances_to_foreign,
-)
+from photonic_router.gds.foreign_distance import MIN_OBSTACLE_OVERLAP_AREA_UM2, shapely_polygon_um
 from photonic_router.gds.instance_shapes import Layer, region_below, top_cell_layer_region
 from photonic_router.static_obstacle_builder import (
     GridCell,
@@ -97,18 +94,96 @@ def _boxes_um(polygons: Sequence[Sequence[tuple[float, float]]]) -> np.ndarray:
     ).reshape(-1, 4)
 
 
+class Slice(NamedTuple):
+    """A stretch of the line of a port, widened by the margin a realised route has there, in um.
+
+    A route that passes the stretch lies in the slice, wherever it is
+    realised (`handoff.most_a_start_leaves_its_line_um`).
+    """
+
+    ring_um: tuple[tuple[float, float], ...]
+    """Four corners: the near and the far one to the left of the line, then
+    the far and the near one to the right."""
+    margin_um: float
+    """How far an edge of the route may lie beside the straight edge in this slice."""
+
+    def frame(self) -> tuple[tuple[float, float], float, float]:
+        """The unit vector along the line, the length of the slice and half its width."""
+        (near_x, near_y), (far_x, far_y), (right_x, right_y) = self.ring_um[:3]
+        length_um = math.hypot(far_x - near_x, far_y - near_y)
+        half_um = math.hypot(right_x - far_x, right_y - far_y) / 2.0
+        return ((far_x - near_x) / length_um, (far_y - near_y) / length_um), length_um, half_um
+
+    def spare_um2(self) -> float:
+        """The area of the slice a route that passes it need not cover."""
+        return 2.0 * self.margin_um * self.frame()[1]
+
+    def core(self) -> shapely.Polygon | None:
+        """The part of the slice every route that passes it covers: what the margin leaves of
+        the width of a route on both sides of the line. None where it leaves nothing."""
+        (way_x, way_y), _length_um, half_um = self.frame()
+        cut_um = 2.0 * self.margin_um
+        if cut_um >= half_um:
+            return None
+        near_left, far_left, far_right, near_right = self.ring_um
+        return shapely.Polygon(
+            (
+                (near_left[0] + way_y * cut_um, near_left[1] - way_x * cut_um),
+                (far_left[0] + way_y * cut_um, far_left[1] - way_x * cut_um),
+                (far_right[0] - way_y * cut_um, far_right[1] + way_x * cut_um),
+                (near_right[0] - way_y * cut_um, near_right[1] + way_x * cut_um),
+            )
+        )
+
+    def certainly_covered_um2(self, shapes: Sequence[BaseGeometry]) -> float:
+        """The area of `shapes` that lies under a route for certain where it passes the slice.
+
+        The larger of two lower bounds. Across the line a route covers
+        its width of the width of the slice, which is wider by twice the
+        margin; so where the shapes cover `c` um of a cross-section of
+        the slice, at least `c - 2 * margin` of that lie under the
+        route. Added up along the line: the area of the shapes in the
+        slice less twice the margin times the length of the line they
+        lie beside. And what of the shapes lies in the core is under the
+        route as it is.
+        """
+        ring = shapely.Polygon(self.ring_um)
+        (way_x, way_y), _length_um, _half_um = self.frame()
+        area = 0.0
+        beside: list[tuple[float, float]] = []
+        for shape in shapes:
+            covered = ring.intersection(shape)
+            if covered.is_empty or covered.area <= 0.0:
+                continue
+            area += float(covered.area)
+            for part in shapely.get_parts(covered):
+                along = shapely.affinity.rotate(
+                    part, -math.degrees(math.atan2(way_y, way_x)), origin=(0.0, 0.0)
+                ).bounds
+                beside.append((along[0], along[2]))
+        if area <= 0.0:
+            return 0.0
+        along_um, reached = 0.0, -math.inf
+        for near, far in sorted(beside):
+            along_um += max(0.0, far - max(near, reached))
+            reached = max(reached, far)
+        core = self.core()
+        in_the_core = (
+            0.0 if core is None else math.fsum(core.intersection(shape).area for shape in shapes)
+        )
+        return max(area - 2.0 * self.margin_um * along_um, in_the_core)
+
+
 @dataclass(frozen=True)
 class PieceAtAForeignShape:
-    """Why a certain piece of a route is not allowed where it lies.
+    """Why a piece of a route is not allowed where it lies.
 
     `owner` is the instance of the shape, None for a shape the top cell
-    draws. `distance_um` is the edge-to-edge distance of the piece to the
-    shape, 0.0 where the piece lies on it; `overlap_um2` the area of the
-    piece on foreign shapes of `layer`.
+    draws; `overlap_um2` the area of the piece on foreign shapes of
+    `layer`.
     """
 
     owner: str | None
-    distance_um: float
     overlap_um2: float
     layer: Layer
 
@@ -218,7 +293,7 @@ class ShapeOwners:
     """The static obstacle map by the instance each of its shapes belongs to.
 
     Built from the map and the configuration it was built with, and for the
-    question about a certain piece of a route from the layout the map was
+    question about the start of a route from the layout the map was
     extracted from and the layer of the routes. A map whose shapes name no
     owners (geometry that was not extracted from a layout) has no foreign
     shape, and neither has `ShapeOwners.empty()`.
@@ -415,7 +490,7 @@ class ShapeOwners:
     ) -> list[str | None]:
         return [owner for owner in self.owners_near(box) if owner is None or owner not in own]
 
-    # -- the certain piece of a route at a port -------------------------------
+    # -- the start of a route at a port ----------------------------------------
 
     @cached_property
     def _instances_by_name(self) -> dict[str, list[kdb.Instance]]:
@@ -455,7 +530,7 @@ class ShapeOwners:
         """An index of the shapes of `owner` on `layer` (`shapes_um_of`), built at the first call.
 
         None when it has none there. The pieces of a route are asked
-        about one after the other, some fourteen per port with a foreign
+        about one after the other, up to two per port with a foreign
         shape near: an index per question cost 8 ms at an owner of 10,000
         polygons, and the areas of all of them another 2 ms.
         """
@@ -465,73 +540,69 @@ class ShapeOwners:
             self._shape_index[key] = shapely.STRtree(polygons) if polygons else None
         return self._shape_index[key]
 
-    def what_blocks(
-        self, piece: BaseGeometry, own: Collection[str], clearance_um: float
-    ) -> PieceAtAForeignShape | None:
-        """Why the area `piece` of a route, in um, is not allowed where it lies; None when it is.
+    def lies_on(self, piece: BaseGeometry, own: Collection[str]) -> PieceAtAForeignShape | None:
+        """The foreign owner on whose shapes the area `piece` of a route, in um, lies; None if none.
 
-        The two findings of the verifier on a realised route, asked of a
-        piece that is known before the search. The piece lies on shapes
-        of a foreign owner on one obstacle layer by more than
-        `MIN_OBSTACLE_OVERLAP_AREA_UM2`: the verifier's
-        `waveguide_obstacle_overlap`; a shape the top cell draws is
-        foreign to every net there. Or it lies closer than `clearance_um`
-        to a shape of a foreign instance on the layer of the routes: the
-        verifier's `waveguide_foreign_distance`, measured by the same
-        function (`gds.foreign_distance`), which does not measure the
-        shapes of the top cell. The instances `own` are exempt in both.
-
-        None without a layout to read the shapes from. One query of the
-        index of the shapes ends the question when no foreign shape lies
-        within the clearance of the box of the piece.
+        The piece lies on shapes of foreign owners on one obstacle layer
+        by more than `MIN_OBSTACLE_OVERLAP_AREA_UM2`: the verifier's
+        `waveguide_obstacle_overlap` on a realised route, asked of a
+        piece that is laid as it stands. A shape the top cell draws is
+        foreign to every net; the instances `own` are exempt. None
+        without a layout to read the shapes from.
         """
-        if not self.owners or self._layout is None or self._map is None:
+        foreign = self._foreign_around(piece, own, 0.0)
+        return self._on_foreign_shapes(piece, foreign) if foreign else None
+
+    def certainly_lies_on(
+        self, slices: Sequence[Slice], own: Collection[str]
+    ) -> PieceAtAForeignShape | None:
+        """The foreign owner on whose shapes a route lies wherever it passes `slices`; None if none.
+
+        The area of the shapes of one owner on one layer that lies under
+        the route for certain (`Slice.certainly_covered_um2`), added up
+        over the slices and held against `MIN_OBSTACLE_OVERLAP_AREA_UM2`,
+        the area the verifier lets a route lie on a shape
+        (`waveguide_obstacle_overlap`). The verifier takes its area from
+        a boolean of regions over all owners
+        (`verify.photonic_verification`); here it is added up from the
+        polygons of one owner, which is never more.
+        """
+        if not slices:
             return None
-        reach = max(0.0, float(clearance_um))
+        around = shapely.MultiPoint([point for piece in slices for point in piece.ring_um]).envelope
+        most: tuple[float, str | None, Layer] | None = None
+        for owner in self._foreign_around(around, own, 0.0):
+            for layer, polygons in self.shapes_um_of(owner).items():
+                tree = self._indexed_shapes_of(owner, layer)
+                if tree is None:
+                    continue
+                near = [
+                    polygons[index]
+                    for index in sorted(tree.query(around, predicate="intersects").tolist())
+                ]
+                if not near:
+                    continue
+                area = math.fsum(piece.certainly_covered_um2(near) for piece in slices)
+                if area > MIN_OBSTACLE_OVERLAP_AREA_UM2 and (most is None or area > most[0]):
+                    most = (area, owner, layer)
+        if most is None:
+            return None
+        return PieceAtAForeignShape(most[1], most[0], most[2])
+
+    def _foreign_around(
+        self, piece: BaseGeometry, own: Collection[str], reach_um: float
+    ) -> list[str | None]:
+        """The owners foreign to `own` with a shape within `reach_um` of the box of `piece`."""
+        if not self.owners or self._layout is None or self._map is None:
+            return []
         x_min, y_min, x_max, y_max = piece.bounds
-        foreign = [
+        return [
             owner
             for owner in self._owners_in_window(
-                x_min - reach, y_min - reach, x_max + reach, y_max + reach
+                x_min - reach_um, y_min - reach_um, x_max + reach_um, y_max + reach_um
             )
             if owner is None or owner not in own
         ]
-        if not foreign:
-            return None
-        return self._on_foreign_shapes(piece, foreign) or self._closer_than(
-            piece, own, foreign, reach
-        )
-
-    def _closer_than(
-        self,
-        piece: BaseGeometry,
-        own: Collection[str],
-        foreign: Sequence[str | None],
-        clearance_um: float,
-    ) -> PieceAtAForeignShape | None:
-        """The instance of `foreign` whose shape on the route layer `piece` passes closest, when
-        closer than `clearance_um`."""
-        if clearance_um <= 0.0 or self._route_layer is None:
-            return None
-        smallest: dict[tuple[int, str], float] = {}
-        for owner in foreign:
-            if owner is None:
-                continue
-            tree = self._indexed_shapes_of(owner, self._route_layer)
-            if tree is None:
-                continue
-            polygons = self.shapes_um_of(owner)[self._route_layer]
-            smallest.update(
-                smallest_distances_to_foreign(
-                    [piece], [own], [owner] * len(polygons), polygons, tree, clearance_um
-                )
-            )
-        if not smallest:
-            return None
-        (_index, name), distance_um = min(smallest.items(), key=itemgetter(1))
-        if not below_the_clearance(distance_um, clearance_um):
-            return None
-        return PieceAtAForeignShape(name, distance_um, 0.0, self._route_layer)
 
     def _on_foreign_shapes(
         self, piece: BaseGeometry, foreign: Sequence[str | None]
@@ -558,7 +629,7 @@ class ShapeOwners:
         layer, area = max(area_by_layer.items(), key=itemgetter(1))
         if area <= MIN_OBSTACLE_OVERLAP_AREA_UM2:
             return None
-        return PieceAtAForeignShape(most_by_layer[layer][1], 0.0, area, layer)
+        return PieceAtAForeignShape(most_by_layer[layer][1], area, layer)
 
 
 def _tiles_of(asked: _Asked) -> list[_Asked]:

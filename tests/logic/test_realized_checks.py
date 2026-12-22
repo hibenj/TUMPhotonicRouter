@@ -172,32 +172,54 @@ def test_the_polygons_of_two_nets_do_not_overlap(benes) -> None:
     assert counts["realized.length_not_the_record"] == 1
 
 
-def test_the_pieces_taken_for_certain_at_the_ports_lie_in_the_routes(benes, cascade) -> None:
+def test_the_routes_cover_what_was_held_against_the_shapes_at_their_ports(benes, cascade) -> None:
     for product, nets in ((benes, 48), (cascade, 81)):
-        certain = product.realized.certain_centerlines_by_net
-        assert set(certain) == {record.net_name for record in product.realized.records}
-        # a piece at every port of these two: no net of them is one a straight route bumps
-        assert sum(len(line) >= 2 for pair in certain.values() for line in pair) == 2 * nets
-        assert "realized.certain_piece_outside_route" not in _counts(product, certain=certain)
+        judged = product.realized.judged_at_the_ports_by_net
+        assert set(judged) == {record.net_name for record in product.realized.records}
+        # the start of a route at every port of these two, in slices
+        assert sum(bool(end.slices) for pair in judged.values() for end in pair) == 2 * nets
+        assert "realized.judged_piece_outside_route" not in _counts(product, certain=judged)
 
-    certain = dict(benes.realized.certain_centerlines_by_net)
+    judged = dict(benes.realized.judged_at_the_ports_by_net)
     name = benes.realized.records[0].net_name
-    (start, end), target = certain[name]
-    way = (end[0] - start[0], end[1] - start[1])
-    length = (way[0] ** 2 + way[1] ** 2) ** 0.5
-    # the piece 0.1 um beside the line of its port: a fifth of its width is outside
-    beside = (-way[1] / length * 0.1, way[0] / length * 0.1)
-    certain[name] = (
-        ((start[0] + beside[0], start[1] + beside[1]), (end[0] + beside[0], end[1] + beside[1])),
-        target,
-    )
-    assert _counts(benes, certain=certain) == {"realized.certain_piece_outside_route": 1}
-    # the piece as it is, begun 1 um behind the port, where the component stands
-    certain[name] = (
-        ((start[0] - way[0] / length, start[1] - way[1] / length), end),
-        target,
-    )
-    assert _counts(benes, certain=certain) == {"realized.certain_piece_outside_route": 1}
-    # a port at which nothing is certain is not asked about
-    certain[name] = ((), target)
-    assert _counts(benes, certain=certain) == {}
+    source, target = judged[name]
+    (near_x, near_y), (far_x, far_y) = source.slices[0].ring_um[:2]
+    length = ((far_x - near_x) ** 2 + (far_y - near_y) ** 2) ** 0.5
+    way = ((far_x - near_x) / length, (far_y - near_y) / length)
+
+    def moved(by_x: float, by_y: float):
+        return source._replace(
+            slices=tuple(
+                piece._replace(ring_um=tuple((x + by_x, y + by_y) for x, y in piece.ring_um))
+                for piece in source.slices
+            )
+        )
+
+    # the start 0.5 um beside the line of its port: the route covers less of the slices
+    # than a route that passes them
+    judged[name] = (moved(-way[1] * 0.5, way[0] * 0.5), target)
+    assert _counts(benes, certain=judged) == {"realized.judged_piece_outside_route": 1}
+    # begun 1 um behind the port, where the component stands
+    judged[name] = (moved(-way[0], -way[1]), target)
+    assert _counts(benes, certain=judged) == {"realized.judged_piece_outside_route": 1}
+    # a fan-out stub that the route does not hold
+    judged[name] = (source._replace(stub_um=((near_x, near_y + 5.0), (far_x, far_y + 5.0))), target)
+    assert _counts(benes, certain=judged) == {"realized.judged_piece_outside_route": 1}
+    # a port at which nothing was asked is not held against the route
+    judged[name] = (source._replace(slices=()), target)
+    assert _counts(benes, certain=judged) == {}
+
+
+def test_a_net_without_a_polygon_is_held_against_what_was_asked_at_its_ports(benes) -> None:
+    record = benes.realized.records[0]
+    polygons = [
+        polygon
+        for index, polygon in enumerate(benes.polygons)
+        if index not in set(_polygons_of(benes, record))
+    ]
+
+    counts = _counts(benes, polygons=polygons, certain=benes.realized.judged_at_the_ports_by_net)
+
+    assert counts["realized.net_without_polygon"] == 1
+    # both ends of the net: nothing covers their starts
+    assert counts["realized.judged_piece_outside_route"] == 2

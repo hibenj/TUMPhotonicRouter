@@ -667,51 +667,46 @@ re-routing other nets. When the bounding boxes of the net's two instances
 overlap, one more line says so (`The bounding boxes of a and b overlap by
 21.000 x 2.000 um.`).
 
-A run can also end before anything is searched, with one sentence per
-blocked port of the circuit, all on one line:
+A run can also end before anything is searched, with one line that
+holds one sentence per blocked port of the circuit:
 
 ```
-error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.250 um2. Nothing was searched.
-error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route ends with passes a shape of it at 1.750 um, below waveguide_clearance_um=3. Nothing was searched.
-error: No route for <net>: port <instance,port> at (x, y) um blocked by a shape the top cell draws. Its fan-out stub lies on a shape of it on layer (1, 0) by 0.500 um2. Nothing was searched.
+error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.125 um2. Nothing was searched.
+error: No route for n1: port s1,o2 at (110, 0) um blocked by instance wall. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.125 um2. No route for n2: port s2,o1 at (60, 8) um blocked by a shape the top cell draws. Its fan-out stub lies on a shape of it on layer (1, 0) by 0.500 um2. None of 2 nets was searched.
 ```
 
-The piece is the first stretch of a route that every route of the net
-contains, whatever the search finds: from the port straight ahead on the
-line of the port for one cell of the grid (2 um by default; less, or
-nothing, where the grid cell the route starts in lies further beside
-the port than ahead of it), or the fan-out stub of the port and one
-cell beyond it. It is measured against the shapes of the other
-components as the check of a finished route measures them:
+The first is a circuit with one blocked port, the second one with two.
+`starts with` reads `ends with` at the second port of a net.
 
-- `lies on a shape of it on layer ... by ... um2`: the piece, as wide as
-  a route, overlaps a shape of a component that is neither end of the
-  net, or a shape the top cell of the circuit draws itself, by the area
-  named. This holds at every clearance, also at the default of 0.
-- `passes a shape of it at ... um, below waveguide_clearance_um=...`:
-  the piece comes closer to a waveguide of another component than
-  `--waveguide-clearance-um`, edge to edge. With the default of 0 this
-  sentence does not occur.
+A port is blocked when every route of its net would lie on a shape of a
+component that is neither end of the net, or on a shape the top cell of
+the circuit draws itself, right where the route begins: within one cell
+of the grid from the port (2 um by default) straight ahead of it, or
+along the fan-out stub of the port. The area named is what lies under
+the route whichever way it turns at the port, so a waveguide across the
+way of the route counts with all of it, and a shape that only touches
+the side of a straight route may not block the port at all: a route can
+bend away from it. This holds at every clearance, also at the default
+of 0, and in both obstacle modes. A heater or metal shape beside a port
+does not block it; only a route that would lie on it does.
 
-Both hold in both obstacle modes, and the distance is measured on the
-shapes, not in cells of the grid: a port 3.5 um from a foreign waveguide
-is free at a clearance of 3 um. The length of the piece is one cell of
-the grid. A heater or metal shape beside a port does not block it; only
-a route that would lie on it does. The band of `--heater-clearance-um`
-beside a heater is not kept in the lane of a port.
+A port is never blocked for a distance. Where two components stand so
+close that the way into a port passes the neighbour closer than
+`--waveguide-clearance-um`, the net is routed, and the check of the
+finished route says so, one line per net and component:
 
-A port is not refused for what a route passes after that piece. That is
-left to the search, which keeps the clearance in whole cells, and to
-the check of the finished route, which warns
-(`waveguide_foreign_distance`). The same holds at a net whose two ports
-face each other in one row of cells without lying on one line: its
-straight route is drawn with a small sideways bump that begins at a
-port, so no stretch is known before the search and no port of it is
-refused.
+```
+WARNING: Waveguide for <net> (<instance,port> -> <instance,port>) passes instance <name> at 1.500 um, below waveguide_clearance_um=3.
+```
 
-A route from that port would go through the shape or closer to it than
-the clearance, so none is looked for, for any net. Move one of the two
-components, or lower the clearance.
+The run still ends `ok=yes`. The straight way out of a port (the cells
+on the line of the port, as far as its lane reaches) is open whatever
+stands beside it; the clearance is kept in the cells beside that line
+and wherever else the search has a choice. Move one of the two
+components to get rid of the warning.
+
+For a blocked port: a route from that port would go through the shape,
+so none is looked for, for any net. Move one of the two components.
 
 | Exit code | The run |
 | --- | --- |

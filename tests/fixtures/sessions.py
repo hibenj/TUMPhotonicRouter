@@ -336,7 +336,7 @@ def session_stand_in(layout: Any, artifacts: Any, events: list[str] | None = Non
         def why_no_reroute(self) -> str | None:
             return None
 
-        def certain_centerlines_by_net(self) -> dict[str, Any]:
+        def judged_at_the_ports_by_net(self) -> dict[str, Any]:
             return {}
 
         def close(self) -> None:

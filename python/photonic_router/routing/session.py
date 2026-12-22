@@ -111,18 +111,18 @@ class RouteNetsRustSession:
         self._route_jobs = None
         self._routed = None
 
-    def certain_centerlines_by_net(self) -> dict[str, tuple[object, object]]:
-        """Per net name, the centre lines of the pieces that were certain at its two ports.
+    def judged_at_the_ports_by_net(self) -> dict[str, tuple[object, object]]:
+        """Per net name, what the hand-off held against the foreign shapes at its two ports.
 
-        As the hand-off put them together before the search
-        (`StateOpenings.certain_centerlines_um`); empty for a session that
+        As the hand-off put it together before the search
+        (`StateOpenings.judged_at_the_ports`); empty for a session that
         is not open.
         """
         if self._state is None:
             return {}
         run = self._state.run
         return {
-            str(run.route_jobs_by_id[net_id].net_name): openings.certain_centerlines_um
+            str(run.route_jobs_by_id[net_id].net_name): openings.judged_at_the_ports
             for net_id, openings in run.state_openings_by_id.items()
             if net_id in run.route_jobs_by_id
         }

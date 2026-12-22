@@ -272,8 +272,8 @@ so the inflation of a shape exists once, in the builder. The parts with
 the band the map keeps beside a heater are together what the kernel
 holds static; the part a net is closed out of leaves that band out
 (2.8). Phase 5 asks it which cells lie at a shape of a foreign instance
-and whether the piece of a route that is certain at a port lies on a
-foreign shape or within the clearance of one (2.8). The product is
+and whether the start of a route at a port lies on a foreign shape
+wherever the route is realised (2.8). The product is
 an `ObstacleContext`
 (`routing/products.py`: the obstacle map, the shape owners, the grid, the
 resolved obstacle configuration and crossing footprint, the debug
@@ -382,108 +382,122 @@ The opened cells of a net are the lanes of its two ports (2.7), the cells
 of its two states and, as candidates for the endpoint correction, the
 cells of an endpoint bump. An opened cell passes any static blockage in
 the kernel, so what is opened decides how close a route may come to a
-shape near a port. Two rules keep `waveguide_clearance_um` there to the
-shapes of foreign instances (issue 187, step 2). Foreign is an instance
-that is neither end of the net, and a shape the top cell draws; the
-verifier draws the same line (2.14).
+shape near a port. Two rules hold there against the shapes of foreign
+instances (issue 187, step 2). Foreign is an instance that is neither
+end of the net, and a shape the top cell draws; the verifier draws the
+same line (2.14). They follow three priorities, in this order: a circuit
+that routes without a warning without the rules ends the same with
+them; no result gets a distance warning it did not have; and a net is
+refused before the search, with the port named, only where every route
+of it would be refused after it. The verifier on the realised route is
+the judge; a refusal before the search is the same finding earlier.
 
-The first rule is about the certain piece of a route at a port: the
-stretch from the port that every route of the net contains
-(`_certain_start`). It is read from the code that realises a route. The
-search leaves the source and arrives at the target with a straight move
-(`require_terminal_straights`, set for every search in
-`engine/search_calls.rs`), the shortest of which is `straight_short_cells`
-long (one cell). The realisation moves that run onto the port
-(`geometry_realization.rs`): across the heading it shifts the run with
-the bend after it, so the run lies on the line of the port and not in
-the row of the state's cell, however far that row lies beside the line
-(two ports of an MMI share a row and one state is shifted into the next;
-`_snap_nearly_collinear_states` moves a state too). Along the heading the
-run begins at the port, and its far end stays or moves with a diagonal
-run that takes up the offset: back by the distance of the port from the
-centre of the cell along the heading, or back or forth by its distance
-across. With the centre `along` um ahead of the port and `beside` um off
-its line, the certain piece is the line from the port along its heading
-for `straight + min(0, along - |beside|)` um: one cell, 2 um on the
-default grid, at most ports. With a fan-out anchor it is the stub from
-the port to the anchor, which the finalizer adds to the route as it
-stands, and the same length beyond the anchor. Nothing is certain where
-that length is not positive, and at a net whose two states face the same
-way with the target straight ahead of the source while the two ports do
-not lie on one line (`_a_straight_route_gets_a_bump`): a straight route
-is then realised with an offset bump that begins at the source or ends
-at the target (`build_ordered_compact_offset_bump`), and a route with a
-bend is not. At such a port nothing is asked.
+The first rule refuses a port, and for one thing only: every realised
+route of the net lies on a foreign shape there (`_blocked_ports`). What
+is held against the shapes is read from the code that realises a route
+(`_start_at_a_port`). With a fan-out anchor it is the stub from the port
+to the anchor, which the finalizer adds to the route as it stands. And
+it is the start of the route: the line of the port (or of the anchor)
+along the heading of the state for the shortest straight move of the
+search, `straight_short_cells` cells, one cell
+(`require_terminal_straights` is set for every search in
+`engine/search_calls.rs`). A realised route need not lie on that line.
+The realisation moves the first run onto the line of the port
+(`geometry_realization.rs`), but an offset bump may begin at the port (a
+net whose two ports lie in one row and not on one line,
+`build_ordered_compact_offset_bump`; the stretch between a port and a
+crossing component on the first straight run, which
+`verify/endpoint_correction.py` realises by itself), a short run may be
+turned onto its port by up to 5 degrees (`anchored_tilt_scale_candidate`),
+and a bend may follow at once. All of them begin at the port along the
+heading and have no bend tighter than the bend radius of the search, so
+`s` um along the line an edge of the route lies at most
+`most_a_start_leaves_its_line_um` beside the straight edge: with
+`r` the bend radius less half a route width, `r - sqrt(r^2 - s^2)`, or
+`s * tan(5 degrees)` where that is more; 0.359 um after one cell at the
+default grid of 2 um and radius of 6 um. The start is therefore asked
+about in slices, four to a cell, each as wide as a route and that margin
+to either side (`_Start.slices`). A route that passes a slice lies in
+it, so of the shapes of one foreign owner on one layer in a slice the
+area beyond twice the margin times the length they lie beside is under
+the route wherever it runs, and so is what lies in the middle of the
+slice that the margin leaves of a route's width on both sides
+(`Slice.certainly_covered_um2`). The larger of the two, added up over
+the slices, is held against the 0.01 um2 the verifier lets a route lie
+on a shape (`ShapeOwners.certainly_lies_on`). A waveguide across the
+line of a port so counts with all of its area under a straight route; a
+shape that reaches 0.05 um into the side of a straight route does not
+count, a route that turns away at the port lies clear of it. The area
+is added up from the polygons of one owner, not by the verifier's
+boolean of regions over all owners; against the same threshold it is
+never more. The two do not ask about the same shapes in one case: the
+hand-off measures the shapes of pre-placed tiles (`--configuration
+tiles`), whose owners it knows, and the verifier does not measure them.
+Nothing is asked at a port without an orientation and at one that does
+not face along the heading of its state to 0.01 degrees
+(`_way_out_of_a_port`; the logic check `reading.port_not_axis_aligned`
+reports such a port): how a route is realised there is not derived.
 
-The certain piece, as wide as a route, is measured against the shapes
-of the layout in um with the measure the verifier uses on the realised
-route (`gds/foreign_distance.py`, `ShapeOwners.what_blocks`): it must
-not lie on a foreign shape of any obstacle layer by more than 0.01 um2,
-and must not pass a shape of a foreign instance on the route layer
-closer than `waveguide_clearance_um`. A port whose piece does is
-blocked. So a port is refused only for a piece every route of the net
-contains and the verifier would report, in every obstacle mode and
-whatever the grid is; it is not refused for lying in the cells the map
-blocks around a shape, which at a clearance of 3 um on a grid of 2 um
-reach 4 um, and not for what a route passes beyond the piece: that is
-the search's to avoid and the verifier's to report. The two do not ask
-about the same shapes in one case: the hand-off measures the shapes of
-pre-placed tiles (`--configuration tiles`), whose owners it knows, and
-the verifier does not measure them. The logic check
-`realized.certain_piece_outside_route` (8.1) holds every end of every
-routed net against the rule: the piece must lie in the polygons of its
-net, to 0.005 um2. One case the rule does not cover by its derivation
-and the check would name: a crossing component on the first straight
-run cuts the route there, the stretch between port and crossing is
-realised by itself (`verify/endpoint_correction.py`), and when it is
-straight and the port lies off its row it gets a bump from the port on.
-Where a crossing lands is not known before the search. The kernel opens the
+A distance below `waveguide_clearance_um` refuses no port. The straight
+approach to a port is where the placement puts it: with end components
+side by side 2 um apart, every route into one passes its neighbour at
+1.5 um, and no route can do better. The verifier reports that distance
+on the realised route (`waveguide_foreign_distance`, 2.14), as it does
+without the rule.
+
+The logic check `realized.judged_piece_outside_route` (8.1) holds every
+end of every routed net against the first rule: the stub lies in the
+polygons of its net, and the polygons cover of every slice of the start
+what a route that passes it covers, to 0.005 um2. The kernel opens the
 two state cells of a search by itself (`anchor_open_cells` in
 `search/mod.rs`), so a net with a blocked port must not reach it: phase
 5 collects the blocked ports of all nets and ends the run before any
 search with one `BlockedPortError` (a `routing.no_route.NoRouteError`,
-exit code 3; 2.16) of one sentence per port: `No route for <net>: port
-<instance,port> at (x, y) um blocked by instance <name>.` or `...
-blocked by a shape the top cell draws.`, then `The piece its route
-starts with` (`ends with`, or `Its fan-out stub`) `lies on a shape of it
-on layer (l, d) by A um2.` or `passes a shape of it at D um, below
-waveguide_clearance_um=C.`
+exit code 3; 2.16), one line of one sentence per port: `No route for
+<net>: port <instance,port> at (x, y) um blocked by instance <name>.`
+or `... blocked by a shape the top cell draws.`, then `The piece its
+route starts with` (`ends with`, or `Its fan-out stub`) `lies on a shape
+of it on layer (l, d) by A um2.`, and at the end `Nothing was searched.`
+or `None of N nets was searched.`
 
-The second rule is about every other cell a net opens: the lane of a
-port, the cells of an endpoint bump, and the cells around a fan-out stub
-(`fanout_stub_cells_left_open`). `states_and_openings` takes out of them
-the cells the map holds static for the part that the shapes of a foreign
-owner make (`ShapeOwners.cells_at_foreign_shapes`, 2.4). This rule is the
+The second rule is about the cells a net opens that are a choice of the
+search: the cells of the lane of a port beside its line, the cells of an
+endpoint bump, and the cells around a fan-out stub. Out of the first two
+`states_and_openings` takes the cells the map holds static for the part
+that the shapes of a foreign owner make
+(`ShapeOwners.cells_at_foreign_shapes`, 2.4); out of the third the
+endpoint correction does, which opens them (`finalize.py` through
+`fanout_stub_cells_left_open`). This rule is the
 map's in cells: with bounding boxes the box of a shape widened by the
 map's clearance in its metric, in the rasterised mode the cells under
 the shape and no cell around it. A heater counts with its shape alone:
 the band the map keeps beside a heater (`heater_clearance_um`) closes no
 cell of a lane and refuses no port, as before issue 187; a clearance of
-its own at heaters is issue 217. At the default clearance of 0.0 both
-rules read "a route does not go through a foreign shape". The cells
-blocked around the net's own two instances stay open. Three kinds of
-cells are not closed by this rule: the cells of the two states, which
-the kernel opens anyway; the cells the certain piece runs through, which
-the first rule has judged by the shapes; and the cells straight ahead of
-the port in the row of the state, as far as the lane reaches
-(`_runway_cells_clear_of_foreign_shapes`). The last are judged along the
-line the route is realised on, which is the line of the port and not
-the row of a shifted state: a cell stays open when the stretch of that
-line a route through the cell may cover, from where the stretch before
-ended to `|beside|` um beyond the cell's far edge, lies on no foreign
-shape and no closer to one than the clearance, up to the first stretch
-that does not. With a cell of the row the cell the line passes beside
-it is opened, since the kernel holds the realised route against the
-static cells when it moves a route onto its ports. Without this, a
-foreign shape 3.5 um beside the line of a port would close the row in
-front of the port at a clearance of 3 um, and the net would have no way
-out of a port the first rule left free. Where nothing is certain at a
-port (a bump), no cell is reopened: the line is not known. No
-kind of instance is exempt: a net at an element of a pre-placed crossing
-grid and a net whose port stands under a shape of its own instance route
-as before under the two rules as they are (measured on
-`multiportmmi_8x8` and `benes_8x8_flat` with tiles and on `elite_odl6`,
-`elite_opa9`, `elite_bba14`).
+its own at heaters is issue 217. The cells blocked around the net's own
+two instances stay open. Not closed are the cells that are no choice
+(`_cells_ahead_of_a_port`): the cells of the two states, which the
+kernel opens anyway; the cells straight ahead of a port in the row of
+its state, as far as the lane reaches, each with the cell the line of
+the port passes beside it (the line of the port is not the row of a
+shifted state: two ports of an MMI share a row and one state is shifted
+into the next, `_snap_nearly_collinear_states` moves a state too, and
+the kernel holds the realised route against the static cells when it
+moves a route onto its ports); and the cells of the stub and of the
+start. These stay open as without the rule, also under a foreign shape
+and within the clearance of one: closed, the row in front of a port
+with a neighbour 1.5 um beside its line would leave the net without a
+route, and what a route passes there the verifier reports. No cell is
+closed at a net whose two states face the same way with the target
+straight ahead of the source while the two ports do not lie on one line
+(`_a_straight_route_gets_a_bump`), nor at a port at which nothing is
+asked: where the bump of such a route finds room is not known before
+the search, and a foreign waveguide 4.1 um beside the row at a clearance
+of 3 um, which the map rounds up to two cells of 2 um, closed the row
+in front of the port. No kind of instance is exempt: a net at an
+element of a pre-placed crossing grid and a net whose port stands under
+a shape of its own instance route as before under the two rules as they
+are (measured on `multiportmmi_8x8` and `benes_8x8_flat` with tiles and
+on `elite_odl6`, `elite_opa9`, `elite_bba14`).
 
 The rasterised mode has two defects of the map that are older than
 these rules and that the second rule does not repair (issue 252): a
@@ -491,32 +505,37 @@ shape narrower than a cell that covers no cell centre has no cell, and
 with a heater shape in the layout the kernel is handed the band beside
 the heater alone (`kernel_reads_rects`), so a search goes through a
 waveguide there. The first rule holds in that mode as in the other: a
-port whose certain piece lies on such a shape is refused.
+port whose start lies on such a shape is refused.
 
 What the two rules leave for step 3 of issue 187, when the warning of
-the verifier becomes an error: (1) a routed result still gets a
-`waveguide_foreign_distance` warning where the line of a port lies off
-the centre of its row of cells and the clearance is a multiple of the
-cell: the search keeps whole cells, the route lies up to half a cell
-beside the row, and the distance falls short by up to half a route
-width (a port 0.87 um above the centre of its row and a foreign
-waveguide 5.3 um above its line at a clearance of 4 um on the grid of
-2 um: 3.900 um; the same before step 2). (2) A start that is legal by
-a bend right after the first move is lost to the rounding of the map:
-a foreign waveguide 2.9 um beside the line of a port at a clearance of
-3 um ends as `No route found`, where the run used to route and warn at
-2.9 um. (3) A corridor with foreign waveguides on both sides, each
-beyond the clearance of a route in its middle, ends as `No route found`
-on the grid of 2 um, as before step 2. (4) At a port where nothing is
-certain (a bump), and beyond the certain piece where the map blocks no
-cell, a route that passes a foreign shape too closely is found by the
-verifier alone.
+the verifier becomes an error: (1) the straight approach to a port
+keeps no clearance. A foreign shape closer than the clearance beside
+the line of a port, at the port or anywhere in the row ahead of it as
+far as the lane reaches, gets a `waveguide_foreign_distance` warning as
+before step 2 (a foreign waveguide 18 um ahead of a port and 2.5 um
+beside its line at a clearance of 3 um: 2.500 um); a route through a
+foreign shape in that row beyond its start is searched and refused by
+the verifier. Step 3 has to tell the distance a placement forces from
+one a route could avoid. (2) A routed result still gets the warning
+where the line of a port lies off the centre of its row of cells and
+the clearance is a multiple of the cell: the search keeps whole cells,
+the route lies up to half a cell beside the row, and the distance falls
+short by up to half a route width (a port 0.87 um above the centre of
+its row and a foreign waveguide 5.3 um above its line at a clearance of
+4 um on the grid of 2 um: 3.900 um; the same before step 2). (3) A
+corridor with foreign waveguides on both sides, each beyond the
+clearance of a route in its middle, ends as `No route found` on the
+grid of 2 um, as before step 2. (4) At a net with a bump and at a port
+that does not face along its state, no cell keeps the clearance. (5) A
+shape on the start of a route that a route can turn away from within
+the margin is not refused before the search; the verifier reports the
+route that lies on it.
 
 Before anything is asked at a port, one query of an index of the shapes
 for all ports of all nets says at which ports a foreign shape lies near
-(`_foreign_near_the_ends`: in the box of the cells of that port and its
-certain piece, widened by the clearance and three cells). At the other
-ports no piece is measured and no cell is asked about.
+(`_foreign_near_the_ends`: in the box of the cells of that port, widened
+by the clearance and three cells). At the other ports nothing is
+measured and no cell is asked about.
 
 
 **Why this way.** The default orders rest on findings noted in
@@ -1224,10 +1243,10 @@ and instance, printed on standard error as a line `WARNING: ...` and
 counted in `verifier_warnings`; at 0.0 nothing falls short. It is still
 a warning and not an error (issue 187, step 3). The measure itself, the
 smallest distance of a set of routes to the shapes of the instances that
-are foreign to each, is `gds/foreign_distance.py`; phase 5 asks it about
-the piece of a route that is certain at a port, before the search (2.8),
-so a port is refused only for what this check would report of every
-route of the net. The shapes of pre-placed tiles are not measured here.
+are foreign to each, is `gds/foreign_distance.py`. No port is refused
+for it before the search (2.8): the straight approach to a port is
+where the placement puts it. The shapes of pre-placed tiles are not
+measured here.
 `cascade_8_compact`, at 3.0 um, had one net 2.524 um from a foreign MMI
 and has none since step 2.
 
@@ -2061,7 +2080,7 @@ re-exports the public names; it contains no logic.
 | `config.rs` | 360 | `RouterConfig` and its three groups, `GridSpec`, the search-engine names |
 | `error.rs` | 30 | `RouterError` (`Config`, a Python `ValueError` at the binding) |
 | `obstacle_map.rs` | 2,100 | the routing database (section 3); `tests/obstacle_map_tests.rs` (180) is its integration test |
-| `static_obstacle_builder.rs` | 1,740 | grid spec, rasterization, clearance inflation, port openings, `StaticCellSet` |
+| `static_obstacle_builder.rs` | 1,870 | grid spec, rasterization, clearance inflation, port openings, `StaticCellSet` |
 | `primitives.rs` | 390 | headings, primitives, the primitive library |
 | `crossings.rs` | 200 | `CrossingConfig`, `CrossingContext`, `CrossingPair`: crossing settings and expected pairs, independent of the A* hot path |
 | `geometry_realization.rs` | 5,460 | route to centerline to polygon, waypoint compression, endpoint snapping |
@@ -2136,7 +2155,7 @@ Sub-packages:
 
 | package | files, lines | responsibility |
 | --- | --- | --- |
-| `routing/` | 24, 11,240 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,590, `crossing_plan_stage`, `handoff` 1,210, `dispatch`, `finalize` 1,330, `detour_pass`, `verify_repair` 480, `realize`), `shape_owners.py` (550, the obstacle map by the owners of its shapes: the cells at a foreign shape, and whether a piece of a route lies on a foreign shape or within the clearance of one), `no_route.py` (the error of a net without a route), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass, the crossing repair and the session's `reroute`), `diagnostics.py` (820, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
+| `routing/` | 24, 11,590 | the routing session: `session.py` (the nine-phase `run`), `options.py`, `settings.py`, `products.py`, `state.py`, one module per phase (`obstacle_context`, `router_setup`, `route_jobs` 1,590, `crossing_plan_stage`, `handoff` 1,420, `dispatch`, `finalize` 1,330, `detour_pass`, `verify_repair` 480, `realize`), `shape_owners.py` (640, the obstacle map by the owners of its shapes: the cells at a foreign shape, and whether the start of a route lies on a foreign shape wherever it is realised), `no_route.py` (the error of a net without a route), `reroute.py` (the one function that rips nets up and routes them again, for the detour pass, the crossing repair and the session's `reroute`), `diagnostics.py` (850, the debug write-ups), `job_diagnostics.py` (460, the text file of one job), `timing.py`, `api.py` (`route_match_and_realize`) |
 | `crossings/` | 12, 5,880 | `crossing_demand.py` (bands, invariant pairs, the lower bound), `routing_regions.py` (the region graph: columns, bands, passages, portals, the chord test), `region_paths.py` (the way of a net that passes columns through their passages; a report), `crossing_plan.py` (bubble-sort events), `preplaced_crossing_grids.py` (1,680, the tile router's tiles), `crossing_structures.py`, `crossing_modes.py`, the realized-crossing plan record, components and verification (`crossing_plan_record.py`, `crossing_components.py`, `crossing_verification.py` with 560), `crossing_verification_report.py` |
 | `plm/` | 10, 5,770 | `path_length_graph.py`, `path_length_requirements.py`, `path_length_diagnostics.py`, `meander_planning.py` (1,780), `meander_room.py` (210, the kernel's room report checked and booked by net), `room_claim.py` (230, the rule that names the nets a requirement without room has routed again), `claim_rounds.py` (340, the rules of the rounds that act on the claim, given the matching and the reroute as callables), `matching_failure.py` (620, the error of a failed matching with the claim and the rounds it carries, the entries of the analysis it reads and its text: what failed, the room, what can be changed, the planner's reasons), `grid_closing.py` (460, the groups closed on the grid of the file) |
 | `verify/` | 6, 4,630 | `photonic_verification.py` (1,690, the geometry verifier), `endpoint_correction.py` (820), `gds_lengths.py` (930, the view of a written GDS, `GdsFileView`: the length of every net measured from its centre-line path or its polygon sides, the polygon compared with the path, the instances by the name of `gds/instance_names.py`, what the top cell of a given GDS drew on the route layer set aside, and the report of the command `lengths`), `gds_length_check.py` (490, the check of the written GDS of a run with matching against the booked lengths and the tolerance of the matching), `gds_connectivity.py` (700, the check of the circuit in a written GDS: connectivity, crossings, overlaps, a route on what the given top cell drew, the finding `not_checked` for a file the rules could not be applied to, and the report of the command `connectivity`) |
@@ -2364,11 +2383,13 @@ docstring:
   has crossing components; a net's port centres lie in its polygons; its
   centerline lies in its polygons and the footprints of its crossing
   components; the polygons' length (area over width) is the centerline's;
-  polygons of two nets do not overlap; the piece of a route that the
-  hand-off took for certain at each port before the search (2.8), as
-  wide as a route, lies in the net's polygons and crossing footprints to
-  0.005 um2 (`realized.certain_piece_outside_route`; the pieces come with
-  the stage as `RealizedNets.certain_centerlines_by_net`). A net with a
+  polygons of two nets do not overlap; what the hand-off held against
+  the foreign shapes at each port before the search (2.8) holds of the
+  net's polygons and crossing footprints to 0.005 um2: the fan-out stub
+  lies in them, and they cover of every slice of the start what a route
+  that passes it covers (`realized.judged_piece_outside_route`; it comes
+  with the stage as `RealizedNets.judged_at_the_ports_by_net`, and a net
+  without a polygon is held against it as well). A net with a
   meander has it in its centerline and is checked like every other.
 * `matching.py`, what path-length matching hands on once the meanders are
   planned (only a run that matches lengths reports the stage `matched`):

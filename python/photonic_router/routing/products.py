@@ -46,7 +46,7 @@ from photonic_router.records.route_types import (
     RoutedNetRecord,
     RouteJob,
 )
-from photonic_router.routing.shape_owners import ShapeOwners
+from photonic_router.routing.shape_owners import ShapeOwners, Slice
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
 if TYPE_CHECKING:  # annotation-only: `route_jobs` imports this module
@@ -305,6 +305,20 @@ def owner_of_lateral_position(owners: Iterable[tuple[str, float]], lateral_posit
     return min(owners, key=lambda owner: (abs(lateral_position - owner[1]), owner[0]))[0]
 
 
+class JudgedAtAPort(NamedTuple):
+    """What `handoff._blocked_ports` held against the foreign shapes at one end of a net, in um.
+
+    The logic check `realized.judged_piece_outside_route` holds the same
+    against the realised route.
+    """
+
+    slices: tuple[Slice, ...] = ()
+    """The start of the route in slices that hold it wherever it is realised
+    (`handoff._Start.slices`), asked whether it lies on a foreign shape."""
+    stub_um: tuple[tuple[float, float], ...] = ()
+    """The centre line of the fan-out stub, which is laid as it stands; empty without one."""
+
+
 class StateOpenings(NamedTuple):
     """Per net, as `handoff.states_and_openings` returns it."""
 
@@ -318,11 +332,11 @@ class StateOpenings(NamedTuple):
     """The cells the net opens."""
     opened_cells: list[tuple[int, int]]
     """`opened_cells_set` as a sorted list."""
-    certain_centerlines_um: tuple[
-        tuple[tuple[float, float], ...], tuple[tuple[float, float], ...]
-    ] = ((), ())
-    """Per end the centre line of the piece every route of the net contains
-    (`handoff._certain_start`), from the port, in um; empty where none is certain."""
+    judged_at_the_ports: tuple[JudgedAtAPort, JudgedAtAPort] = (
+        JudgedAtAPort(),
+        JudgedAtAPort(),
+    )
+    """Per end what the hand-off held against the foreign shapes before the search."""
 
 
 @dataclass(frozen=True)
@@ -402,9 +416,9 @@ class RealizedNets(NamedTuple):
     """The session's crossing plan info with the crossing components that were placed."""
     matched: MatchedLengths | None = None
     """What path-length matching handed on, None when the run does not match lengths."""
-    certain_centerlines_by_net: dict[str, tuple[Any, Any]] | None = None
-    """Per net name and end, the centre line of the piece the hand-off took for
-    certain before the search (`StateOpenings.certain_centerlines_um`), in um."""
+    judged_at_the_ports_by_net: dict[str, tuple[Any, Any]] | None = None
+    """Per net name and end, what the hand-off held against the foreign shapes
+    before the search (`StateOpenings.judged_at_the_ports`)."""
 
 
 class LoadedDesign(NamedTuple):

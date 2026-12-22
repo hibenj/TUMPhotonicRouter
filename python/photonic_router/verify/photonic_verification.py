@@ -1134,13 +1134,14 @@ def _verify_foreign_shape_distances(
     """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
 
     Still a warning and not an error (issue 187, step 3). Since step 2
-    the hand-off refuses a port whose certain piece would be reported
-    here and closes the cells of a port that the map blocks for a foreign
-    shape (`routing.handoff`). A routed result can still be reported:
-    where a port's line lies off the centre of its row of cells and the
-    clearance is a multiple of the cell (up to half a route width short),
-    at a net whose straight route gets a bump from its port on, and
-    beyond the certain piece wherever the map blocks no cell
+    the hand-off closes the cells of a port that the map blocks for a
+    foreign shape, except those of the straight approach to the port
+    (`routing.handoff`); it refuses no port for a distance. So a routed
+    result is still reported where a foreign shape lies closer than the
+    clearance beside the straight approach to a port, where a port's
+    line lies off the centre of its row of cells and the clearance is a
+    multiple of the cell (up to half a route width short), and at a net
+    whose straight route gets a bump
     (`docs/ARCHITECTURE.md` 2.8 lists the cases). None at a clearance of 0. Returns the smallest distance of the run with its net and
     instance (None without a foreign shape) and the number of warnings.
     """

@@ -39,11 +39,14 @@ Errors:
   held by the check of the written file in a run with matching
   (`verify.gds_length_check`)
 - `realized.nets_overlap`: polygons of two nets overlap
-- `realized.certain_piece_outside_route`: the piece of a route at a port
-  that the hand-off took for certain before the search, and refuses a port
-  for (`handoff._certain_start`), does not lie in the net's polygons and
-  crossing footprints: more than `CERTAIN_PIECE_TOLERANCE_UM2` of it is
-  outside
+- `realized.judged_piece_outside_route`: what the hand-off held against
+  the foreign shapes at a port before the search, and refuses a port for
+  (`handoff._start_at_a_port`), does not hold of the net's polygons and
+  crossing footprints. The fan-out stub lies outside them, or they cover
+  less of the slices of the start than a route that passes them: each
+  by more than `JUDGED_PIECE_TOLERANCE_UM2`.
+  Every end of every routed net is held against it; a net without a
+  polygon as well, with nothing to lie in
 
 Note:
 
@@ -52,6 +55,7 @@ Note:
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from typing import Any
 
@@ -67,10 +71,12 @@ UNCOVERED_TOLERANCE_UM = 1e-2
 LENGTH_TOLERANCE = 5e-3
 """Relative; an arc is drawn as a polygon, 0.11 % is the most seen."""
 OVERLAP_TOLERANCE_UM2 = 1e-6
-CERTAIN_PIECE_TOLERANCE_UM2 = 5e-3
-"""The area of a certain piece that may lie outside its route: a piece is
-0.5 um wide and 1 um or longer, and its edges lie on the polygon's edges,
-which are on the database grid."""
+JUDGED_PIECE_TOLERANCE_UM2 = 5e-3
+"""The area of what the hand-off held against the foreign shapes at a port
+that may lie outside its route: half of the area the verifier lets a
+route lie on a shape (`MIN_OBSTACLE_OVERLAP_AREA_UM2`). The edges of a
+stub lie on the polygon's edges, which are on the database grid, and an
+arc is drawn as a polygon."""
 
 
 def route_layer_polygons(layout: Any, route_layer: tuple[int, int]) -> list[shapely.Polygon]:
@@ -115,7 +121,7 @@ def check_realized(realized: Any) -> list[Finding]:
         realized.records,
         width_um,
         components,
-        getattr(realized, "certain_centerlines_by_net", None),
+        getattr(realized, "judged_at_the_ports_by_net", None),
     )
     if realized.matched is not None:
         measured = polygon_lengths_um(polygons, realized.records, width_um, components)
@@ -183,14 +189,14 @@ def check_polygons(
     records: list[Any],
     route_width_um: float,
     crossing_components: list[Any],
-    certain_centerlines_by_net: dict[str, tuple[Any, Any]] | None = None,
+    judged_at_the_ports_by_net: dict[str, tuple[Any, Any]] | None = None,
 ) -> list[Finding]:
     """`check_realized` on polygons that were already read from the layout.
 
     `crossing_components` are the records of the crossing components that
     were placed (`CrossingPlanInfo.realized_crossing_components`),
-    `certain_centerlines_by_net` the pieces the hand-off took for certain
-    (`RealizedNets.certain_centerlines_by_net`).
+    `judged_at_the_ports_by_net` what the hand-off held against the foreign
+    shapes at the ports (`RealizedNets.judged_at_the_ports_by_net`).
     """
     findings = [
         Finding("realized.polygon_not_simple", ERROR, f"polygon {index}", _where(polygon))
@@ -209,50 +215,66 @@ def check_polygons(
     footprints = _footprints_by_net(crossing_components)
     for number, (record, line) in enumerate(zip(records, lines, strict=True)):
         own = [polygons[index] for index in pieces.get(number, ())]
-        if not own:
-            findings.append(Finding("realized.net_without_polygon", ERROR, record.net_name))
-            continue
         crossed = footprints.get(str(record.net_name), [])
-        findings.extend(_net_findings(record, line, own, crossed, route_width_um))
-        certain = (certain_centerlines_by_net or {}).get(str(record.net_name))
-        if certain:
-            findings.extend(_certain_piece_findings(record, own, crossed, route_width_um, certain))
+        if own:
+            findings.extend(_net_findings(record, line, own, crossed, route_width_um))
+        else:
+            findings.append(Finding("realized.net_without_polygon", ERROR, record.net_name))
+        judged = (judged_at_the_ports_by_net or {}).get(str(record.net_name))
+        if judged:
+            findings.extend(_judged_piece_findings(record, own, crossed, route_width_um, judged))
     findings.extend(_overlap_findings(polygons, pieces, records))
     return findings
 
 
-def _certain_piece_findings(
+def _judged_piece_findings(
     record: Any,
     own: list[shapely.Polygon],
     footprints: list[shapely.Polygon],
     route_width_um: float,
-    centerlines: tuple[Any, Any],
+    judged: tuple[Any, Any],
 ) -> list[Finding]:
-    """The two pieces the hand-off took for certain at a net against the net's polygons.
+    """What the hand-off held against the foreign shapes at the two ports of a net, against
+    the net's polygons.
 
-    `centerlines` are the centre lines of the pieces at the source and the
-    target, in um; an empty one is a port at which nothing was certain. A
-    piece is its centre line as wide as a route with flat ends, the area
-    the hand-off asked the shapes about.
+    `judged` are the two `JudgedAtAPort` of the net, source and target.
+    The fan-out stub, as wide as a route, lies in the polygons, and of
+    every slice of the start all but its spare area is covered by them.
+    A net without a polygon is held against nothing, so each of these is
+    a finding.
     """
     body = shapely.union_all([polygon.buffer(EDGE_TOLERANCE_UM) for polygon in (*own, *footprints)])
+    half_width_um = route_width_um / 2.0
     findings: list[Finding] = []
-    for role, centerline in zip(("source", "target"), centerlines, strict=True):
-        if len(centerline) < 2:
-            continue
-        piece = shapely.LineString(centerline).buffer(route_width_um / 2.0, cap_style="flat")
-        outside_um2 = float(piece.difference(body).area)
-        if outside_um2 > CERTAIN_PIECE_TOLERANCE_UM2:
-            findings.append(
-                Finding(
-                    "realized.certain_piece_outside_route",
-                    ERROR,
-                    f"{record.net_name} {role}",
-                    f"{outside_um2:.3f} of {float(piece.area):.3f} um2 outside, from "
-                    f"({centerline[0][0]:.3f}, {centerline[0][1]:.3f}) um",
-                )
+    for role, at_port in zip(("source", "target"), judged, strict=True):
+        if len(at_port.stub_um) >= 2:
+            stub = shapely.LineString(at_port.stub_um).buffer(half_width_um, cap_style="flat")
+            outside_um2 = float(stub.difference(body).area)
+            if outside_um2 > JUDGED_PIECE_TOLERANCE_UM2:
+                findings.append(_outside(record, role, "fan-out stub", outside_um2, stub))
+        if at_port.slices:
+            # a route that passes a slice covers all of it but its spare area
+            rings = [shapely.Polygon(piece.ring_um) for piece in at_port.slices]
+            missing_um2 = math.fsum(
+                max(0.0, float(ring.area - piece.spare_um2() - ring.intersection(body).area))
+                for ring, piece in zip(rings, at_port.slices, strict=True)
             )
+            if missing_um2 > JUDGED_PIECE_TOLERANCE_UM2:
+                findings.append(
+                    _outside(record, role, "start", missing_um2, shapely.union_all(rings))
+                )
     return findings
+
+
+def _outside(record: Any, role: str, name: str, outside_um2: float, area: Any) -> Finding:
+    x_min, y_min, x_max, y_max = area.bounds
+    return Finding(
+        "realized.judged_piece_outside_route",
+        ERROR,
+        f"{record.net_name} {role} {name}",
+        f"{outside_um2:.3f} um2 of it not covered by the route, in the box "
+        f"({x_min:.3f}, {y_min:.3f}) .. ({x_max:.3f}, {y_max:.3f}) um",
+    )
 
 
 def _where(polygon: shapely.Polygon) -> str:
