@@ -41,3 +41,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0021](0021-the-matching-may-claim-room-back-from-the-routing.md) | The path-length matching may have nets routed again when the room beside a net is short, as a bounded step | 2026-12-14 |
 | [0022](0022-the-exit-codes-of-a-run.md) | A run ends with one of four exit codes besides 0 | 2026-12-15 |
 | [0023](0023-the-circuit-is-checked-in-every-written-gds.md) | The circuit is checked in every written GDS | 2026-12-15 |
+| [0024](0024-the-call-from-python-applies-the-toml-of-a-circuit.md) | The call from Python applies the `.toml` beside a circuit | 2026-12-22 |

@@ -134,7 +134,7 @@ and `python/photonic_router/config.py`, with its smallest value in `MINIMUM`
 (`.venv/bin/python scripts/generate_config_reference.py`). A flow-level
 choice is a field of one group of `FlowOptions`
 (`python/photonic_router/flow_options.py`) and a flag in
-`python/photonic_router/cli.py`. `ARCHITECTURE.md` section 6 describes
+`python/photonic_router/run_arguments.py`. `ARCHITECTURE.md` section 6 describes
 the objects and which wins over which.
 
 A setting that nothing can set, or that no code reads, is not kept.

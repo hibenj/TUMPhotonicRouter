@@ -25,7 +25,6 @@ from __future__ import annotations
 import logging
 import time
 import traceback
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
@@ -36,7 +35,6 @@ from gdsfactory.schematic import Schematic
 from photonic_router.circuits import (
     Circuit,
     CircuitError,
-    find_circuit,
     is_gds_circuit,
     read_circuit,
 )
@@ -45,7 +43,6 @@ from photonic_router.config import RoutingConfig
 from photonic_router.crossings.crossing_modes import is_guided_mode
 from photonic_router.electrical import ElectricalRoutingResult
 from photonic_router.flow_config import (
-    build_static_obstacle_config,
     debug_artifact_routing_options,
     parse_debug_svg_selector,
     resolve_legacy_display_options,
@@ -65,7 +62,6 @@ from photonic_router.flow_optical import (
 )
 from photonic_router.flow_options import (
     FlowOptions,
-    LoadingOptions,
 )
 from photonic_router.flow_plm import (
     attach_and_report_path_length_matching,
@@ -113,7 +109,6 @@ from photonic_router.run_result import (
     RunResult,
     end_of_error,
     result_of_run,
-    result_without_a_run,
 )
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig
 
@@ -461,7 +456,7 @@ def _run(
         del error
 
 
-def _say(error: Exception) -> None:
+def log_error_of_run(error: Exception) -> None:
     """Log the error a run ended by, for a caller that gets it as a value and prints nothing.
 
     One line as the command line writes it; for a defect the traceback
@@ -488,7 +483,7 @@ def run_benchmark(config: RoutingConfig, options: FlowOptions) -> RunResult:
     result, _layout, error = _run(config, options)
     try:
         if error is not None:
-            _say(error)
+            log_error_of_run(error)
         return result
     finally:
         # as in `_run`: the frames of the error lead back to this one
@@ -515,69 +510,6 @@ def route_benchmark(config: RoutingConfig, options: FlowOptions) -> Component:
     if result.not_in_order:
         raise RunNotInOrderError(result.not_in_order_message(), routed_layout=routed_layout)
     return routed_layout
-
-
-def _settings_of_file(
-    path: str | Path, config: RoutingConfig | None, options: FlowOptions | None, *, stacklevel: int
-) -> tuple[RoutingConfig, FlowOptions]:
-    """The configuration and the options the circuit in the file `path` is routed with.
-
-    `config` and `options` default to `RoutingConfig()` and `FlowOptions()`.
-    The `[flags]` and `[config]` of a `.toml` beside the file are the
-    command line's and are not applied here: a `UserWarning` names them,
-    raised `stacklevel` frames above this one.
-
-    Raises:
-        CircuitError: there is no such file, or it is not a circuit.
-    """
-    found = find_circuit(str(path))
-    if found.flags or found.settings:
-        warnings.warn(
-            f"the .toml beside '{path}' is not applied in a call from Python; the command line "
-            f"would apply flags: {', '.join(found.flags) or 'none'}; "
-            f"settings: {', '.join(found.settings) or 'none'}",
-            UserWarning,
-            stacklevel=stacklevel,
-        )
-    loading = LoadingOptions(benchmark_name=found.name, circuit_file=found.file)
-    return config or RoutingConfig(), replace(options or FlowOptions(), loading=loading)
-
-
-def run_file(
-    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
-) -> RunResult:
-    """Route the circuit in the file `path`, write `build/routed_<name>.gds`, say how the run ended.
-
-    The call from Python that returns in every case: the result holds the
-    verdict, the written file and, for a run that ended by an error, its
-    end and the text of the error (`run_result.RunResult`). A file that is
-    not there or is not a circuit is such an end too (`WRONG_INPUT`), with
-    no run begun and no SUMMARY line printed. What is raised is a wrong
-    call, not a run.
-    """
-    try:
-        config, options = _settings_of_file(path, config, options, stacklevel=3)
-    except CircuitError as unreadable:
-        _say(unreadable)
-        return result_without_a_run(Path(str(path)).stem, unreadable)
-    return run_benchmark(config, options)
-
-
-def route_file(
-    path: str | Path, config: RoutingConfig | None = None, options: FlowOptions | None = None
-) -> Component:
-    """Route the circuit in the file `path` and write `build/routed_<name>.gds`.
-
-    The same run as `run_file`, for a caller that wants the layout of a
-    run in order and an error for every other run.
-
-    Raises:
-        CircuitError: there is no such file, or it is not a circuit.
-        RunNotInOrderError: as `route_benchmark`.
-        Exception: the error that ended the run, as it was raised.
-    """
-    config, options = _settings_of_file(path, config, options, stacklevel=3)
-    return route_benchmark(config, options)
 
 
 def _check_grids_stand_alone(*, crossing_mode: str, enable_crossings: bool) -> None:
@@ -896,15 +828,7 @@ def _route_circuit(
     run = FlowRun(benchmark_name, total_steps, stats, debug.debug_timing, options.output.directory)
 
     route_static_obstacle_config, waveguide_clearance_um, _heater_clearance_um = (
-        build_static_obstacle_config(
-            static_obstacle_config=obstacles.static_obstacle_config,
-            grid_size_um=obstacles.grid_size_um,
-            waveguide_clearance_um=obstacles.waveguide_clearance_um,
-            heater_clearance_um=obstacles.heater_clearance_um,
-            obstacle_clearance_um=obstacles.obstacle_clearance_um,
-            chip_add_x_um=obstacles.chip_add_x_um,
-            chip_add_y_um=obstacles.chip_add_y_um,
-        )
+        obstacles.map_config()
     )
     debug_dir, route_debug_indices = debug_artifact_routing_options(
         debug_svgs_enabled=debug_svgs_enabled,

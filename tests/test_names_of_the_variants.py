@@ -33,7 +33,7 @@ OLDER_NAMES = re.compile(
 #: A path that may hold an older name, with the reason. A directory ends with "/".
 MAY_HOLD_AN_OLDER_NAME = {
     # the aliases, and the tests of the aliases
-    "python/photonic_router/cli.py": "the aliases of --configuration and their help",
+    "python/photonic_router/run_arguments.py": "the aliases of --configuration and their help",
     "python/photonic_router/crossings/crossing_modes.py": "the aliases of the crossing mode",
     "tests/e2e/test_flow_entry_points.py": "tests of the aliases",
     "tests/test_crossing_modes.py": "tests of the aliases",

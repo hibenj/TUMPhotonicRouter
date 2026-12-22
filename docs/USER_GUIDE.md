@@ -588,17 +588,32 @@ the GDS at `path` and writes `build/routed_<name>.gds` under the current
 directory, as the command line does. It returns the routed layout, a
 gdsfactory `Component`; a run that returns is `ok=yes`. `config` is a
 `photonic_router.RoutingConfig` and `options` a
-`photonic_router.FlowOptions`; left out, both are the defaults of the
-command line, and `FlowOptions.from_names(enable_path_length_matching=True)`
+`photonic_router.FlowOptions`, and
+`FlowOptions.from_names(enable_path_length_matching=True)`
 sets single options; `FlowOptions.from_names(directory=Path("runs/a"))`
 is the `--output-dir` of the command line, with which two runs in one
-process keep their files apart. The `[flags]` and `[config]` of a `.toml` beside
-the file are applied by the command line only: `route_file` warns in one
-line that names them, since the same circuit may then route differently
-from the command line.
+process keep their files apart.
 
-It raises `photonic_router.CircuitError` when the file is not there or is
-not a circuit, and `photonic_router.RunNotInOrderError` when the run
+The run is the one of the command line for the same file
+([decision 0024](adr/0024-the-call-from-python-applies-the-toml-of-a-circuit.md)):
+the `[flags]` and `[config]` of a `.toml` beside the file are applied, a
+`set` among the flags included, by the function the command line uses.
+What you set goes over them: a field of `config` or `options` that
+differs from its default is yours, every other field is the `.toml`'s
+where the `.toml` sets it. Two things follow. You cannot set a field
+back to its default over a `.toml` that sets it;
+`route_file(path, circuit_toml=False)` leaves the `.toml` out. And a
+flag of the `.toml` counts as set when the command line with it differs
+from the command line without it, so one that names the command line's
+own default does not: that is seen for `debug-timing` alone, which is
+on on the command line and off in `FlowOptions()`. An
+`electrical_config` you give is laid over the `.toml` field by field
+in the same way. The command line's `--configuration` has no
+counterpart here.
+
+It raises `photonic_router.CircuitError` when the file is not there, is
+not a circuit, or has a `.toml` with a flag or a setting that cannot be
+taken (`help` and `describe-circuit` are such flags), and `photonic_router.RunNotInOrderError` when the run
 finished and is `ok=no`; the GDS is written then, and the error carries
 the layout as `routed_layout`. A circuit already read is routed by
 `route_circuit(read_circuit(path), config, options)`, which names its
@@ -627,10 +642,11 @@ else:
 | `name` | the name of the circuit, as its outputs are named |
 
 `run_file` returns in every case. A file that is not there or is not a
-circuit is a result with `WRONG_INPUT`, a circuit file that raises is one
-with `DEFECT` and the traceback; no run began for either, and no SUMMARY
-line is printed. The error is logged in one line as the command line
-writes it. The result holds no object of the run (no
+circuit, and a `.toml` that cannot be taken, is a result with
+`WRONG_INPUT`, a circuit file that raises is one with `DEFECT` and the
+traceback; no run began for any of them, and no SUMMARY line is printed.
+The error is logged in one line as the command line writes it. The
+result holds no object of the run (no
 layout, no exception): it can be compared, hashed and pickled, and it
 is what a run in another process sends back. The layout of the run is
 its file: `gdsfactory.import_gds(result.gds_file)` reads it as a
