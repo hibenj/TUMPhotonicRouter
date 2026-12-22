@@ -119,19 +119,21 @@ a rule.
 - **Tool**: a CI job fails (`.github/workflows/ci.yml`). For a proposed Tool
   rule the job holds the count of violations (section 8) until it is zero.
 - **Test**: a test in `tests/` fails.
-- **Review**: a reviewer checks it. A pull request template that lists these
-  rules is proposed and does not exist yet.
+- **Review**: a reviewer checks it. The pull request template
+  (`.github/pull_request_template.md`) holds the sections of a description
+  (`CHANGES.md`); it does not list these rules.
 
 **One entry.** `scripts/check.sh` runs every Tool check locally: without a
-flag the fast stage (`scripts/lint.sh` and the tests of the harness, about
-ten seconds), with `--full` also the kernel build, `scripts/test_baseline.sh`,
-the two gates, `scripts/generated_circuits_check.py` and
-`scripts/private_circuits_check.py` (about fifteen
-minutes; the last one routes the circuits of `benchmarks/private/`, which
-the repository does not hold, and passes where the directory is missing).
-One check is outside it because it needs the network:
-`scripts/check_installation.sh`, which the job of the full check on GitHub
-runs after it. `scripts/hooks/pre-commit` runs
+flag the fast stage (`scripts/lint.sh` and the tests of the harness), with
+`--full` also the kernel build, `scripts/test_baseline.sh`, the two gates,
+the electrical suite, `scripts/generated_circuits_check.py` and
+`scripts/private_circuits_check.py` (the last one routes the circuits of
+`benchmarks/private/`, which the repository does not hold, and passes
+where the directory is missing). The header of the script lists the stages
+in the order they run and says what a run took; no other document repeats
+it. One check needs the network and is a stage on request,
+`--full --installation`: `scripts/check_installation.sh`, which the job of
+the full check on GitHub runs after it. `scripts/hooks/pre-commit` runs
 the fast stage before every commit once `git config core.hooksPath
 scripts/hooks` is set. `tests/test_coding_standards.py` holds this document
 to its word: a rule marked *Tool, in force* must quote a check the harness
@@ -189,9 +191,10 @@ like the violation counts: a commit that adds one says why in its message.
 6. **Configuration has one path.** Nothing below `config_loading.py` reads
    the environment and nothing below `cli.py` reads the command line of the
    process (`run_arguments.py` parses the list it is handed). A field
-   the kernel reads exists on both sides (`config.py`,
-   `crates/router-core/src/config.rs`) with one default
-   (`tests/test_router_config_to_rust.py`). *Tool for the generated reference
+   the kernel reads exists on both sides with one default
+   (`tests/test_router_config_to_rust.py`); the files it is written in
+   are the row "A configuration field" of `CONTRIBUTING.md`, "Where
+   things go". *Tool for the generated reference
    (`scripts/generate_config_reference.py --check`), review for the rest;
    in force.*
 7. **The three variants do not leak into each other.** `discover` never
@@ -323,7 +326,8 @@ like the violation counts: a commit that adds one says why in its message.
 3. A user guide (install, route a benchmark, read the results, add a
    benchmark) and a developer guide (add a stage, a search policy, a
    verifier contract) exist and are tested by following them. *Review,
-   proposed; neither exists yet.*
+   proposed: both exist since 2026-12-08 (`docs/USER_GUIDE.md`,
+   `docs/DEVELOPER_GUIDE.md`); nothing tests them by following them.*
 4. Generated files are never edited by hand (`CONTRIBUTING.md`,
    "Generated files"; `scripts/generate_config_reference.py --check`,
    `scripts/generate_rust_stubs.py --check`). *Tool, in force.*
@@ -333,7 +337,9 @@ like the violation counts: a commit that adds one says why in its message.
 
 ## 8. Where the code stands
 
-Production Python under `python/photonic_router/` (46,110 lines, 109 files)
+Production Python under `python/photonic_router/` (59,354 lines in 156
+files on 2026-12-22; 46,110 in 109 at the first measurement; recounted
+with `git ls-files 'python/photonic_router/*.py' | xargs cat | wc -l`)
 and `crates/router-core`. `scripts/quality_ratchet.py` measures the counts
 below and `tests/baselines/quality_ratchet.json` pins them. The table shows
 the first measurement and the counts after the first two work packages (both
@@ -358,7 +364,7 @@ table when their counts reached zero and the lint sets took them over.
 | 5.5 | functions of `router-core` over 120 lines (`rust_too_many_lines`) | 23 | 23 |
 | 5.6 | public fields of `router-core` no code reads or no code writes (`rust_fields_without_use`) | 8 (`main` of 2026-12-01) | see the pin |
 | 2 | exceptions written at a function (`python_exceptions`, `rust_exceptions`) | 0, 39 | 1, 39; 1, 57 on 2026-12-08 and falling since, as the functions get request values (the pin has the count) |
-| 7.3 | user guide, developer guide (not measured) | none | none |
+| 7.3 | user guide, developer guide (not measured) | none | none; both since 2026-12-08 |
 
 Since 2026-12-08 both guides of rule 7.3 exist
 ([`../USER_GUIDE.md`](../USER_GUIDE.md),
@@ -396,3 +402,11 @@ the commit message gives its reason. The limits are configuration
 (`[tool.ruff.lint.pylint]` and `[tool.ruff.lint.mccabe]` in
 `pyproject.toml`, `clippy.toml`). When a count reaches zero the rule moves
 into the lint configuration and leaves this table and the pin.
+
+Four counts stand at zero in the pin of 2026-12-22 and their rules still
+read *proposed*: `private_imports` (rule 3.5), `fallbacks_never_taken`
+(3.8), `rust_missing_docs` (5.4) and `rust_too_many_lines` (5.5). The
+ratchet fails when one of them rises, so each rule holds for all code
+today, through the ratchet and not through a lint. The two Rust lints can
+move into the lint configuration, which is a change of its own; the other
+two have no lint to move to and stay measures of the ratchet.

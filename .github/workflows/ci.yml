@@ -60,7 +60,7 @@ jobs:
       - run: .venv/bin/python scripts/generate_rust_stubs.py --check
       - run: .venv/bin/python scripts/changelog.py --check
       - run: .venv/bin/python -m mypy
-      # The counts of docs/standards/CODING.md section 8, three clippy lints
+      # The counts of docs/standards/CODING.md section 8, two Rust lints
       # among them, may only fall.
       - run: .venv/bin/python scripts/quality_ratchet.py
       - run: .venv/bin/python -m pytest -q -m "not e2e" tests
@@ -77,10 +77,11 @@ jobs:
       - run: python3 scripts/pin_reasons.py --base "origin/${{ github.base_ref }}"
 
   # What the author's full check holds, on a machine that is not the
-  # author's (docs/design/0005-the-full-check-in-ci.md): the end-to-end
-  # tests with the pinned counts, the nine paper cells, the two path-length
-  # cells and the electrical suite. About 25 minutes. The private circuits
-  # are not in a checkout of the runner; their stage says so and passes.
+  # author's (docs/design/0005-the-full-check-in-ci.md): the stages that
+  # the header of scripts/check.sh lists for --full, which also says how
+  # long it takes. The private circuits are not in a
+  # checkout of the runner; their stage says so and passes. The job is
+  # advisory: no check is required for a merge (docs/adr/0025).
   full-check:
     name: Full check (without the private circuits)
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
@@ -100,9 +101,11 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev,ui]" pytest maturin
-      # The check of the generated stubs reads the installed kernel.
+          .venv/bin/pip install -e ".[dev,ui]" pytest
+      # The check of the generated stubs reads the installed kernel; the
+      # extra `dev` brings maturin.
       - run: .venv/bin/maturin develop --release
       - run: scripts/check.sh --full
-      # The wheel, installed into a fresh environment, routes a circuit.
+      # The wheel, installed into a fresh environment, routes a circuit
+      # (locally: scripts/check.sh --full --installation).
       - run: scripts/check_installation.sh
