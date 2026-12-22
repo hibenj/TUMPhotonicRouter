@@ -55,16 +55,21 @@ Tests sit next to what they test: Rust tests in their module (fixtures in
 ## Check
 
 ```bash
-scripts/check.sh                          # the fast stage, about ten seconds
-scripts/check.sh --full                   # also the kernel build, the test baseline, the two gates and the electrical suite
+scripts/check.sh                          # the fast stage: the form, about a minute
+scripts/check.sh --full                   # once per pull request: also the kernel build, the tests and the gates
+scripts/check.sh --full --installation    # and the installation from a wheel, which needs the network
 git config core.hooksPath scripts/hooks   # once per clone: the fast stage runs before every commit
 ```
 
-`scripts/check.sh` is the one entry to every check. The fast stage is
-`scripts/lint.sh` and the tests of the harness
-(`tests/test_coding_standards.py` holds `docs/standards/CODING.md` to the
-lint configuration, `tests/test_quality_ratchet.py` covers the ratchet). Run
-the full stage before a slice is committed.
+`scripts/check.sh` is the one entry to every check, and its header is the
+one description of them: the stages of both runs in the order they run,
+and what a run took on 2026-12-22. The fast stage is `scripts/lint.sh` and
+the tests of the harness (`tests/test_coding_standards.py` holds
+`docs/standards/CODING.md` to the lint configuration,
+`tests/test_quality_ratchet.py` covers the ratchet); it runs no test of
+the router. The full stage runs once per pull request, on its last state
+([`docs/standards/CHANGES.md`](docs/standards/CHANGES.md), "Ready"), and
+takes about three quarters of an hour.
 
 `scripts/logic_check.py <benchmark>` (or `--all`) runs the logic harness:
 after each stage it tests what the stage hands on against statements that
@@ -92,12 +97,15 @@ scripts/lint.sh --fix    # apply ruff's and clippy's safe fixes
 It runs `ruff format --check`, `ruff check`, the generated-file checks (below),
 `mypy` on the whole package, the quality ratchet, `cargo fmt --all -- --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo doc` with warnings as errors. CI (`.github/workflows/ci.yml`) runs the same
-checks, the Rust tests and the fast Python suite on every push, and for every
-pull request `scripts/check.sh --full` as a job of its own (about 25 minutes;
+checks, the Rust tests and the fast Python suite for every pull request and
+for every push to `main` (and to the branches of two earlier pieces of
+work, `do-over/**` and `restructure/**`), and for every
+pull request `scripts/check.sh --full` as a job of its own (34 to 45
+minutes in four runs on 2026-12-22;
 without the private circuits, which no runner has), followed there by
 `scripts/check_installation.sh`: the wheel, installed into a fresh
-environment, routes a circuit. That step needs the network and is no part
-of `scripts/check.sh`.
+environment, routes a circuit. That step needs the network; locally it is
+the stage `scripts/check.sh --full --installation`.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)

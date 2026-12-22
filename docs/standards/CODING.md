@@ -123,15 +123,16 @@ a rule.
   rules is proposed and does not exist yet.
 
 **One entry.** `scripts/check.sh` runs every Tool check locally: without a
-flag the fast stage (`scripts/lint.sh` and the tests of the harness, about
-ten seconds), with `--full` also the kernel build, `scripts/test_baseline.sh`,
-the two gates, `scripts/generated_circuits_check.py` and
-`scripts/private_circuits_check.py` (about fifteen
-minutes; the last one routes the circuits of `benchmarks/private/`, which
-the repository does not hold, and passes where the directory is missing).
-One check is outside it because it needs the network:
-`scripts/check_installation.sh`, which the job of the full check on GitHub
-runs after it. `scripts/hooks/pre-commit` runs
+flag the fast stage (`scripts/lint.sh` and the tests of the harness), with
+`--full` also the kernel build, `scripts/test_baseline.sh`, the two gates,
+the electrical suite, `scripts/generated_circuits_check.py` and
+`scripts/private_circuits_check.py` (the last one routes the circuits of
+`benchmarks/private/`, which the repository does not hold, and passes
+where the directory is missing). The header of the script lists the stages
+in the order they run and says what a run took; no other document repeats
+it. One check needs the network and is a stage on request,
+`--full --installation`: `scripts/check_installation.sh`, which the job of
+the full check on GitHub runs after it. `scripts/hooks/pre-commit` runs
 the fast stage before every commit once `git config core.hooksPath
 scripts/hooks` is set. `tests/test_coding_standards.py` holds this document
 to its word: a rule marked *Tool, in force* must quote a check the harness

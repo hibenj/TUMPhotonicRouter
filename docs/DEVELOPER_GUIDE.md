@@ -67,21 +67,25 @@ first change meets most often:
 ### 1.6 Check it
 
 ```bash
-scripts/check.sh          # form: format, lint, types, the quality ratchet
-scripts/check.sh --full   # also the kernel build, both test suites, the two gates, the electrical suite
+scripts/check.sh          # form: format, lint, types, the quality ratchet; no test of the router
+scripts/check.sh --full   # once per pull request: also the kernel build, the tests and the gates
 ```
 
-The full check is run before a slice is committed. It ends with `check:
-all stages passed (full).` What its parts compare:
+The full check runs once per pull request, on its last state
+(`standards/CHANGES.md`, "Ready"); the header of `scripts/check.sh` lists
+its stages in order. It ends with `check: all stages passed (full).` What
+its parts compare:
 
 | Part | Compares | With |
 | --- | --- | --- |
 | test baseline | the number of passed tests of both suites (a lower bound), the list of failed ones, the time of the fast suite | `tests/baselines/test_baseline.txt` |
 | paper gate | verdict, crossings, GDS length and verifier errors of the nine smallest paper cells | `docs/routed_results.json` |
 | PLM gate | the path-length quantities of two benchmarks | `docs/plm_baseline.json` |
+| electrical suite | the guardrails and the metrics of four heater benchmarks | `tests/baselines/electrical_suite_metrics.json` |
 | generated circuits | how the run of each circuit made from a pinned seed ends: in order, or the exit code and the message of a known failure | `tests/baselines/generated_circuits.json` |
 | quality ratchet | the counts of what does not meet the coding rules yet | `tests/baselines/quality_ratchet.json` |
 | logic harness | the findings per benchmark and configuration | `tests/baselines/logic_findings.json` |
+| private circuits | the end of the run of each circuit of `benchmarks/private/`, where the checkout has them | exit code 0 and `ok=yes`; nothing is pinned |
 
 ### 1.7 When a pinned number moves
 

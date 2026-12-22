@@ -77,10 +77,11 @@ jobs:
       - run: python3 scripts/pin_reasons.py --base "origin/${{ github.base_ref }}"
 
   # What the author's full check holds, on a machine that is not the
-  # author's (docs/design/0005-the-full-check-in-ci.md): the end-to-end
-  # tests with the pinned counts, the nine paper cells, the two path-length
-  # cells and the electrical suite. About 25 minutes. The private circuits
-  # are not in a checkout of the runner; their stage says so and passes.
+  # author's (docs/design/0005-the-full-check-in-ci.md): the stages that
+  # the header of scripts/check.sh lists for --full. The job took 34 to 45
+  # minutes in four runs on 2026-12-22. The private circuits are not in a
+  # checkout of the runner; their stage says so and passes. The job is
+  # advisory: no check is required for a merge (docs/adr/0025).
   full-check:
     name: Full check (without the private circuits)
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
@@ -104,5 +105,6 @@ jobs:
       # The check of the generated stubs reads the installed kernel.
       - run: .venv/bin/maturin develop --release
       - run: scripts/check.sh --full
-      # The wheel, installed into a fresh environment, routes a circuit.
+      # The wheel, installed into a fresh environment, routes a circuit
+      # (locally: scripts/check.sh --full --installation).
       - run: scripts/check_installation.sh
