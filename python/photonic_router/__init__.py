@@ -77,7 +77,7 @@ from photonic_router.crossings.crossing_plan import (
     build_crossing_plan,
 )
 from photonic_router.crossings.routing_regions import Column
-from photonic_router.flow import RunNotInOrderError, route_circuit, route_file
+from photonic_router.flow import route_circuit
 from photonic_router.flow_options import FlowOptions
 from photonic_router.plm.path_length_graph import (
     DelayInsertionCandidate,
@@ -93,6 +93,7 @@ from photonic_router.plm.path_length_graph import (
     build_graph_from_schematic,
     list_edges_requiring_meander,
 )
+from photonic_router.python_call import route_file, run_file
 from photonic_router.records.route_keys import PortRef, RoutedEdgeKey
 from photonic_router.reporting import show_reports
 from photonic_router.routing_layers import (
@@ -103,6 +104,7 @@ from photonic_router.routing_layers import (
     find_component_port_access_rule,
     get_routing_obstacle_layers,
 )
+from photonic_router.run_result import RunEnd, RunError, RunNotInOrderError, RunResult
 from photonic_router.static_obstacle_builder import (
     GridSpec,
     StaticObstacleMapConfig,
@@ -140,7 +142,10 @@ __all__ = [
     "PortRef",
     "RoutedEdgeKey",
     "RoutingConfig",
+    "RunEnd",
+    "RunError",
     "RunNotInOrderError",
+    "RunResult",
     "StaticObstacleMapConfig",
     "StaticObstacleMapData",
     "annotate_edge_lengths",
@@ -155,5 +160,6 @@ __all__ = [
     "read_circuit",
     "route_circuit",
     "route_file",
+    "run_file",
     "show_reports",
 ]

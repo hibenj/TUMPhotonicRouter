@@ -9,7 +9,7 @@ import gdsfactory as gf
 import klayout.db as kdb
 import pytest
 from gdsfactory.schematic import Instance, Placement, Schematic
-from photonic_router import cli
+from photonic_router import cli, run_arguments
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import read_circuit
 from photonic_router.circuits.gds_result import write_file_with_routes
@@ -192,11 +192,14 @@ def test_without_a_layer_there_are_no_paths_and_a_session_writes_none_unasked() 
 
 
 def test_the_flag_parses_and_is_on_unless_switched_off() -> None:
-    parser = cli._build_arg_parser()
+    parser = run_arguments.build_arg_parser()
 
-    assert cli._flow_options(parser.parse_args(["x"])).output.write_centerline_paths is True
+    assert (
+        run_arguments.flow_options_of(parser.parse_args(["x"])).output.write_centerline_paths
+        is True
+    )
     off = parser.parse_args(["x", "--centerline-paths", "false"])
-    assert cli._flow_options(off).output.write_centerline_paths is False
+    assert run_arguments.flow_options_of(off).output.write_centerline_paths is False
     with pytest.raises(SystemExit):
         parser.parse_args(["x", "--centerline-paths", "perhaps"])
 

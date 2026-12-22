@@ -13,7 +13,7 @@ from dataclasses import fields
 from pathlib import Path
 
 import pytest
-from photonic_router import cli
+from photonic_router import run_arguments
 from photonic_router.flow import route_benchmark
 from photonic_router.flow_options import FlowOptions, LoadingOptions
 
@@ -72,20 +72,20 @@ def test_flow_options_groups_are_frozen():
 def test_a_configuration_expands_to_the_flags_of_its_variant():
     """`--configuration tiles` is exactly the flags
     scripts/results/reproduce_paper.sh passes for a cell of that variant."""
-    assert cli.configuration_flags(["benes_8x8_flat", "--configuration", "tiles"]) == [
+    assert run_arguments.configuration_flags(["benes_8x8_flat", "--configuration", "tiles"]) == [
         "--preplaced-crossing-grids",
         "true",
         "--verbose-routes",
     ]
-    assert cli.configuration_flags(["benes_8x8_flat", "--configuration", "discover"]) == [
+    assert run_arguments.configuration_flags(["benes_8x8_flat", "--configuration", "discover"]) == [
         "--crossing-mode",
         "discover",
     ]
-    assert cli.configuration_flags(["benes_8x8_flat", "--configuration", "guided"]) == [
+    assert run_arguments.configuration_flags(["benes_8x8_flat", "--configuration", "guided"]) == [
         "--crossing-mode",
         "guided",
     ]
-    assert cli.configuration_flags(["benes_8x8_flat"]) == []
+    assert run_arguments.configuration_flags(["benes_8x8_flat"]) == []
 
 
 @pytest.mark.parametrize(
@@ -97,11 +97,11 @@ def test_an_older_name_of_a_configuration_is_an_alias(alias: str, name: str) -> 
     old = ["benes_8x8_flat", "--configuration", alias]
     new = ["benes_8x8_flat", "--configuration", name]
 
-    assert cli.configuration_flags(old) == cli.configuration_flags(new)
-    assert cli.alias_notes(old) == [
+    assert run_arguments.configuration_flags(old) == run_arguments.configuration_flags(new)
+    assert run_arguments.alias_notes(old) == [
         f"'--configuration {alias}' is an alias of '--configuration {name}'"
     ]
-    assert cli.alias_notes(new) == []
+    assert run_arguments.alias_notes(new) == []
 
 
 @pytest.mark.parametrize(
@@ -109,19 +109,19 @@ def test_an_older_name_of_a_configuration_is_an_alias(alias: str, name: str) -> 
 )
 def test_an_older_name_of_a_crossing_mode_is_an_alias(alias: str, name: str) -> None:
     """Both names give the same parsed mode; the older one is noted, the new one is not."""
-    parser = cli._build_arg_parser()
+    parser = run_arguments.build_arg_parser()
     old = ["benes_8x8_flat", "--crossing-mode", alias]
     new = ["benes_8x8_flat", "--crossing-mode", name]
 
     assert parser.parse_args(old).crossing_mode == parser.parse_args(new).crossing_mode
-    assert cli.alias_notes(old) == [
+    assert run_arguments.alias_notes(old) == [
         f"'--crossing-mode {alias}' is an alias of '--crossing-mode {name}'"
     ]
-    assert cli.alias_notes(new) == []
+    assert run_arguments.alias_notes(new) == []
 
 
 def test_a_crossing_mode_is_read_without_regard_to_case_and_outer_blanks() -> None:
-    parser = cli._build_arg_parser()
+    parser = run_arguments.build_arg_parser()
 
     assert (
         parser.parse_args(["x", "--crossing-mode", " Guided "]).crossing_mode
@@ -133,14 +133,14 @@ def test_an_alias_in_the_stable_block_of_a_benchmark_is_noted() -> None:
     """`cli.main` passes the stable flags of the benchmark file with the caller's."""
     stable_flags = ["--crossings", "true", "--crossing-mode", "lidar-pure"]
 
-    assert cli.alias_notes([*stable_flags, "benes_8x8_flat"]) == [
+    assert run_arguments.alias_notes([*stable_flags, "benes_8x8_flat"]) == [
         "'--crossing-mode lidar-pure' is an alias of '--crossing-mode discover'"
     ]
 
 
 def test_a_crossing_mode_that_is_no_name_and_no_alias_is_refused() -> None:
     with pytest.raises(SystemExit):
-        cli._build_arg_parser().parse_args(["benes_8x8_flat", "--crossing-mode", "window"])
+        run_arguments.build_arg_parser().parse_args(["benes_8x8_flat", "--crossing-mode", "window"])
 
 
 def test_a_user_flag_after_the_configuration_wins():
@@ -153,14 +153,16 @@ def test_a_user_flag_after_the_configuration_wins():
         "--preplaced-crossing-grids",
         "false",
     ]
-    argv = cli.configuration_flags(user_argv) + user_argv
-    args = cli._build_arg_parser().parse_args(argv)
+    argv = run_arguments.configuration_flags(user_argv) + user_argv
+    args = run_arguments.build_arg_parser().parse_args(argv)
     assert args.preplaced_crossing_grids is False
     assert args.verbose_routes is True
 
     guided = ["benes_8x8_flat", "--configuration", "guided", "--crossing-mode", "discover"]
-    args = cli._build_arg_parser().parse_args(cli.configuration_flags(guided) + guided)
-    assert args.crossing_mode == cli._build_arg_parser().parse_args(["x"]).crossing_mode
+    args = run_arguments.build_arg_parser().parse_args(
+        run_arguments.configuration_flags(guided) + guided
+    )
+    assert args.crossing_mode == run_arguments.build_arg_parser().parse_args(["x"]).crossing_mode
 
 
 def test_module_without_a_subcommand_prints_the_usage():
@@ -183,6 +185,6 @@ def test_route_benchmark_routes_heater_s_mod_from_named_options():
     options = FlowOptions(loading=LoadingOptions(benchmark_name="heater_s_mod"))
     assert FlowOptions.from_names(benchmark_name="heater_s_mod") == options
 
-    routed = route_benchmark(cli.build_config(None), options)
+    routed = route_benchmark(run_arguments.build_config(None), options)
 
     assert routed.insts

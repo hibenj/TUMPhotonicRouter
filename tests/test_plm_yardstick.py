@@ -312,7 +312,7 @@ def test_no_case_of_the_yardstick_has_to_route() -> None:
 def test_the_eighth_case_is_the_compact_fold_at_700_um_with_the_flags_of_the_pinned_circuit() -> (
     None
 ):
-    from photonic_router.cli import load_benchmark_defaults
+    from photonic_router.run_arguments import load_benchmark_defaults
 
     from benchmarks import cascade_16_folded_compact, cascade_16_folded_compact_700
 
@@ -334,7 +334,7 @@ def test_the_ninth_case_is_heater_s_mod_with_only_the_order_of_its_nets_changed(
     tmp_path: Path,
 ) -> None:
     from photonic_router.circuits.reader import read_circuit
-    from photonic_router.cli import load_benchmark_defaults
+    from photonic_router.run_arguments import load_benchmark_defaults
 
     from benchmarks import heater_s_mod, heater_s_mod_netlist_order
 

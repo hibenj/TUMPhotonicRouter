@@ -23,6 +23,7 @@ from photonic_router.records.route_types import (
     MeanderPlanningProfile,
     edge_key_info,
 )
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -153,18 +154,20 @@ def _room_claim_line(claim: RoomClaim, *, acted_on: bool = False) -> str:
     return line
 
 
-def failed_matching_report_file(benchmark_name: str) -> Path:
-    """Where a run whose matching fails writes the report of the matching."""
-    return Path("build") / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
+def failed_matching_report_file(benchmark_name: str, directory: Path = DEFAULT_OUTPUT_DIR) -> Path:
+    """Where a run that writes into `directory` writes the report of a matching that fails."""
+    return directory / "verification" / f"{benchmark_name.lower()}_failed_matching.json"
 
 
-def forget_failed_matching_report(benchmark_name: str) -> None:
+def forget_failed_matching_report(
+    benchmark_name: str, directory: Path = DEFAULT_OUTPUT_DIR
+) -> None:
     """Remove the report of an earlier failed matching of this benchmark.
 
     Every run with path-length matching starts with it, so that the file
     lies beside a result only when that run's matching failed.
     """
-    report = failed_matching_report_file(benchmark_name)
+    report = failed_matching_report_file(benchmark_name, directory)
     try:
         report.unlink(missing_ok=True)
     except OSError as error:
@@ -177,6 +180,7 @@ def report_failed_path_length_matching(
     failure: MatchingFailedError,
     debug_meanders: bool,
     stats: RoutingFlowStats | None = None,
+    directory: Path = DEFAULT_OUTPUT_DIR,
 ) -> Path | None:
     """Report a matching that failed its acceptance; the file its report was written to.
 
@@ -184,7 +188,7 @@ def report_failed_path_length_matching(
     `layout_note` that says so and names the routed GDS of an earlier run
     when one lies where this run would have written its own. What the
     layout's info would have carried goes into
-    `build/verification/<benchmark>_failed_matching.json`: the text of the
+    `<directory>/verification/<benchmark>_failed_matching.json`: the text of the
     failure as `error`, `path_length_analysis`, `meander_requirements` and
     `meander_insertion_report` (the room report is its `room`), and as
     `candidate_requests` what the planner asked of each candidate of a
@@ -200,7 +204,7 @@ def report_failed_path_length_matching(
     written is logged as a warning and None is returned: the run still
     ends by `failure`, not by the error of the write.
     """
-    older_layout = routed_gds_file(benchmark_name)
+    older_layout = routed_gds_file(benchmark_name, directory)
     failure.layout_note = "No layout was written by this run." + (
         f" {older_layout} is the file of an earlier run and holds nothing of this one."
         if older_layout.exists()
@@ -224,7 +228,7 @@ def report_failed_path_length_matching(
                 acted_on=failure.claim_rounds is not None and bool(failure.claim_rounds.rounds),
             )
         )
-    report = failed_matching_report_file(benchmark_name)
+    report = failed_matching_report_file(benchmark_name, directory)
     text = json.dumps(
         {
             "benchmark": benchmark_name,

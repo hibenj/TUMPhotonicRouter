@@ -99,7 +99,11 @@ def test_the_routing_stage_resolves_the_delays_against_the_schematic_it_routes(
             unrouted_layout=object(),  # type: ignore[arg-type]
             total_steps=3,
             config=SimpleNamespace(  # type: ignore[arg-type]
-                session=None, matching=None, debug_svgs_enabled=False, open_debug_svgs=False
+                session=None,
+                matching=None,
+                debug_svgs_enabled=False,
+                open_debug_svgs=False,
+                output_directory=Path("build"),
             ),
         )
 
@@ -225,13 +229,13 @@ def test_a_python_file_gets_the_same_errors_as_a_module(tmp_path: Path) -> None:
 
 
 def test_the_command_line_names_a_file_by_its_stem_and_keeps_its_path(tmp_path: Path) -> None:
-    from photonic_router.cli import _loading_options
+    from photonic_router.run_arguments import loading_options
 
     file = tmp_path / "my_circuit.py"
     file.write_text(_CIRCUIT_FILE, encoding="utf-8")
 
-    by_path = _loading_options(str(file))
-    by_name = _loading_options("heater_s_mod")
+    by_path = loading_options(str(file))
+    by_name = loading_options("heater_s_mod")
 
     assert (by_path.benchmark_name, by_path.circuit_file) == ("my_circuit", file.resolve())
     assert by_path.source == str(file.resolve())

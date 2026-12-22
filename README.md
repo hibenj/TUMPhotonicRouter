@@ -73,7 +73,8 @@ component; the line `gds connectivity check:` of the output), and the exit
 code of the run is 0 exactly then (1: the result is not in order, 2: a
 wrong input, 3: a net without a route, 70: an internal defect; from
 Python, `route_benchmark` raises `RunNotInOrderError` for a run that
-finished and is not in order);
+finished and is not in order, and `run_file` returns the same answer as
+a value, `RunResult.end`);
 `verifier_errors=0` is the photonic part of it; `failed_attempts` counts
 search attempts that failed and that the negotiation later repaired (a run
 with every net routed can have some); `-` means the

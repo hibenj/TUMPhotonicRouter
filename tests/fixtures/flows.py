@@ -44,11 +44,11 @@ def leave_out_of_the_verdict(monkeypatch: Any, *parts: str) -> None:
     decides the verdict of its run. The verdict itself is tested in
     `tests/test_flow_summary_line.py` and `tests/test_run_exit_code.py`.
     """
-    from photonic_router import flow
+    from photonic_router import run_result
 
-    judge = flow.parts_not_in_order
+    judge = run_result.parts_not_in_order
     monkeypatch.setattr(
-        flow, "parts_not_in_order", lambda stats: [p for p in judge(stats) if p not in parts]
+        run_result, "parts_not_in_order", lambda stats: [p for p in judge(stats) if p not in parts]
     )
 
 

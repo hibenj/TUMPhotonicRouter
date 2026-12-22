@@ -174,9 +174,11 @@ like the violation counts: a commit that adds one says why in its message.
 3. **One implementation per concern.** Before adding a helper, search for
    the one that exists. A second producer of the same result is a finding,
    also when both are correct. *Review, in force (`CONTRIBUTING.md`).*
-4. **Dependencies point one way.** `cli` -> `flow` -> stage packages
-   (`routing`, `crossings`, `plm`, `electrical`, `verify`, `gds`) ->
-   `records`, `config`. No package imports from one to its left.
+4. **Dependencies point one way.** `cli`, `python_call` -> `flow`,
+   `run_arguments`, `run_result` -> stage packages (`routing`,
+   `crossings`, `plm`, `electrical`, `verify`, `gds`) -> `records`,
+   `config`. No package imports from one to its left; the two entries
+   (`cli`, `python_call`) do not import each other.
    `router-core` has no Python dependency (`cargo test -p router-core`
    needs no Python). *Tool, in force: the ratchet holds the imports from a
    lower layer into a higher one at zero (`upward_imports`).* The
@@ -185,7 +187,8 @@ like the violation counts: a commit that adds one says why in its message.
 5. **Names starting with an underscore stay in their module.** Another
    module imports only public names. *Test, proposed.*
 6. **Configuration has one path.** Nothing below `config_loading.py` reads
-   the environment and nothing below `cli.py` sees a command line. A field
+   the environment and nothing below `cli.py` reads the command line of the
+   process (`run_arguments.py` parses the list it is handed). A field
    the kernel reads exists on both sides (`config.py`,
    `crates/router-core/src/config.rs`) with one default
    (`tests/test_router_config_to_rust.py`). *Tool for the generated reference
@@ -235,8 +238,13 @@ like the violation counts: a commit that adds one says why in its message.
 8. Comments explain why, not what. A comment that restates the code is
    removed. *Review, in force.*
 9. An error message names what failed with the values that identify it (net
-   name, coordinates, the benchmark). The package has no `except Exception`:
-   a handler names what it expects (ruff `BLE001`). *Tool, in force.*
+   name, coordinates, the benchmark). A handler names what it expects (ruff
+   `BLE001`). The package has two `except Exception` that end a run and
+   hand the error on, each with its reason beside it: `cli.run_as_program`
+   gives a defect its exit code, and `flow._run` puts the error that ended
+   a run into its result (`run_result.RunResult`) and beside it. Neither
+   swallows an error; a third needs the same kind of reason. *Tool, in
+   force.*
 10. Imports are absolute: `from photonic_router.records import x`, not
     `from .records import x` (Google guide 2.2; ruff `TID252`). *Tool, in
     force.*

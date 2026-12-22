@@ -26,7 +26,7 @@ from photonic_router.placement_analysis import PlacementAnalysis
 from photonic_router.records.obstacle_config import ObstacleConfigInput
 from photonic_router.records.route_order import normalize_net_order
 from photonic_router.records.route_types import RipupRerouteConfig
-from photonic_router.routing.options import SessionOptions
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR, SessionOptions
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,9 @@ class SessionSettings:
     obstacle_config: ObstacleConfigInput
     include_heater_obstacles: bool
     debug_dir: str | Path | None
+    #: where the session writes what it always writes; never None
+    #: (`DebugOptions.output_dir`, resolved)
+    output_dir: str | Path
     debug_prefix: str
     debug_route_indices: set[int] | None
     debug_stop_after_route_index: int | None
@@ -187,6 +190,7 @@ class SessionSettings:
             obstacle_config=options.obstacle_config,
             include_heater_obstacles=options.include_heater_obstacles,
             debug_dir=debug.debug_dir,
+            output_dir=debug.output_dir or debug.debug_dir or DEFAULT_OUTPUT_DIR,
             debug_prefix=debug.debug_prefix,
             debug_route_indices=debug.debug_route_indices,
             debug_stop_after_route_index=debug.debug_stop_after_route_index,

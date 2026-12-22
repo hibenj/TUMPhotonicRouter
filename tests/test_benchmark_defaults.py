@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from photonic_router.cli import load_benchmark_defaults
 from photonic_router.config_loading import build_config
+from photonic_router.run_arguments import load_benchmark_defaults
 from photonic_router.setting_values import setting_paths
 
 ROOT = Path(__file__).resolve().parents[1]

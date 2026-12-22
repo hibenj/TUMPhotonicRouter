@@ -164,7 +164,11 @@ def _report(run: FlowRun, routed_layout: Component, checks: WrittenGdsChecks) ->
         for failure in lengths.failures:
             _LOGGER.warning(f"{GDS_LENGTH_CHECK} {failure}")
         report.update(json.loads(lengths.report_json()))
-    file = Path("build") / "verification" / f"{run.benchmark_name.lower()}_gds_verification.json"
+    file = (
+        run.output_directory
+        / "verification"
+        / f"{run.benchmark_name.lower()}_gds_verification.json"
+    )
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
     _LOGGER.info(f"      - GDS check JSON: {file}")

@@ -10,8 +10,8 @@ repository and nothing is typed twice:
   `#:` comment or trailing docstring next to the field.
 * `python/photonic_router/flow_options.py` -- the `FlowOptions` tree (the
   flow-level choices), same four things per field.
-* `python/photonic_router/cli.py` -- `_flow_options` (which `FlowOptions`
-  field each parsed argument fills) and `_build_arg_parser` (each argument's
+* `python/photonic_router/run_arguments.py` -- `flow_options_of` (which `FlowOptions`
+  field each parsed argument fills) and `build_arg_parser` (each argument's
   option strings), read as source with `ast` so the flag column is the
   command line's own truth.
 
@@ -43,9 +43,9 @@ if str(REPO_ROOT / "python") not in sys.path:
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from photonic_router import cli as cli_module
 from photonic_router import config as config_module
 from photonic_router import flow_options as flow_options_module
+from photonic_router import run_arguments as cli_module
 from photonic_router.electrical import types as electrical_types_module
 
 OUTPUT_PATH = REPO_ROOT / "docs" / "CONFIGURATION.md"
@@ -205,13 +205,13 @@ def _field_docs(module: Any) -> dict[tuple[str, str], str]:
     return docs
 
 
-# --- the command-line flags, out of cli.py ------------------------------
+# --- the command-line flags, out of run_arguments.py ------------------------------
 
 
 def _option_strings_by_dest() -> dict[str, str]:
     """Each parser argument's flags, as the reference prints them; a positional
     argument (the benchmark name) prints as its placeholder."""
-    parser = cli_module._build_arg_parser()
+    parser = cli_module.build_arg_parser()
     rendered: dict[str, str] = {}
     for action in parser._actions:
         if action.dest == "help":
@@ -240,7 +240,7 @@ def _args_attributes(node: ast.AST) -> list[str]:
 def _cli_flags_by_path() -> dict[tuple[str, ...], str]:
     """`FlowOptions` field path -> the command-line flag(s) that fill it.
 
-    `cli.py`'s `_flow_options` is one `FlowOptions(...)` literal: each keyword
+    `run_arguments.py`'s `flow_options_of` is one `FlowOptions(...)` literal: each keyword
     is a group, each keyword inside a group is a field. A field whose value is
     exactly `args.<dest>` gets that argument's flag; a conditional takes the
     flag of the argument its test reads (`--crossings`, whose absence means
@@ -253,7 +253,7 @@ def _cli_flags_by_path() -> dict[tuple[str, ...], str]:
     flow_options_fn = next(
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_flow_options"
+        if isinstance(node, ast.FunctionDef) and node.name == "flow_options_of"
     )
     call = next(
         node
@@ -284,7 +284,7 @@ def _electrical_cli_flags_by_field() -> dict[str, str]:
     """`ElectricalRoutingConfig` field name -> the command-line flag(s) that fill it.
 
     Read the same way `_cli_flags_by_path` reads `FlowOptions`, one level deeper:
-    `_flow_options`'s one `ElectricalRoutingConfig(...)` call (nested inside the
+    `flow_options_of`'s one `ElectricalRoutingConfig(...)` call (nested inside the
     `electrical=ElectricalOptions(electrical_config=...)` keyword) is found directly,
     since `_cli_flags_by_path` only walks the outer `FlowOptions(...)` call's two
     levels (group, then field).
@@ -295,7 +295,7 @@ def _electrical_cli_flags_by_field() -> dict[str, str]:
     flow_options_fn = next(
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_flow_options"
+        if isinstance(node, ast.FunctionDef) and node.name == "flow_options_of"
     )
     call = next(
         node
@@ -531,7 +531,7 @@ def render() -> str:
         "list its items between commas, and `none` unsets a setting that may be unset. A",
         "value that does not fit its setting ends the run before it routes. No environment",
         "variable sets a setting, and a run prints every setting that differs from its",
-        "default. The command-line column names the flag `photonic_router.cli::_flow_options`",
+        "default. The command-line column names the flag `photonic_router.run_arguments::flow_options_of`",
         "fills a field of `FlowOptions` from; a field with no flag is set in Python only.",
         "A field of the `router` subtree with an empty description is documented by its",
         "Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.",
@@ -565,7 +565,7 @@ def render() -> str:
         "Reached through `FlowOptions.electrical.electrical_config` "
         "(`python/photonic_router/electrical/types.py`), and from there passed to every stage of "
         "the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "
-        '"the heater-metal pipeline as stages"). `cli.py::_flow_options` builds one '
+        '"the heater-metal pipeline as stages"). `run_arguments.py::flow_options_of` builds one '
         "`ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other "
         "field is set in Python only."
     )

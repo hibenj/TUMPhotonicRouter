@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from photonic_router.routing.options import DEFAULT_OUTPUT_DIR
 
 if TYPE_CHECKING:
     from photonic_router.records.route_types import (
@@ -99,6 +103,10 @@ class RoutingFlowStats:
     #: each (`verify.gds_connectivity`, decision 0023); empty when the
     #: file holds the circuit, None when the check did not run (no file)
     gds_connectivity_failures: tuple[str, ...] | None = None
+    #: the GDS the run wrote; None when none was written (the run ended
+    #: before, or the layout was shown instead). For `run_result.RunResult`,
+    #: not a statistic: `as_dict` leaves it out.
+    gds_file: Path | None = None
     route_attempt_records: list[dict[str, object]] = field(default_factory=list)
     step_times_s: dict[str, float] = field(default_factory=dict)
 
@@ -342,8 +350,8 @@ def run_is_ok(stats: RoutingFlowStats) -> bool:
     return not parts_not_in_order(stats)
 
 
-def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
-    """One fixed, grep-able line per flow run (`SUMMARY key=value ...`).
+def summary_fields(stats: RoutingFlowStats) -> dict[str, str]:
+    """The fields of the SUMMARY line of a run, in its order, each as it is printed.
 
     Every value a reader or an agent needs to judge a run without parsing the
     stage output: nets and route failures, the photonic verifier's counts,
@@ -352,11 +360,8 @@ def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
     `plm_measured_spread_um`, the largest spread measured in the file, to
     1e-6 um as in the line `gds length check:`), the electrical step's
     counts and verdict, and the wall time. A field the run did not produce
-    prints as `-` (a stage skipped), never as a guessed zero.
+    is `-` (a stage skipped), never a guessed zero.
     """
-
-    if stats is None:
-        return "SUMMARY stats=off"
 
     def cell(value: object, digits: int | None = None) -> str:
         if value is None:
@@ -367,29 +372,39 @@ def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
             return f"{value:.{digits}f}"
         return str(value)
 
-    fields = (
-        ("benchmark", cell(stats.benchmark_name)),
-        ("ok", cell(run_is_ok(stats))),
-        ("nets", cell(stats.net_count)),
-        ("failed_attempts", cell(stats.failed_attempts)),
-        ("detours", cell(stats.detour_pass_reroutes)),
-        ("verifier_errors", cell(stats.verification_error_count)),
-        ("verifier_warnings", cell(stats.verification_warning_count)),
-        ("plm_groups", cell(stats.path_length_groups)),
-        ("plm_over_tolerance", cell(stats.path_length_groups_over_tolerance)),
-        ("meander_inserted_um", cell(stats.meander_inserted_um, 1)),
-        (
-            "gds_length_errors",
-            cell(None if stats.gds_length_failures is None else len(stats.gds_length_failures)),
+    return {
+        "benchmark": cell(stats.benchmark_name),
+        "ok": cell(run_is_ok(stats)),
+        "nets": cell(stats.net_count),
+        "failed_attempts": cell(stats.failed_attempts),
+        "detours": cell(stats.detour_pass_reroutes),
+        "verifier_errors": cell(stats.verification_error_count),
+        "verifier_warnings": cell(stats.verification_warning_count),
+        "plm_groups": cell(stats.path_length_groups),
+        "plm_over_tolerance": cell(stats.path_length_groups_over_tolerance),
+        "meander_inserted_um": cell(stats.meander_inserted_um, 1),
+        "gds_length_errors": cell(
+            None if stats.gds_length_failures is None else len(stats.gds_length_failures)
         ),
-        ("plm_measured_spread_um", cell(stats.gds_measured_spread_um, 6)),
-        ("electrical_heaters", cell(stats.electrical_terminal_groups)),
-        ("electrical_pads", cell(stats.electrical_pad_assignments)),
-        ("electrical_failed_wires", cell(stats.electrical_failed_detailed_routes)),
-        ("electrical_ok", cell(stats.electrical_verification_success)),
-        ("total_s", cell(stats.total_time_s, 1)),
-    )
-    return "SUMMARY " + " ".join(f"{key}={value}" for key, value in fields)
+        "plm_measured_spread_um": cell(stats.gds_measured_spread_um, 6),
+        "electrical_heaters": cell(stats.electrical_terminal_groups),
+        "electrical_pads": cell(stats.electrical_pad_assignments),
+        "electrical_failed_wires": cell(stats.electrical_failed_detailed_routes),
+        "electrical_ok": cell(stats.electrical_verification_success),
+        "total_s": cell(stats.total_time_s, 1),
+    }
+
+
+def summary_line_of(fields: Mapping[str, str]) -> str:
+    """One fixed, grep-able line (`SUMMARY key=value ...`) from the fields of `summary_fields`."""
+    return "SUMMARY " + " ".join(f"{key}={value}" for key, value in fields.items())
+
+
+def format_flow_summary_line(stats: RoutingFlowStats | None) -> str:
+    """The SUMMARY line of a flow run; `SUMMARY stats=off` for a run without statistics."""
+    if stats is None:
+        return "SUMMARY stats=off"
+    return summary_line_of(summary_fields(stats))
 
 
 @dataclass(frozen=True)
@@ -403,3 +418,5 @@ class FlowRun:
     stats: RoutingFlowStats | None
     #: whether a stage prints how long it took
     debug_timing: bool = False
+    #: the directory the run writes into (`OutputOptions.directory`)
+    output_directory: Path = DEFAULT_OUTPUT_DIR
