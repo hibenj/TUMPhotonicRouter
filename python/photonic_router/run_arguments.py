@@ -110,6 +110,11 @@ _CONFIGURATION_ALIASES: dict[str, str] = {
 _CONFIGURATION_CHOICES: tuple[str, ...] = (*_CONFIGURATION_FLAGS, *_CONFIGURATION_ALIASES)
 
 
+def configurations() -> tuple[str, ...]:
+    """The names `--configuration` takes, without the older names it still accepts."""
+    return tuple(_CONFIGURATION_FLAGS)
+
+
 def _crossing_mode_argument(value: str) -> str:
     try:
         return crossing_mode_from_name(value)

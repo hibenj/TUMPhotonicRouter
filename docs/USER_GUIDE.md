@@ -779,7 +779,8 @@ as obstacles) and what this circuit asks for (the configuration,
 crossings, room around the components, path-length matching, electrical
 routing, the output directory). A field left empty takes what is shown
 in it: what the `.toml` beside the circuit sets (such a field is marked
-`.toml`), else the default. Every other
+`.toml`), else the default. When that `.toml` cannot be taken, the form
+says so with the error, and shows the defaults. Every other
 setting goes into the text field below them, one `path=value` per line,
 as `--set` takes it (section 8).
 
@@ -829,8 +830,9 @@ in KLayout, which is where the exact shapes are.
 - The address holds a token: a request without it is refused, and so is
   a request under another host name than 127.0.0.1 or localhost. The
   page takes the token out of the address bar once it is loaded, so it
-  is in no history; to load the page again, open the address the server
-  printed. The
+  is in no history. Loading the page again works in the same browser
+  until it is closed (a cookie that only the page itself is let in by);
+  in another browser, open the address the server printed. The
   server reads the circuit file a request names, and a Python circuit is
   Python that runs; the token keeps that to you.
 - Ctrl+C in the terminal ends the server.

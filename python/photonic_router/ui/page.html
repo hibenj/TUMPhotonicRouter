@@ -107,6 +107,7 @@
       <h2>Route</h2>
       <details id="form">
         <summary>Settings (an empty field takes what is shown in it)</summary>
+        <div id="form-note" class="note warning" hidden></div>
         <fieldset id="technology"><legend>Technology</legend></fieldset>
         <fieldset id="task"><legend>Task</legend></fieldset>
         <fieldset>
@@ -478,7 +479,12 @@ function describe(answer) {
 // The form is asked for with every circuit: it says what a run of that circuit takes.
 async function askForm() {
   const form = await api("/api/form");
-  if (form.ok) buildForm((await form.json()).fields);
+  if (!form.ok) return;
+  const answer = await form.json();
+  buildForm(answer.fields);
+  $("form-note").textContent = answer.note;
+  $("form-note").hidden = !answer.note;
+  if (answer.note) $("form").open = true;   // what is wrong with the settings is not to be folded away
 }
 
 async function load(path) {
@@ -744,8 +750,8 @@ new ResizeObserver(draw).observe(stage);
 
 (async () => {
   // The address held the token. The script has it now and sends it in a header, so it is
-  // taken out of the address bar and the history; a page loaded again needs the address
-  // the server printed.
+  // taken out of the address bar and the history. A page loaded again is let in by the
+  // cookie the server set with this answer.
   history.replaceState(null, "", location.pathname);
   const offered = await api("/api/circuits");
   if (offered.ok) {

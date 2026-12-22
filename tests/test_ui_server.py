@@ -563,3 +563,64 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     assert "written.routes" in html and "written.added" in html and "part.box" in html
     assert "written.error" in html and "said.started" in html
     assert "run.net" not in html  # where the router is within a stage is not said (point 3)
+
+
+def _cookie(answer) -> tuple[str, str, str]:
+    """The name, the value and the attributes of the one cookie `answer` sets."""
+    (header,) = answer.headers.get_list("set-cookie")
+    pair, _, attributes = header.partition(";")
+    name, _, value = pair.partition("=")
+    return name, value, attributes.lower()
+
+
+def test_the_page_can_be_loaded_again_without_the_token_in_its_address(session, page):
+    """The page takes the token out of its address; the cookie of the first load lets it in again."""
+    name, value, attributes = _cookie(page.get("/"))
+    assert value == session.token and name == "photonic-router-page-80"
+    assert "httponly" in attributes and "samesite=strict" in attributes and "path=/" in attributes
+    assert "max-age" not in attributes and "expires" not in attributes  # gone with the browser
+    again = TestClient(create_app(session), base_url="http://127.0.0.1", cookies={name: value})
+
+    answer = again.get("/")
+
+    assert answer.status_code == 200 and f'const TOKEN = "{session.token}";' in answer.text
+
+
+@pytest.mark.parametrize(("method", "path"), [route for route in _ROUTES if route != ("GET", "/")])
+def test_the_cookie_lets_in_the_page_and_nothing_else(
+    session, page, started, monkeypatch, method, path
+):
+    """A request another site makes a browser send carries cookies, never the header."""
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    with_cookie = TestClient(
+        create_app(session),
+        base_url="http://127.0.0.1",
+        cookies={"photonic-router-page-80": session.token},
+    )
+
+    answer = with_cookie.request(method, path, json=_FORM if method == "POST" else None)
+
+    assert answer.status_code == 403
+    assert started == [] and opened == [] and session.run is None
+
+
+def test_a_cookie_of_another_server_or_a_wrong_one_lets_nobody_in(session, page):
+    for cookies in (
+        {"photonic-router-page-81": session.token},  # the cookie of a server on another port
+        {"photonic-router-page-80": "guessed"},
+    ):
+        stranger = TestClient(create_app(session), base_url="http://127.0.0.1", cookies=cookies)
+        assert stranger.get("/").status_code == 403
+
+
+def test_the_form_says_when_what_is_set_beside_the_circuit_cannot_be_taken(page):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    assert page.get("/api/form").json()["note"] == ""
+    Path("mine.toml").write_text("[flags]\nbend-radius-um = 'abc'\n")
+
+    form = page.get("/api/form").json()
+
+    assert "abc" in form["note"] and len(form["fields"]) == 17
+    assert "answer.note" in page.get("/").text

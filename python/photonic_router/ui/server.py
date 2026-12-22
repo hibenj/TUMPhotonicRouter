@@ -6,7 +6,7 @@
     /api/circuits     the circuits a user can pick
     /api/circuit      the circuit that is loaded (GET), load one (POST)
     /api/form         the settings the page offers, with what a run of the
-                      loaded circuit takes for each (`form.fields_for`)
+                      loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
     /api/run/stop     end the run that goes on (POST)
     /api/routes       the routes of the layout the last run wrote, and the
@@ -58,7 +58,7 @@ from starlette.routing import Route
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
-from photonic_router.ui.form import arguments_of, fields_for
+from photonic_router.ui.form import arguments_of, form_for
 from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
@@ -236,6 +236,11 @@ class _OnlyThePage(BaseHTTPMiddleware):
         if host not in _ALLOWED_HOSTS:
             return JSONResponse({"error": "this server answers 127.0.0.1 only"}, status_code=403)
         given = request.headers.get("x-token") or request.query_params.get("token") or ""
+        if not given and request.method == "GET" and request.url.path == "/":
+            # the page loaded again: its address no longer holds the token (the page took it
+            # out), the browser still holds the cookie of the first load. For the page only:
+            # every other request has to carry the token itself, which no other site can.
+            given = request.cookies.get(_cookie_of(request), "")
         # as bytes: `compare_digest` takes no text beyond ASCII
         if not secrets.compare_digest(given.encode(), self._token.encode()):
             return JSONResponse(
@@ -255,6 +260,11 @@ class _Body(TypedDict, total=False):
     settings: object
 
 
+def _cookie_of(request: Request) -> str:
+    """The name of the cookie of this server: a browser keeps cookies by host, not by port."""
+    return f"photonic-router-page-{request.url.port or 80}"
+
+
 async def _form_of(request: Request) -> _Body | None:
     """The body of a request as the object it has to be; None for anything else, JSON or not."""
     try:
@@ -272,20 +282,26 @@ class _Answers:
     #: where circuits are offered from
     directory: Path
 
-    def page(self, _request: Request) -> Response:
+    def page(self, request: Request) -> Response:
         nonce = secrets.token_urlsafe(16)
         html = (
             _PAGE.read_text(encoding="utf-8")
             .replace("{{token}}", self.session.token)
             .replace("{{nonce}}", nonce)
         )
-        return HTMLResponse(
+        answer = HTMLResponse(
             html,
             headers={
                 "Cache-Control": "no-store",
                 "Content-Security-Policy": _POLICY_OF_THE_PAGE.format(nonce=nonce),
             },
         )
+        # For loading the page again (see `_OnlyThePage`). Not readable by a script, not sent
+        # with a request that comes from another site, gone when the browser is closed.
+        answer.set_cookie(
+            _cookie_of(request), self.session.token, httponly=True, samesite="strict", path="/"
+        )
+        return answer
 
     def circuits(self, _request: Request) -> Response:
         return JSONResponse({"circuits": circuits_to_pick(self.directory)})
@@ -309,7 +325,7 @@ class _Answers:
 
     def form(self, _request: Request) -> Response:
         # for the loaded circuit: what its run takes, its `.toml` applied
-        return JSONResponse({"fields": fields_for(self.session.source)})
+        return JSONResponse(form_for(self.session.source))
 
     def state_of_run(self, _request: Request) -> Response:
         run = self.session.run

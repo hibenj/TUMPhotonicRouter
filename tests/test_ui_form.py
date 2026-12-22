@@ -6,9 +6,14 @@ import re
 from pathlib import Path
 
 import pytest
-from photonic_router.run_arguments import build_arg_parser, run_settings
+from photonic_router.run_arguments import (
+    build_arg_parser,
+    configuration_flags,
+    configurations,
+    run_settings,
+)
 from photonic_router.ui import form
-from photonic_router.ui.form import FLAGS_OF_THE_PAGE, arguments_of, fields_for, form_fields
+from photonic_router.ui.form import FLAGS_OF_THE_PAGE, arguments_of, form_fields, form_for
 
 from tests.test_route_file import _CIRCUIT
 
@@ -121,7 +126,9 @@ def test_for_a_circuit_the_form_says_what_its_run_takes_and_what_its_toml_sets(
         "[flags]\nbend-radius-um = 8.0\ncrossings = false\nconfiguration = 'tiles'\n"
     )
 
-    fields = {field["flag"]: field for field in fields_for("mine.py")}
+    form_of_it = form_for("mine.py")
+    assert form_of_it["note"] == ""
+    fields = {field["flag"]: field for field in form_of_it["fields"]}
 
     assert (fields["bend-radius-um"]["default"], fields["bend-radius-um"]["toml"]) == ("8.0", True)
     assert (fields["crossings"]["default"], fields["crossings"]["toml"]) == ("false", True)
@@ -141,18 +148,32 @@ def test_without_a_toml_and_without_a_circuit_the_form_is_the_one_of_the_parser(
     monkeypatch.chdir(tmp_path)
     Path("mine.py").write_text(_CIRCUIT)
 
-    assert fields_for("mine.py") == form_fields()
-    assert fields_for(None) == form_fields()
+    assert form_for("mine.py") == {"fields": form_fields(), "note": ""}
+    assert form_for(None) == {"fields": form_fields(), "note": ""}
 
 
 @pytest.mark.parametrize(
-    "toml", ["[flags]\nno-such-flag = 1\n", "[flags]\nbend-radius-um = 'abc'\n"]
+    ("toml", "named"),
+    [("[flags]\nno-such-flag = 1\n", "no-such-flag"), ("[flags]\nbend-radius-um = 'abc'\n", "abc")],
 )
-def test_a_toml_that_cannot_be_taken_leaves_the_form_of_the_parser(tmp_path, monkeypatch, toml):
-    """The run says the error when it is asked for; the form is still shown."""
+def test_a_toml_that_cannot_be_taken_is_said_by_the_form(tmp_path, monkeypatch, toml, named):
+    """The form then shows the defaults of the parser, which no run of the circuit takes: it says so."""
     monkeypatch.chdir(tmp_path)
     Path("mine.py").write_text(_CIRCUIT)
     Path("mine.toml").write_text(toml)
 
-    assert fields_for("mine.py") == form_fields()
-    assert fields_for("not_there.py") == form_fields()
+    form_of_it = form_for("mine.py")
+
+    assert form_of_it["fields"] == form_fields()
+    assert named in form_of_it["note"] and "a run is refused" in form_of_it["note"]
+    assert "cannot be taken" in form_for("not_there.py")["note"]
+
+
+def test_the_configurations_the_page_offers_are_the_ones_of_the_parser_without_the_older_names():
+    (action,) = [a for a in build_arg_parser()._actions if a.dest == "configuration"]
+    (field,) = [f for f in form_fields() if f["flag"] == "configuration"]
+
+    assert field["choices"] == list(configurations())
+    assert set(field["choices"]) < set(action.choices or ())
+    for name in field["choices"]:  # each is a name with flags of its own
+        assert configuration_flags(["--configuration", name])

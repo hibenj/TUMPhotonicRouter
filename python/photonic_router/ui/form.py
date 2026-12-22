@@ -10,7 +10,7 @@ Every other setting is reached through one text field, one `path=value` per
 line: the `--set` of the command line.
 
 For a loaded circuit the form says what its run would take
-(`fields_for`): the default of a field is then the value an empty form
+(`form_for`): the default of a field is then the value an empty form
 runs with, the `.toml` beside the circuit and the configuration applied,
 and a field that `.toml` sets is marked.
 
@@ -26,7 +26,12 @@ from collections.abc import Mapping
 from typing import Literal, TypedDict
 
 from photonic_router.circuits import CircuitError, find_circuit
-from photonic_router.run_arguments import build_arg_parser, flags_as_arguments, run_settings
+from photonic_router.run_arguments import (
+    build_arg_parser,
+    configurations,
+    flags_as_arguments,
+    run_settings,
+)
 
 Group = Literal["technology", "task"]
 
@@ -51,9 +56,6 @@ FLAGS_OF_THE_PAGE: tuple[tuple[Group, str], ...] = (
     ("task", "output-dir"),
 )
 
-#: `--configuration` takes three older names too; the page offers the three of today.
-_CONFIGURATIONS = ("discover", "guided", "tiles")
-
 
 class Field(TypedDict):
     """One field of the form."""
@@ -63,7 +65,7 @@ class Field(TypedDict):
     #: what the page shows for it: a number field, yes or no, one of `choices`, or text
     kind: Literal["number", "yes_no", "choice", "text"]
     #: what a run takes for an empty field, as the command line would be given it; "" when
-    #: nothing is set for it: the default of the flag, or for a loaded circuit (`fields_for`)
+    #: nothing is set for it: the default of the flag, or for a loaded circuit (`form_for`)
     #: what its `.toml` and the configuration make of it
     default: str
     #: whether the `.toml` beside the loaded circuit sets this flag
@@ -100,7 +102,8 @@ def form_fields() -> list[Field]:
         kind: Literal["number", "yes_no", "choice", "text"] = "text"
         choices: list[str] = []
         if flag == "configuration":
-            kind, choices = "choice", list(_CONFIGURATIONS)
+            # `--configuration` takes older names too; the page offers the ones of today
+            kind, choices = "choice", list(configurations())
         elif action.choices is not None:
             kind, choices = "choice", [str(choice) for choice in action.choices]
         elif action.type is float or action.type is int:
@@ -121,17 +124,29 @@ def form_fields() -> list[Field]:
     return fields
 
 
-def fields_for(source: str | None) -> list[Field]:
-    """The fields of the form for the circuit `source`: what a run of it takes for an empty form.
+class Form(TypedDict):
+    """The form of the page for one circuit."""
+
+    fields: list[Field]
+    #: Why the fields do not say what a run of the circuit takes, when they do not: the
+    #: `.toml` beside it cannot be taken. "" otherwise. The page shows it above the fields.
+    note: str
+
+
+def form_for(source: str | None) -> Form:
+    """The form for the circuit `source`: for each field, what a run of it takes when it is empty.
 
     The run is set up as the command line sets it up, with no argument but
-    the circuit. For a circuit whose `.toml` cannot be taken, and for no
-    circuit, the fields are the ones of `form_fields`: the run says the
-    error when it is asked for.
+    the circuit. Without a circuit the fields are the ones of
+    `form_fields`. For a circuit whose `.toml` cannot be taken they are
+    too, and the form says so in its `note`, with the error: the fields
+    then show the defaults of the command line, which no run of this
+    circuit takes, since every run of it is refused until the `.toml` is
+    put right.
     """
     fields = form_fields()
     if source is None:
-        return fields
+        return Form(fields=fields, note="")
     try:
         found = find_circuit(source)
         taken = run_settings(
@@ -140,13 +155,19 @@ def fields_for(source: str | None) -> list[Field]:
             toml_settings=found.settings,
             for_a_caller=True,
         ).args
-    except (CircuitError, ValueError):
-        return fields
+    except (CircuitError, ValueError) as refused:
+        return Form(
+            fields=fields,
+            note=(
+                f"What is set beside this circuit cannot be taken ({refused}). The fields show "
+                "the defaults of the command line; a run is refused until that is put right."
+            ),
+        )
     for field in fields:
         dest = field["flag"].replace("-", "_")
         field["default"] = _as_given(getattr(taken, dest))
         field["toml"] = field["flag"] in found.flags
-    return fields
+    return Form(fields=fields, note="")
 
 
 def arguments_of(values: Mapping[str, str], settings: str = "") -> list[str]:
