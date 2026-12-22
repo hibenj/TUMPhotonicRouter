@@ -29,12 +29,14 @@ before keeps its issue; a new one gets none, and the check stays red until
 somebody writes it in. A run that did not end within the time limit is not
 pinned.
 
+`--sweep` routes seeds the pin does not hold and lists
+the failures by their end; it compares with nothing and ends with 0.
+
 `scripts/private_circuits_check.py` also routes circuits in directories of
 their own. It is not shared: it runs modules of the checkout by name
 through links to the repository and reads only whether a run passed; this
 script writes a circuit file per case and reads how a run failed. What the
-two have in common is one call of `subprocess.run`. `--sweep` routes seeds the pin does not hold and lists
-the failures by their end; it compares with nothing and ends with 0.
+two have in common is one call of `subprocess.run`.
 """
 
 from __future__ import annotations
