@@ -17,14 +17,14 @@ program.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NoReturn
 
 from photonic_router.circuits import find_circuit
 from photonic_router.config import RoutingConfig
-from photonic_router.config_loading import build_config
+from photonic_router.config_loading import build_config, differences_from_defaults
 from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
     crossing_mode_alias_note,
@@ -142,15 +142,20 @@ def configuration_flags(argv: list[str]) -> list[str]:
     They are parsed before the caller's own flags, which therefore win: a
     `--configuration guided --crossing-mode discover` run is the guided
     configuration with the crossing mode overridden. An older name of a
-    configuration expands to the same flags as its new name.
+    configuration expands to the same flags as its new name, and a name
+    that is no configuration to none.
     """
+    # The name is only read here. Whether it is one of the configurations is
+    # for the parser of the flags to say, which parses `argv` after this: it
+    # ends the program for the command line and raises `FlagError` for a
+    # caller. A probe that judged the name would end the program for both.
     probe = argparse.ArgumentParser(add_help=False)
-    probe.add_argument("--configuration", choices=_CONFIGURATION_CHOICES, default=None)
+    probe.add_argument("--configuration", default=None)
     known, _ = probe.parse_known_args(argv)
     if known.configuration is None:
         return []
     name = _CONFIGURATION_ALIASES.get(known.configuration, known.configuration)
-    return list(_CONFIGURATION_FLAGS[name])
+    return list(_CONFIGURATION_FLAGS.get(name, ()))
 
 
 def _parse_bool_flag(value: str) -> bool:
@@ -1042,3 +1047,36 @@ def run_settings(
         stable_flags=tuple(stable_flags),
         configuration_flags=tuple(configuration_argv),
     )
+
+
+def what_was_applied(
+    settings: RunSettings, own: Sequence[str], toml_settings: Iterable[str]
+) -> list[str]:
+    """The lines a run begins with: what was applied beside the caller's own flags.
+
+    One line each for the stable flags of the `.toml`, its settings, an
+    older name among the flags, the flags of the configuration, and the
+    settings that differ from their defaults; none for what is empty. The
+    command line prints them and the process of the page logs them.
+    `toml_settings` is the paths of the settings the `.toml` sets.
+    """
+    stable_flags = list(settings.stable_flags)
+    lines = []
+    if stable_flags:
+        lines.append(f"      - Benchmark stable defaults applied: {' '.join(stable_flags)}")
+    paths = sorted(toml_settings)
+    if paths:
+        lines.append(f"      - Benchmark settings applied: {' '.join(paths)}")
+    lines += [f"      - {note}" for note in alias_notes(stable_flags + list(own))]
+    if settings.configuration_flags:
+        lines.append(
+            f"      - Configuration '{settings.args.configuration}' flags applied: "
+            f"{' '.join(settings.configuration_flags)}"
+        )
+    differences = differences_from_defaults(settings.config)
+    if differences:
+        lines.append(
+            "      - Settings that differ from their defaults: "
+            + ", ".join(f"{path}={value!r}" for path, value in differences)
+        )
+    return lines
