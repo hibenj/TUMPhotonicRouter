@@ -53,7 +53,7 @@ in `python/` and `crates/` on 2026-12-07.
 | No. | Decision | Cited in | State |
 | --- | --- | --- | --- |
 | 20 (2026-11-05) | The licence is MIT. | `LICENSE`, `pyproject.toml`, `CITATION.cff` | in force |
-| 21 (2026-11-05) | The agent layer (`.agent/`, `.claude/`, `AGENTS.md`) is not part of the public tree. | `.gitignore` | in force |
+| 21 (2026-11-05) | The agent layer (`.agent/`, `.claude/`, `AGENTS.md`) is not part of the public tree. | `.gitignore` | in force for `.agent/` and `.claude/`; narrowed on 2026-12-22 by record [0025](0025-a-tracked-map-for-agents-and-an-advisory-full-check.md): a map for agents (`CLAUDE.md`) is tracked |
 | 24 (2026-11-05) | The venue of the paper is not named in file names and texts while the review is double-blind. | `CHANGELOG.md` | in force |
 
 ## Cited as a decision of the agent workflow, confirmed by the owner
