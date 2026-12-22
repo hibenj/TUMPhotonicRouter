@@ -16,10 +16,12 @@ from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.run_result import result_of_run
 from photonic_router.ui import child, server
 from photonic_router.ui import run as runs
+from photonic_router.ui.result_data import result_data
 from photonic_router.ui.server import Session, address, circuits_to_pick, create_app, free_port
 from starlette.testclient import TestClient
 
 from tests.test_route_file import _CIRCUIT
+from tests.test_ui_result_data import _report_beside, circuit_of, report_of
 from tests.test_ui_routes_data import _written
 from tests.test_ui_run import Process, Program
 
@@ -88,7 +90,7 @@ def _nonce(answer) -> str:
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes"]
+    "path", ["/api/circuit", "/api/circuits", "/api/form", "/api/run", "/api/routes", "/api/result"]
 )
 def test_a_request_without_the_token_is_refused(page, path):
     answer = page.get(path, headers={"X-Token": "guessed"})
@@ -122,6 +124,7 @@ _ROUTES_WITH_THE_TOKEN = [
     ("POST", "/api/run"),
     ("POST", "/api/run/stop"),
     ("GET", "/api/routes"),
+    ("GET", "/api/result"),
     ("POST", "/api/klayout"),
 ]
 
@@ -159,6 +162,7 @@ _ROUTES = [
     ("POST", "/api/run"),
     ("POST", "/api/run/stop"),
     ("GET", "/api/routes"),
+    ("GET", "/api/result"),
     ("POST", "/api/klayout"),
 ]
 _FORM = {"path": "mine.py", "values": {}, "settings": ""}
@@ -578,7 +582,14 @@ def test_closing_the_session_ends_its_run(page, session, started):
 def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     html = page.get("/").text
 
-    for asked in ("/api/form", "/api/run", "/api/run/stop", "/api/routes", "/api/klayout"):
+    for asked in (
+        "/api/form",
+        "/api/run",
+        "/api/run/stop",
+        "/api/routes",
+        "/api/result",
+        "/api/klayout",
+    ):
         assert f'"{asked}"' in html, asked
     for name in (
         "stages",
@@ -598,6 +609,32 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     assert "written.routes" in html and "written.added" in html and "part.box" in html
     assert "written.error" in html and ".started" in html
     assert "run.net" not in html  # where the router is within a stage is not said (point 3)
+    for name in ("length_um", "pieces", "pieces_um", "why", "crossings", "connected"):
+        assert f"row.{name}" in html, name  # the names of `result_data.NetOfResult`
+    for name in ("name", "kind", "spread_um", "between", "within_tolerance", "declared_unmatched"):
+        assert f"group.{name}" in html, name  # the names of `result_data.Group`
+    for name in (
+        "failures",
+        "groups",
+        "over_tolerance",
+        "declared_unmatched",
+        "tolerance_um",
+        "judged",
+    ):
+        assert f"check.{name}" in html or f"found.lengths.{name}" in html, name  # `LengthsCheck`
+    for name in ("kind", "text", "nets", "at"):
+        assert f"finding.{name}" in html, name  # the names of `result_data.Finding`
+    for name in (
+        "nets",
+        "total_um",
+        "circuit_checked",
+        "findings",
+        "lengths",
+        "groups",
+        "measure",
+        "notes",
+    ):
+        assert f"found.{name}" in html, name  # the names of `result_data.ResultData`
 
 
 def test_the_form_says_when_what_is_set_beside_the_circuit_cannot_be_taken(page):
@@ -637,3 +674,57 @@ def test_routes_read_for_a_run_are_not_kept_for_the_run_that_followed(
     assert session.run is started[1]
     assert session.written() is None  # the second run wrote nothing yet; nothing was kept for it
     assert page.get("/api/routes").status_code == 404
+
+
+def _found_out(run: runs.Run, gds: Path) -> dict:
+    """Have the process of `run` have written what it found out about `gds`, as `child.main` does."""
+    _report_beside(gds, report_of(gds, nets=1))
+    found = result_data(gds, "mine", circuit_of(("n0", "a,o2", "b,o1")))
+    child.write_found(found, run.found_file)
+    return found
+
+
+def test_what_a_run_found_out_is_handed_on_as_its_process_wrote_it(page, started, tmp_path):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    written = _found_out(started[0], _written(tmp_path))
+    assert page.get("/api/result").status_code == 404  # the run goes on: nothing is read yet
+    _ends_with_a_layout(started[0], tmp_path)
+
+    answer = page.get("/api/result")
+
+    assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
+    assert answer.json() == written
+    # the net of the circuit; the layout of the test holds no port of it, so it has no length
+    assert [(row["net"], row["length_um"]) for row in written["nets"]] == [("n0", None)]
+    assert [finding["kind"] for finding in written["findings"]] == [
+        "meet_without_crossing",
+        "not_connected",
+    ]
+
+
+def test_without_a_run_a_layout_or_what_was_found_the_answer_says_so(page, started, tmp_path):
+    assert page.get("/api/result").status_code == 404  # no circuit
+    page.post("/api/circuit", json={"path": "mine.py"})
+    assert page.get("/api/result").status_code == 404  # no run
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    result = result_of_run(RoutingFlowStats(benchmark_name="mine"), error=None)
+    child.write_whole(result, started[0].result_file)  # a run that ended and wrote no layout
+    started[0].process.code = 0
+
+    answer = page.get("/api/result")
+
+    assert answer.status_code == 404 and "no run of this circuit" in answer.json()["error"]
+
+
+def test_what_one_run_found_is_not_the_answer_for_the_run_that_followed(page, started, tmp_path):
+    """Each run has a directory of its own: the next run has found nothing until it has ended."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    _found_out(started[0], _ends_with_a_layout(started[0], tmp_path))
+    assert page.get("/api/result").status_code == 200
+
+    page.post("/api/run", json={"values": {}, "settings": ""})
+
+    assert page.get("/api/result").status_code == 404
+    assert not started[0].found_file.exists()  # the directory of the first run is gone

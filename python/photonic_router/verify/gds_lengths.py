@@ -854,19 +854,21 @@ def net_ends_of_schematic(schematic: Schematic) -> dict[str, NetEnds]:
     return ends
 
 
-def _rows_of_the_file(
+def rows_of_the_file(
     view: GdsFileView, nets: Mapping[str, NetEnds]
-) -> tuple[dict[str, NetLength], dict[str, DrawingCheck], set[str]]:
+) -> tuple[dict[str, NetLength], dict[str, DrawingCheck], dict[str, str]]:
     """Length and drawing of every net of `nets` and of every piece through a crossing grid.
 
-    The third value names the rows that are pieces.
+    The third value names the rows that are pieces, each with the net it
+    is a piece of. The one place that measures the pieces: the command
+    `lengths` and the local page (`ui.result_data`) both ask here.
     """
     lengths = view.net_lengths(nets)
     drawings = {name: view.net_drawing(name, ends) for name, ends in nets.items()}
-    pieces: set[str] = set()
+    pieces: dict[str, str] = {}
     for net, ends in nets.items():
         for piece in view.grid_pieces(net, ends):
-            pieces.add(piece.name)
+            pieces[piece.name] = net
             if piece.ends is None:
                 lengths[piece.name] = NetLength(piece.name, None, piece.reason, "path")
                 drawings[piece.name] = DrawingCheck(piece.name, None, piece.reason)
@@ -906,7 +908,7 @@ def report_net_lengths(circuit: str, gds_file: Path) -> int:
 
     view = GdsFileView.read(gds_file)
     nets = net_ends_of_schematic(read_circuit(circuit).schematic)
-    lengths, drawings, pieces = _rows_of_the_file(view, nets)
+    lengths, drawings, pieces = rows_of_the_file(view, nets)
     lines = [_row(lengths[name], drawings[name], view.has_paths) for name in sorted(lengths)]
     measured = [lengths[name].length_um for name in nets if lengths[name].measured]
     unequal = sum(1 for drawing in drawings.values() if drawing.equal is False)

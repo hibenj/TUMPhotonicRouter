@@ -801,6 +801,31 @@ which the page says as well. The components the run placed itself,
 the crossings above all, are drawn as boxes in the colour of the routes. "GDS in KLayout" opens the written file
 in KLayout, which is where the exact shapes are.
 
+**What the run found out.** After a run that wrote a layout the list of
+nets says of each net its length and its crossings, and the page says
+how many nets were measured and their sum. The length is the one the
+command `lengths` measures in the written file (section 2), and the sum
+is the sum that command prints. A net that runs through a pre-placed
+crossing grid (the configuration `tiles`) has no length: it is drawn in
+pieces, and the tiles between them are not measured. Its line says so
+and names the sum of its pieces as that, a part and no length; no piece
+is in the sum of the lengths. Hold the pointer over the line of a net
+without a length to read why it has none. The crossings of a net are the
+components the run added that it shares with another net.
+
+What the check of the written file found is said under the verdict, in
+its two parts. What does not hold of the circuit is listed with its text
+and marked red in the drawing: a ring at the place of a finding that has
+one, the whole net for one that is not connected; a click on a finding
+shows its place or picks its net. When path-length matching ran, what
+does not hold of the lengths is listed, and "Matched groups" names the
+count of the run (the `plm_groups` of the SUMMARY line), how many are
+over the tolerance and the tolerance; unfolded it has every group with
+its spread to the digits the run prints, and the pointer over a group
+names the two nets the spread is between. "The check of the written file
+has no finding" is said only when the check was made and neither part
+has anything.
+
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance
   is put, the nets), and moving, zooming and picking need no request.
@@ -823,6 +848,21 @@ in KLayout, which is where the exact shapes are.
   (`--centerline-paths`, on by default), smoothed to 0.02 um. A
   component the run added is a box, without its shape and its ports;
   KLayout shows them.
+- The process of the run measures the lengths and reads the report of
+  the check of the written file
+  (`verification/<name>_gds_verification.json` beside the layout) when
+  its run has ended, so a run takes that much longer (7 s for the 2,176
+  nets of `benes_64x64_flat`) and the page has it at once. The name of
+  the report is the same for every run of a circuit. It is shown only
+  when it is not older than the layout, and each of its two parts only
+  when it names this layout; the part about the circuit also has to
+  count the nets the circuit has. What is not shown is said on the page
+  with the reason, and crossings and connection are then not said per
+  net: unknown is not 0. The lengths are measured in the layout itself
+  and do not need the report. The members of a matched group and its
+  target are not shown, and neither are the findings of the geometry
+  check, which as a rule end a run before it writes a layout; the page
+  names the error of such a run.
 - "GDS in KLayout" needs the program `klayout` on the PATH of the
   server; without it, or when KLayout ends as soon as it began, the
   page names the file. While the KLayout it started for a file runs, a

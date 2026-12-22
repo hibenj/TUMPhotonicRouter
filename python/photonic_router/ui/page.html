@@ -80,6 +80,10 @@
   li.picked { background: var(--accent); color: #fff; }
   li.picked small { color: #dbe6f5; }
   li small { color: var(--quiet); display: block; }
+  li small.amiss { color: var(--error-ink); }
+  li.picked small.amiss { color: #fff; font-weight: 600; }
+  #outcome ul { margin-top: 4px; max-height: 160px; }
+  table.summary td.amiss { color: var(--error-ink); font-weight: 600; }
   @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 40vh; } aside { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
@@ -153,9 +157,13 @@ const $ = (id) => document.getElementById(id);
 const stage = $("stage"), canvas = $("canvas"), pen = canvas.getContext("2d");
 const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const INK = {part: colour("--part"), partFill: colour("--part-fill"), port: colour("--port"),
-             net: colour("--net"), accent: colour("--accent"), text: colour("--ink"), route: colour("--route")};
+             net: colour("--net"), accent: colour("--accent"), text: colour("--ink"), route: colour("--route"),
+             finding: colour("--error-ink"), nameGround: "rgba(255, 255, 255, .88)"};
 // What is drawn of a component depends on how large it is on the screen, in pixels of its longer side.
 const AS_A_BOX_BELOW = 6, PORTS_FROM = 60, NAME_FROM = 90, PORT_NAMES_FROM = 420;
+const NAME_PAD = 3, NAME_HIGH = 16;   // pixels, the ground under the name of a component
+const FINDING_RING = 8;   // pixels, the radius of the ring around the place of a finding
+const AROUND_A_FINDING = 25;   // micrometres shown on each side of the place of a finding
 const PICK_WITHIN = 6;   // pixels around a net line that still pick it
 
 let circuit = null;   // the loaded circuit as the server sent it, with what `prepare` adds
@@ -164,6 +172,7 @@ let picked = null;    // {what: "instance" | "net", name}
 let drag = null;
 let waiting = false;  // a drawing is asked for and not yet done
 let routes = null;    // the routes of the last run as the server sent them, with what `prepareRoutes` adds
+let found = null;     // what the last run found out about its layout, as the server sent it
 let polling = null;   // the timer that asks for the state of a run while it goes on
 let following = 0;    // counts the calls of `follow`: an earlier one that still waits gives way
 let shown = 0;        // counts the circuits shown: an answer that arrives for an earlier one is dropped
@@ -171,7 +180,7 @@ let unanswered = 0;   // requests for the state of the run in a row that the ser
 const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
 // Requests that take their time: a large circuit is read, a large layout is read.
-const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "GET /api/routes": 300000};
+const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "GET /api/routes": 300000, "GET /api/result": 300000};
 
 // What the server has to be told about itself, above everything else; "" takes it away.
 function aboutServer(text) { $("server").textContent = text; $("server").hidden = !text; }
@@ -388,10 +397,11 @@ function drawNow() {
     if (pixels >= NAME_FROM) named.push([instance, kind, pixels]);
   }
 
-  if (picked && picked.what === "net") {
-    const net = circuit.nets.find((candidate) => candidate.name === picked.name);
-    const mine = routes ? routes.pieces.filter((piece) => piece.of === picked.name) : [];
-    layout(); pen.strokeStyle = INK.accent;
+  // a net as it is routed, or its line from port to port, in the colour that is set
+  const strokeNet = (name) => {
+    const net = circuit.nets.find((candidate) => candidate.name === name);
+    const mine = routes ? routes.pieces.filter((piece) => piece.of === name) : [];
+    layout();
     if (mine.length) {
       for (const piece of mine) { pen.lineWidth = Math.max(piece.width, 2.5 * hair); pen.stroke(piece.path); }
     } else if (net) {
@@ -399,14 +409,35 @@ function drawNow() {
       pen.lineWidth = 2.5 * hair;
       pen.beginPath(); pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]); pen.stroke();
     }
+  };
+  // what the check of the written file found: a net it does not find connected, in the
+  // colour of an error; a finding with a place gets its ring further down
+  if (found) {
+    pen.strokeStyle = INK.finding;
+    for (const finding of found.findings) {
+      if (finding.kind === "not_connected") finding.nets.forEach(strokeNet);
+    }
   }
+  if (picked && picked.what === "net") { pen.strokeStyle = INK.accent; strokeNet(picked.name); }
 
-  // names, in pixels of the screen so that they stay upright and one size
+  // names and the rings of the findings, in pixels of the screen so that they stay upright and one size
   pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (found) {
+    pen.strokeStyle = INK.finding; pen.lineWidth = 2;
+    for (const finding of found.findings) {
+      if (!finding.at) continue;
+      const [x, y] = pixelOf(finding.at[0], finding.at[1]);
+      pen.beginPath(); pen.arc(x, y, FINDING_RING, 0, 2 * Math.PI); pen.stroke();
+    }
+  }
   pen.fillStyle = INK.text; pen.textBaseline = "middle";
   for (const [instance, kind, pixels] of named) {
     const b = instance.box, [x, y] = pixelOf((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
     pen.font = "12px system-ui, sans-serif"; pen.textAlign = "center";
+    // on a light ground of its own: the name lies on the shape, whose lines would strike it through
+    const wide = pen.measureText(instance.name).width + 2 * NAME_PAD;
+    pen.fillStyle = INK.nameGround; pen.fillRect(x - wide / 2, y - NAME_HIGH / 2, wide, NAME_HIGH);
+    pen.fillStyle = INK.text;
     pen.fillText(instance.name, x, y);
     if (pixels < PORT_NAMES_FROM) continue;
     pen.font = "10px system-ui, sans-serif";
@@ -501,7 +532,7 @@ function fill(list, what, entries, detail) {
 // --- loading ----------------------------------------------------------------
 
 function describe(answer) {
-  picked = null; routes = null; shown += 1;
+  picked = null; routes = null; found = null; shown += 1;
   $("run").hidden = !answer.circuit;
   showRun(null);
   $("notes").replaceChildren();
@@ -614,6 +645,7 @@ function folded(title, element) {
   summary.textContent = title;
   details.append(summary, element);
   $("outcome").append(details);
+  return details;
 }
 
 // What the server says about the run of this circuit: `null` when there was none.
@@ -663,14 +695,12 @@ function showRun(run) {
   folded("What the run reports", table);
 }
 
-async function fetchRoutes() {
-  const mine = shown;
+async function fetchRoutes(mine, chain) {
   const answer = await api("/api/routes");
-  // another circuit was loaded or another run was started meanwhile: these are not its routes
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   if (!answer.ok) { outcome("error", "The routes could not be fetched: " + await errorOf(answer) + " The layout is in the written file."); return; }
   const written = await answer.json();
-  if (mine !== shown || !circuit) return;
+  if (!stillMine(mine, chain)) return;
   if (written.error) outcome("error", written.error);
   prepareRoutes(written.routes, written.added);
   if (!written.error && !written.routes.length) {
@@ -679,6 +709,161 @@ async function fetchRoutes() {
   } else if (routes.unrouted.length) {
     outcome("warning", routes.unrouted.length + " of " + circuit.nets.length + " nets have no route in the layout; they are drawn dashed.");
   }
+  draw();
+}
+
+// --- what the run found out about its layout --------------------------------
+
+const um = (value) => value.toFixed(3) + " um";
+
+// One line about a net. A net in pieces has no length: the sum of its pieces is said as a
+// part of it, in words, so that it is not read as the length of the net.
+function aboutNet(row) {
+  const parts = [];
+  if (row.length_um !== null) parts.push(um(row.length_um));
+  else if (row.pieces) {
+    parts.push("no length: " + row.pieces + " pieces through a crossing grid"
+      + (row.pieces_um !== null ? ", the pieces alone " + um(row.pieces_um) : ""));
+  } else if (found.measure) parts.push("not measured");
+  if (row.crossings !== null) parts.push(row.crossings + (row.crossings === 1 ? " crossing" : " crossings"));
+  if (row.connected === false) parts.push("not connected in the file");
+  return parts.join(" · ");
+}
+
+// The list of nets says of each net what the run found out; without a result, nothing.
+function aboutNets() {
+  const rows = {};
+  for (const row of found ? found.nets : []) rows[row.net] = row;
+  for (const li of $("nets").children) {
+    const old = li.querySelector("small.found");
+    if (old) old.remove();
+    const row = rows[li.dataset.name];
+    if (!row) continue;
+    const small = document.createElement("small");
+    small.className = "found" + (row.connected === false ? " amiss" : "");
+    small.textContent = aboutNet(row);
+    if (row.why) small.title = row.why;
+    li.append(small);
+  }
+}
+
+// A list of texts under the verdict, each to be clicked when `go` is given.
+function listed(entries, go) {
+  const list = document.createElement("ul");
+  for (const entry of entries) {
+    const li = document.createElement("li");
+    li.textContent = entry.title;
+    if (entry.text) {
+      const small = document.createElement("small");
+      small.textContent = entry.text;
+      li.append(small);
+    }
+    if (go) {
+      li.tabIndex = 0;
+      li.addEventListener("click", () => go(entry));
+      li.addEventListener("keydown", (event) => { if (event.key === "Enter") go(entry); });
+    }
+    list.append(li);
+  }
+  $("outcome").append(list);
+}
+
+// A spread is read against a tolerance of nanometres: with the digits the run prints it with.
+const spreadOf = (value) => value.toFixed(6) + " um";
+
+function showGroups() {
+  const check = found.lengths;
+  if (!check || !found.groups.length) return;
+  const table = document.createElement("table");
+  table.className = "summary";
+  for (const group of found.groups) {
+    const row = table.insertRow();
+    row.title = group.between;
+    row.insertCell().textContent = group.kind === "outputs" ? "the outputs" : group.name;
+    row.insertCell().textContent = group.spread_um === null ? "no spread" : spreadOf(group.spread_um);
+    const verdict = row.insertCell();
+    if (group.within_tolerance === null) verdict.textContent = "not judged";
+    else if (group.within_tolerance) verdict.textContent = "in tolerance";
+    else {
+      verdict.textContent = "over tolerance" + (group.declared_unmatched ? ", declared unmatched" : "");
+      verdict.className = "amiss";
+    }
+  }
+  // the counts are the run's own: its SUMMARY line counts the matched groups, not the outputs
+  const said = (count) => count === null ? "?" : count;
+  let title = "Matched groups: " + said(check.groups);
+  if (check.judged) {
+    title += ", " + said(check.over_tolerance) + " over the tolerance"
+      + (check.tolerance_um === null ? "" : " of " + check.tolerance_um + " um")
+      + (check.declared_unmatched ? " (" + check.declared_unmatched + " of them declared unmatched)" : "");
+  } else title += ", spreads reported and not judged";
+  if (found.groups.some((group) => group.kind === "outputs")) title += "; and the outputs";
+  if (check.over_tolerance) outcome("error", title + ":");
+  const details = folded(check.over_tolerance ? "The groups" : title, table);
+  details.open = !!check.over_tolerance;
+}
+
+function showFound() {
+  aboutNets();
+  found.notes.forEach((text) => outcome("warning", text));
+  const whole = found.nets.filter((row) => row.length_um !== null).length;
+  const inPieces = found.nets.filter((row) => row.length_um === null && row.pieces).length;
+  if (found.total_um !== null) {
+    let text = "Lengths: " + whole + " of " + found.nets.length + " nets measured, "
+      + um(found.total_um) + " in all.";
+    if (inPieces) {
+      text += " " + inPieces + " nets run through a crossing grid in pieces and have no length: "
+        + "the tiles between their pieces are not measured, and no piece is in the sum.";
+    }
+    const other = found.nets.length - whole - inPieces;
+    if (other) text += " " + other + " could not be measured; the list of nets says why (hold the pointer over the line).";
+    outcome("", text);
+  }
+  showGroups();
+  const failures = found.lengths ? found.lengths.failures : [];
+  if (failures.length) {
+    outcome("error", "The check of the lengths in the written file has " + failures.length
+      + (failures.length === 1 ? " failure:" : " failures:"));
+    listed(failures.map((text) => ({title: text})), null);
+  }
+  if (found.findings.length) {
+    outcome("error", "The check of the circuit in the written file has " + found.findings.length
+      + (found.findings.length === 1 ? " finding" : " findings") + ", marked red in the drawing:");
+    listed(found.findings.map((finding) => ({title: finding.kind, text: finding.text, finding})), (entry) => {
+      const finding = entry.finding;
+      if (finding.at) {
+        const [x, y] = finding.at;
+        show([x - AROUND_A_FINDING, y - AROUND_A_FINDING, x + AROUND_A_FINDING, y + AROUND_A_FINDING], 0);
+      } else if (finding.nets.length && circuit.nets.some((net) => net.name === finding.nets[0])) {
+        pick({what: "net", name: finding.nets[0]}, true); show(boxOfPicked(picked), 0.6);
+      }
+    });
+  }
+  // said only of a check that was made and found nothing, in every part the report has
+  if (found.circuit_checked && !found.findings.length && !failures.length && !(found.lengths && found.lengths.over_tolerance)) {
+    outcome("", found.lengths
+      ? "The check of the written file has no finding: the circuit is in it, and its lengths hold."
+      : "The check of the written file has no finding: the circuit is in it.");
+  }
+}
+
+// `mine` and `chain` are what `follow` saw when the run had ended: an answer that arrives
+// after another circuit was loaded, another run was started or a later call of `follow`
+// took over is not shown, and after the first of these nothing is asked for.
+const stillMine = (mine, chain) => mine === shown && chain === following && !!circuit;
+
+async function fetchResult(mine, chain) {
+  if (!stillMine(mine, chain)) return;
+  const answer = await api("/api/result");
+  if (!stillMine(mine, chain)) return;
+  if (!answer.ok) {
+    outcome("error", "What the run found out about its layout could not be fetched: " + await errorOf(answer));
+    return;
+  }
+  const data = await answer.json();
+  if (!stillMine(mine, chain)) return;
+  found = data;
+  showFound();
   draw();
 }
 
@@ -705,7 +890,11 @@ async function follow() {
   unanswered = 0;
   showRun(run);
   if (run && run.status === "running") { polling = setTimeout(follow, 500); return; }
-  if (run && run.result && run.result.gds_file) await fetchRoutes();
+  if (run && run.result && run.result.gds_file) {
+    const mine = shown;   // taken before the first wait: both answers are of this run of this circuit
+    await fetchRoutes(mine, chain);
+    await fetchResult(mine, chain);
+  }
 }
 
 async function route() {
@@ -721,7 +910,7 @@ async function route() {
     return;
   }
   shown += 1;   // a new run: routes of the run before that are still on their way are not its routes
-  routes = null; draw();
+  routes = null; found = null; aboutNets(); draw();
   follow();
 }
 

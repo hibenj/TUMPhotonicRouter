@@ -71,7 +71,7 @@ import math
 import re
 import sys
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sized
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -138,6 +138,16 @@ class NetInFile:
     through: tuple[str, ...] = ()
 
 
+def is_crossing(nets_through: Sized) -> bool:
+    """Whether an added instance is a crossing, by the nets that run through it.
+
+    A bend or a tile one net runs through is none. The one place that
+    says so: the count of the summary and what a reader of the report
+    counts per net (`ui.result_data`) both ask here.
+    """
+    return len(nets_through) >= 2
+
+
 @dataclass(frozen=True)
 class GdsConnectivityCheck:
     """The result of `check_connectivity` for one file."""
@@ -165,7 +175,7 @@ class GdsConnectivityCheck:
             "gds_file": self.gds_file,
             "nets": len(self.nets),
             "connected": sum(1 for net in self.nets if net.connected),
-            "crossings": sum(1 for nets in self.crossings.values() if len(nets) >= 2),
+            "crossings": sum(1 for nets in self.crossings.values() if is_crossing(nets)),
             "nets_through_a_crossing": sum(1 for net in self.nets if net.through),
             "finding_count": len(self.findings),
             "paths": self.has_paths,

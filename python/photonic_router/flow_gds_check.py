@@ -150,6 +150,15 @@ def _lengths_in_the_file(
     )
 
 
+def gds_check_report_file(output_directory: Path, benchmark_name: str) -> Path:
+    """Where the run `benchmark_name` writes the report of this check below `output_directory`.
+
+    One name for every run of a circuit. The one place that says it: the
+    writer below and a reader of the report (`ui.result_data`) ask here.
+    """
+    return output_directory / "verification" / f"{benchmark_name.lower()}_gds_verification.json"
+
+
 def _report(run: FlowRun, routed_layout: Component, checks: WrittenGdsChecks) -> None:
     """Log what the checks found, write their report and fill the statistics of the run."""
     connectivity, lengths = checks.connectivity, checks.lengths
@@ -164,11 +173,7 @@ def _report(run: FlowRun, routed_layout: Component, checks: WrittenGdsChecks) ->
         for failure in lengths.failures:
             _LOGGER.warning(f"{GDS_LENGTH_CHECK} {failure}")
         report.update(json.loads(lengths.report_json()))
-    file = (
-        run.output_directory
-        / "verification"
-        / f"{run.benchmark_name.lower()}_gds_verification.json"
-    )
+    file = gds_check_report_file(run.output_directory, run.benchmark_name)
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
     _LOGGER.info(f"      - GDS check JSON: {file}")

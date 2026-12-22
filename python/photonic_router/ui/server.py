@@ -11,9 +11,13 @@
     /api/run/stop     end the run that goes on (POST)
     /api/routes       the routes of the layout the last run wrote, and the
                       components it added
+    /api/result       what the last run found out about that layout: per net
+                      its length and crossings, the matched groups, the
+                      findings of the file check (`result_data`), as the
+                      process of the run wrote it
     /api/klayout      open that layout in KLayout (POST)
 
-The page draws what it is sent (`circuit_data`, `routes_data`); the server
+The page draws what it is sent (`circuit_data`, `routes_data`, `result_data`); the server
 draws nothing. A run happens in a process of its own (`run`, `child`), so
 that the server answers while it goes on and can end it. One session has
 one circuit and one run.
@@ -164,6 +168,16 @@ class Session:
             if self.run is run:
                 self._written = written
         return written
+
+    def found(self) -> str | None:
+        """What the last run found out about the layout it wrote, as JSON text; None without one.
+
+        The process of the run measured it and wrote it (`child`): the
+        server reads a small file and measures nothing.
+        """
+        with self._lock:
+            run = self.run
+        return None if run is None else run.found()
 
     def open_in_klayout(self, gds_file: Path) -> bool:
         """Open `gds_file` in KLayout unless the KLayout this session started for it still runs.
@@ -360,6 +374,14 @@ class _Answers:
             return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
         return JSONResponse({**written, "error": ""})
 
+    def result(self, _request: Request) -> Response:
+        found = self.session.found()
+        if found is None:
+            return JSONResponse(
+                {"error": "no run of this circuit has said what it found out about a layout"}, 404
+            )
+        return Response(found, media_type="application/json")
+
     def klayout(self, _request: Request) -> Response:
         run = self.session.run
         result = None if run is None else run.result()
@@ -386,6 +408,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/run", answers.start_run, methods=["POST"]),
             Route("/api/run/stop", answers.stop_run, methods=["POST"]),
             Route("/api/routes", answers.routes),
+            Route("/api/result", answers.result),
             Route("/api/klayout", answers.klayout, methods=["POST"]),
         ],
         middleware=[
