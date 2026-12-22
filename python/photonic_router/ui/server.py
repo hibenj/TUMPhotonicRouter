@@ -22,6 +22,7 @@ Needs `starlette` and `uvicorn` (the optional extra `ui`).
 from __future__ import annotations
 
 import importlib.util
+import math
 import secrets
 import socket
 import sys
@@ -146,7 +147,8 @@ class _OnlyThePage(BaseHTTPMiddleware):
         if host not in _ALLOWED_HOSTS:
             return JSONResponse({"error": "this server answers 127.0.0.1 only"}, status_code=403)
         given = request.headers.get("x-token") or request.query_params.get("token") or ""
-        if not secrets.compare_digest(given, self._token):
+        # as bytes: `compare_digest` takes no text beyond ASCII
+        if not secrets.compare_digest(given.encode(), self._token.encode()):
             return JSONResponse(
                 {
                     "error": "the token of the session is missing; open the address the server printed"
@@ -154,6 +156,18 @@ class _OnlyThePage(BaseHTTPMiddleware):
                 status_code=403,
             )
         return await call_next(request)
+
+
+def _coordinate(text: str) -> float:
+    """A coordinate of the layout as a request names it.
+
+    Raises:
+        ValueError: `text` is no number, or one that is not finite.
+    """
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"{text} is not a coordinate")
+    return value
 
 
 def create_app(session: Session, directory: Path | None = None) -> Starlette:
@@ -189,7 +203,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
         query = request.query_params
         try:
             box = (
-                Box(*(float(query[key]) for key in ("x0", "y0", "x1", "y1")))
+                Box(*(_coordinate(query[key]) for key in ("x0", "y0", "x1", "y1")))
                 if "x0" in query
                 else view.box
             )

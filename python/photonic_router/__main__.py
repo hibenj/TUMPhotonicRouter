@@ -31,6 +31,9 @@ from photonic_router.circuits import CircuitError
 from photonic_router.verify.gds_connectivity import report_connectivity
 from photonic_router.verify.gds_lengths import report_net_lengths
 
+#: the packages the optional extra `ui` installs (`pyproject.toml`)
+_PACKAGES_OF_THE_PAGE = ("starlette", "uvicorn")
+
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -90,6 +93,8 @@ def _ui(argv: list[str]) -> int:
     try:
         from photonic_router.ui import server  # the optional extra; see the module
     except ModuleNotFoundError as missing:
+        if missing.name not in _PACKAGES_OF_THE_PAGE:
+            raise  # not the optional extra: a defect of the installation, with its name
         parser.exit(
             2,
             f"ui: {missing.name} is not installed; the page needs the optional extra: "

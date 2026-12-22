@@ -8,6 +8,7 @@ import klayout.lay as lay
 import pytest
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
+from photonic_router.circuit_error import CircuitContentError
 from photonic_router.ui.view import MAX_PIXELS, MIN_PIXELS, Box, CircuitView
 
 from tests.fixtures.circuits import circuit_of
@@ -99,15 +100,13 @@ def test_the_size_of_an_image_is_held_between_the_limits(view):
     assert _size(large) == (MAX_PIXELS, 20)
 
 
-def test_a_net_at_a_port_the_layout_does_not_have_is_named_and_not_drawn():
-    view = CircuitView(
-        circuit_of(
-            _schematic(Net(p1="a,o2", p2="b,o1", name="n0"), Net(p1="a,o1", p2="b,o9", name="n1"))
-        )
+def test_a_net_at_a_port_the_layout_does_not_have_is_refused_as_the_run_refuses_it():
+    broken = circuit_of(
+        _schematic(Net(p1="a,o2", p2="b,o1", name="n0"), Net(p1="a,o1", p2="b,o9", name="n1"))
     )
 
-    assert [net.name for net in view.nets] == ["n0"]
-    assert view.warnings == ("net n1: the layout has no b,o9; the net is not drawn",)
+    with pytest.raises(CircuitContentError, match="net n1: the layout has no b,o9"):
+        CircuitView(broken)
 
 
 @pytest.mark.parametrize(

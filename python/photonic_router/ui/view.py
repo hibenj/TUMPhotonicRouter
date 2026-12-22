@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import klayout.db as kdb
 import klayout.lay as lay
 
+from photonic_router.circuit_error import CircuitContentError
 from photonic_router.circuits import Circuit
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
@@ -115,23 +116,23 @@ class CircuitView:
         }
         placed_instances = {instance.name: instance for instance in placed.insts}
         self.instances = tuple(
-            PlacedInstance(name, component_of.get(name, ""), _box(instance.dbbox()))
+            PlacedInstance(name, component_of[name], _box(instance.dbbox()))
             for name, instance in sorted(placed_instances.items())
         )
-        nets: list[NetLine] = []
-        not_drawn: list[str] = []
-        for net in circuit.schematic.nets:
-            ends = [_port_centre(placed_instances, end) for end in (net.p1, net.p2)]
-            if ends[0] is None or ends[1] is None:
-                not_drawn.append(
-                    f"net {net.name}: the layout has no {net.p1 if ends[0] is None else net.p2}; "
-                    "the net is not drawn"
-                )
-                continue
-            nets.append(NetLine(str(net.name), net.p1, net.p2, Box(*ends[0], *ends[1])))
-        self.nets = tuple(nets)
-        #: what the reader said about the circuit, then what this view could not draw
-        self.warnings = (*circuit.warnings, *not_drawn)
+        self.nets = tuple(
+            NetLine(
+                str(net.name),
+                net.p1,
+                net.p2,
+                Box(
+                    *_port_centre(placed_instances, str(net.name), net.p1),
+                    *_port_centre(placed_instances, str(net.name), net.p2),
+                ),
+            )
+            for net in circuit.schematic.nets
+        )
+        #: what the reader said about the circuit
+        self.warnings = tuple(circuit.warnings)
 
         self._layout = kdb.Layout()
         self._layout.dbu = placed.kcl.dbu
@@ -193,15 +194,19 @@ def _box(box: kdb.DBox) -> Box:
     return Box(box.left, box.bottom, box.right, box.top)
 
 
-def _port_centre(instances: Mapping[str, DInstance], end: str) -> tuple[float, float] | None:
-    """The centre of the port `<instance>,<port>`, None when the layout has no such port."""
+def _port_centre(instances: Mapping[str, DInstance], net: str, end: str) -> tuple[float, float]:
+    """The centre of the port `<instance>,<port>` at which the net `net` ends.
+
+    Raises:
+        CircuitContentError: the layout has no such port. The run refuses
+            such a circuit with the same class; the page does not show
+            one the run would not route.
+    """
     instance_name, _, port_name = end.partition(",")
     instance = instances.get(instance_name)
-    if instance is None:
-        return None
-    ports = {port.name: port for port in instance.ports}
+    ports = {} if instance is None else {port.name: port for port in instance.ports}
     port = ports.get(port_name)
     if port is None:
-        return None
+        raise CircuitContentError(f"net {net}: the layout has no {end}")
     x, y = port.center
     return float(x), float(y)

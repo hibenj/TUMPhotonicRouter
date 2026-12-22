@@ -161,3 +161,71 @@ def test_the_command_says_a_circuit_it_cannot_read_and_serves_nothing(
 
     assert ended.value.code == 2
     assert "ui: " in capsys.readouterr().err
+
+
+def test_a_token_beyond_ascii_is_refused_like_any_wrong_token(session, page):
+    """Review of 255: comparing text beyond ASCII raised, and the answer was a 500."""
+    stranger = TestClient(create_app(session), base_url="http://127.0.0.1")
+
+    answer = stranger.get("/api/circuit", params={"token": "schl\u00fcssel"})
+
+    assert answer.status_code == 403
+    assert "token" in answer.json()["error"]
+
+
+@pytest.mark.parametrize("x0", ["nan", "inf", "-inf"])
+def test_an_image_of_a_box_that_is_not_finite_is_a_wrong_request(page, x0):
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.get("/api/image", params={"x0": x0, "y0": 0, "x1": 10, "y1": 10})
+
+    assert answer.status_code == 400
+
+
+def test_a_circuit_with_a_net_at_a_port_the_layout_lacks_is_refused_with_its_class(page, session):
+    """The page shows no circuit the run would refuse; the loaded one stays."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    Path("broken.py").write_text(_CIRCUIT.replace('p2="b,o1"', 'p2="b,o9"'))
+
+    answer = page.post("/api/circuit", json={"path": "broken.py"})
+
+    assert answer.status_code == 400
+    assert answer.json()["kind"] == "CircuitContentError"
+    assert "the layout has no b,o9" in answer.json()["error"]
+    assert session.view is not None and session.view.name == "mine"
+
+
+def test_a_package_missing_that_is_not_of_the_extra_is_not_called_the_extra(monkeypatch):
+    """Review of 255: only starlette and uvicorn are what `pip install '...[ui]'` brings."""
+    import builtins
+
+    real_import = builtins.__import__
+
+    def without(name: str, *args: object, **kwargs: object) -> object:
+        if name == "photonic_router.ui" or name.startswith("photonic_router.ui."):
+            raise ModuleNotFoundError("No module named 'klayout'", name="klayout")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without)
+
+    with pytest.raises(ModuleNotFoundError, match="klayout"):
+        program.main(["ui"])
+
+
+def test_the_extra_missing_is_said_with_the_way_to_install_it(monkeypatch, capsys):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def without(name: str, *args: object, **kwargs: object) -> object:
+        if name == "photonic_router.ui" or name.startswith("photonic_router.ui."):
+            raise ModuleNotFoundError("No module named 'uvicorn'", name="uvicorn")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without)
+
+    with pytest.raises(SystemExit) as ended:
+        program.main(["ui"])
+
+    assert ended.value.code == 2
+    assert "uvicorn is not installed" in capsys.readouterr().err
