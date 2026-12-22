@@ -131,15 +131,13 @@ its entry in the pin of the logic harness
 
 ### 2.2 Add a setting
 
-A configuration field exists on both sides: `crates/router-core/src/config.rs`
-and `python/photonic_router/config.py`, with its smallest value in `MINIMUM`
-(`python/photonic_router/setting_values.py`) when it has one. Then
+The files a setting is written in, for a setting of the router, for one
+the kernel reads and for a choice of the flow, are the row "A
+configuration field" of `CONTRIBUTING.md`, "Where things go". Then
 `docs/CONFIGURATION.md` is generated again
-(`.venv/bin/python scripts/generate_config_reference.py`). A flow-level
-choice is a field of one group of `FlowOptions`
-(`python/photonic_router/flow_options.py`) and a flag in
-`python/photonic_router/run_arguments.py`. `ARCHITECTURE.md` section 6 describes
-the objects and which wins over which.
+(`.venv/bin/python scripts/generate_config_reference.py`).
+`ARCHITECTURE.md` section 6 describes the objects and which wins over
+which.
 
 A setting that nothing can set, or that no code reads, is not kept.
 

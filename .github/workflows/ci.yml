@@ -60,7 +60,7 @@ jobs:
       - run: .venv/bin/python scripts/generate_rust_stubs.py --check
       - run: .venv/bin/python scripts/changelog.py --check
       - run: .venv/bin/python -m mypy
-      # The counts of docs/standards/CODING.md section 8, three clippy lints
+      # The counts of docs/standards/CODING.md section 8, two Rust lints
       # among them, may only fall.
       - run: .venv/bin/python scripts/quality_ratchet.py
       - run: .venv/bin/python -m pytest -q -m "not e2e" tests
@@ -101,8 +101,9 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev,ui]" pytest maturin
-      # The check of the generated stubs reads the installed kernel.
+          .venv/bin/pip install -e ".[dev,ui]" pytest
+      # The check of the generated stubs reads the installed kernel; the
+      # extra `dev` brings maturin.
       - run: .venv/bin/maturin develop --release
       - run: scripts/check.sh --full
       # The wheel, installed into a fresh environment, routes a circuit

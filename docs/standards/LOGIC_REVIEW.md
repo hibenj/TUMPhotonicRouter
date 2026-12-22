@@ -25,8 +25,8 @@ earlier ones.
 | A | the purpose and the decisions | `PURPOSE.md`, `adr/` |
 | B | the pipeline, stage by stage | `ARCHITECTURE.md` section 2 and the code of each stage |
 | C | the rules | the documents of this folder, `CONTRIBUTING.md` |
-| D | the harnesses | `scripts/check.sh`, `scripts/quality_ratchet.py`, `scripts/logic_check.py`, the two gates, `.github/workflows/ci.yml`, the pins under `tests/baselines/` |
-| E | the workflow of a change | the agent's instruction file, the map of the documents, the tools a slice is checked with, how a decision reaches the repository |
+| D | the harnesses | `scripts/check.sh`, `scripts/quality_ratchet.py`, `scripts/logic_check.py`, the two gates, `scripts/generated_circuits_check.py`, `scripts/private_circuits_check.py`, `scripts/check_installation.sh`, `scripts/pin_reasons.py`, `.github/workflows/ci.yml`, the review of a pull request (`.github/workflows/claude-review.yml`), the pins under `tests/baselines/` |
+| E | the workflow of a change | the agent's instruction file (`CLAUDE.md`), the map of the documents, the tools a slice is checked with, how a decision reaches the repository |
 
 ## 2. The questions
 
@@ -101,7 +101,8 @@ to do, why it does it in exactly this way, and whether that makes sense.
 
 **E. The workflow**
 
-1. Is the instruction file a map: short (under 200 lines), pointing to
+1. Is the instruction file (`CLAUDE.md`, held to 40 lines by
+   `tests/test_coding_standards.py`) a map: short (under 200 lines), pointing to
    the documents, holding only what cannot be found by reading the
    repository, with commands that can be run as written? [8, 9]
 2. Does the workflow rely on something the repository does not hold
@@ -150,7 +151,12 @@ One entry per finding, in a file under `docs/reviews/` named by date:
 Things that are in order are listed too, in one line each [1, 3]: a
 reader must see what was looked at.
 
-## 5. Entry and exit
+## 5. When, entry and exit
+
+**When**: at the close of every version (0.1, 0.2 and so on), and when a
+rule has visibly failed: what a document forbids happened all the same,
+or a check that should have failed passed. In the second case the review
+may be held to the objects the failure touches, and its report says so.
 
 **Entry** [10]: the tree is clean and on `main`; `scripts/check.sh --full`
 passes on it; the documents of section 1 exist.

@@ -187,7 +187,9 @@ correction, path-length matching, realization, verification, GDS.
 model, the two Rust crates (`router-core`, the engine with no Python
 dependency, and `router-py`, the PyO3 bindings) and the Python package, the
 configuration surface, the oracles and how to add a benchmark.
-[`CONTRIBUTING.md`](CONTRIBUTING.md) has the build, test and lint commands.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the build, test and lint commands;
+[`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) walks one change from
+its stage to the merged pull request.
 [`docs/README.md`](docs/README.md) lists every document and the question it
 answers; the rules a change has to meet are under
 [`docs/standards/`](docs/standards/README.md).
