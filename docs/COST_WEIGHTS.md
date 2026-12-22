@@ -3,7 +3,8 @@
 What a route costs in the search, which numbers set that cost, what value
 each has in a run, and what is known about where the value comes from. It
 answers finding `B3-03` of the review of 2026-12-02. The state is that of
-2026-12-08; no check holds this document to the code.
+2026-12-08 (the row on the hybrid net order: 2026-12-22); no check holds
+this document to the code.
 
 "No derivation recorded" means: neither a comment, nor a document, nor an
 experiment in the repository says why the number has this value. Such a
@@ -68,6 +69,7 @@ They enter no cost, but every routed result depends on them too.
 | Window growth | 0.5; without effect, since no second window is tried | factor per further window | kernel default; no setting | The further windows were switched off on 2026-11-05: on the 27 paper cells every route came from the first window (`experiments/window-ladder/`). |
 | Heuristic | with 45-degree turns the octile distance, without the Euclidean; both plus the cheapest bend where the heading does not fit | um | `--heuristic-mode`; switched in `routing/router_setup.py` | Weight fixed at 1: the setting was removed because no paper cell ran another value (`CHANGELOG.md`). Why the mode changes with 45-degree turns: not recorded. |
 | Tie-breaker | with 45-degree turns the entry with the larger cost so far first, without the smaller | an order, no unit | `--heap-tie-breaker`, the setting `search.heap_tie_breaker` | No derivation recorded (the code says so; finding `B3-01`). |
+| Layer size of the hybrid net order | 16; acts in the guided router only (`plan-crossings-hybrid` is its default order) | nets in one depth layer: up to this many, the nets with the most planned crossings are routed first; in a larger layer the order of declaration is kept | `HYBRID_DESC_MAX_LAYER_NETS` (`records/route_order.py`); no setting | Measured, the measurement not kept: the comment at the constant names a run of 2026-09-04 in which the order by crossings was better on every layer of up to 16 nets (Benes 8x8: 95 % fewer expansions; `mm16`, as the comment names it: 23 % fewer) and stalled on the 32-net middle stage of `benes_32x32`. So the value is a threshold between two layer sizes of the benchmark families, 16 and 32; no layer size in between was run and no circuit outside the families. [Issue 239](https://github.com/hibenj/TUMPhotonicRouter/issues/239). |
 
 ## 5. What this does not cover
 
