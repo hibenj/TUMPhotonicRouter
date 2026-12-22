@@ -134,3 +134,19 @@ def test_what_was_written_is_routes_and_added_components_read_once(tmp_path):
         "piece"
     ]  # the placed cell of the fixture
     json.dumps(written)
+
+
+def test_a_layout_with_a_second_top_cell_is_read_by_its_largest(tmp_path):
+    """A library cell beside the design: `Layout.top_cell` raises for such a file."""
+    file = _written(tmp_path)
+    layout = kdb.Layout()
+    layout.read(str(file))
+    beside = layout.create_cell("left_over")
+    beside.shapes(layout.layer(1, 0)).insert(kdb.Box(0, 0, 10, 10))
+    layout.write(str(file))
+    assert len(layout.top_cells()) == 2
+
+    written = written_data(file, [])
+
+    assert sorted(piece["net"] for piece in written["routes"]) == ["n_a_to_b", "n_c_to_d__via1"]
+    assert len(written["added"]) == 1

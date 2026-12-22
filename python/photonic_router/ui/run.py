@@ -18,6 +18,7 @@ A run has one of four states for the page:
 
 from __future__ import annotations
 
+import os
 import pickle
 import re
 import shutil
@@ -35,10 +36,20 @@ from photonic_router.run_result import RunResult
 
 #: `[2a/3] Analysing the placed design...`, the line a stage of the flow begins with
 _STAGE = re.compile(r"^\[(\d+[a-z]?)/(\d+)\] (.*?)(?:\.\.\.)?$")
-#: `  Routing [17/5824] net: a -> b...`, one line per net while the router works
-_NET = re.compile(r"^\s*Routing \[(\d+)/(\d+)\]")
 #: how many of the last lines of the log are kept for a run that is lost
 _LAST_LINES = 20
+#: what reading a file that is no pickle of this package raises
+_NOT_A_PICKLE = (
+    pickle.UnpicklingError,
+    EOFError,
+    AttributeError,
+    ImportError,
+    IndexError,
+    TypeError,
+    ValueError,
+)
+#: seconds KLayout is watched after its start: a program that cannot open ends at once
+_KLAYOUT_STARTS_S = 0.5
 #: seconds a process is given to end after it was asked to, before it is killed
 _PATIENCE_S = 5.0
 
@@ -74,12 +85,12 @@ class StateOfRun(TypedDict):
     seconds: float
     #: the stages that began, in order, as the flow names them
     stages: list[str]
-    #: the net the router is at and how many it has, while it routes; else None
-    net: list[int] | None
     result: ResultOfRun | None
-    #: for a lost run: the exit code of the process and the last lines of its log
+    #: for a lost run: the exit code of the process, the last lines of its log, and what
+    #: is wrong with its result file when it wrote one that cannot be read
     exit_code: int | None
     last_lines: list[str]
+    note: str
 
 
 def described(result: RunResult) -> ResultOfRun:
@@ -100,10 +111,15 @@ def described(result: RunResult) -> ResultOfRun:
 
 @dataclass
 class Progress:
-    """What the lines a run printed so far say about where it is."""
+    """What the lines a run printed so far say about where it is: the stages that began.
+
+    Only the lines a stage begins with are read. They are printed by every
+    run. The lines the router prints per net are diagnostics, printed in
+    some configurations and for a net that failed; where the router is
+    within a stage is therefore not said.
+    """
 
     stages: list[str] = field(default_factory=list)
-    net: tuple[int, int] | None = None
     last_lines: deque[str] = field(default_factory=lambda: deque(maxlen=_LAST_LINES))
 
     def take(self, lines: list[str]) -> None:
@@ -115,11 +131,6 @@ class Progress:
             stage = _STAGE.match(line)
             if stage:
                 self.stages.append(f"{stage.group(1)}/{stage.group(2)} {stage.group(3)}")
-                self.net = None
-                continue
-            net = _NET.match(line)
-            if net:
-                self.net = (int(net.group(1)), int(net.group(2)))
 
 
 @dataclass
@@ -138,6 +149,8 @@ class Run:
     _unfinished_line: str = ""
     _ended: float | None = None
     _result: RunResult | None = None
+    #: what is wrong with the result file, when the process wrote one that cannot be read
+    _unreadable: str = ""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
@@ -170,12 +183,26 @@ class Run:
             return self._result_now()
 
     def _result_now(self) -> RunResult | None:
-        if self._result is None and self.process.poll() is not None and self.result_file.exists():
+        if (
+            self._result is None
+            and not self._unreadable
+            and self.process.poll() is not None
+            and self.result_file.exists()
+        ):
             # The file is this server's own: written by the process it started, into a
             # directory only this user reads. Nothing a page sends is unpickled.
-            loaded = pickle.loads(self.result_file.read_bytes())
+            try:
+                loaded = pickle.loads(self.result_file.read_bytes())
+            except _NOT_A_PICKLE as error:
+                self._unreadable = (
+                    f"the result file cannot be read: {type(error).__name__}: {error}"
+                )
+                return None
             if not isinstance(loaded, RunResult):
-                raise TypeError(f"the result file holds a {type(loaded).__name__}, not a RunResult")
+                self._unreadable = (
+                    f"the result file holds a {type(loaded).__name__}, not the result of a run"
+                )
+                return None
             self._result = loaded
         return self._result
 
@@ -196,15 +223,14 @@ class Run:
                 status = "stopped"
             else:
                 status = "lost"
-            net = self._progress.net
             return StateOfRun(
                 status=status,
                 seconds=round((self._ended or time.monotonic()) - self.started, 1),
                 stages=list(self._progress.stages),
-                net=None if net is None or code is not None else list(net),
                 result=None if result is None else described(result),
                 exit_code=code if status == "lost" else None,
                 last_lines=list(self._progress.last_lines) if status == "lost" else [],
+                note=self._unreadable if status == "lost" else "",
             )
 
     def stop(self) -> None:
@@ -240,6 +266,7 @@ def start(source: str, arguments: list[str]) -> Run:
                 "-u",  # the stages are read while the run goes on, so nothing may wait in a buffer
                 "-m",
                 "photonic_router.ui.child",
+                str(os.getpid()),  # the child ends when this process has ended
                 str(result_file),
                 source,
                 *arguments,
@@ -252,22 +279,31 @@ def start(source: str, arguments: list[str]) -> Run:
 
 
 class NoKLayoutError(LookupError):
-    """KLayout is not installed where this server can start it."""
+    """KLayout is not installed where this server can start it, or it ended as soon as it began."""
 
 
-def open_in_klayout(gds_file: Path) -> None:
+def open_in_klayout(gds_file: Path) -> subprocess.Popen[bytes]:
     """Open `gds_file` in KLayout, as a program of its own that outlives the server.
 
+    Returns the started program once it has lived for half a second: one
+    that cannot open its window ends before that. A caller keeps it to
+    know whether the file is still open (`Popen.poll`).
+
     Raises:
-        NoKLayoutError: no program `klayout` is on the PATH.
+        NoKLayoutError: no program `klayout` is on the PATH, or it ended at once.
     """
     program = shutil.which("klayout")
     if program is None:
         raise NoKLayoutError(f"no program `klayout` is on the PATH; the file is {gds_file}")
-    subprocess.Popen(
+    started = subprocess.Popen(
         [program, str(gds_file)],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    try:
+        code = started.wait(_KLAYOUT_STARTS_S)
+    except subprocess.TimeoutExpired:
+        return started
+    raise NoKLayoutError(f"`{program}` ended at once with exit code {code}; the file is {gds_file}")

@@ -781,16 +781,21 @@ routing, the output directory). A field left empty takes what is shown
 in it: what the `.toml` beside the circuit sets (such a field is marked
 `.toml`), else the default. Every other
 setting goes into the text field below them, one `path=value` per line,
-as `--set` takes it (section 6).
+as `--set` takes it (section 8).
 
-While the run goes on the page names the stages that began and the net
-the router is at; "Stop" ends the run, which has no result then. At
+While the run goes on the page names the stages that began and the
+time it took so far; where the router is within a stage is not said.
+"Stop" ends the run, which has no result then; a run stopped while it
+wrote its layout can leave that file half written. At
 the end the page says how the run ended: in order; not in order, with
 what is not; or ended by an error, with its class, its message and the
 traceback to unfold. "What the run reports" unfolds the fields of the
 SUMMARY line. The routes of the written layout are drawn over the
 circuit, each as its centre line with the width of the waveguide; a
-click on a route picks its net. The components the run placed itself,
+click on a route picks its net. A net that has no route in the layout
+stays its line from port to port, dashed, and the page says how many
+there are; a run with `--no-centerline-paths` writes no centre lines,
+which the page says as well. The components the run placed itself,
 the crossings above all, are drawn as boxes in the colour of the routes. "GDS in KLayout" opens the written file
 in KLayout, which is where the exact shapes are.
 
@@ -803,8 +808,10 @@ in KLayout, which is where the exact shapes are.
   small is drawn as a box.
 - A run happens in a process of its own, so the page answers while it
   goes on. One page has one run at a time, and its circuit stays loaded
-  until the run has ended or was stopped. Ctrl+C in the terminal ends a
-  run that goes on with the server.
+  until the run has ended or was stopped. A run ends with its server,
+  however the server ends: Ctrl+C, a closed terminal, `kill`, and on
+  Linux a server that was killed outright (elsewhere the run notices
+  within a second or two, between two calls into the router's kernel).
 - A run writes where `route` writes: `build/` below the directory the
   server was started in, or the output directory of the form.
 - The routes drawn are the centre lines the run writes into its GDS
@@ -812,12 +819,17 @@ in KLayout, which is where the exact shapes are.
   component the run added is a box, without its shape and its ports;
   KLayout shows them.
 - "GDS in KLayout" needs the program `klayout` on the PATH of the
-  server; without it the page names the file.
+  server; without it, or when KLayout ends as soon as it began, the
+  page names the file. While the KLayout it started for a file runs, a
+  further press starts no second one.
 - `--port N` fixes the port. For a run on another machine, forward the
   port (`ssh -L <port>:127.0.0.1:<port> <machine>`) and open the same
   address locally.
 - The address holds a token: a request without it is refused, and so is
   a request under another host name than 127.0.0.1 or localhost. The
+  page takes the token out of the address bar once it is loaded, so it
+  is in no history; to load the page again, open the address the server
+  printed. The
   server reads the circuit file a request names, and a Python circuit is
   Python that runs; the token keeps that to you.
 - Ctrl+C in the terminal ends the server.

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
-from photonic_router.run_arguments import build_arg_parser
+from photonic_router.run_arguments import build_arg_parser, run_settings
 from photonic_router.ui import form
 from photonic_router.ui.form import FLAGS_OF_THE_PAGE, arguments_of, fields_for, form_fields
 
@@ -48,22 +49,50 @@ def test_a_setting_the_command_line_does_not_have_is_said(monkeypatch):
 def test_a_filled_form_is_the_arguments_of_the_command_line():
     arguments = arguments_of(
         {"bend-radius-um": " 10 ", "crossings": "", "configuration": "tiles"},
-        "router.search.timeout_s=30\n\n  crossing_plan.max_loss = 2 \n",
+        "router.search.astar_timeout_ms=2000\n\n  crossing_plan.max_loss = 2 \n",
     )
 
     assert arguments == [
-        "--bend-radius-um",
-        "10",
-        "--configuration",
-        "tiles",
-        "--set",
-        "router.search.timeout_s=30",
-        "--set",
-        "crossing_plan.max_loss = 2",
+        "--bend-radius-um=10",
+        "--configuration=tiles",
+        "--set=router.search.astar_timeout_ms=2000",
+        "--set=crossing_plan.max_loss = 2",
     ]
     # the parser of the command line takes them as they are
     parsed = build_arg_parser(for_a_caller=True).parse_args(["x", *arguments])
     assert parsed.bend_radius_um == 10.0 and parsed.configuration == "tiles"
+    assert parsed.set == ["router.search.astar_timeout_ms=2000", "crossing_plan.max_loss = 2"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "dest", "taken"),
+    [
+        ("chip-add-x-um", "-0.1", "chip_add_x_um", -0.1),
+        ("chip-add-y-um", "-1e-1", "chip_add_y_um", -0.1),
+        ("output-dir", "-o", "output_dir", Path("-o")),
+        ("output-dir", "--set", "output_dir", Path("--set")),
+    ],
+)
+def test_a_value_that_begins_with_a_dash_is_a_value(flag, value, dest, taken):
+    """One token per flag: the parser does not read the value as the next flag."""
+    parsed = build_arg_parser(for_a_caller=True).parse_args(["x", *arguments_of({flag: value})])
+
+    assert getattr(parsed, dest) == taken
+
+
+def test_the_setting_the_page_shows_as_its_example_is_a_setting(tmp_path, monkeypatch):
+    """The placeholder of the text field, through the code that sets a run up."""
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    html = (Path(form.__file__).parent / "page.html").read_text(encoding="utf-8")
+    (example,) = re.findall(r'id="settings"[^>]*placeholder="([^"]+)"', html)
+
+    taken = run_settings(
+        ["mine.py", *arguments_of({}, example)], toml_flags=[], toml_settings={}, for_a_caller=True
+    )
+
+    assert example == "router.search.astar_timeout_ms=2000"
+    assert taken.config.router.search.astar_timeout_ms == 2000
 
 
 def test_an_empty_form_is_no_argument():

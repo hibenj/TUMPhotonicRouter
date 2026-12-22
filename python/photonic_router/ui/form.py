@@ -154,7 +154,8 @@ def arguments_of(values: Mapping[str, str], settings: str = "") -> list[str]:
 
     `values` is flag to text, as the page sends it; a field left empty is
     not passed. `settings` is the text field of the other settings, one
-    `path=value` per line; each line becomes one `--set`.
+    `path=value` per line; each line becomes one `--set`. Every flag is one
+    token with its value (`--flag=value`).
 
     Raises:
         ValueError: `values` names a flag the page does not offer, or a
@@ -168,7 +169,8 @@ def arguments_of(values: Mapping[str, str], settings: str = "") -> list[str]:
             raise ValueError(f"'{flag}' is not a setting of the page")
         text = str(value).strip()
         if text:
-            arguments += [f"--{flag}", text]
+            # one token: a value that begins with `-` (`-0.1`) is then not read as a flag
+            arguments.append(f"--{flag}={text}")
     for line in settings.splitlines():
         assignment = line.strip()
         if not assignment:
@@ -176,5 +178,5 @@ def arguments_of(values: Mapping[str, str], settings: str = "") -> list[str]:
         path, equals, _value = assignment.partition("=")
         if not equals or not path.strip():
             raise ValueError(f"'{assignment}' is not `path=value`")
-        arguments += ["--set", assignment]
+        arguments.append(f"--set={assignment}")
     return arguments

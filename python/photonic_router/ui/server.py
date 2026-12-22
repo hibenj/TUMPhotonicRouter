@@ -36,17 +36,21 @@ from __future__ import annotations
 
 import importlib.util
 import secrets
+import signal
 import socket
+import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NoReturn, TypedDict, cast
 
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
@@ -59,6 +63,21 @@ from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+#: Sent with every answer: no address of the page (it holds the token until
+#: the page takes it out) goes to another site, and nothing is guessed to be
+#: a script.
+_HEADERS_OF_EVERY_ANSWER = {
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+#: What the page may do: run its one script and use its one style sheet (both
+#: carry the nonce of the answer), and ask this server. Nothing from elsewhere.
+_POLICY_OF_THE_PAGE = (
+    "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+#: answers under this many bytes are not compressed
+_COMPRESS_FROM_BYTES = 1024
 
 
 @dataclass
@@ -73,6 +92,8 @@ class Session:
     #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
     run: runs.Run | None = None
     _written: Written | None = None
+    #: the file this session last opened in KLayout, and the program it started for it
+    _klayout: tuple[Path, subprocess.Popen[bytes]] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def load(self, source: str) -> CircuitData:
@@ -92,6 +113,9 @@ class Session:
         data = circuit_data(read_circuit(source))
         with self._lock:
             if self.run is not None:
+                # reading took its time: a run that was started meanwhile is not ended for it
+                if self.run.process.poll() is None:
+                    raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
                 self.run.discard()
             self.source, self.circuit, self.run, self._written = source, data, None, None
         return data
@@ -137,6 +161,23 @@ class Session:
             if self.run is run:
                 self._written = written
         return written
+
+    def open_in_klayout(self, gds_file: Path) -> bool:
+        """Open `gds_file` in KLayout unless the KLayout this session started for it still runs.
+
+        Returns whether a program was started. A press of the button after
+        the first is then no second window of the same file.
+
+        Raises:
+            runs.NoKLayoutError: KLayout is not there, or ended as soon as it began.
+        """
+        with self._lock:
+            if self._klayout is not None:
+                file, program = self._klayout
+                if file == gds_file and program.poll() is None:
+                    return False
+            self._klayout = (gds_file, runs.open_in_klayout(gds_file))
+            return True
 
     def close(self) -> None:
         """End a run that goes on and remove what the session kept of its runs."""
@@ -185,6 +226,12 @@ class _OnlyThePage(BaseHTTPMiddleware):
         self._token = token
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        answer = await self._answer(request, call_next)
+        for name, value in _HEADERS_OF_EVERY_ANSWER.items():
+            answer.headers.setdefault(name, value)
+        return answer
+
+    async def _answer(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         host = request.headers.get("host", "").rsplit(":", 1)[0]
         if host not in _ALLOWED_HOSTS:
             return JSONResponse({"error": "this server answers 127.0.0.1 only"}, status_code=403)
@@ -200,6 +247,23 @@ class _OnlyThePage(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class _Body(TypedDict, total=False):
+    """What a request of the page may carry; each value is checked where it is used."""
+
+    path: object
+    values: object
+    settings: object
+
+
+async def _form_of(request: Request) -> _Body | None:
+    """The body of a request as the object it has to be; None for anything else, JSON or not."""
+    try:
+        body = await request.json()
+    except ValueError:  # not JSON, or not text
+        return None
+    return cast(_Body, body) if isinstance(body, dict) else None
+
+
 @dataclass(frozen=True)
 class _Answers:
     """What the routes of one session answer; each method is the handler of one route."""
@@ -209,8 +273,19 @@ class _Answers:
     directory: Path
 
     def page(self, _request: Request) -> Response:
-        html = _PAGE.read_text(encoding="utf-8").replace("{{token}}", self.session.token)
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        nonce = secrets.token_urlsafe(16)
+        html = (
+            _PAGE.read_text(encoding="utf-8")
+            .replace("{{token}}", self.session.token)
+            .replace("{{nonce}}", nonce)
+        )
+        return HTMLResponse(
+            html,
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": _POLICY_OF_THE_PAGE.format(nonce=nonce),
+            },
+        )
 
     def circuits(self, _request: Request) -> Response:
         return JSONResponse({"circuits": circuits_to_pick(self.directory)})
@@ -219,8 +294,8 @@ class _Answers:
         return self.session.described()
 
     async def load(self, request: Request) -> Response:
-        body = await request.json()
-        source = str(body.get("path", "")).strip() if isinstance(body, dict) else ""
+        body = await _form_of(request)
+        source = str(body.get("path", "")).strip() if body is not None else ""
         if not source:
             return JSONResponse({"error": "no circuit was named", "kind": "CircuitError"}, 400)
         try:
@@ -241,9 +316,9 @@ class _Answers:
         return JSONResponse({"run": None if run is None else run.state()})
 
     async def start_run(self, request: Request) -> Response:
-        body = await request.json()
-        values = body.get("values", {}) if isinstance(body, dict) else None
-        settings = body.get("settings", "") if isinstance(body, dict) else None
+        body = await _form_of(request)
+        values = body.get("values", {}) if body is not None else None
+        settings = body.get("settings", "") if body is not None else None
         if not isinstance(values, dict) or not isinstance(settings, str):
             return JSONResponse({"error": "a run is asked for with `values` and `settings`"}, 400)
         try:
@@ -263,10 +338,16 @@ class _Answers:
 
     async def routes(self, _request: Request) -> Response:
         # reading a large layout takes seconds; the other requests go on
-        written = await run_in_threadpool(self.session.written)
+        try:
+            written = await run_in_threadpool(self.session.written)
+        except (OSError, RuntimeError) as error:
+            # the file is gone or is no layout: said to the page, which goes on without routes
+            return JSONResponse(
+                {"routes": [], "added": [], "error": f"the written layout cannot be read: {error}"}
+            )
         if written is None:
             return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
-        return JSONResponse(written)
+        return JSONResponse({**written, "error": ""})
 
     def klayout(self, _request: Request) -> Response:
         run = self.session.run
@@ -274,10 +355,10 @@ class _Answers:
         if result is None or result.gds_file is None:
             return JSONResponse({"error": "no run of this circuit has written a layout"}, 404)
         try:
-            runs.open_in_klayout(result.gds_file)
+            started = self.session.open_in_klayout(result.gds_file)
         except runs.NoKLayoutError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
-        return JSONResponse({"opened": str(result.gds_file)})
+        return JSONResponse({"file": str(result.gds_file), "started": started})
 
 
 def create_app(session: Session, directory: Path | None = None) -> Starlette:
@@ -296,7 +377,11 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/routes", answers.routes),
             Route("/api/klayout", answers.klayout, methods=["POST"]),
         ],
-        middleware=[Middleware(_OnlyThePage, token=session.token)],
+        middleware=[
+            Middleware(_OnlyThePage, token=session.token),
+            # the routes of a large circuit are megabytes of numbers
+            Middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES),
+        ],
     )
 
 
@@ -310,6 +395,11 @@ def free_port() -> int:
 def address(session: Session, port: int) -> str:
     """The address of the page of `session`, with its token."""
     return f"http://127.0.0.1:{port}/?token={session.token}"
+
+
+def _end(asked: int, _frame: object) -> NoReturn:
+    """The handler of a signal that asks the server to end: end as a program does."""
+    raise SystemExit(128 + asked)
 
 
 def serve(source: str | None = None, port: int = 0) -> None:
@@ -329,7 +419,12 @@ def serve(source: str | None = None, port: int = 0) -> None:
     sys.stdout.write(f"photonic router page: {address(session, port)}\n")
     sys.stdout.write("(no browser is opened; Ctrl+C ends the server)\n")
     sys.stdout.flush()
+    # Ctrl+C is a KeyboardInterrupt. The two other ways a terminal or a system asks a
+    # program to end are made an exit here, so that the `finally` below runs for them
+    # too: uvicorn shuts down on SIGTERM and then raises the signal again.
+    for asked in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(asked, _end)
     try:
         uvicorn.run(create_app(session), host="127.0.0.1", port=port, log_level="warning")
     finally:
-        session.close()  # a run that goes on ends with the server
+        session.close()  # a run that goes on ends with the server, and its directory goes

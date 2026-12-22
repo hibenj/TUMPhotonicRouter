@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 
 import pytest
@@ -13,14 +14,14 @@ pytest.importorskip("httpx", reason="the test client of starlette needs httpx")
 from photonic_router import __main__ as program
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.run_result import result_of_run
-from photonic_router.ui import child
+from photonic_router.ui import child, server
 from photonic_router.ui import run as runs
 from photonic_router.ui.server import Session, address, circuits_to_pick, create_app, free_port
 from starlette.testclient import TestClient
 
 from tests.test_route_file import _CIRCUIT
 from tests.test_ui_routes_data import _written
-from tests.test_ui_run import Process
+from tests.test_ui_run import Process, Program
 
 
 @pytest.fixture
@@ -109,14 +110,93 @@ def test_the_token_is_also_taken_from_the_address(session, page):
     assert address(session, 8000) == f"http://127.0.0.1:8000/?token={session.token}"
 
 
-def test_a_request_under_another_host_name_is_refused(session, page):
+_ROUTES = [
+    ("GET", "/"),
+    ("GET", "/api/circuits"),
+    ("GET", "/api/circuit"),
+    ("POST", "/api/circuit"),
+    ("GET", "/api/form"),
+    ("GET", "/api/run"),
+    ("POST", "/api/run"),
+    ("POST", "/api/run/stop"),
+    ("GET", "/api/routes"),
+    ("POST", "/api/klayout"),
+]
+_FORM = {"path": "mine.py", "values": {}, "settings": ""}
+
+
+@pytest.mark.parametrize(("method", "path"), _ROUTES)
+@pytest.mark.parametrize(
+    "host", ["evil.example", "127.0.0.1.evil.example", "localhost.evil.example"]
+)
+def test_a_request_under_another_host_name_is_refused(
+    session, page, started, monkeypatch, method, path, host
+):
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
     other = TestClient(
-        create_app(session), base_url="http://evil.example", headers={"X-Token": session.token}
+        create_app(session), base_url=f"http://{host}", headers={"X-Token": session.token}
     )
 
-    assert other.get("/").status_code == 403
-    assert other.post("/api/circuit", json={"path": "mine.py"}).status_code == 403
-    assert session.circuit is None
+    answer = other.request(method, path, json=_FORM if method == "POST" else None)
+
+    assert answer.status_code == 403 and "127.0.0.1" in answer.json()["error"]
+    assert session.circuit is None and started == [] and opened == []
+
+
+@pytest.mark.parametrize(("method", "path"), _ROUTES)
+def test_a_request_with_no_token_at_all_is_refused(
+    session, page, started, monkeypatch, method, path
+):
+    opened: list[Path] = []
+    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    stranger = TestClient(create_app(session), base_url="http://127.0.0.1")
+
+    answer = stranger.request(method, path, json=_FORM if method == "POST" else None)
+
+    assert answer.status_code == 403 and "token" in answer.json()["error"]
+    assert started == [] and opened == [] and session.run is None
+
+
+def test_every_answer_says_how_it_is_to_be_treated_and_the_page_what_it_may_do(page, session):
+    """No address goes to another site, nothing is guessed a script, the page runs its own script only."""
+    answers = [page.get("/"), page.get("/api/circuit"), page.get("/", headers={"X-Token": "no"})]
+
+    for answer in answers:
+        assert answer.headers["referrer-policy"] == "no-referrer"
+        assert answer.headers["x-content-type-options"] == "nosniff"
+    policy = answers[0].headers["content-security-policy"]
+    (nonce,) = set(re.findall(r"'nonce-([^']+)'", policy))
+    assert "default-src 'none'" in policy and "connect-src 'self'" in policy
+    assert "unsafe" not in policy and "frame-ancestors 'none'" in policy
+    html = answers[0].text
+    assert f'<script nonce="{nonce}">' in html and f'<style nonce="{nonce}">' in html
+    assert html.count("<script") == 1 and html.count("<style") == 1 and "{{nonce}}" not in html
+    assert " style=" not in html and "innerHTML" not in html  # nothing the policy would refuse
+    assert nonce not in page.get("/").headers["content-security-policy"]  # one per answer
+
+
+def test_the_page_takes_the_token_out_of_its_address(page):
+    assert 'history.replaceState(null, "", location.pathname)' in page.get("/").text
+
+
+def test_a_large_answer_is_compressed(page):
+    answer = page.get("/", headers={"Accept-Encoding": "gzip"})
+
+    assert answer.headers["content-encoding"] == "gzip"
+    assert "content-encoding" not in page.get("/api/run").headers  # a few bytes
+
+
+@pytest.mark.parametrize("path", ["/api/circuit", "/api/run"])
+@pytest.mark.parametrize("body", [b"not json", b"\xff\xfe", b"", b"[1, 2]", b'"text"'])
+def test_a_body_that_is_no_form_is_refused_and_is_no_error_of_the_server(page, started, path, body):
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(path, content=body, headers={"Content-Type": "application/json"})
+
+    assert answer.status_code == 400 and answer.json()["error"]
+    assert started == []
 
 
 def test_without_a_circuit_the_answer_says_so(page):
@@ -285,14 +365,14 @@ def test_a_run_is_started_with_the_form_as_arguments_of_the_command_line(page, s
         "/api/run",
         json={
             "values": {"bend-radius-um": "10", "crossings": ""},
-            "settings": "router.search.timeout_s=30",
+            "settings": "router.search.astar_timeout_ms=2000",
         },
     )
 
     assert answer.status_code == 200 and answer.json()["run"]["status"] == "running"
     (run,) = started
     assert run.source == "mine.py"
-    assert run.arguments == ("--bend-radius-um", "10", "--set", "router.search.timeout_s=30")
+    assert run.arguments == ("--bend-radius-um=10", "--set=router.search.astar_timeout_ms=2000")
     assert page.get("/api/run").json()["run"]["status"] == "running"
 
 
@@ -368,17 +448,76 @@ def test_loading_a_circuit_drops_the_run_of_the_one_before(page, session, starte
     assert not started[0].directory.exists()
 
 
-def test_the_button_opens_the_written_layout_and_nothing_else(page, started, tmp_path, monkeypatch):
+def test_the_button_opens_the_written_layout_once_and_nothing_else(
+    page, started, tmp_path, monkeypatch
+):
     opened: list[Path] = []
-    monkeypatch.setattr(runs, "open_in_klayout", opened.append)
+    program = Program()
+    monkeypatch.setattr(runs, "open_in_klayout", lambda file: opened.append(file) or program)
     page.post("/api/circuit", json={"path": "mine.py"})
     page.post("/api/run", json={"values": {}, "settings": ""})
     assert page.post("/api/klayout").status_code == 404  # nothing is written yet
     gds = _ends_with_a_layout(started[0], tmp_path)
 
-    answer = page.post("/api/klayout", json={"path": "/etc/passwd"})
+    first = page.post("/api/klayout", json={"path": "/etc/passwd"})
+    second = page.post("/api/klayout")
+    program.code = 0  # the user closed KLayout
+    third = page.post("/api/klayout")
 
-    assert answer.json() == {"opened": str(gds)} and opened == [gds]
+    assert first.json() == {"file": str(gds), "started": True}
+    assert second.json() == {"file": str(gds), "started": False}  # no second window of one file
+    assert third.json() == {"file": str(gds), "started": True}
+    assert opened == [gds, gds]
+
+
+def test_a_circuit_read_while_a_run_was_started_does_not_end_that_run(
+    page, session, started, monkeypatch
+):
+    """Reading takes seconds: the check is made again when the circuit is put in (point 11)."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    real = server.read_circuit
+
+    def read_while_a_run_is_started(source):
+        circuit = real(source)
+        session.start([])
+        return circuit
+
+    monkeypatch.setattr(server, "read_circuit", read_while_a_run_is_started)
+
+    answer = page.post("/api/circuit", json={"path": "mine.py"})
+
+    assert answer.status_code == 409 and "a run goes on" in answer.json()["error"]
+    (run,) = started
+    assert run.process.asked == [] and session.run is run and run.directory.exists()  # type: ignore[attr-defined]
+
+
+def test_a_written_layout_that_cannot_be_read_is_said_and_is_no_error_of_the_server(
+    page, started, tmp_path
+):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    gds = _ends_with_a_layout(started[0], tmp_path)
+    gds.write_text("no layout any more")
+
+    answer = page.get("/api/routes")
+
+    assert answer.status_code == 200
+    assert answer.json()["routes"] == [] and "cannot be read" in answer.json()["error"]
+
+
+def test_a_result_file_that_is_no_result_is_a_state_of_the_run_with_every_request(page, started):
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    started[0].result_file.write_bytes(b"not a pickle")
+    started[0].process.code = 0  # type: ignore[attr-defined]
+
+    answers = [page.get("/api/run"), page.get("/api/run")]
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    assert answers[1].json()["run"]["status"] == "lost"
+    assert "cannot be read" in answers[1].json()["run"]["note"]
+    assert page.get("/api/routes").status_code == 404
+    assert page.post("/api/klayout").status_code == 404
 
 
 def test_without_klayout_the_button_names_the_file(page, started, tmp_path, monkeypatch):
@@ -408,7 +547,7 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
         assert f'"{asked}"' in html, asked
     for name in (
         "stages",
-        "net",
+        "note",
         "seconds",
         "status",
         "last_lines",
@@ -422,3 +561,5 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
     for name in ("points", "width", "net"):
         assert f"piece.{name}" in html, name  # the names of `routes_data.RoutePiece`
     assert "written.routes" in html and "written.added" in html and "part.box" in html
+    assert "written.error" in html and "said.started" in html
+    assert "run.net" not in html  # where the router is within a stage is not said (point 3)

@@ -101,13 +101,24 @@ def _read(gds_file: Path) -> kdb.Layout:
     return layout
 
 
+def _top(layout: kdb.Layout) -> kdb.Cell | None:
+    """The cell that is the layout: its top cell, of several the one with the largest box.
+
+    A run writes one top cell. A file with several (a library beside the
+    design) is read by its largest, where `Layout.top_cell` would raise.
+    """
+    tops = layout.top_cells()
+    return max(tops, key=lambda cell: cell.bbox().area()) if tops else None
+
+
 def _routes(layout: kdb.Layout, tolerance_um: float) -> list[RoutePiece]:
     layer = layout.find_layer(*CENTERLINE_LAYER)
-    if layer is None or not layout.top_cells():
+    top = _top(layout)
+    if layer is None or top is None:
         return []
     dbu = layout.dbu
     pieces: list[RoutePiece] = []
-    shapes = layout.top_cell().begin_shapes_rec(layer)
+    shapes = top.begin_shapes_rec(layer)
     while not shapes.at_end():
         shape = shapes.shape()
         if shape.is_path():
@@ -143,13 +154,14 @@ def _cell(box: tuple[float, float, float, float]) -> tuple[int, int]:
 
 
 def _added(layout: kdb.Layout, placed: Iterable[tuple[float, float, float, float]]) -> list[Added]:
-    if not layout.top_cells():
+    top = _top(layout)
+    if top is None:
         return []
     of_the_circuit: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
     for box in placed:
         of_the_circuit.setdefault(_cell(box), []).append(box)
     added: list[Added] = []
-    for instance in layout.top_cell().each_inst():
+    for instance in top.each_inst():
         where = instance.dbbox()
         sides = (where.left, where.bottom, where.right, where.top)
         column, row = _cell(sides)

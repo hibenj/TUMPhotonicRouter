@@ -13,4 +13,8 @@
   routes of the written layout as centre lines with their width
   and the components the run added as boxes
   (`photonic_router.ui.routes_data`). A button opens the written GDS
-  in KLayout.
+  in KLayout. A run ends with the server that started it, however that
+  server ends. A net without a route in the layout stays a dashed line
+  from port to port. The answers are compressed, the token leaves the
+  address bar once the page is loaded, and the page runs under a
+  content security policy that allows its own script only.

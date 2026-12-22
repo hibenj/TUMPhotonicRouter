@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import pickle
+import re
+import signal
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -55,7 +60,7 @@ def _in_order(gds_file: Path | None = None) -> RunResult:
     return dataclasses.replace(result, gds_file=gds_file)
 
 
-def test_the_stages_and_the_net_are_read_from_the_lines_a_run_prints():
+def test_the_stages_are_read_from_the_lines_a_run_prints_and_nothing_else_is():
     progress = Progress()
 
     progress.take(
@@ -65,8 +70,10 @@ def test_the_stages_and_the_net_are_read_from_the_lines_a_run_prints():
             "      ✓ Schematic loaded",
             "[2a/3] Analysing the placed design...",
             "[3/3] Routing nets with Rust backend...",
-            "  Routing [1/48] n_a: a,o1 -> b,o2...",
+            # a diagnostic line, printed in some configurations and for a net that failed:
+            # it is no progress of the run
             "  Routing [17/48] n_b: a,o1 -> b,o2...",
+            "",
         ]
     )
 
@@ -75,11 +82,8 @@ def test_the_stages_and_the_net_are_read_from_the_lines_a_run_prints():
         "2a/3 Analysing the placed design",
         "3/3 Routing nets with Rust backend",
     ]
-    assert progress.net == (17, 48)
-
-    progress.take(["[4/4] Writing...", ""])
-    assert progress.net is None  # the count belongs to the stage it was printed in
-    assert progress.last_lines[-1] == "[4/4] Writing..."
+    assert progress.last_lines[-1] == "  Routing [17/48] n_b: a,o1 -> b,o2..."
+    assert not hasattr(progress, "net")
 
 
 def test_only_the_last_lines_are_kept():
@@ -95,7 +99,7 @@ def test_a_run_goes_on_while_its_process_lives_and_its_log_is_read_as_it_grows(a
 
     first = a_run.state()
     with a_run.log.open("a") as log:
-        log.write("ating schematic to layout...\n  Routing [3/9] n: a -> b...\n")
+        log.write("ating schematic to layout...\n")
     second = a_run.state()
 
     assert first["status"] == "running" and first["stages"] == ["1/3 Loading benchmark: x"]
@@ -103,7 +107,7 @@ def test_a_run_goes_on_while_its_process_lives_and_its_log_is_read_as_it_grows(a
         "1/3 Loading benchmark: x",
         "2/3 Translating schematic to layout",
     ]
-    assert second["net"] == [3, 9] and second["result"] is None and second["last_lines"] == []
+    assert second["result"] is None and second["last_lines"] == [] and "net" not in second
 
 
 def test_a_run_that_wrote_its_result_is_done_and_says_it(a_run, tmp_path):
@@ -113,7 +117,7 @@ def test_a_run_that_wrote_its_result_is_done_and_says_it(a_run, tmp_path):
 
     state = a_run.state()
 
-    assert state["status"] == "done" and state["net"] is None and state["exit_code"] is None
+    assert state["status"] == "done" and state["exit_code"] is None and state["note"] == ""
     assert state["result"] is not None
     assert state["result"]["gds_file"] == str(gds)
     assert state["result"]["name"] == "x" and state["result"]["error"] is None
@@ -160,12 +164,23 @@ def test_a_process_that_ended_without_a_result_is_lost_with_its_last_lines(a_run
     assert state["last_lines"] == ["[1/3] Loading benchmark: x...", "Killed"]
 
 
-def test_a_result_file_that_holds_something_else_is_not_taken(a_run):
-    a_run.result_file.write_bytes(pickle.dumps({"ok": True}))
+@pytest.mark.parametrize(
+    ("content", "says"),
+    [
+        (pickle.dumps({"ok": True}), "holds a dict, not the result of a run"),
+        (b"not a pickle at all", "the result file cannot be read"),
+        (b"", "the result file cannot be read"),
+    ],
+)
+def test_a_result_file_that_is_no_result_is_a_lost_run_that_says_so(a_run, content, says):
+    """A state and not an error: the page is told with every request (review of 256, point 5)."""
+    a_run.result_file.write_bytes(content)
     a_run.process.code = 0
 
-    with pytest.raises(TypeError, match="not a RunResult"):
-        a_run.state()
+    state = a_run.state()
+
+    assert state["status"] == "lost" and says in state["note"]
+    assert a_run.state() == state and a_run.result() is None
 
 
 def test_discarding_a_run_ends_it_and_removes_its_directory(a_run):
@@ -214,8 +229,9 @@ def test_a_circuit_that_cannot_be_read_is_a_result_and_no_run(tmp_path, monkeypa
 
 
 def test_the_child_asks_for_a_result_file_and_a_circuit(capsys):
-    assert child.main(["only_one"]) == 2
-    assert "usage" in capsys.readouterr().err
+    assert child.main(["1", "only_the_result_file"]) == 2
+    assert child.main(["not a pid", "result.pickle", "mine.py"]) == 2
+    assert capsys.readouterr().err.count("usage") == 2
 
 
 def test_without_klayout_on_the_path_the_file_is_named(monkeypatch, tmp_path):
@@ -225,18 +241,85 @@ def test_without_klayout_on_the_path_the_file_is_named(monkeypatch, tmp_path):
         runs.open_in_klayout(tmp_path / "x.gds")
 
 
+class Program:
+    """A started program as `open_in_klayout` asks it: it lives, or ended with a code."""
+
+    def __init__(self, code: int | None = None) -> None:
+        self.code = code
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.code is None:
+            raise subprocess.TimeoutExpired("klayout", timeout or 0.0)
+        return self.code
+
+    def poll(self) -> int | None:
+        return self.code
+
+
 def test_klayout_is_started_with_the_file_as_a_program_of_its_own(monkeypatch, tmp_path):
     started: list[tuple[list[str], dict[str, object]]] = []
-    monkeypatch.setattr(runs.shutil, "which", lambda _program: "/opt/klayout")
-    monkeypatch.setattr(
-        runs.subprocess, "Popen", lambda command, **how: started.append((command, how))
-    )
+    program = Program()
 
-    runs.open_in_klayout(tmp_path / "x.gds")
+    def popen(command, **how):
+        started.append((command, how))
+        return program
+
+    monkeypatch.setattr(runs.shutil, "which", lambda _program: "/opt/klayout")
+    monkeypatch.setattr(runs.subprocess, "Popen", popen)
+
+    assert runs.open_in_klayout(tmp_path / "x.gds") is program
 
     ((command, how),) = started
     assert command == ["/opt/klayout", str(tmp_path / "x.gds")]
     assert how["start_new_session"] is True
+
+
+def test_a_klayout_that_ends_at_once_did_not_open_the_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(runs.shutil, "which", lambda _program: "/opt/klayout")
+    monkeypatch.setattr(runs.subprocess, "Popen", lambda _command, **_how: Program(code=1))
+
+    with pytest.raises(runs.NoKLayoutError, match=r"ended at once with exit code 1.*x\.gds"):
+        runs.open_in_klayout(tmp_path / "x.gds")
+
+
+def test_the_child_is_handed_the_server_it_ends_with(tmp_path, monkeypatch):
+    started: list[list[str]] = []
+    monkeypatch.setattr(
+        runs.subprocess, "Popen", lambda command, **_how: started.append(command) or Process()
+    )
+
+    run = runs.start("mine.py", ["--bend-radius-um=10"])
+    run.discard()
+
+    ((_python, unbuffered, _m, module, server, result_file, *rest),) = started
+    assert (unbuffered, module, server) == ("-u", "photonic_router.ui.child", str(os.getpid()))
+    assert result_file == str(run.result_file) and rest == ["mine.py", "--bend-radius-um=10"]
+
+
+def test_a_child_whose_parent_is_gone_ends_itself(monkeypatch):
+    """The thread that looks at the parent: for a system that does not tell, and a parent gone early."""
+    ended: list[tuple[int, int]] = []
+    done = threading.Event()
+    monkeypatch.setattr(child, "_LOOK_EVERY_S", 0.01)
+    monkeypatch.setattr(child.sys, "platform", "another system")
+    monkeypatch.setattr(child.os, "kill", lambda pid, sig: (ended.append((pid, sig)), done.set()))
+
+    child.end_with_the_parent(os.getpid() + 1)  # not the parent of this process
+
+    assert done.wait(5)
+    assert ended == [(os.getpid(), signal.SIGTERM)]
+
+
+def test_a_child_whose_parent_lives_goes_on(monkeypatch):
+    ended: list[int] = []
+    monkeypatch.setattr(child, "_LOOK_EVERY_S", 0.01)
+    monkeypatch.setattr(child.sys, "platform", "another system")
+    monkeypatch.setattr(child.os, "kill", lambda pid, _sig: ended.append(pid))
+
+    child.end_with_the_parent(os.getppid())
+    time.sleep(0.1)
+
+    assert ended == []
 
 
 @pytest.mark.e2e
@@ -251,15 +334,33 @@ def test_a_real_run_in_its_process_writes_a_layout_whose_routes_the_page_gets(
         assert run.process.wait(120) == 0
         state = run.state()
         result = run.result()
+        log = run.log.read_text(encoding="utf-8").splitlines()
     finally:
         run.discard()
 
     assert state["status"] == "done" and state["stages"][0].startswith("1/3 Loading benchmark")
+    # The progress the page names is what a standard run prints: every line a stage begins
+    # with, and all of them. Such a run prints no line per net, so the page names none.
+    begun = [line for line in log if re.match(r"\[\d+[a-z]?/\d+\] ", line)]
+    assert len(begun) >= 3 and len(state["stages"]) == len(begun)
+    assert [line for line in log if re.match(r"\s*Routing \[\d+/\d+\]", line)] == []
     assert result is not None and result.ok, state
     assert result.gds_file == tmp_path / "out" / "routed_mine.gds"
     pieces = routes_data(result.gds_file)
     assert pieces and all(piece["net"] and piece["width"] > 0 for piece in pieces)
     assert not run.directory.exists()
+
+
+def test_a_configuration_that_is_not_known_is_a_wrong_input_and_no_run(tmp_path, monkeypatch):
+    """Review of 256, point 6: the name went on as an empty set of flags and the run was routed."""
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    monkeypatch.setattr(child, "run_benchmark", lambda *_a, **_k: pytest.fail("a run was begun"))
+
+    result = child.result_of("mine.py", ["--configuration=bogus"])
+
+    assert result.end is RunEnd.WRONG_INPUT and result.error is not None
+    assert "bogus" in result.error.message and "the settings of the page" in result.error.message
 
 
 @pytest.mark.e2e

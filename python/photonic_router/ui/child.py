@@ -1,6 +1,8 @@
 """The process a run of the page happens in: `python -m photonic_router.ui.child`.
 
-    python -m photonic_router.ui.child <result file> <circuit> [arguments of the command line]
+    python -m photonic_router.ui.child <pid of the server> <result file> <circuit> [arguments]
+
+The arguments are those of the command line.
 
 A run can take minutes and gigabytes and must be endable, so the server
 starts it as a process of its own and ends that process to stop it. The
@@ -11,20 +13,28 @@ boundary. The file appears whole or not at all.
 
 The run is the one of the command line for the same arguments: the `.toml`
 beside the circuit under the arguments, by `run_arguments.run_settings`.
+
+The process does not outlive the server that started it, however that
+server ends (`end_with_the_parent`): a run left alone would go on for
+minutes with gigabytes and nobody to read its result.
 """
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import pickle
+import signal
 import sys
+import threading
+import time
 from pathlib import Path
 
 from photonic_router.circuits import CircuitError
 from photonic_router.flow import log_error_of_run, run_benchmark
 from photonic_router.reporting import show_reports
-from photonic_router.run_arguments import load_benchmark_defaults, run_settings
+from photonic_router.run_arguments import load_benchmark_defaults, run_settings, what_was_applied
 from photonic_router.run_result import RunResult, result_without_a_run
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,15 +65,40 @@ def result_of(source: str, arguments: list[str]) -> RunResult:
         refused = CircuitError(f"the settings of the page: {wrong}")
         log_error_of_run(refused)
         return result_without_a_run(name, refused)
-    if settings.stable_flags:
-        _LOGGER.info(
-            f"      - Benchmark stable defaults applied: {' '.join(settings.stable_flags)}"
-        )
-    if settings.configuration_flags:
-        _LOGGER.info(
-            f"      - Configuration flags applied: {' '.join(settings.configuration_flags)}"
-        )
+    for line in what_was_applied(settings, arguments, toml_settings):
+        _LOGGER.info(line)
     return run_benchmark(settings.config, settings.options)
+
+
+#: `prctl(PR_SET_PDEATHSIG, ...)` of Linux: the signal this process gets when its parent ends
+_PR_SET_PDEATHSIG = 1
+#: seconds between two looks at the parent
+_LOOK_EVERY_S = 1.0
+
+
+def end_with_the_parent(parent: int) -> None:
+    """Have this process end when the process `parent`, which started it, has ended.
+
+    On Linux the system sends SIGTERM at the moment the parent ends,
+    whatever it ended by and whatever this process is doing. Everywhere, a
+    thread also looks once a second whether `parent` is still the parent
+    and ends the process when it is not: that covers the other systems,
+    and a parent that ended before the line above ran. The thread cannot
+    run while a call into the kernel of the router holds the interpreter,
+    so on Linux it is the second line of defence, not the first.
+    """
+    if sys.platform == "linux":
+        try:
+            ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, int(signal.SIGTERM))
+        except (OSError, AttributeError):  # a C library without prctl: the thread remains
+            _LOGGER.debug("prctl is not available; the parent is watched by a thread only")
+
+    def watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(_LOOK_EVERY_S)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
 
 def write_whole(result: RunResult, file: Path) -> None:
@@ -73,16 +108,23 @@ def write_whole(result: RunResult, file: Path) -> None:
     os.replace(unfinished, file)
 
 
+#: the arguments the process needs: the server, the result file, the circuit
+_NEEDED = 3
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run as the module docstring says; the exit code is 0 when a result was written."""
     arguments = sys.argv[1:] if argv is None else list(argv)
-    if len(arguments) < 2:
-        sys.stderr.write("usage: python -m photonic_router.ui.child <result file> <circuit> ...\n")
+    if len(arguments) < _NEEDED or not arguments[0].isdigit():
+        sys.stderr.write(
+            "usage: python -m photonic_router.ui.child <pid of the server> <result file> <circuit> ...\n"
+        )
         return 2
+    end_with_the_parent(int(arguments[0]))
     show_reports()
-    result = result_of(arguments[1], arguments[2:])
+    result = result_of(arguments[2], arguments[3:])
     sys.stdout.flush()
-    write_whole(result, Path(arguments[0]))
+    write_whole(result, Path(arguments[1]))
     return 0
 
 

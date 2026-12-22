@@ -75,6 +75,9 @@ def test_a_kind_has_its_box_its_outline_and_its_ports_in_the_coordinates_of_the_
         Placement(x=120, y=60, rotation=90),
         Placement(x=120, y=60, mirror=True),
         Placement(x=-40, y=7.5, rotation=270, mirror=True),
+        # no quarter turn
+        Placement(x=120, y=60, rotation=30),
+        Placement(x=-40, y=7.5, rotation=137.5, mirror=True),
     ],
 )
 def test_a_port_placed_as_the_data_say_is_where_the_layout_has_it(second):
@@ -83,6 +86,8 @@ def test_a_port_placed_as_the_data_say_is_where_the_layout_has_it(second):
     data = circuit_data(circuit_of(schematic))
     placed = {instance.name: instance for instance in layout_from_schematic(schematic).insts}
 
+    if not second.mirror:  # a mirrored placement is the same place under another angle
+        assert data["instances"][1]["angle"] == pytest.approx(second.rotation or 0)
     for instance in data["instances"]:
         ports = {port.name: port.center for port in placed[instance["name"]].ports}
         for port in data["kinds"][instance["kind"]]["ports"]:
@@ -103,6 +108,9 @@ def test_a_port_placed_as_the_data_say_is_where_the_layout_has_it(second):
         Placement(x=120, y=60, rotation=90),
         Placement(x=120, y=60, mirror=True),
         Placement(x=-40, y=7.5, rotation=270, mirror=True),
+        # no quarter turn: the layout holds such an instance with a turn of any angle
+        Placement(x=120, y=60, rotation=30),
+        Placement(x=-40, y=7.5, rotation=137.5, mirror=True),
     ],
 )
 def test_the_box_of_a_placed_instance_is_the_box_the_layout_has_for_it(second):

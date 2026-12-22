@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photonic router</title>
-<style>
+<style nonce="{{nonce}}">
   :root {
     --ink: #1c2330; --quiet: #5c6675; --line: #d9dde3; --paper: #ffffff;
     --desk: #f4f5f7; --accent: #1f5fae; --warn-bg: #fff6dd; --warn-ink: #6b4e00;
@@ -111,7 +111,7 @@
         <fieldset id="task"><legend>Task</legend></fieldset>
         <fieldset>
           <legend><label for="settings">Other settings, one <code>path=value</code> per line</label></legend>
-          <textarea id="settings" rows="2" spellcheck="false" placeholder="router.search.timeout_s=30"></textarea>
+          <textarea id="settings" rows="2" spellcheck="false" placeholder="router.search.astar_timeout_ms=2000"></textarea>
         </fieldset>
       </details>
       <div class="buttons">
@@ -129,7 +129,7 @@
     </div>
   </aside>
 </main>
-<script>
+<script nonce="{{nonce}}">
 "use strict";
 const TOKEN = "{{token}}";
 const $ = (id) => document.getElementById(id);
@@ -148,6 +148,9 @@ let drag = null;
 let waiting = false;  // a drawing is asked for and not yet done
 let routes = null;    // the routes of the last run as the server sent them, with what `prepareRoutes` adds
 let polling = null;   // the timer that asks for the state of a run while it goes on
+let shown = 0;        // counts the circuits shown: an answer that arrives for an earlier one is dropped
+let unanswered = 0;   // requests for the state of the run in a row that the server did not answer
+const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
 async function api(path, options = {}) {
   const headers = Object.assign({"X-Token": TOKEN}, options.headers || {});
@@ -221,13 +224,22 @@ function prepareRoutes(pieces, added) {
     while (!(name in netOf) && name.includes("__")) name = name.slice(0, name.lastIndexOf("__"));
     piece.of = name in netOf ? name : null;
   }
-  routes = {pieces, all, added, width: pieces.length ? Math.max(...pieces.map((piece) => piece.width)) : 0};
+  let width = 0;
+  for (const piece of pieces) width = Math.max(width, piece.width);
+  // 4: a net no piece belongs to (it failed, or the run wrote no centre lines) stays a line
+  const routed = new Set();
+  for (const piece of pieces) if (piece.of) routed.add(piece.of);
+  routes = {pieces, all, added, width, unrouted: circuit.nets.filter((net) => !routed.has(net.name))};
 }
 
 function boxOf(boxes) {
   if (!boxes.length) return [0, 0, 100, 100];
-  return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-          Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+  const all = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const b of boxes) {   // a loop: a large circuit has more boxes than a call takes arguments
+    all[0] = Math.min(all[0], b[0]); all[1] = Math.min(all[1], b[1]);
+    all[2] = Math.max(all[2], b[2]); all[3] = Math.max(all[3], b[3]);
+  }
+  return all;
 }
 const lineOf = (net) => [circuit.portAt[net.from], circuit.portAt[net.to]];
 
@@ -277,6 +289,15 @@ function drawNow() {
         if (!seen(piece.box)) continue;
         pen.lineWidth = Math.max(piece.width, hair); pen.stroke(piece.path);
       }
+    }
+    // A net without a route is still a net: its line from port to port, dashed.
+    if (routes.unrouted.length) {
+      pen.strokeStyle = INK.net; pen.lineWidth = hair; pen.setLineDash([6 * hair, 4 * hair]); pen.beginPath();
+      for (const net of routes.unrouted) {
+        const [a, b] = lineOf(net);
+        pen.moveTo(a[0], a[1]); pen.lineTo(b[0], b[1]);
+      }
+      pen.stroke(); pen.setLineDash([]);
     }
     // What the run placed itself, the crossings above all: a box each, in the colour of the routes.
     pen.lineWidth = hair; pen.fillStyle = INK.route;
@@ -381,9 +402,9 @@ function under(x, y) {
     if (!best || area < best.area) best = {what: "instance", name: instance.name, area};
   }
   if (best) return {what: best.what, name: best.name};
-  if (routes) return routeUnder(x, y);
+  if (routes) { const routedNet = routeUnder(x, y); if (routedNet) return routedNet; }
   let near = null;
-  for (const net of circuit.nets) {
+  for (const net of routes ? routes.unrouted : circuit.nets) {
     const [a, b] = lineOf(net);
     const distance = distanceTo(x, y, a[0], a[1], b[0], b[1]) * view.scale;
     if (distance <= PICK_WITHIN && (!near || distance < near.distance)) near = {what: "net", name: net.name, distance};
@@ -429,7 +450,7 @@ function fill(list, what, entries, detail) {
 // --- loading ----------------------------------------------------------------
 
 function describe(answer) {
-  picked = null; routes = null;
+  picked = null; routes = null; shown += 1;
   $("run").hidden = !answer.circuit;
   showRun(null);
   $("notes").replaceChildren();
@@ -557,14 +578,16 @@ function showRun(run) {
   $("outcome").replaceChildren();
   if (!run) { $("progress").textContent = ""; return; }
   const time = run.seconds.toFixed(0) + " s";
-  if (running) {
-    $("progress").textContent = "Routing, " + time + (run.net ? ": net " + run.net[0] + " of " + run.net[1] : "");
+  if (running) { $("progress").textContent = "Routing, " + time; return; }
+  $("progress").textContent = {done: "Ended after ", stopped: "Stopped after ", lost: "Lost after "}[run.status] + time;
+  if (run.status === "stopped") {
+    outcome("warning", "The run was stopped and has no result. If it was stopped while it wrote its layout, "
+      + "the file in the output directory may be whole, half written, or the one of an earlier run.");
     return;
   }
-  $("progress").textContent = {done: "Ended after ", stopped: "Stopped after ", lost: "Lost after "}[run.status] + time;
-  if (run.status === "stopped") { outcome("warning", "The run was stopped and has no result."); return; }
   if (run.status === "lost") {
-    outcome("error", "The run ended without a result (exit code " + run.exit_code + "). The last lines it printed:");
+    outcome("error", "The run ended without a result (exit code " + run.exit_code + ")"
+      + (run.note ? ": " + run.note : "") + ". The last lines it printed:");
     const pre = document.createElement("pre");
     pre.textContent = run.last_lines.join("\n");
     $("outcome").append(pre);
@@ -590,19 +613,46 @@ function showRun(run) {
 }
 
 async function fetchRoutes() {
-  const answer = await api("/api/routes");
-  if (!answer.ok || !circuit) return;
-  const written = await answer.json();
+  const mine = shown;
+  let written;
+  try {
+    const answer = await api("/api/routes");
+    if (!answer.ok) { outcome("error", "The routes could not be fetched (" + answer.status + "); the layout is in the written file."); return; }
+    written = await answer.json();
+  } catch (error) {
+    outcome("error", "The routes could not be fetched: " + error + ". The layout is in the written file.");
+    return;
+  }
+  if (mine !== shown || !circuit) return;   // another circuit was loaded meanwhile: these are not its routes
+  if (written.error) outcome("error", written.error);
   prepareRoutes(written.routes, written.added);
+  if (!written.error && !written.routes.length) {
+    outcome("warning", "The run wrote no centre lines into its layout (centerline-paths is off): "
+      + "the routes are not drawn, the nets stay lines from port to port.");
+  } else if (routes.unrouted.length) {
+    outcome("warning", routes.unrouted.length + " of " + circuit.nets.length + " nets have no route in the layout; they are drawn dashed.");
+  }
   draw();
 }
 
-// Ask how the run is until it has ended; then show what it wrote.
+// Ask how the run is until it has ended; then show what it wrote. A server that does not
+// answer is said and asked again, for a minute.
 async function follow() {
   clearTimeout(polling);
-  const answer = await api("/api/run");
-  if (!answer.ok) return;
-  const run = (await answer.json()).run;
+  let run;
+  try {
+    const answer = await api("/api/run");
+    if (!answer.ok) throw new Error("the server answered " + answer.status);
+    run = (await answer.json()).run;
+  } catch (error) {
+    unanswered += 1;
+    const again = unanswered < GIVE_UP_AFTER;
+    $("progress").textContent = "The state of the run is not known: " + (error.message || error)
+      + (again ? ". Asking again." : ". No longer asking; load the page again from the address the server printed.");
+    if (again) polling = setTimeout(follow, ASK_AGAIN_MS);
+    return;
+  }
+  unanswered = 0;
   showRun(run);
   if (run && run.status === "running") { polling = setTimeout(follow, 500); return; }
   if (run && run.result && run.result.gds_file) await fetchRoutes();
@@ -629,7 +679,9 @@ $("route").addEventListener("click", route);
 $("stop").addEventListener("click", async () => { await api("/api/run/stop", {method: "POST"}); follow(); });
 $("klayout").addEventListener("click", async () => {
   const answer = await api("/api/klayout", {method: "POST"});
-  if (!answer.ok) outcome("error", (await answer.json()).error);
+  const said = await answer.json();
+  if (!answer.ok) outcome("error", said.error);
+  else if (!said.started) outcome("", "KLayout is already open with this file.");
 });
 
 // --- moving the view --------------------------------------------------------
@@ -691,6 +743,10 @@ stage.addEventListener("keydown", (event) => {
 new ResizeObserver(draw).observe(stage);
 
 (async () => {
+  // The address held the token. The script has it now and sends it in a header, so it is
+  // taken out of the address bar and the history; a page loaded again needs the address
+  // the server printed.
+  history.replaceState(null, "", location.pathname);
   const offered = await api("/api/circuits");
   if (offered.ok) {
     $("circuits").replaceChildren(...(await offered.json()).circuits.map((name) => {
