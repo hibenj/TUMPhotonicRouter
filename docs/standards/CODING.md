@@ -174,11 +174,11 @@ like the violation counts: a commit that adds one says why in its message.
 3. **One implementation per concern.** Before adding a helper, search for
    the one that exists. A second producer of the same result is a finding,
    also when both are correct. *Review, in force (`CONTRIBUTING.md`).*
-4. **Dependencies point one way.** `cli`, `python_call` -> `flow`,
+4. **Dependencies point one way.** `cli`, `python_call`, `ui` -> `flow`,
    `run_arguments`, `run_result` -> stage packages (`routing`,
    `crossings`, `plm`, `electrical`, `verify`, `gds`) -> `records`,
-   `config`. No package imports from one to its left; the two entries
-   (`cli`, `python_call`) do not import each other.
+   `config`. No package imports from one to its left; the three entries
+   (`cli`, `python_call`, `ui`) do not import each other.
    `router-core` has no Python dependency (`cargo test -p router-core`
    needs no Python). *Tool, in force: the ratchet holds the imports from a
    lower layer into a higher one at zero (`upward_imports`).* The

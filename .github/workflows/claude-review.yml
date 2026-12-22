@@ -74,7 +74,11 @@ jobs:
             2. Description: does the diff do what the description says? Name anything
                in the diff the description does not mention.
             3. Behaviour: can a routed result, a SUMMARY line or an exit code change?
-               Does the description say so under "Change of behaviour"?
+               Does the description say so under "Change of behaviour"? If a circuit
+               can end differently (refused, an error where a warning was, no route),
+               does the description name what main does with the touched circuits
+               today (docs/standards/CHANGES.md, "A change of what a run does with a
+               circuit")? If it does not, that is a finding.
             4. Pins: does a file under tests/baselines/ or a JSON file under docs/
                change? Is the reason in the commit message and under "Pinned numbers"?
             5. Second ways: does the change add or alter a branch that does something

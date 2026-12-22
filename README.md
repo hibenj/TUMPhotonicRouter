@@ -41,6 +41,7 @@ runs). From the repository root:
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]" pytest     # builds the Rust extension through maturin
+.venv/bin/pip install -e ".[ui]"             # optional: the server of the local page (user guide, section 10)
 .venv/bin/maturin develop --release          # rebuild after a change under crates/
 ```
 
