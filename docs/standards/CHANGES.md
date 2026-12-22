@@ -58,6 +58,22 @@ repository on top of the sources below: no person or role is addressed or
 named ("I", "we", "the owner"), and a number says what an adjective would
 ("25 to 3", not "much simpler").
 
+**A change of what a run does with a circuit.** A change that refuses
+circuits it routed before, turns a warning into an error or closes cells
+the search could use starts with what `main` does today, before its rule
+is fixed: the benchmarks it touches and, where the checkout has them, the
+circuits of `benchmarks/private/` (`scripts/private_circuits_check.py`)
+are routed on `main`, and their logs are read with the verifier's
+warnings, not only for `ok=yes`. The description names that baseline and
+what the change is held to: which circuits `main` routes without a
+warning and have to end as before, and which warnings of `main` the
+change turns into something else. A case that only a private circuit
+shows gets a public stand-in with the same geometry as a test, with what
+`main` does as its expectation. Issue 187 is the reason: four rounds
+refused a port by its distance to a neighbour before one run on `main`
+showed a circuit whose placement forces that distance, routed with twelve
+warnings.
+
 **The changelog.** A change that alters behaviour, a pin, a check or a
 rule adds its entry as a file under `changelog.d/`
 ([`changelog.d/README.md`](../../changelog.d/README.md)), not as lines of
