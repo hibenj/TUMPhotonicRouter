@@ -8,6 +8,10 @@
 
 None.
 
+<!-- If a circuit can end differently (refused, an error where a warning was, no route):
+     what `main` does with the touched circuits today, warnings included, and which of
+     them have to end as before. -->
+
 ## Pinned numbers
 
 None.
