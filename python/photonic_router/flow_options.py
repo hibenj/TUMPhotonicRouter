@@ -25,6 +25,7 @@ from photonic_router.flow_config import (
     SCRIPT_BEND_RADIUS_UM,
     SCRIPT_CHIP_ADD_X_UM,
     SCRIPT_CHIP_ADD_Y_UM,
+    SCRIPT_CLEAR_PORT_OPEN_CELLS_FROM_STATIC,
     SCRIPT_CROSSING_MODE,
     SCRIPT_ENABLE_CROSSINGS,
     SCRIPT_FANOUT_ACCESS_MODE,
@@ -32,11 +33,13 @@ from photonic_router.flow_config import (
     SCRIPT_HEATER_CLEARANCE_UM,
     SCRIPT_INCLUDE_HEATER_OBSTACLES,
     SCRIPT_MAX_ITERATIONS,
+    SCRIPT_OBSTACLE_MODE,
     SCRIPT_PATH_LENGTH_CLAIM_ROUNDS,
     SCRIPT_PATH_LENGTH_MEANDER_HEIGHT_UM,
     SCRIPT_PROACTIVE_CONGESTION_RADIUS_CELLS,
     SCRIPT_PROACTIVE_CONGESTION_WEIGHT,
     SCRIPT_ROUTING_WINDOW_SCALE,
+    SCRIPT_WAVEGUIDE_CLEARANCE_UM,
     DebugSvgSelector,
 )
 from photonic_router.flow_stats import RoutingFlowStats
@@ -76,14 +79,19 @@ class LayoutOptions:
 
 @dataclass(frozen=True)
 class ObstacleOptions:
-    """`build_static_obstacle_config`: the static optical obstacle map.
+    """The static optical obstacle map (`map_config`).
 
     `include_heater_obstacles` decides whether the heater/metal layers are
     obstacles at all, so the optical stage, the verification stage and the
     pre-placed grid probe all read it from here.
     """
 
+    #: a whole map configuration, for a caller that builds its own; it
+    #: then stands in place of the fields below. None, the default and
+    #: what the command line gives, has the flow build the map from them.
     static_obstacle_config: StaticObstacleMapConfig | None = None
+    obstacle_mode: str = SCRIPT_OBSTACLE_MODE
+    clear_port_open_cells_from_static: bool = SCRIPT_CLEAR_PORT_OPEN_CELLS_FROM_STATIC
     grid_size_um: float = SCRIPT_GRID_SIZE_UM
     waveguide_clearance_um: float | None = None
     heater_clearance_um: float | None = SCRIPT_HEATER_CLEARANCE_UM
@@ -91,6 +99,37 @@ class ObstacleOptions:
     chip_add_x_um: float = SCRIPT_CHIP_ADD_X_UM
     chip_add_y_um: float = SCRIPT_CHIP_ADD_Y_UM
     include_heater_obstacles: bool = SCRIPT_INCLUDE_HEATER_OBSTACLES
+
+    def map_config(self) -> tuple[StaticObstacleMapConfig, float, float]:
+        """The configuration of the obstacle map, and the two clearances it is built with.
+
+        The clearances with their aliases resolved: the waveguide clearance
+        is `waveguide_clearance_um`, else `obstacle_clearance_um`, else the
+        default of the run; the heater clearance is the waveguide
+        clearance when it is None. The map is `static_obstacle_config`
+        when the caller gave one, else it is built from the fields here,
+        which is the one place that reads them.
+        """
+        waveguide_clearance_um = self.waveguide_clearance_um
+        if waveguide_clearance_um is None:
+            waveguide_clearance_um = (
+                float(self.obstacle_clearance_um)
+                if self.obstacle_clearance_um is not None
+                else SCRIPT_WAVEGUIDE_CLEARANCE_UM
+            )
+        heater_clearance_um = self.heater_clearance_um
+        if heater_clearance_um is None:
+            heater_clearance_um = float(waveguide_clearance_um)
+        config = self.static_obstacle_config or StaticObstacleMapConfig(
+            grid_size_um=float(self.grid_size_um),
+            obstacle_mode=self.obstacle_mode,
+            clearance_um=float(waveguide_clearance_um),
+            heater_clearance_um=float(heater_clearance_um),
+            chip_add_x_um=float(self.chip_add_x_um),
+            chip_add_y_um=float(self.chip_add_y_um),
+            clear_port_open_cells_from_static=self.clear_port_open_cells_from_static,
+        )
+        return config, float(waveguide_clearance_um), float(heater_clearance_um)
 
 
 @dataclass(frozen=True)
@@ -212,7 +251,8 @@ class OutputOptions:
     #: the directory the run writes into, relative to where it runs unless
     #: it is absolute: the routed GDS, the folders of the reports
     #: (verification, crossings) and of the debug artefacts (routes,
-    #: static_obstacles, electrical). It is made when it is not there.
+    #: static_obstacles, electrical). It is made when it is not there. A
+    #: string given here is turned into a path when the options are built.
     directory: Path = DEFAULT_OUTPUT_DIR
     #: write each net's centre line on the grid of the file as a path on
     #: the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its
@@ -220,6 +260,10 @@ class OutputOptions:
     write_centerline_paths: bool = True
     show_routed: bool | None = None
     show_unrouted: bool | None = None
+
+    def __post_init__(self) -> None:
+        """Hold the directory as a path, whatever it was given as."""
+        object.__setattr__(self, "directory", Path(self.directory))
 
 
 @dataclass(frozen=True)

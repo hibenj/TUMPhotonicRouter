@@ -29,8 +29,10 @@ INLINE_TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*\n\s*(pub(\([a-z]+\))? )?mo
 #: The modules that may read `os.environ`. `__init__.py` reads two variables
 #: of the platform (`MPLCONFIGDIR`, `SystemRoot`), none of the router.
 ENVIRONMENT_READERS = {"__init__.py"}
-#: The modules that read the command line.
-COMMAND_LINE_READERS = {"__main__.py", "cli.py"}
+#: The modules that read the command line. `run_arguments.py` holds the
+#: parser of the flags and is handed the list; `sys.argv` it does not read
+#: (`test_9_the_parser_of_the_flags_is_handed_its_arguments`).
+COMMAND_LINE_READERS = {"__main__.py", "cli.py", "run_arguments.py"}
 #: The packages of the optical stages.
 OPTICAL_PACKAGES = ("crossings", "gds", "plm", "records", "routing", "verify")
 #: The callers of the kernel's batch entry point: the first routing, and the
@@ -170,6 +172,14 @@ def test_9_the_command_line_is_read_in_the_entry_modules_only() -> None:
     }
 
     assert readers <= COMMAND_LINE_READERS
+
+
+def test_9_the_parser_of_the_flags_is_handed_its_arguments() -> None:
+    """The call from Python parses the flags of a `.toml` with it, in a process that is not the router's."""
+    tree = _python_modules()["run_arguments.py"]
+
+    assert not _attribute_uses(tree, "sys", {"argv", "exit", "stderr", "stdout"})
+    assert "sys" not in _imported(tree)
 
 
 def test_9_the_optical_stages_do_not_import_the_electrical_router() -> None:

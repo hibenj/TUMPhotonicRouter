@@ -30,7 +30,7 @@ setting by its path, the path column below, and read its value by the rules of
 list its items between commas, and `none` unsets a setting that may be unset. A
 value that does not fit its setting ends the run before it routes. No environment
 variable sets a setting, and a run prints every setting that differs from its
-default. The command-line column names the flag `photonic_router.cli::_flow_options`
+default. The command-line column names the flag `photonic_router.run_arguments::flow_options_of`
 fills a field of `FlowOptions` from; a field with no flag is set in Python only.
 A field of the `router` subtree with an empty description is documented by its
 Rust twin's doc comment in `src/config.rs`, which these dataclasses mirror.
@@ -40,7 +40,7 @@ See `docs/ARCHITECTURE.md` for how the trees reach the stages.
 The switches a run is traced and debugged with are the last part of this
 document, apart from the settings.
 
-Totals: 71 `RoutingConfig` fields, 55 `FlowOptions` fields (44 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 163 in total.
+Totals: 71 `RoutingConfig` fields, 57 `FlowOptions` fields (45 with a command-line flag), 37 `ElectricalRoutingConfig` fields (7 with a command-line flag), 165 in total.
 
 ## `RoutingConfig` -- the router's settings
 
@@ -163,11 +163,13 @@ Waveguide geometry the layout and every routing stage must agree on. Read by the
 
 ### `obstacles` -- `ObstacleOptions`
 
-`build_static_obstacle_config`: the static optical obstacle map. `include_heater_obstacles` decides whether the heater/metal layers are obstacles at all, so the optical stage, the verification stage and the pre-placed grid probe all read it from here.
+The static optical obstacle map (`map_config`). `include_heater_obstacles` decides whether the heater/metal layers are obstacles at all, so the optical stage, the verification stage and the pre-placed grid probe all read it from here.
 
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
-| `static_obstacle_config` | `StaticObstacleMapConfig \| None` | `None` | `--grid-size-um`, `--obstacle-mode`, `--obstacle-clearance-um`, `--heater-clearance-um`, `--chip-add-x-um`, `--chip-add-y-um`, `--clear-port-open-cells-from-static` | -- |
+| `static_obstacle_config` | `StaticObstacleMapConfig \| None` | `None` | -- | a whole map configuration, for a caller that builds its own; it then stands in place of the fields below. None, the default and what the command line gives, has the flow build the map from them. |
+| `obstacle_mode` | `str` | `'bounding_boxes'` | `--obstacle-mode` | -- |
+| `clear_port_open_cells_from_static` | `bool` | `False` | `--clear-port-open-cells-from-static` | -- |
 | `grid_size_um` | `float` | `2.0` | `--grid-size-um` | -- |
 | `waveguide_clearance_um` | `float \| None` | `None` | `--obstacle-clearance-um` | -- |
 | `heater_clearance_um` | `float \| None` | `10.0` | `--heater-clearance-um` | -- |
@@ -243,7 +245,7 @@ No fields of its own.
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
 | `show_klayout` | `bool` | `False` | `--show-klayout` | -- |
-| `directory` | `Path` | `PosixPath('build')` | `--output-dir` | the directory the run writes into, relative to where it runs unless it is absolute: the routed GDS, the folders of the reports (verification, crossings) and of the debug artefacts (routes, static_obstacles, electrical). It is made when it is not there. |
+| `directory` | `Path` | `PosixPath('build')` | `--output-dir` | the directory the run writes into, relative to where it runs unless it is absolute: the routed GDS, the folders of the reports (verification, crossings) and of the debug artefacts (routes, static_obstacles, electrical). It is made when it is not there. A string given here is turned into a path when the options are built. |
 | `write_centerline_paths` | `bool` | `True` | `--centerline-paths` | write each net's centre line on the grid of the file as a path on the layer `routing_layers.CENTERLINE_LAYER` (201/0), beside its polygon; the length of a path is the length the net books |
 | `show_routed` | `bool \| None` | `None` | -- | -- |
 | `show_unrouted` | `bool \| None` | `None` | -- | -- |
@@ -259,7 +261,7 @@ The optional legacy stats collector filled in place by the stages.
 
 ## `ElectricalRoutingConfig` -- the heater-metal routing stage's parameters
 
-Reached through `FlowOptions.electrical.electrical_config` (`python/photonic_router/electrical/types.py`), and from there passed to every stage of the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "the heater-metal pipeline as stages"). `cli.py::_flow_options` builds one `ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other field is set in Python only.
+Reached through `FlowOptions.electrical.electrical_config` (`python/photonic_router/electrical/types.py`), and from there passed to every stage of the electrical pipeline by `route_electrical_heaters` (`docs/ARCHITECTURE.md`, "the heater-metal pipeline as stages"). `run_arguments.py::flow_options_of` builds one `ElectricalRoutingConfig(...)` from seven `--electrical-*` flags; every other field is set in Python only.
 
 ### `ElectricalRoutingConfig` -- `ElectricalRoutingConfig`
 

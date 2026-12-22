@@ -4,7 +4,7 @@
   `read_circuit`, `RoutingConfig`, `FlowOptions`, `CircuitError`,
   `RunNotInOrderError` and `show_reports`; the user guide shows it in
   section 7.3 and `scripts/check_installation.sh` makes it with the
-  installed package (issue 56). The `[flags]` and `[config]` of
-  a `.toml` beside the file are not applied (the file itself is read,
-  and a GDS gets its `[kinds]` and `[instances]` from it); a warning
-  names the flags and settings the command line would take from it.
+  installed package (issue 56). The `.toml` beside the file is read
+  with it (a GDS gets its `[kinds]` and `[instances]` from it, and its
+  `[flags]` and `[config]` are applied: see the entry on decision
+  0024).
