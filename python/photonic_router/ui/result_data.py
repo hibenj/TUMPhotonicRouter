@@ -30,8 +30,8 @@ is said in `notes`.
      "groups": [{"name": "combiner", "kind": "group", "spread_um": 0.004,
                  "between": "...", "within_tolerance": true, "declared_unmatched": false}],
      "findings": [{"kind": "meet_without_crossing", "text": "...", "nets": ["n_a_to_b"],
-                   "instances": [], "at": [12.5, 40.0]}],
-     "measure": "path", "notes": []}
+                   "at": [12.5, 40.0]}],
+     "checked": true, "measure": "path", "notes": []}
 
 Micrometres, in the coordinates of the layout the circuit data are in.
 """
@@ -43,7 +43,9 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TypedDict, cast
 
+from photonic_router.flow_gds_check import gds_check_report_file
 from photonic_router.ui.circuit_data import Net
+from photonic_router.verify.gds_connectivity import is_crossing
 from photonic_router.verify.gds_lengths import GdsFileView, NetEnds
 
 #: digits after the point of a micrometre that are sent: a nanometre
@@ -85,7 +87,6 @@ class Finding(TypedDict):
     kind: str
     text: str
     nets: list[str]
-    instances: list[str]
     #: where it is, x and y; None when the check names no place
     at: list[float] | None
 
@@ -96,6 +97,9 @@ class ResultData(TypedDict):
     nets: list[NetOfResult]
     groups: list[Group]
     findings: list[Finding]
+    #: whether a report of the file check belongs to the layout: crossings, connection,
+    #: findings and groups are known only then
+    checked: bool
     #: what the lengths were read from: `path`, `sides`, or empty when the file was not measured
     measure: str
     notes: list[str]
@@ -109,8 +113,11 @@ class _OfTheReport(TypedDict):
 
 
 def report_file_of(gds_file: Path, name: str) -> Path:
-    """The report of the check of the written file for the run `name` that wrote `gds_file`."""
-    return gds_file.parent / "verification" / f"{name.lower()}_gds_verification.json"
+    """The report of the check of the written file for the run `name` that wrote `gds_file`.
+
+    A run writes its layout into its output directory and the report below it.
+    """
+    return gds_check_report_file(gds_file.parent, name)
 
 
 def ends_of(nets: Iterable[Net]) -> tuple[dict[str, NetEnds], list[str]]:
@@ -179,7 +186,6 @@ class _FindingRow(TypedDict, total=False):
     kind: object
     text: object
     nets: object
-    instances: object
     at_um: object
 
 
@@ -226,7 +232,6 @@ def _as_finding(row: _FindingRow) -> Finding:
         kind=str(row.get("kind", "")),
         text=str(row.get("text", "")),
         nets=_names(row.get("nets")),
-        instances=_names(row.get("instances")),
         at=place,
     )
 
@@ -246,15 +251,16 @@ def _of_the_report(report: _Report) -> _OfTheReport:
     crossings: dict[str, int] = {}
     through = connectivity.get("crossings") if isinstance(connectivity, dict) else None
     for nets in (through if isinstance(through, dict) else {}).values():
-        # as the summary of the report counts: an instance one net runs through is no crossing
-        if isinstance(nets, list) and len(nets) >= 2:
+        if isinstance(nets, list) and is_crossing(nets):
             for net in nets:
                 crossings[str(net)] = crossings.get(str(net), 0) + 1
     return _OfTheReport(
         crossings=crossings,
         connected={
-            str(row.get("net")): row.get("connected") is True
+            # a row that does not say is not a net that is not connected
+            str(row.get("net")): connected
             for row in cast("list[_NetRow]", _tables(connectivity, "nets"))
+            if isinstance(connected := row.get("connected"), bool)
         },
         groups=[_as_group(row) for row in cast("list[_GroupRow]", _tables(lengths, "groups"))],
         findings=[
@@ -307,7 +313,9 @@ def result_data(gds_file: Path, name: str, nets: Iterable[Net]) -> ResultData:
     report, why = _read_report(gds_file, name)
     if report is None:
         notes.append(why)
-        return ResultData(nets=rows, groups=[], findings=[], measure=measure, notes=notes)
+        return ResultData(
+            nets=rows, groups=[], findings=[], checked=False, measure=measure, notes=notes
+        )
     if not rows:
         rows = [
             NetOfResult(
@@ -328,6 +336,7 @@ def result_data(gds_file: Path, name: str, nets: Iterable[Net]) -> ResultData:
         nets=rows,
         groups=report["groups"],
         findings=report["findings"],
+        checked=True,
         measure=measure,
         notes=notes,
     )

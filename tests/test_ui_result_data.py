@@ -117,14 +117,12 @@ def test_crossings_connection_findings_and_groups_are_read_from_the_report(tmp_p
             "kind": "meet_without_crossing",
             "text": "n_a_to_b and n_c_to_d meet at (12.5, 40) without a crossing",
             "nets": ["n_a_to_b", "n_c_to_d"],
-            "instances": [],
             "at": [12.5, 40.0],
         },
         {
             "kind": "not_connected",
             "text": "n_c_to_d: the file does not join c,o2 and d,o1",
             "nets": ["n_c_to_d"],
-            "instances": [],
             "at": None,
         },
     ]
@@ -133,8 +131,36 @@ def test_crossings_connection_findings_and_groups_are_read_from_the_report(tmp_p
         ("output_arrivals", "outputs", 3.25),
     ]
     assert [group["within_tolerance"] for group in found["groups"]] == [True, False]
-    assert found["notes"] == []
+    assert found["notes"] == [] and found["checked"] is True
     json.dumps(found)  # plain data
+
+
+def test_a_net_the_report_says_nothing_of_is_not_called_unconnected(tmp_path):
+    """Second review round of 259, point 9: unknown stays unknown, it is no finding."""
+    gds = _written(tmp_path)
+    _report_beside(
+        gds,
+        {
+            "connectivity": {
+                "nets": [{"net": "n_a_to_b"}, {"net": "n_c_to_d", "connected": "no"}],
+                "findings": [],
+            }
+        },
+    )
+
+    found = result_data(gds, "mine", _NETS)
+
+    assert [row["connected"] for row in found["nets"]] == [None, None]
+
+
+def test_the_findings_of_a_report_are_given_for_a_circuit_no_net_of_which_is_measured(tmp_path):
+    """The page lists findings by `checked`, not by what a net row says."""
+    gds = _written(tmp_path)
+    _report_beside(gds)
+
+    found = result_data(gds, "mine", [])
+
+    assert found["nets"] == [] and found["checked"] is True and len(found["findings"]) == 2
 
 
 def test_a_report_without_lengths_has_no_groups(tmp_path):
@@ -155,7 +181,7 @@ def test_a_report_older_than_the_layout_is_of_an_earlier_run_and_is_said_not_sho
 
     found = result_data(gds, "mine", _NETS)
 
-    assert found["findings"] == [] and found["groups"] == []
+    assert found["findings"] == [] and found["groups"] == [] and found["checked"] is False
     assert all(row["crossings"] is None and row["connected"] is None for row in found["nets"])
     (note,) = found["notes"]
     assert "older than the layout" in note and str(report) in note
@@ -198,9 +224,7 @@ def test_a_report_with_parts_of_another_shape_gives_what_it_has(tmp_path):
 
     found = result_data(gds, "mine", _NETS)
 
-    assert found["findings"] == [
-        {"kind": "not_checked", "text": "", "nets": [], "instances": [], "at": None}
-    ]
+    assert found["findings"] == [{"kind": "not_checked", "text": "", "nets": [], "at": None}]
     (group,) = found["groups"]
     assert group["spread_um"] is None and group["within_tolerance"] is None
     assert all(row["crossings"] == 0 and row["connected"] is None for row in found["nets"])

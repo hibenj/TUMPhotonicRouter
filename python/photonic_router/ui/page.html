@@ -764,7 +764,6 @@ function showFound() {
     if (other) text += " " + other + " could not be measured; the list of nets says why (hold the pointer over the line).";
     outcome("", text);
   }
-  const checked = found.nets.some((row) => row.crossings !== null);
   if (found.groups.length) {
     const table = document.createElement("table");
     table.className = "summary";
@@ -782,7 +781,7 @@ function showFound() {
     }
     folded("Matched groups: " + found.groups.length + ", " + over + " over tolerance (spread of each)", table);
   }
-  if (!checked) return;
+  if (!found.checked) return;
   if (!found.findings.length) { outcome("", "The check of the written file has no finding."); return; }
   outcome("error", "The check of the written file has " + found.findings.length
     + (found.findings.length === 1 ? " finding" : " findings") + ", marked red in the drawing:");

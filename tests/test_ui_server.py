@@ -615,7 +615,7 @@ def test_the_page_asks_for_the_form_the_run_and_the_routes_it_draws(page):
         assert f"group.{name}" in html, name  # the names of `result_data.Group`
     for name in ("kind", "text", "nets", "at"):
         assert f"finding.{name}" in html, name  # the names of `result_data.Finding`
-    for name in ("nets", "groups", "findings", "measure", "notes"):
+    for name in ("nets", "groups", "findings", "checked", "measure", "notes"):
         assert f"found.{name}" in html, name  # the names of `result_data.ResultData`
 
 
