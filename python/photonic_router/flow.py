@@ -394,6 +394,8 @@ def run_benchmark(config: RoutingConfig, options: FlowOptions) -> RunResult:
     _print_flow_header(benchmark_name)
 
     stats.benchmark_name = benchmark_name
+    # a collector handed in a second time names no file of the run before
+    stats.gds_file = None
     stats.path_length_matching_requested = options.path_length.enable_path_length_matching
     stats.electrical_routing_requested = options.electrical.enable_electrical_routing
 
