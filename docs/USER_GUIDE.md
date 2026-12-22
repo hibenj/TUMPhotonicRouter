@@ -43,7 +43,7 @@ takes a few seconds and leaves three things:
 
 | What | Where |
 | --- | --- |
-| the routed layout | `build/routed_benes_4x4_flat.gds` |
+| the routed layout | `build/routed_benes_4x4_flat.gds`; whole or not there: it is written beside it under a name of its own (`unfinished_routed_benes_4x4_flat_<process>_<random>.gds`) and moved to its name at the end, so a run that is ended while it writes leaves the layout of the run before as it was |
 | the verification reports | `build/verification/<benchmark>_{photonic,crossing}_verification.json`; the crossing report only for a run with crossings |
 | the SUMMARY line | the last line of the output |
 

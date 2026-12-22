@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import secrets
 import webbrowser
 from collections.abc import Mapping
 from pathlib import Path
@@ -558,6 +560,13 @@ def write_or_show_routed_layout(
     added (`circuits/gds_result.py`), so that the cells of the file stand
     in the result as they were given. When that cannot be, the routed
     layout itself is written: the fallback `output.flat_copies`.
+
+    The file is whole or is not there: the layout is written into
+    `unfinished_file_of` beside it and moved to its name at the end. A
+    write that fails leaves the file of an earlier run as it was. A
+    process that is ended while it writes leaves that neighbouring file
+    behind (`unfinished_routed_<name>_<process>_<random>.gds`); nothing
+    removes it.
     """
     if show_klayout:
         try:
@@ -570,9 +579,41 @@ def write_or_show_routed_layout(
     _LOGGER.info("      - Write GDS...")
     out_file = routed_gds_file(benchmark_name, directory)
     out_file.parent.mkdir(parents=True, exist_ok=True)
+    # Written beside its place and moved there when it is whole: a run that is ended
+    # while it writes leaves the file of the run before as it was, or none, never a half.
+    unfinished = unfinished_file_of(out_file)
+    try:
+        _write_layout(routed_layout, unfinished, out_file, circuit_file)
+        unfinished.replace(out_file)
+    finally:
+        unfinished.unlink(missing_ok=True)
+    return out_file
+
+
+def unfinished_file_of(out_file: Path) -> Path:
+    """A file to write a layout into before it is moved to `out_file`; another with every call.
+
+    In the same directory, so that the move is one step of the file
+    system, and with the ending of `out_file`, which says the format.
+    Its name holds the process and a random part: two runs that write the
+    same name into one directory, in two processes or in two threads,
+    each write a file of their own, and the layout under the name is the
+    whole one of the run that moved last. It begins with `unfinished_`:
+    a search for the layouts of a directory (`routed_*.gds`, as the
+    scripts under `scripts/results/` do it) does not find one that a
+    killed process left behind.
+    """
+    own = f"{os.getpid()}_{secrets.token_hex(4)}"
+    return out_file.with_name(f"unfinished_{out_file.stem}_{own}{out_file.suffix}")
+
+
+def _write_layout(
+    routed_layout: Component, into: Path, out_file: Path, circuit_file: Path | None
+) -> None:
+    """Write the routed layout into `into`; `out_file` is the name the messages give it."""
     if circuit_file is not None and is_gds_circuit(circuit_file):
-        if write_file_with_routes(circuit_file, routed_layout, out_file):
-            return out_file
+        if write_file_with_routes(circuit_file, routed_layout, into):
+            return
         fallbacks.take("output.flat_copies")
         _LOGGER.warning(
             f"{circuit_file}: the file could not be written with the routes added (the "
@@ -581,8 +622,7 @@ def write_or_show_routed_layout(
             f"routed layout's, or the router added an array), so {out_file} holds flat "
             "copies of the cells in place of the cells of the file"
         )
-    routed_layout.write_gds(out_file, save_options=gds_save_options())
-    return out_file
+    routed_layout.write_gds(into, save_options=gds_save_options())
 
 
 def _format_debug_route_indices(indices: set[int]) -> str:
