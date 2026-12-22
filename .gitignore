@@ -40,7 +40,7 @@ dist/
 /results_plm/
 /results_plm_workstation/
 /results_plm_yardstick/
-# The agent-process layer lives outside the public tree (decision 21, 2026-11-05).
+# The agent-process layer lives outside the public tree (decision 21,
+# 2026-11-05). The map for agents, CLAUDE.md, is tracked (docs/adr/0025).
 /.agent/
 /.claude/
-/AGENTS.md

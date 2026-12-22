@@ -2013,7 +2013,7 @@ PYO3_PYTHON="$PWD/.venv/bin/python" cargo test --release -p router-py
 .venv/bin/python -m pytest -q tests             # with the end-to-end runs
 scripts/test_baseline.sh                        # both suites against tests/baselines/test_baseline.txt
 scripts/lint.sh                                 # ruff, generated files, quality ratchet, rustfmt, clippy, cargo doc
-scripts/check.sh --full                         # all of the above, the two gates, the electrical suite and the generated circuits, in one command
+scripts/check.sh --full                         # every stage its header lists, in one command
 ```
 
 ### 8.1 The oracles

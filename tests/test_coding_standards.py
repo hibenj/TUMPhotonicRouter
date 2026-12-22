@@ -10,7 +10,9 @@ measures of the pin. Review rules are not checkable here.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -179,3 +181,64 @@ def test_the_commit_hook_runs_the_fast_stage() -> None:
     hook = REPO_ROOT / "scripts" / "hooks" / "pre-commit"
     assert "scripts/check.sh" in hook.read_text(encoding="utf-8")
     assert hook.stat().st_mode & 0o111, "the hook is not executable"
+
+
+def _check(*arguments: str, pythonpath: Path) -> subprocess.CompletedProcess[str]:
+    """Run `scripts/check.sh` with one search path for Python; it ends before a stage here."""
+    return subprocess.run(
+        [str(REPO_ROOT / "scripts" / "check.sh"), *arguments],
+        env={**os.environ, "PYTHONPATH": str(pythonpath)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_check_refuses_a_package_of_another_tree(tmp_path: Path) -> None:
+    """A second worktree with the first one's `.venv` would measure the first tree."""
+    (tmp_path / "photonic_router").mkdir()
+    (tmp_path / "photonic_router" / "__init__.py").write_text("", encoding="utf-8")
+
+    refused = _check(pythonpath=tmp_path)
+
+    assert refused.returncode == 2
+    assert str(tmp_path / "photonic_router") in refused.stderr
+    assert f'export PYTHONPATH="{REPO_ROOT}/python:{REPO_ROOT}"' in refused.stderr
+    assert "==" not in refused.stdout, "a stage ran"
+
+
+def test_the_installation_stage_needs_the_full_stages() -> None:
+    refused = _check("--installation", pythonpath=REPO_ROOT / "python")
+
+    assert refused.returncode == 2
+    assert "give --full with it" in refused.stderr
+    assert "==" not in refused.stdout, "a stage ran"
+
+
+#: `CLAUDE.md` at the root, the map for an agent (decision record 0025).
+AGENT_MAP = REPO_ROOT / "CLAUDE.md"
+#: Paths the map names that no checkout has to hold, each with what it is.
+NOT_IN_EVERY_CHECKOUT = {
+    "benchmarks/private/": "confidential, kept out by .gitignore",
+    ".venv/bin/python": "the environment of the build",
+    ".venv/bin/maturin": "the environment of the build",
+    "origin/main": "a branch, not a path",
+}
+_NAMED_PATH = re.compile(r"(?<![\w./=\-])(?:[\w.\-]+/)+[\w.\-]*|(?<![\w./\-])[A-Z_]+\.md\b")
+
+
+def test_the_map_for_agents_is_short() -> None:
+    """A map points; at more than 40 lines it has begun to hold the rules itself."""
+    assert len(AGENT_MAP.read_text(encoding="utf-8").splitlines()) <= 40
+
+
+def test_the_map_for_agents_names_only_paths_that_exist() -> None:
+    """Every path of the map, in the text and in its commands, is in the checkout."""
+    named = set(_NAMED_PATH.findall(AGENT_MAP.read_text(encoding="utf-8")))
+    assert len(named) >= 15, "the pattern lost the paths"
+    missing = sorted(
+        path
+        for path in named - set(NOT_IN_EVERY_CHECKOUT)
+        if not (REPO_ROOT / path.rstrip(".")).exists()
+    )
+    assert missing == []

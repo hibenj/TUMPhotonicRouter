@@ -48,7 +48,16 @@ Repository = "https://github.com/hibenj/TUMPhotonicRouter"
 [project.optional-dependencies]
 # Dev-only tooling, not a runtime dependency of the photonic_router package.
 # Install with `.venv/bin/pip install -e ".[dev]"`.
-dev = ["ruff>=0.16,<0.17", "mypy>=2.3,<2.4", "types-shapely>=2.1", "httpx>=0.27,<1"]
+# `maturin` is here with the range of `[build-system]`: the build of the
+# package runs it in an environment of its own and leaves no
+# `.venv/bin/maturin`, which the rebuild of the kernel calls.
+dev = [
+    "ruff>=0.16,<0.17",
+    "mypy>=2.3,<2.4",
+    "types-shapely>=2.1",
+    "httpx>=0.27,<1",
+    "maturin>=1.5,<2",
+]
 # The local page (`python -m photonic_router ui`): its server. The router
 # itself does not need it. `httpx` in `dev` is what the tests of the
 # server call it with.
