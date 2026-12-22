@@ -1946,12 +1946,12 @@ occupancy prefix and a static reset drops the registration.
 
 ### 7.4 The Python package `python/photonic_router/` (about 50,400 lines)
 
-Top-level modules (29 files, 8,460 lines) and `circuits/`:
+Top-level modules (29 files, 8,520 lines) and `circuits/`:
 
 | module | lines | responsibility |
 | --- | ---: | --- |
-| `__main__.py`, `cli.py` | 130, 180 | `python -m photonic_router route` and `lengths`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
-| `run_arguments.py` | 1,040 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
+| `__main__.py`, `cli.py` | 130, 160 | `python -m photonic_router route` and `lengths`; `main` (the settings of the run, what was applied, `--describe-circuit`, the run), the exit codes and `run_as_program` |
+| `run_arguments.py` | 1,090 | the parser of the flags, `flow_options_of`, the defaults of a benchmark, `--configuration`; `run_settings`, the one function that says what a run is routed with, for the command line and for the call from Python |
 | `flow.py` | 980 | `run_benchmark` (a run as a `RunResult`, in every case), `route_benchmark` (the layout or the error), `route_circuit` (the stage outline) |
 | `python_call.py` | 170 | `run_file` and `route_file`, the call from Python: what the `.toml` beside the circuit sets (`run_arguments.run_settings` with and without it) laid under what the caller set (decision 0024) |
 | `run_result.py` | 190 | `RunResult` (the end, the verdict, the fields of the SUMMARY line, the error as text and the written file of one run; a value without an object of the run), `RunError`, `RunEnd`, `end_of_error` (the one sorting of an error into the ends of decision 0022), `RunNotInOrderError` |
@@ -1963,7 +1963,7 @@ Top-level modules (29 files, 8,460 lines) and `circuits/`:
 | `circuits/reader.py` | 330 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 330, 160 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 250, 380, 420, 230, 260 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
-| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 600, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
+| `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 640, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |
 | `config.py`, `config_loading.py`, `setting_values.py` | 320, 80, 180 | the configuration trees, their precedence, the reading of a value from text |
 | `static_obstacle_builder.py`, `benchmark_extractor.py`, `routing_layers.py` | 970, 180, 140 | obstacle extraction and the `ObstacleMapBuilder` Protocol; geometry and port extraction; layer and port access tables |
 | `schematic_protocols.py` | 30 | `SchematicLike` and `PlacedSchematicLike`, the two read-only views of a schematic the analysis modules take |
