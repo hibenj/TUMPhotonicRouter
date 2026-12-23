@@ -1,8 +1,8 @@
 # The pass over the logic of the router (issue 239, part 1)
 
 Begun 2026-12-23 on `main` at `d99fbb29`. No code of the router is
-changed by this document. It is written step by step; a step that is not
-here yet has not been read.
+changed by this document. How much of a step's code was read is said at
+the head of the step; section 10 sums up and lists what was not done.
 
 For each step: what it is for, what it assumes, where it can fail and
 how, whether it exists to mend an earlier step, what the literature does
@@ -1149,3 +1149,6 @@ Not a complete list; these were met while reading.
   compared with the loop here (issue 201 has the reference code).
 - The measurements are one run each on two small circuits. Part 2 has
   the lists.
+- Seen by the builder of issue 187 and not confirmed on `main`: in the
+  hand-made case `x_0.0_140` the bump at a crossing's end is realised
+  as a wiggle of 13 um. It belongs to step 5 or 6 once it is confirmed.

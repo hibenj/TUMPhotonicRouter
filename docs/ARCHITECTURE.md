@@ -493,7 +493,7 @@ its top cell), then `The piece its route starts with` (`ends with`, or `Its
 fan-out stub`) `lies on a shape of it on layer (l, d) by A um2.`, and at
 the end `Nothing was searched.` or `None of N nets was searched.`
 
-What step 2 leaves open of issue 187:
+What step 2 leaves open of issue 187 (issue 264 since 2026-12-23):
 
 1. The router can route closer to a foreign shape than the clearance
    where it had a choice. `cascade_8_compact`, `cascade_12_compact` and
