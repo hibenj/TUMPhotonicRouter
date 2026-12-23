@@ -15,8 +15,10 @@ from photonic_router.config import ALL_NETS
 from photonic_router.records.route_order import depth_by_node_from_jobs, order_route_jobs
 from photonic_router.records.route_types import RipupRerouteConfig, RouteJob
 from photonic_router.routing import timing
+from photonic_router.routing.blocked_ports import BlockedPort, BlockedPortError, blocked_ports
 from photonic_router.routing.products import (
     FinalJobs,
+    JudgedAtAPort,
     RunPlan,
     StateOpenings,
     StaticHandoffCells,
@@ -617,11 +619,22 @@ def _jobs_of_this_run(settings: SessionSettings, full_route_jobs: list[RouteJob]
 
 def _precompute_openings(
     settings: SessionSettings, state: SessionState, route_jobs: list[RouteJob]
-) -> tuple[dict[int, StateOpenings], dict[int, list[tuple[int, int]]]]:
+) -> tuple[
+    dict[int, StateOpenings],
+    dict[int, list[tuple[int, int]]],
+    dict[int, tuple[JudgedAtAPort, JudgedAtAPort]],
+]:
     """Step 5: per net the endpoint states with their opened cells, and the exempt cells.
+
+    With the states of a net known, its two ports are asked whether a
+    route can start there at all (`blocked_ports`); the third value is
+    what was asked per net and end. The cells a net opens do not depend
+    on the answer.
 
     Raises:
         RuntimeError: the loaded kernel lacks the clearance-exempt batch call.
+        BlockedPortError: every route of a net lies on a foreign shape at
+            one of its ports; the error names every such port of the run.
     """
     if not hasattr(state.kernel.router, "build_dynamic_clearance_exempt_cells_for_routes"):
         extension_path = getattr(state.rust_backend, "__file__", "<unknown>")
@@ -633,9 +646,18 @@ def _precompute_openings(
         )
 
     t_state_opening_precompute_start = timing.pipeline_timer_start(settings)
-    state_openings_by_id = {
-        int(job.net_id): states_and_openings(settings, state, job) for job in route_jobs
-    }
+    state_openings_by_id: dict[int, StateOpenings] = {}
+    judged_by_id: dict[int, tuple[JudgedAtAPort, JudgedAtAPort]] = {}
+    blocked: list[BlockedPort] = []
+    for job in route_jobs:
+        openings = states_and_openings(settings, state, job)
+        state_openings_by_id[int(job.net_id)] = openings
+        blocked_of_job, judged_by_id[int(job.net_id)] = blocked_ports(
+            settings, state, job, (openings.source_state, openings.target_state)
+        )
+        blocked.extend(blocked_of_job)
+    if blocked:
+        raise BlockedPortError(blocked)
     timing.record_pipeline_timing(
         settings,
         state,
@@ -662,7 +684,7 @@ def _precompute_openings(
         t_clearance_exempt_batch_start,
     )
 
-    return state_openings_by_id, clearance_exempt_cells_by_id
+    return state_openings_by_id, clearance_exempt_cells_by_id, judged_by_id
 
 
 def finalize_route_jobs_and_static_handoff(
@@ -695,7 +717,7 @@ def finalize_route_jobs_and_static_handoff(
     if collect_timing:
         t_astar_start = time.perf_counter()
 
-    state_openings_by_id, clearance_exempt_cells_by_id = _precompute_openings(
+    state_openings_by_id, clearance_exempt_cells_by_id, judged_by_id = _precompute_openings(
         settings, state, route_jobs
     )
     state.run = RunPlan(
@@ -714,5 +736,6 @@ def finalize_route_jobs_and_static_handoff(
         repair_config=settings.ripup_reroute_config or RipupRerouteConfig(),
         collect_timing=collect_timing,
         track_dynamic_cells=track_dynamic_cells,
+        judged_at_the_ports_by_id=judged_by_id,
     )
     return FinalJobs(route_jobs, t_astar_start)

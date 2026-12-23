@@ -58,7 +58,7 @@ from photonic_router.circuits import CircuitError
 from photonic_router.logic_checks import ERROR, NOTE, Finding, count_by_check
 from photonic_router.logic_checks.stages import StageFindings
 from photonic_router.records import fallbacks
-from photonic_router.routing.dispatch import NoRouteError
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.stage_observer import StopAfterStage, observe_stages
 
@@ -190,17 +190,20 @@ def _findings_of_run(benchmark: str, configuration: str, last: str) -> list[Find
 def _ended_run(benchmark: str, seen: list[str], error: Exception) -> Finding:
     """What a run that the flow ended with an exception is reported as.
 
-    - `routing.net_not_routed` (error): the kernel batch gave up on a net
+    - `routing.net_not_routed` (error): a net has no route: the kernel batch
+      gave up on it, or the hand-off ended it before the search because a
+      port of it is blocked by a foreign shape
     - `flow.run_failed` (error): anything else
 
     A run of the tile router on a design that is not band-layered does not
     end: the flow routes it with the standard router, and the run gets the
     note `fallback.flow.standard_router` (`findings_for_benchmark`).
     """
-    message = str(error).splitlines()[0][:300]
-    if "handoff" in seen and "routed" not in seen and isinstance(error, NoRouteError):
-        return Finding("routing.net_not_routed", ERROR, benchmark, message)
-    return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {message}")
+    first_line = str(error).splitlines()[0]
+    if "routed" not in seen and isinstance(error, NoRouteError):
+        # the whole line: a net that ends before the search names every blocked port in it
+        return Finding("routing.net_not_routed", ERROR, benchmark, first_line)
+    return Finding("flow.run_failed", ERROR, benchmark, f"after {seen[-1:]}: {first_line[:300]}")
 
 
 PinnedCounts = dict[str, dict[str, dict[str, int]]]

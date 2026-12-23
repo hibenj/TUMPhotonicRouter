@@ -18,7 +18,8 @@ from photonic_router.circuit_error import CircuitContentError, CircuitError
 from photonic_router.config import RoutingConfig
 from photonic_router.flow_options import FlowOptions
 from photonic_router.flow_verification import ResultRefusedError
-from photonic_router.routing.dispatch import NoRoomAtChipEdgeError, NoRouteError
+from photonic_router.routing.dispatch import NoRoomAtChipEdgeError
+from photonic_router.routing.no_route import NoRouteError
 from photonic_router.routing.route_jobs import refuse_a_port_in_two_nets
 from photonic_router.run_result import RunNotInOrderError
 

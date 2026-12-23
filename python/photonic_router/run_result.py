@@ -41,7 +41,7 @@ from photonic_router.flow_stats import (
 )
 from photonic_router.flow_verification import ResultRefusedError
 from photonic_router.plm.matching_failure import MatchingFailedError
-from photonic_router.routing.dispatch import NoRouteError
+from photonic_router.routing.no_route import NoRouteError
 
 
 class RunEnd(enum.Enum):

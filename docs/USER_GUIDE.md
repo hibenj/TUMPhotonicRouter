@@ -667,6 +667,56 @@ re-routing other nets. When the bounding boxes of the net's two instances
 overlap, one more line says so (`The bounding boxes of a and b overlap by
 21.000 x 2.000 um.`).
 
+A run can also end before anything is searched, with one line that
+holds one sentence per blocked port of the circuit:
+
+```
+error: No route for <net>: port <instance,port> at (x, y) um blocked by instance <name>. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.125 um2. Nothing was searched.
+error: No route for n1: port s1,o2 at (110, 0) um blocked by instance wall. The piece its route starts with lies on a shape of it on layer (1, 0) by 0.125 um2. No route for n2: port s2,o1 at (60, 8) um blocked by instance shapes_of_the_top_cell. Its fan-out stub lies on a shape of it on layer (1, 0) by 0.500 um2. None of 2 nets was searched.
+```
+
+The first is a circuit with one blocked port, the second one with two.
+`starts with` reads `ends with` at the second port of a net. What a GDS
+circuit draws in its top cell is named as the instance
+`shapes_of_the_top_cell` (section 7).
+
+A port is blocked when every route of its net would lie on a shape of a
+component that is neither end of the net, right where the route begins: within one cell
+of the grid from the port (2 um by default) straight ahead of it, or
+along the fan-out stub of the port. The area named is what lies under
+the route whichever way it turns at the port, so a waveguide across the
+way of the route counts with all of it, and a shape that only touches
+the side of a straight route may not block the port at all: a route can
+bend away from it. An area of at most 0.01 um2 blocks no port, as the
+check of the finished route lets it pass. The clearance and the obstacle
+mode change nothing about it. A heater or metal shape beside a port does
+not block it; only a route that would lie on it does. The stretch that
+is asked about ends where a bend could already have turned the route
+away: with `--bend-radius-um 2` on the grid of 2 um it is 1.5 um, and
+with a bend radius of at most half the route width, or at a port that
+does not face along the grid, nothing is asked. It also ends at the
+other port of the net where that lies closer than one cell straight
+ahead: what lies behind that port blocks nothing. The two components
+of a net block none of its ports. The check of the finished route then
+reports a route on a shape as an error.
+
+For a blocked port: a route from that port would go through the shape,
+so none is looked for, for any net. Move one of the two components.
+
+A port is never blocked for a distance, and the search is not kept from
+any cell for one. Where a route passes a component closer than
+`--waveguide-clearance-um`, because two components stand so close that
+the way into a port passes the neighbour or because the search chose
+that way, the net is routed, and the check of the finished route says
+so, one line per net and component:
+
+```
+WARNING: Waveguide for <net> (<instance,port> -> <instance,port>) passes instance <name> at 1.500 um, below waveguide_clearance_um=3.
+```
+
+The run still ends `ok=yes`. Where the placement forces the distance,
+move one of the two components to get rid of the warning.
+
 | Exit code | The run |
 | --- | --- |
 | 0 | is in order (`ok=yes`) |

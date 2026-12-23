@@ -21,6 +21,7 @@ from photonic_router.routing import finalize as routing_finalize
 from photonic_router.routing import obstacle_context as routing_obstacle_context
 from photonic_router.routing import route_jobs as routing_route_jobs
 from photonic_router.routing import session as routing_session
+from photonic_router.routing.blocked_ports import BlockedPortError
 from photonic_router.routing.session import load_rust_backend, route_nets_rust
 from photonic_router.routing.state import SessionState
 from photonic_router.routing_layers import ComponentPortAccessRule
@@ -804,8 +805,12 @@ def test_route_nets_rust_opened_port_cell_in_bounding_box_mode(monkeypatch, tmp_
 
     monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
 
+    # the box the port stands in is a shape of the port's own instance: a route that
+    # starts on a shape the top cell draws is refused before the search (issue 187)
+    left = gf.Component("bounding_box_opened_cells_left")
+    left.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
     layout = gf.Component("bounding_box_opened_cells")
-    layout.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
+    layout.add_ref(left).name = "left"
 
     schematic = _DummySchematic(
         netlist=_DummyNetlist(
@@ -840,6 +845,57 @@ def test_route_nets_rust_opened_port_cell_in_bounding_box_mode(monkeypatch, tmp_
     assert diag_path.exists()
     diag_text = diag_path.read_text(encoding="utf-8")
     assert "status=ok" in diag_text
+
+
+def test_route_nets_rust_refuses_a_port_in_a_shape_the_top_cell_draws(monkeypatch, tmp_path):
+    def fake_get_port_from_instance(_layout, inst, port):
+        ports = {
+            ("left", "o1"): SimpleNamespace(center=(1.5, 10.5), orientation=0.0),
+            ("right", "o1"): SimpleNamespace(center=(4.5, 10.5), orientation=180.0),
+        }
+        return ports[(inst, port)]
+
+    monkeypatch.setattr(routing_route_jobs, "get_port_from_instance", fake_get_port_from_instance)
+
+    # a layout handed to `route_nets_rust` may draw in its top cell, which a circuit of the
+    # command line does not (a schematic places instances; a GDS circuit carries the shapes
+    # of its top cell as the instance `shapes_of_the_top_cell`). Such a shape belongs to no
+    # instance and is foreign to every net, to the hand-off as to the verifier
+    layout = gf.Component("a_port_in_a_shape_of_the_top_cell")
+    layout.add_polygon([(1.0, 10.0), (2.0, 10.0), (2.0, 11.0), (1.0, 11.0)], layer=(1, 0))
+    schematic = _DummySchematic(
+        netlist=_DummyNetlist(
+            routes={"boxed_port_net": _DummyBundle(links={"left,o1": "right,o1"})}
+        )
+    )
+
+    with pytest.raises(BlockedPortError) as refused:
+        route_nets_rust(
+            layout,
+            schematic,
+            session_options(
+                obstacle_config=StaticObstacleMapConfig(
+                    obstacle_mode="bounding_boxes",
+                    grid_size_um=1.0,
+                    security_margin_um=0.0,
+                    clearance_um=0.0,
+                    port_open_radius_um=0.0,
+                    die_bbox=(0.0, 0.0, 30.0, 20.0),
+                ),
+                debug_dir=tmp_path,
+                debug_prefix="top_cell_shape",
+                route_width_um=0.5,
+                allow_45_degree_turns=False,
+                max_iterations=100_000,
+                defer_realization=True,
+            ),
+        )
+
+    assert str(refused.value) == (
+        "No route for boxed_port_net: port left,o1 at (1.5, 10.5) um blocked by a shape the "
+        "top cell draws. The piece its route starts with lies on a shape of it on layer "
+        "(1, 0) by 0.250 um2. Nothing was searched."
+    )
 
 
 def test_route_nets_rust_route_to_blocked_port_with_opened_cells(monkeypatch, tmp_path):

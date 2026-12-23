@@ -139,6 +139,7 @@ def _placeholders() -> dict[str, Any]:
         "grid": None,
         "resolved_obstacle_config": None,
         "debug_path": None,
+        "shape_owners": None,
         "router": None,
         "primitive_cfg": None,
         "astar_cfg": None,
@@ -333,6 +334,9 @@ def session_stand_in(layout: Any, artifacts: Any, events: list[str] | None = Non
 
         def why_no_reroute(self) -> str | None:
             return None
+
+        def judged_at_the_ports_by_net(self) -> dict[str, Any]:
+            return {}
 
         def close(self) -> None:
             log.append("close")

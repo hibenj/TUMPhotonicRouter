@@ -13,6 +13,12 @@ import shapely
 from gdsfactory.component import Component
 from shapely.geometry import LineString, Point
 
+from photonic_router.gds.instance_shapes import instance_layer_regions
+from photonic_router.gds.obstacle_overlap import (
+    MIN_OBSTACLE_OVERLAP_AREA_UM2,
+    area_um2,
+    is_an_overlap,
+)
 from photonic_router.records.polygon_realization import (
     RealizationRouter,
     realization_router,
@@ -128,18 +134,26 @@ class VerificationChecks:
     port_contact_radius_um: float | None = None
     port_obstacle_exemption_radius_um: float = 25.0
     min_route_overlap_area_um2: float = 0.05
-    #: Measured on `main` at b4511b92 on 2026-12-14 (issue 179), on 23 public
-    #: circuits in their default configuration, 2,761 nets: no route needs
-    #: any overlap outside the shapes of its own two instances, so the need
-    #: is 0. The smallest wrong clip found by hand is
-    #: 0.125 um2. The margin is for slivers of polygon rounding; the largest
-    #: seen is 0.0015 um2, and those lie on the route's own instance.
-    min_obstacle_overlap_area_um2: float = 0.01
     min_crossing_component_route_overlap_area_um2: float = 0.25
     min_crossing_component_overlap_area_um2: float = 0.25
     #: the resolved `waveguide_clearance_um` of the run: a route closer than
     #: this to a route-layer shape of a foreign instance is a warning
     waveguide_clearance_um: float = 0.0
+
+    @property
+    def min_obstacle_overlap_area_um2(self) -> float:
+        """The area of a route on a foreign shape up to which it is no finding.
+
+        No field: the hand-off refuses a port by the same value before
+        the search (`routing.shape_owners`), so a run has one.
+        """
+        # Measured on `main` at b4511b92 on 2026-12-14 (issue 179), on 23 public
+        # circuits in their default configuration, 2,761 nets: no route needs
+        # any overlap outside the shapes of its own two instances, so the need
+        # is 0. The smallest wrong clip found by hand is
+        # 0.125 um2. The margin is for slivers of polygon rounding; the largest
+        # seen is 0.0015 um2, and those lie on the route's own instance.
+        return MIN_OBSTACLE_OVERLAP_AREA_UM2
 
 
 def _crossing_clip_plan_info(
@@ -852,7 +866,7 @@ def _residue_pieces_by_owner(
     residue_index = _BoxBucketIndex([polygon.bbox() for polygon in residue_polygons])
     pieces: list[_OwnedPiece] = []
     owned = kdb.Region()
-    for name, instance_region in _instance_layer_regions(source_component, layer).items():
+    for name, instance_region in instance_layer_regions(source_component, layer).items():
         near = kdb.Region()
         for candidate_index in residue_index.candidates(instance_region.bbox()):
             near.insert(residue_polygons[candidate_index])
@@ -1005,7 +1019,7 @@ def _verify_route_obstacle_overlaps(
             pieces, route_regions_by_key, legal.of_layer(layer)
         ):
             overlap_area_um2 = _region_area_um2(overlap, dbu)
-            if overlap_area_um2 <= float(min_overlap_area_um2):
+            if not is_an_overlap(overlap_area_um2, min_overlap_area_um2):
                 continue
             overlap_count += 1
             whose = f" on instance {', '.join(instance_names)}" if instance_names else ""
@@ -1052,9 +1066,10 @@ def _foreign_shape_distances(
     top-level instance of the layout without routes that is the instance
     of neither port of the route. The route's own two instances are
     exempt everywhere, and so is an instance whose shapes the route
-    covers in legal crossing regions only. Crossing components and
-    pre-placed tiles are not in that layout. A shape drawn in the top
-    cell has no instance and is not measured.
+    covers in legal crossing regions only. Crossing components are not
+    in that layout; pre-placed tiles are, as instances, and are measured
+    like any other (the flow hands over the layout with the tiles). A
+    shape drawn in the top cell has no instance and is not measured.
 
     Holds every pair of a route and an instance closer than `reach_um`.
     When there is none, the reach is doubled until a pair is found, so
@@ -1065,7 +1080,7 @@ def _foreign_shape_distances(
     source_component = obstacles.obstacle_component
     if source_component is None or not route_regions_by_key:
         return []
-    instance_regions = _instance_layer_regions(source_component, layer)
+    instance_regions = instance_layer_regions(source_component, layer)
     owners: list[str] = []
     pieces: list[shapely.Polygon] = []
     for name, region in instance_regions.items():
@@ -1147,8 +1162,11 @@ def _verify_foreign_shape_distances(
 ) -> tuple[_ForeignDistance | None, int]:
     """Append a `waveguide_foreign_distance` warning per route and instance below the clearance.
 
-    A warning and not an error while the cells the search opens at a port
-    do not follow `waveguide_clearance_um` (issue 187); none at a clearance
+    A warning and not an error: the search can route closer to a foreign
+    shape than `waveguide_clearance_um` where it had a choice, and a
+    distance the placement forces stays a warning (issue 187;
+    `docs/ARCHITECTURE.md` 2.8 lists what is open). The hand-off refuses
+    no port for a distance and closes no cell for one. None at a clearance
     of 0. Returns the smallest distance of the run with its net and
     instance (None without a foreign shape) and the number of warnings.
     """
@@ -1582,41 +1600,6 @@ def _record_port_windows(
     )
 
 
-def _instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.Region]:
-    """Per name of a top-level instance, its shapes on `layer` in the top cell's coordinates.
-
-    The shapes of the whole hierarchy below the instance, every element of
-    an array included. Instances that share a name share one region. An
-    instance without a shape on the layer is left out, and so are the
-    shapes drawn in the top cell itself.
-    """
-    layout = component.kcl.layout
-    layer_index = layout.find_layer(layer[0], layer[1])
-    regions: dict[str, kdb.Region] = {}
-    if layer_index is None:
-        return regions
-    for placed in component.insts:
-        instance = placed.instance
-        if instance.bbox(layer_index).empty():
-            continue
-        in_cell = kdb.Region(layout.cell(instance.cell_index).begin_shapes_rec(layer_index))
-        region = regions.setdefault(str(placed.name), kdb.Region())
-        for trans in _instance_transformations(instance):
-            region += in_cell.transformed(trans)
-    return regions
-
-
-def _instance_transformations(instance: kdb.Instance) -> list[kdb.ICplxTrans]:
-    """Where an instance places its cell: once, or once per element of a regular array."""
-    if not instance.is_regular_array():
-        return [instance.cplx_trans]
-    return [
-        kdb.ICplxTrans(kdb.Trans(instance.a * column + instance.b * row)) * instance.cplx_trans
-        for column in range(instance.na)
-        for row in range(instance.nb)
-    ]
-
-
 def _component_layer_region(component: Component, layer: Layer) -> kdb.Region:
     region = kdb.Region()
     for polygon in component.get_polygons(merge=False, by="tuple").get(layer, []):
@@ -1707,7 +1690,7 @@ def _dbu_to_um(value_dbu: float, dbu: float) -> float:
 
 
 def _region_area_um2(region: kdb.Region, dbu: float) -> float:
-    return float(region.area()) * float(dbu) * float(dbu)
+    return area_um2(region.area(), dbu)
 
 
 def _region_bbox_um(region: kdb.Region, dbu: float) -> tuple[float, float, float, float] | None:

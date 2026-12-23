@@ -35,7 +35,7 @@ plain sets because their consumers take sets.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -46,6 +46,7 @@ from photonic_router.records.route_types import (
     RoutedNetRecord,
     RouteJob,
 )
+from photonic_router.routing.shape_owners import ShapeOwners, Slice
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
 if TYPE_CHECKING:  # annotation-only: `route_jobs` imports this module
@@ -73,6 +74,8 @@ class ObstacleContext:
     resolved_crossing_half_size_cells: int
     #: the debug artifact directory; None writes no artifacts
     debug_path: Path | None
+    #: the shapes of the layout by the instance each lies below
+    shape_owners: ShapeOwners
 
     @property
     def diagnostics_enabled(self) -> bool:
@@ -298,6 +301,22 @@ def owner_of_lateral_position(owners: Iterable[tuple[str, float]], lateral_posit
     return min(owners, key=lambda owner: (abs(lateral_position - owner[1]), owner[0]))[0]
 
 
+class JudgedAtAPort(NamedTuple):
+    """What `blocked_ports` asked of the foreign shapes at one end of a net, in um.
+
+    The logic check `realized.judged_piece_outside_route` holds the same
+    against the realised route. Both empty where nothing was asked: a
+    port that does not face along the heading of its state, or a bend
+    radius of at most half a route width.
+    """
+
+    slices: tuple[Slice, ...] = ()
+    """The start of the route in slices that hold it wherever it is realised
+    (`blocked_ports._Start.slices`), asked whether it lies on a foreign shape."""
+    stub_um: tuple[tuple[float, float], ...] = ()
+    """The centre line of the fan-out stub, which is laid as it stands; empty without one."""
+
+
 class StateOpenings(NamedTuple):
     """Per net, as `handoff.states_and_openings` returns it."""
 
@@ -352,6 +371,10 @@ class RunPlan:
     collect_timing: bool
     #: whether committed dynamic cells are tracked per net
     track_dynamic_cells: bool
+    #: per net and end, what the hand-off asked of the foreign shapes before the search
+    judged_at_the_ports_by_id: dict[int, tuple[JudgedAtAPort, JudgedAtAPort]] = field(
+        default_factory=dict
+    )
 
     @classmethod
     def empty(cls) -> RunPlan:
@@ -390,6 +413,9 @@ class RealizedNets(NamedTuple):
     """The session's crossing plan info with the crossing components that were placed."""
     matched: MatchedLengths | None = None
     """What path-length matching handed on, None when the run does not match lengths."""
+    judged_at_the_ports_by_net: dict[str, tuple[Any, Any]] | None = None
+    """Per net name and end, what the hand-off held against the foreign shapes
+    before the search (`RunPlan.judged_at_the_ports_by_id`)."""
 
 
 class LoadedDesign(NamedTuple):
