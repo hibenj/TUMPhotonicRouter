@@ -549,3 +549,105 @@ loop and a true negotiation is the centre of stage C.**
    the cells where the loop rips at all.
 5. A net that fails by its window: how often, and whether the nets
    ripped for it were in its way.
+
+## 4. The braid repair
+
+`crates/router-core/src/engine/negotiation/braid.rs` (490 lines without
+tests), called after every commit of the loop of step 3
+(`braid_passes_after_commit`). Read: `try_braid_repair`,
+`run_braid_repair_passes`, `most_braided_partner`,
+`try_ripup_single_victim_and_reroute_with`.
+
+### What it is for
+
+Two nets that cross each other twice or more (a braid) are made to cross
+less often.
+
+### What the code does (code)
+
+After a net is committed: find the committed partner it crosses most
+often, twice at least. Copy the whole committed state (the obstacle map
+included). Rip both, route this net first and the partner second, each
+under a budget of 10 million expansions. Keep the result if both routed
+and the crossings between the two went down; otherwise put the copy
+back and remember the pair as failed for this round. At most four
+passes per commit.
+
+### What it assumes
+
+1. **That a braid comes from the order of the two nets.** The partner
+   was routed first and its route lies across the way of this net, so
+   that crossing it twice was cheaper than going around. Routing the two
+   in the other order is the remedy. This is the local form of the
+   question of step 1; the module says so itself ("fix the order
+   locally").
+
+2. **That fewer crossings between the two is better for the circuit.**
+   The test for keeping looks at this pair only. The two new routes may
+   cross third nets more often or be longer than before; neither is
+   compared (code). So a kept repair can raise the number of crossings
+   of the run.
+
+3. **That the search may make a braid in the first place.** A crossing
+   costs 200 um whatever the partner, so a second crossing of the same
+   partner is as cheap as the first. The state of the search has room to
+   know which partners a route has crossed (`crossed_mask`), used today
+   only by an option that is off (code).
+
+### Where it fails, and how
+
+It cannot fail the run: whatever does not improve is put back. Its cost
+is time: a copy of the obstacle map and up to two searches per pass,
+whether or not the result is kept.
+
+### The numbers
+
+Three: 2 (crossings that make a braid), 4 (passes per commit,
+`NEGOTIATED_BRAID_MAX_PASSES`), 10 million (expansions per search,
+`NEGOTIATED_BUDGET_BRAID`). None is in `docs/COST_WEIGHTS.md`. The 2 is
+not a choice: twice is the least that can be undone. The other two have
+no derivation recorded.
+
+### Does it mend an earlier step, or need mending by a later one
+
+It mends the order (step 1) and the price of a crossing in the search
+(step 5), after the fact. On `benes_8x8` in discover it never starts
+(run: no `native_repair_braid_start` in the trace of step 3). The
+comments name the circuits it was made for: `multiportmmi_64x64` and
+`benes_32x32` with the guided router (claimed).
+
+### What the literature does at this place
+
+From memory, not looked up for this pass: in a drawing with the fewest
+crossings no two curves cross twice. Two curves that cross twice
+enclose a lens, and exchanging their two arcs between the crossing
+points removes both crossings without moving anything else: each curve
+takes the place the other had, and every third curve crosses the pair
+as often as before. No search is needed, and no other net can get
+worse.
+
+### Judgement
+
+**Keep for the 0.x line; simplify in stage C to an exchange of arcs, or
+remove with the order.**
+
+- The step is safe (it restores what it does not improve) and bounded.
+- Its test is too narrow: at the least it should not keep a result that
+  raises the crossings of the run. That is a small change and can move
+  a pinned result, so it needs the numbers first.
+- The better form is the exchange of arcs: it needs no search and no
+  copy of the map, and it cannot harm a third net. It needs room for two
+  routes side by side where the crossings were; whether the grid gives
+  that room is what has to be tried.
+- If stage C replaces the order by a negotiation, braids should not
+  arise from the order any more, and the price of a second crossing of
+  the same partner can be set in the search.
+
+### For part 2 to measure
+
+1. Per paper cell and on ADEPT: braid passes started, kept, put back;
+   the time they take; for each kept one, the crossings and the length
+   of the run before and after, not only of the pair.
+2. With `disable_braid_repair`: crossings, length and time of each cell.
+3. How many braids of today's results could be undone by exchanging
+   arcs, counted on the routed geometry without building anything.
