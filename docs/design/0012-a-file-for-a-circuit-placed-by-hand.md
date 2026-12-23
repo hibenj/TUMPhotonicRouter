@@ -100,7 +100,7 @@ The circuit stays the file it is. What the user changed is saved beside
 it as places, and a run applies them:
 
 ```toml
-# benes_4x4_flat.by-hand.toml, written by the page
+# benes_4x4_flat_by_hand.toml, written by the page
 circuit = "benes_4x4_flat"
 
 [place.sw_s0_0__mmi_in]
@@ -118,6 +118,15 @@ y = -35.0
   are those of the circuit's own `.toml`. The flow, the checks and the
   page then see a circuit like any other, and its name is the name of
   the file, so its layout does not write over the one of the circuit.
+- **Told apart from the defaults of a circuit:** today a `.toml` is read
+  only as the file beside a circuit of the same name, never as a source.
+  A `.toml` given as the source is a placement file and has to hold
+  `circuit`; one without it is refused with that sentence. A file with
+  `circuit` that lies beside a circuit of its own name is refused as the
+  defaults of that circuit (`_check_the_table_names` knows no such
+  key), so the page does not save under the name of a circuit that is
+  there. The name of the file is a circuit name as the reader checks
+  one: letters, digits and `_`.
 - **What is refused, with the file and the line:** a circuit that is
   not found; an instance the circuit does not have; a value that is no
   number; a key that is not known; a placement file that names a
