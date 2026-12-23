@@ -174,3 +174,206 @@ order is right in general, which is what the literature says.
    whether the depth key earns its place on the layered families.
 5. A circuit with a ring under two namings of its instances: whether the
    layout differs.
+
+## 2. The search for one net
+
+`crates/router-core/src/search/` (the kernel `astar/kernel.rs`, the moves
+`astar/expansion.rs` and `primitives.rs`, the cost `astar/cost.rs`, the
+estimate `astar/heuristic.rs`, the window `astar/window.rs`, the simple
+route `astar/simple_route.rs`). The crossings inside the search are step
+5 and are left out here. Read for this step: the non-test code of
+`primitives.rs`, `cost.rs` (`step_cost`), `heuristic.rs`, `window.rs`,
+the loop and the expansion of `kernel.rs`, `move_is_legal` and
+`push_or_improve_dense` of `expansion.rs`, the head and the dispatch of
+`simple_route.rs`. Not read: `dense.rs`, `diagnostics.rs`, the candidate
+shapes of the simple route.
+
+### What it is for
+
+One net at a time gets the cheapest route from its source port to its
+target port on a grid on which the routes committed before it are walls.
+
+### What the code does (code)
+
+- **The states.** A cell of the grid and one of eight headings
+  (`State { x, y, angle }`), on a uniform grid (2 um in a run).
+- **The moves.** Four or six per state: a short straight, a long
+  straight, a 90-degree bend to each side and, where they are allowed, a
+  45-degree bend to each side. A bend is an L of two legs of the bend
+  radius in cells; all its cells must be free.
+- **The cost.** Length in um, plus the bend weight per 45 degrees, plus
+  the history and the two congestion terms, plus the price of a crossing
+  (`docs/COST_WEIGHTS.md` section 1 has the terms and their numbers).
+- **The estimate.** With 45-degree turns the octile distance, without
+  them the Euclidean one; plus the cheapest bend once, where the heading
+  does not point at the target; and the best last move into the target.
+- **The window.** The box around the two ports, widened by 5 % of the
+  distance or 12 cells. One window, no second try
+  (`routing_window_max_expansions` 0, the fall-back to the whole grid
+  off, both since 2026-11-05).
+- **The limits.** 5,000,000 expansions per attempt, an optional time
+  limit, an optional budget per net.
+- **Before the search: the simple route.** A straight line, an L, a Z
+  and a turnaround are tried cell by cell; the first that is legal is
+  the route and the kernel does not run.
+
+This is a state-lattice search: the form robotics uses for a vehicle
+with a turning radius, and the form LiDAR uses for curved waveguides
+(from memory; not looked up for this pass). As a choice of method it is
+the expected one for this problem.
+
+### What it assumes
+
+1. **That the cost is what a designer wants less of.** It is a length
+   with penalties in the same unit. The penalties have no physical
+   origin: 12 um per 45 degrees and 200 um per crossing nobody planned
+   are numbers that reproduce results (`docs/COST_WEIGHTS.md`: "no
+   derivation recorded" for the 12, a sweep that is not kept for the
+   200). The quantity photonic routers minimise in the literature is the
+   insertion loss: dB per length, per bend and per crossing, all three
+   from the PDK. With loss as the unit the two numbers would be
+   read from the technology, not tuned, and a user who changes the
+   bend radius or the crossing component would get weights that follow.
+
+2. **That an L of two legs stands for a bend.** In length it does not: a
+   90-degree bend of radius r is booked as 2 r and realised as an arc of
+   1.57 r, so every 90-degree bend costs 0.43 r more than it is long
+   (2.6 um with the legs of 6 um that a 5 um radius gets on a 2 um
+   grid); a 45-degree bend is booked almost exactly (code, arithmetic).
+   The error leans the same way as the bend weight and is small beside
+   it. It matters where length is the result: the length a run reports
+   must come from the realised geometry, not from the search.
+
+3. **That the first window holds the route.** Measured on the 27 paper
+   cells ("every route came from the first window",
+   `docs/COST_WEIGHTS.md`, claimed). Those are layered placements with
+   free channels. A net that has to go around a large component needs
+   more than 5 % or 12 cells of margin. The failure then says
+   `WindowExhausted`, so it can be told from "no route"; what the run
+   does with it is the business of the next step (rip-up), and ripping
+   other nets does not help a net whose way lies outside its window.
+
+4. **That the search is quick where the route is plain.** It is not
+   (run, see "The simple route" below).
+
+### Where it fails, and how
+
+- No route inside the window, the cap of expansions reached, the time
+  limit reached, the request rejected at the entry: five named causes
+  (`SearchFailure`), each reported. This is in order.
+- A request that the entry guards reject (`rejected_outcome`: a negative
+  tolerance, an empty mask of target angles, a port outside the map)
+  ends as a failed search with zero counters, not as an error of the
+  input. A port outside the map is a wrong input and reads like a net
+  without a route (code).
+
+### The simple route (run)
+
+`benes_8x8` and `benes_16x16`, the benchmark's own settings, with and
+without `--set router.negotiation.disable_simple_route_probe=true`, one
+run each on `d99fbb29`:
+
+| | simple routes | failed attempts | expanded states | crossings | total |
+| --- | --- | --- | --- | --- | --- |
+| `benes_8x8`, with | 35 of 48 | 4 | 5.8 million | 16 | 13.0 s |
+| `benes_8x8`, without | 0 | 0 | 13.2 million | 16 | 30.5 s |
+| `benes_16x16`, with | 83 of 128 | 8 | 33.0 million | 88 | 79.8 s |
+| `benes_16x16`, without | 0 | 0 | 53.9 million | 88 | 126.3 s |
+
+All four runs end `ok=yes`. Three things follow.
+
+- **The kernel needs about 200,000 expansions for a net that a straight
+  line, an L or a Z connects** (7.4 million more for 35 nets, 20.9
+  million more for 83; the two runs do not route identical nets, so the
+  figure is an estimate). A route of at most two bends in free space
+  should cost a search some hundreds of expansions. The simple route
+  exists to mend this, and it mends 65 to 73 % of the nets of these two
+  circuits.
+- **Why the kernel is slow there is a hypothesis, not a finding.** The
+  estimate knows one bend at most. A Z needs two, a route between ports
+  that face each other with an offset needs two, a turnaround four. For
+  each missing bend the estimate is 12 or 24 um too low, and a search
+  must expand every state whose cost so far plus estimate lies below the
+  true cost: a band of that width around every way to the target, in
+  eight headings. The proactive congestion term (4 um per blocked cell
+  beside a straight step, in 13 benchmark files) widens the gap further
+  wherever a route runs beside anything.
+- **The simple route is not the route the kernel would find.** It takes
+  the first legal shape in a fixed order, by its own rule of what is
+  legal ("the two rule sets are not unified", the module says so). With
+  it, 4 and 8 attempts fail and are routed again; without it, none
+  fails. So the mend of the search makes work for the mend of the order.
+
+### The numbers
+
+`docs/COST_WEIGHTS.md` lists them. What this pass adds:
+
+- The tie-breaker prefers the entry with the larger cost so far with
+  45-degree turns and the smaller without. The first is the usual choice
+  (go deeper along a tie). The second makes a search walk a tie in
+  breadth; no reason is recorded, and it is the setting of the 13
+  benchmark files that switch the 45-degree turns off.
+- Without 45-degree turns the estimate is the Euclidean distance. With
+  only 90-degree bends from an axis heading every route is a staircase
+  and the tight estimate is the Manhattan distance; the Euclidean one is
+  up to 29 % lower, which costs expansions and gains nothing.
+- `diagonal_correction_needed` in `heuristic.rs` is true only where
+  `direction_reaches_target_ray` is false, and that alone already adds
+  the bend. The term changes nothing (code).
+
+### Does it mend an earlier step, or need mending by a later one
+
+It mends nothing. It is mended twice: by the simple route in front of it
+(speed) and by everything after it (a route that is cheapest for one net
+and wrong for the circuit).
+
+### What the literature does at this place
+
+From memory, not looked up for this pass:
+
+- A lattice search over position and heading takes its estimate from a
+  table: the exact cost between two poses in free space, computed once
+  per set of moves by a search without obstacles and looked up by the
+  offset and the two headings (the "non-holonomic without obstacles"
+  heuristic of Hybrid A*, the heuristic look-up tables of lattice
+  planners). Such a table knows that a Z has two bends.
+- The cost of a photonic route is its insertion loss, with the terms
+  from the technology (the optical routers before LiDAR, and LiDAR).
+
+### Judgement
+
+**Keep the method; rebuild the estimate; then ask whether the simple
+route is still needed; move the cost to loss in stage C.**
+
+- The lattice search is the right tool and the kernel is one body with
+  one interface. Nothing here argues for another method for one net.
+- The estimate is the weakest part and the cheapest to replace: a table
+  of free-space costs per pair of headings, built from the same moves
+  and the same bend weight, admissible by construction. The second
+  engine (`grid_dijkstra.rs`) is the oracle that proves a new estimate
+  changes no cost.
+- With a tight estimate the simple route loses its reason. It is 3,400
+  lines with its own legality rule and it changes results. If the
+  kernel then routes the plain nets in comparable time, remove it.
+- The unit of the cost (loss, not a length with tuned penalties) is a
+  question for stage C, with the user parameters of issue 241: it
+  moves every pinned result.
+- Small and independent: a port outside the map is an error of the
+  input, not a failed search; the redundant term goes.
+
+### For part 2 to measure
+
+1. The expansions of the kernel on single nets in free space, by shape
+   (straight, L, Z, offset, turnaround) and distance, against the
+   expansions an exact free-space table gives: this tests the hypothesis
+   on the estimate before anything is built.
+2. The table above on the nine paper cells and on ADEPT, with the total
+   length added, three runs each: what the simple route saves and what
+   it changes.
+3. The share of failed searches per cause (`WindowExhausted` against
+   the others) on the generated circuits and the private ones, and how
+   many of the first kind a second window would have routed.
+4. The two tie-breakers and the two estimates exchanged on the 13
+   benchmark files without 45-degree turns: expansions and results.
+5. The length a run reports against the length of the realised
+   centre-lines, per net: whether the 0.43 r per bend reaches a report.
