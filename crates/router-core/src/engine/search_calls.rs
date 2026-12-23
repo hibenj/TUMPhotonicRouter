@@ -119,6 +119,11 @@ enum ProbeOutcome {
     /// No route, or one the map rejected. `halo_only_conflict`: the
     /// rejected route lay on other nets' clearance halos only, on no core.
     Open { halo_only_conflict: bool },
+    /// The probe's route was committed and taken back, with the reason:
+    /// its centre line could not be recorded or its crossings were not
+    /// valid. The call goes on to the searches; when they fail too, the
+    /// reason is added to their error.
+    Refused(String),
 }
 
 impl Router {
@@ -710,14 +715,22 @@ impl Router {
         // halo *is* the core, so this can never be set there and the
         // crossing benchmarks are unaffected.
         let mut probe_halo_only_conflict = false;
+        let mut simple_refusal: Option<String> = None;
         if call.simple_probe {
             match self.commit_simple_probe(&setup, &mut timings)? {
                 ProbeOutcome::Committed(result) => return Ok(*result),
                 ProbeOutcome::Open { halo_only_conflict } => {
                     probe_halo_only_conflict = halo_only_conflict;
                 }
+                ProbeOutcome::Refused(reason) => simple_refusal = Some(reason),
             }
         }
+        // The error of a call whose simple route was refused names that
+        // refusal too: it is the root cause the diagnostics read.
+        let with_refusal = |error: String| match &simple_refusal {
+            Some(reason) => format!("{error}; the simple route was refused before: {reason}"),
+            None => error,
+        };
         let mut discover_crossing_attempted = false;
         // The deferred half of PlainFirst (see `upfront_collision_crossing_partner_ids`
         // above and `CollisionCrossingTryOrder`'s own doc comment): the plain
@@ -733,8 +746,9 @@ impl Router {
             let owner_lookup_partner_ids = self.discover_full_map_partner_set(net_id);
             if !owner_lookup_partner_ids.is_empty() {
                 discover_crossing_attempted = true;
-                deferred_crossing_attempt =
-                    self.collision_crossing_attempt(&setup, &owner_lookup_partner_ids)?;
+                deferred_crossing_attempt = self
+                    .collision_crossing_attempt(&setup, &owner_lookup_partner_ids)
+                    .map_err(&with_refusal)?;
             }
         }
         // A crossing attempt exists only where crossings are open to this
@@ -743,14 +757,17 @@ impl Router {
         // `crossing_free`. So a failed validation ends the call, and a
         // rejected commit ends a plain call.
         if let Some((crossing_result, crossing_events)) = deferred_crossing_attempt {
-            let committed =
-                self.commit_crossing_route(&setup, &mut timings, crossing_result, crossing_events)?;
+            let committed = self
+                .commit_crossing_route(&setup, &mut timings, crossing_result, crossing_events)
+                .map_err(&with_refusal)?;
             if let Some(result) = committed {
                 return Ok(result);
             }
         }
         if discover_crossing_attempted && !probe_halo_only_conflict {
-            return Err("No legal LiDAR crossing route found".to_string());
+            return Err(with_refusal(
+                "No legal LiDAR crossing route found".to_string(),
+            ));
         }
         if !call.is_repair() && self.router_config.diagnostics.trace_plain_route_net == Some(net_id)
         {
@@ -758,8 +775,11 @@ impl Router {
                 "trace_plain_route net={net_id} stage=ordinary_search discover_attempted={discover_crossing_attempted} halo_only_conflict={probe_halo_only_conflict}"
             );
         }
-        let result = self.ordinary_search(&setup, &timings)?;
+        let result = self
+            .ordinary_search(&setup, &timings)
+            .map_err(&with_refusal)?;
         self.commit_ordinary_route(&setup, result)
+            .map_err(&with_refusal)
     }
 
     /// What the stages of `search_and_commit` share for one call.
@@ -957,7 +977,17 @@ impl Router {
             job.target_port_um,
         );
         timings.add_all_to(&mut result.stats);
-        self.finish_committed_route(setup, &result)?;
+        // A simple route is judged by its cells. When the realised line
+        // cannot be kept (it meets a committed net in a way no crossing
+        // allows, or its centre line cannot be recorded), the route is
+        // taken back and the call goes on to the searches below, as it
+        // does when no simple route is found.
+        if let Err(error) = self.finish_committed_route(setup, &result) {
+            if trace_plain {
+                eprintln!("trace_plain_route net={net_id} stage=simple_refused error={error:?}");
+            }
+            return Ok(ProbeOutcome::Refused(error));
+        }
         Ok(ProbeOutcome::Committed(Box::new(result)))
     }
 
@@ -1168,7 +1198,6 @@ impl Router {
             net_id,
             Some(&setup.validation_opened_cell_keys),
         );
-        self.add_post_commit_guidance_for_route(net_id, result);
         self.invalidate_meander_base_prefix();
         if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
             net_id,
@@ -1180,6 +1209,9 @@ impl Router {
             self.rollback_committed_route(net_id);
             return Err(error);
         }
+        // Only a route that stays marks the map: the congestion marks and
+        // the history are not taken back by a rollback.
+        self.add_post_commit_guidance_for_route(net_id, result);
         Ok(())
     }
 
@@ -1939,6 +1971,89 @@ mod tests {
                 .is_empty(),
             "the legality helper stays silent with crossings disabled -- which is why the probe needs the geometric list"
         );
+    }
+
+    /// Design note 0013: a route the crossing judgement refuses is taken
+    /// back with all it added. The straight simple route of net 2 meets
+    /// the diagonal of net 1 at 45 degrees; whatever the call ends with,
+    /// the map carries long-straight marks of a route that is kept only.
+    #[test]
+    fn a_refused_simple_route_leaves_no_long_straight_mark() {
+        let grid = GridSpec::new(60, 300, 1.0, 0.0, 0.0).unwrap();
+        let mut router = Router::new(
+            grid,
+            PrimitiveLibraryConfig::new(1.0, 1, 4, 1, true),
+            AStarParams {
+                max_iterations: 10000,
+                heuristic_mode: "distance".to_string(),
+                ..AStarParams::default()
+            },
+            RouterConfig::default(),
+        );
+        router.crossing_context.set_config(CrossingConfig {
+            enabled: true,
+            ..CrossingConfig::default()
+        });
+        commit_centerline(
+            &mut router,
+            1,
+            vec![(10, 130), (50, 170)],
+            vec![(10.0, 130.0), (50.0, 170.0)],
+        );
+        let vertical = NativeRouteJob::new(
+            2,
+            State::new(30, 0, 2),
+            State::new(30, 299, 2),
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        let mut batch = fresh_repair_batch_state();
+        let _ = router.try_plain_normal_route(
+            &mut batch,
+            &SearchCall::plain(&vertical, fixture_radii(FIXTURE_CLEARANCE_RADIUS_CELLS)),
+            false,
+        );
+        assert!(
+            router.last_search_expanded_states > 0,
+            "the search runs in the call that refused the simple route"
+        );
+        if !batch.final_routes.contains_key(&2) {
+            let error = batch.attempts.last().and_then(|a| a.error.clone());
+            assert!(
+                error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("Illegal realized crossing")),
+                "a call that fails after a refused simple route names the refusal: {error:?}"
+            );
+        }
+        let kept: Vec<(i32, i32)> = batch
+            .final_routes
+            .get(&2)
+            .map(|route| route.compressed_waypoints.clone())
+            .unwrap_or_default();
+        assert_ne!(
+            kept,
+            vec![(30, 0), (30, 299)],
+            "fixture: the straight line through the diagonal must be refused"
+        );
+        if kept.is_empty() {
+            assert_eq!(
+                router.obstacle_map.congestion_entries().count(),
+                0,
+                "no route is kept, so no cell carries a congestion mark"
+            );
+        }
+        for record in &router.long_straight_congestion_records {
+            assert!(
+                kept.windows(2)
+                    .any(|pair| pair[0] == record.start && pair[1] == record.end),
+                "a mark of {:?} -> {:?} belongs to no kept route {kept:?}",
+                record.start,
+                record.end
+            );
+        }
     }
 
     #[test]
