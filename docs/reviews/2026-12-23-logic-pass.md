@@ -466,10 +466,20 @@ carry the names of LiDAR's functions (claimed).
    geometry refused: it meets a neighbour at an angle. The second try is
    the same call and reaches the kernel. So the retry does not repeat
    the search; it runs the search that the simple route had kept from
-   running. What makes the second call skip the simple route was not
-   traced in this pass. `budget.rs` says it in passing ("the retry,
-   which may see state the failure changed"); the rule "a fresh net gets
-   two tries" stands on a side effect of a failed commit.
+   running.
+
+   Why the second call skips the simple route (code):
+   `finish_committed_route` (`engine/search_calls.rs`) adds the
+   long-straight congestion marks and the history of a route before it
+   judges the route's crossings, and `rollback_committed_route`
+   (`engine/commit.rs`) takes back the route, its centre line and its
+   crossing events, but neither the marks nor the history. The simple
+   route refuses every cell with a congestion mark (step 2). So the
+   refused route leaves marks along its own line, the second call finds
+   its simple route blocked by them, and the kernel runs, on a map that
+   prices a route nobody has. `budget.rs` says it in passing ("the
+   retry, which may see state the failure changed"); the rule "a fresh
+   net gets two tries" stands on what a rollback forgets.
 
 ### Where it fails, and how
 
@@ -526,9 +536,12 @@ loop and a true negotiation is the centre of stage C.**
   now.
 - The retry rule should say what it does: a route that the realised
   geometry refuses falls through to the kernel in the same call (the
-  halo-only conflict already does that in `search_and_commit`). Then
-  the second try of a fresh net and the first of the three budgets can
-  go. The routes should not move; the pin gate says whether they do.
+  halo-only conflict already does that in `search_and_commit`), and a
+  rollback takes back everything the commit added. Then the second try
+  of a fresh net and the first of the three budgets can go. Routes can
+  move: the kernel then searches without the marks of the refused
+  route. The change needs the numbers of the paper cells and a pin
+  with its reason.
 - The stage C question is the one of step 1 from the other side. If
   nets may share at a rising price, the order, the probe, the "once per
   epoch" rule, the resets and the budgets fall away together, and the
