@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from photonic_router.circuits import CircuitError
+from photonic_router.flow_reporting import routed_gds_file, unfinished_file_of, unfinished_files_of
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.run_result import RunEnd, RunResult, result_of_run, result_without_a_run
 from photonic_router.ui import child
@@ -31,6 +32,7 @@ class Process:
         self.code: int | None = None
         self.deaf = deaf  # does not end when asked to
         self.asked: list[str] = []
+        self.pid = 4242
 
     def poll(self) -> int | None:
         return self.code
@@ -377,3 +379,80 @@ def test_a_real_run_is_stopped(tmp_path, monkeypatch):
 
     assert state["status"] == "stopped" and state["result"] is None
     assert not (tmp_path / "out" / "routed_mine.gds").exists()
+
+
+# --- what an ended write leaves behind ---------------------------------------------
+
+
+def _left_by(process: int, layout: Path, random: str = "0a1b2c3d") -> Path:
+    left = layout.with_name(f"unfinished_{layout.stem}_{process}_{random}{layout.suffix}")
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_bytes(b"half a layout")
+    return left
+
+
+def test_the_files_of_an_ended_write_are_found_by_the_name_the_write_gives(tmp_path):
+    """`unfinished_files_of` finds what `unfinished_file_of` names, of that process alone."""
+    layout = routed_gds_file("a[1]", tmp_path)
+    mine = unfinished_file_of(layout)
+    mine.write_bytes(b"")
+    other = _left_by(os.getpid() + 1, layout)
+    longer = _left_by(int(f"{os.getpid()}7"), layout)  # a number that begins with this one
+
+    assert unfinished_files_of(layout, os.getpid()) == [mine]
+    assert other.exists() and longer.exists()
+
+
+def test_a_stopped_run_removes_the_unfinished_layout_of_its_process_and_no_other(a_run, tmp_path):
+    layout = tmp_path / "out" / "routed_mine.gds"
+    (a_run.directory / runs.LAYOUT_NAME_FILE).write_text(str(layout))
+    mine = [_left_by(4242, layout), _left_by(4242, layout, "ffffffff")]
+    of_another_run = _left_by(4243, layout)
+    of_another_circuit = _left_by(4242, layout.with_name("routed_other.gds"))
+    before = layout
+    before.write_bytes(b"the layout of the run before")
+
+    a_run.stop()
+
+    assert not any(left.exists() for left in mine)
+    assert sorted(a_run.removed_unfinished) == sorted(mine)
+    assert of_another_run.exists() and of_another_circuit.exists()
+    assert before.read_bytes() == b"the layout of the run before"
+
+
+def test_a_lost_run_removes_the_unfinished_layout_when_its_end_is_seen(a_run, tmp_path):
+    layout = tmp_path / "out" / "routed_mine.gds"
+    (a_run.directory / runs.LAYOUT_NAME_FILE).write_text(str(layout))
+    left = _left_by(4242, layout)
+
+    assert a_run.state()["status"] == "running" and left.exists()  # nothing while it runs
+    a_run.process.code = -9
+
+    assert a_run.state()["status"] == "lost" and not left.exists()
+    assert a_run.state()["status"] == "lost" and a_run.removed_unfinished == [left]
+
+
+def test_a_run_that_did_not_name_its_layout_removes_nothing(a_run, tmp_path):
+    left = _left_by(4242, tmp_path / "routed_mine.gds")
+
+    a_run.stop()
+
+    assert left.exists() and a_run.removed_unfinished == []
+
+
+@pytest.mark.e2e
+def test_a_real_run_names_the_layout_it_writes_before_it_writes_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+
+    run = runs.start("mine.py", ["--output-dir", "out"])
+    try:
+        run.process.wait(120)
+        result = run.result()
+        named = Path((run.directory / runs.LAYOUT_NAME_FILE).read_text())
+    finally:
+        run.discard()
+
+    assert result is not None and result.gds_file is not None
+    assert named == result.gds_file.resolve() == (tmp_path / "out" / "routed_mine.gds").resolve()
+    assert run.removed_unfinished == [] and named.exists()  # a run that ended by itself left none

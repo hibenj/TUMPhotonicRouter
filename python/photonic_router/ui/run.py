@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from photonic_router.flow_reporting import unfinished_files_of
 from photonic_router.run_result import RunResult
 
 #: `[2a/3] Analysing the placed design...`, the line a stage of the flow begins with
@@ -135,6 +136,8 @@ class Progress:
 
 #: the name of the file with what a run found out about its layout, beside its result file
 FOUND_FILE = "found.json"
+#: the name of the file in which a run names the layout it will write, beside its result file
+LAYOUT_NAME_FILE = "layout_name"
 
 
 @dataclass
@@ -155,6 +158,8 @@ class Run:
     _result: RunResult | None = None
     #: what is wrong with the result file, when the process wrote one that cannot be read
     _unreadable: str = ""
+    #: the files an ended write of this run left beside its layout and this run removed
+    removed_unfinished: list[Path] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
@@ -230,6 +235,25 @@ class Run:
             self._result = loaded
         return self._result
 
+    def _remove_what_an_ended_write_left(self) -> None:
+        """Remove the unfinished layout of the process of this run, which has ended.
+
+        A process that is ended while it writes its layout leaves the file
+        it wrote into behind. Its name holds the number of the process, so
+        only files of this run are taken; a run that ended by itself has
+        moved its file and left none. Asked more than once it finds nothing.
+        """
+        try:
+            layout = Path((self.directory / LAYOUT_NAME_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):  # the run ended before it knew where it writes
+            return
+        for left in unfinished_files_of(layout, self.process.pid):
+            try:
+                left.unlink()
+            except OSError:  # gone meanwhile, or not ours to remove: it stays
+                continue
+            self.removed_unfinished.append(left)
+
     def state(self) -> StateOfRun:
         """Where the run is, for the page."""
         with self._lock:
@@ -237,6 +261,7 @@ class Run:
             self._read_log()
             if code is not None and self._ended is None:
                 self._ended = time.monotonic()
+                self._remove_what_an_ended_write_left()
             result = self._result_now()
             status: Literal["running", "done", "stopped", "lost"]
             if code is None:
@@ -268,6 +293,7 @@ class Run:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+        self._remove_what_an_ended_write_left()
 
     def discard(self) -> None:
         """End the process and remove the directory of the run. The written layout is not in it."""
