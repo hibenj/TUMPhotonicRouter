@@ -133,6 +133,10 @@ class Progress:
                 self.stages.append(f"{stage.group(1)}/{stage.group(2)} {stage.group(3)}")
 
 
+#: the name of the file with what a run found out about its layout, beside its result file
+FOUND_FILE = "found.json"
+
+
 @dataclass
 class Run:
     """One run of the page and the process it happens in."""
@@ -162,6 +166,26 @@ class Run:
     def result_file(self) -> Path:
         """The file the process writes its result into."""
         return self.directory / "result.pickle"
+
+    @property
+    def found_file(self) -> Path:
+        """The file the process writes into what it found out about the layout it wrote."""
+        return self.directory / FOUND_FILE
+
+    def found(self) -> str | None:
+        """What the run found out about its layout, as the JSON text its process wrote.
+
+        None while the run goes on, for a run without a result and for
+        one that wrote no such file (it wrote no layout). The text is
+        handed on as it is: the process that wrote it is this server's
+        own, and it wrote strict JSON.
+        """
+        if self.result() is None:
+            return None
+        try:
+            return self.found_file.read_text(encoding="utf-8")
+        except OSError:
+            return None
 
     def _read_log(self) -> None:
         """Take the lines the process printed since the last look."""
