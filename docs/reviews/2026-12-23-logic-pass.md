@@ -211,8 +211,10 @@ target port on a grid on which the routes committed before it are walls.
   distance or 12 cells. One window, no second try
   (`routing_window_max_expansions` 0, the fall-back to the whole grid
   off, both since 2026-11-05).
-- **The limits.** 5,000,000 expansions per attempt, an optional time
-  limit, an optional budget per net.
+- **The limits.** 5,000,000 expansions per attempt from the command
+  line (500,000 for a session started from Python,
+  `routing/options.py`), an optional time limit, an optional budget
+  per net.
 - **Before the search: the simple route.** A straight line, an L, a Z
   and a turnaround are tried cell by cell; the first that is legal is
   the route and the kernel does not run.
@@ -1129,7 +1131,7 @@ Not a complete list; these were met while reading.
 | Braid passes per commit | 4 | `NEGOTIATED_BRAID_MAX_PASSES` |
 | Rounds without a commit before the history is cleared | 2 | `RESET_AFTER_ROUNDS_WITHOUT_PROGRESS` |
 | The rip-up at a round's end that clears the history | the second, once | `global_ripup_round` |
-| Expansions per attempt | 5 million | `--max-iterations` |
+| Expansions per attempt | 5 million from the command line, 500,000 for a session started from Python (two defaults; seen by the review of pull request 265) | `--max-iterations` (`flow_config.py`), `routing/options.py` |
 | Lane spacing of the fan-out stubs | 11 cells | `STATIC_STUB_LANE_SPACING_CELLS` |
 | Growth of a protected lane per rank | 3 cells | `PROTECTED_LANE_SPACING_CELLS` |
 | Ports on a side that make it dense | 3 | `fanout.dense_fanout_min_ports` |
