@@ -377,3 +377,175 @@ route is still needed; move the cost to loss in stage C.**
    benchmark files without 45-degree turns: expansions and results.
 5. The length a run reports against the length of the realised
    centre-lines, per net: whether the 0.43 r per bend reaches a report.
+
+## 3. Rip-up and reroute
+
+`crates/router-core/src/engine/negotiation/` (`loop_.rs`, `budget.rs`,
+`ripup.rs`, `queue.rs`, `probe.rs`, `attempt.rs`, `crossing_free.rs`).
+Read for this step: the non-test code of `loop_.rs`, `budget.rs` and
+`ripup.rs`, `probe_net_for_repair` of `probe.rs`, and
+`search_and_commit` and `commit_simple_probe` of
+`engine/search_calls.rs`. The braid passes that follow every commit are
+step 4.
+
+### What it is for
+
+A net that finds no route while the nets before it are walls gets a
+route after all, by taking some of those nets away and routing them
+again.
+
+### What the code does (code)
+
+The nets are routed in the order of step 1, in rounds.
+
+- **One net's turn.** The search. If it fails and the net has not failed
+  before, the same search once more. If it still fails: the probe, a
+  search of the same net as if no other net were there, which names the
+  committed nets its route meets. The nets that route would cross
+  illegally are ripped (each at most once per epoch; if there is none,
+  the first blocker that has not been ripped yet). Then the search a
+  third time. The ripped nets go to the front of the queue, a net that
+  is still without a route to the back.
+- **The end of a round.** For every net that failed, the blockers its
+  probe named are ripped, their cells get history, and both go to the
+  front of the next round.
+- **History.** Every committed route adds 1 to its cells. Only a net
+  that has failed or was ripped pays for it (weight 2).
+- **The resets.** The history is cleared once, at the second rip-up at a
+  round's end, and after two rounds in which no net was committed.
+- **The budgets.** 2, 10 and 30 million expansions for a fresh net's
+  first try, its second and a net that has failed; none in the last
+  round.
+- **The end.** All nets routed, or the rounds used up: then the batch is
+  returned with what routed and the name of one net that did not.
+
+The module calls this "negotiated" and "in LiDAR's style", and its rules
+carry the names of LiDAR's functions (claimed).
+
+### What it assumes
+
+1. **That the route a net would take alone names what is in its way.**
+   Ripping everything on that route makes room for this net by
+   construction. It is not the smallest set, and it is found only after
+   the net's own search has run to its end: a net that cannot be routed
+   pays a whole search (up to its budget) to learn that, and then a
+   second search (the probe) to learn why.
+
+2. **That a net which was moved once need not be moved again.** "Once
+   per epoch" is what ends the loop where two nets want the same
+   channel. It is a stop, not an argument that the loop comes to rest:
+   the two resets take it back, by counts (the second rip-up, two rounds
+   without a commit) that are LiDAR's and the paper runs' (claimed) and
+   have no derivation here.
+
+3. **That history says where the contest is.** Every commit adds
+   history, contested or not. So history marks where routes have been,
+   and a ripped net is pushed away from everything that was ever
+   routed, its own old route included. In the negotiation of the
+   literature history grows only on what two nets claimed at the same
+   time. Design note 0006, 2.3 already says that this loop is an ordered
+   rip-up and not that negotiation; the name of the module says the
+   opposite.
+
+4. **That the same search, run again, can end differently.** It can, and
+   that is the finding of this step (run):
+
+   ```text
+   benes_8x8, --set router.diagnostics.native_repair_diag=true
+   net=19 kind=plain        expanded=0       outcome=failed
+          error="Illegal realized crossing: net 19 intersects net 18
+                 at (1892.507, 442.144) (not_perpendicular)"
+   net=19 kind=plain_retry  expanded=510212  outcome=routed
+   ```
+
+   The same for nets 23, 27 and 31; these four are all the failed
+   attempts of the run, and no net is ripped in it. The first try is a
+   simple route (no expansion) that the cells allowed and the realised
+   geometry refused: it meets a neighbour at an angle. The second try is
+   the same call and reaches the kernel. So the retry does not repeat
+   the search; it runs the search that the simple route had kept from
+   running. What makes the second call skip the simple route was not
+   traced in this pass. `budget.rs` says it in passing ("the retry,
+   which may see state the failure changed"); the rule "a fresh net gets
+   two tries" stands on a side effect of a failed commit.
+
+### Where it fails, and how
+
+- The rounds run out: the run names one net and the number still
+  unrouted, and returns the rest. In order.
+- The probe finds no route for a net alone: the batch ends at once
+  (`ProbeAborted`). Right: no rip-up can help such a net.
+- A net fails by `WindowExhausted` (step 2): the probe runs in the same
+  window, finds a route through the other nets and rips them, although
+  the net may have had a free way outside the window. Not tested; a
+  question for part 2.
+
+### The numbers
+
+Seven, none in `docs/COST_WEIGHTS.md` except the two of the history:
+the three budgets (2, 10, 30 million), the two reset counts (2 and 2),
+the history weight 2 and increment 1. The budgets bound time and are
+not sized to a circuit; since 2026-11-09 the first is only the threshold
+of the retry rule (code). The plain nets of step 2 need about 200,000
+expansions and the hardest net of `benes_16x16` 2.7 million (run), so on
+these circuits no budget binds.
+
+### Does it mend an earlier step, or need mending by a later one
+
+It mends the order (step 1): it exists because nets are walls for each
+other and one order is fixed. Its retry rule mends the simple route
+(step 2). On `benes_8x8` and `benes_16x16` in discover it rips nothing
+(`repairs=0`, run): where the search may cross at a price, a net is
+rarely without a route, and the loop is one pass over the order. How
+much it works on the larger cells and in the guided configuration is
+for part 2 to count.
+
+### What the literature does at this place
+
+From memory, not looked up for this pass:
+
+- Rip-up and reroute in an order, with a rule against cycles, is the
+  classical repair of sequential routing. It is what this loop is.
+- Negotiated congestion (PathFinder) has no failed search and no probe:
+  nets may share for a price that rises with each iteration and with
+  the history of the contested resource only, until no resource is
+  shared. Every net is routed again in every iteration, which makes the
+  result independent of the order.
+- LiDAR is the model named in the code. Whether its loop is what stands
+  here was not compared in this pass; issue 201 has the reference code.
+
+### Judgement
+
+**Keep for the 0.x line; simplify one rule now; the choice between this
+loop and a true negotiation is the centre of stage C.**
+
+- The loop does what it says and ends in a named way. On the two
+  circuits measured it hardly runs. That is not a reason to rebuild it
+  now.
+- The retry rule should say what it does: a route that the realised
+  geometry refuses falls through to the kernel in the same call (the
+  halo-only conflict already does that in `search_and_commit`). Then
+  the second try of a fresh net and the first of the three budgets can
+  go. The routes should not move; the pin gate says whether they do.
+- The stage C question is the one of step 1 from the other side. If
+  nets may share at a rising price, the order, the probe, the "once per
+  epoch" rule, the resets and the budgets fall away together, and the
+  crossings of step 5 become the case "sharing that is allowed at a
+  fixed price". If they may not, this loop stays and the order has to
+  be made good. The two cannot be judged apart.
+- The name: either the module is renamed or the document says in its
+  first line that "negotiated" here means an ordered rip-up.
+
+### For part 2 to measure
+
+1. Per paper cell, per configuration, and on ADEPT: rounds, local and
+   round-end rip-ups, resets, failed attempts by cause. This says where
+   the loop works at all.
+2. The four nets above with the simple route refused in the same call:
+   whether routes and pins stay.
+3. Each reset switched off, and "once per epoch" lifted to twice: which
+   cells change, which no longer end.
+4. History on contested cells only against history on every commit, on
+   the cells where the loop rips at all.
+5. A net that fails by its window: how often, and whether the nets
+   ripped for it were in its way.
