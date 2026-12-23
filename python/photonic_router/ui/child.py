@@ -41,17 +41,22 @@ from pathlib import Path
 
 from photonic_router.circuits import CircuitError, is_gds_circuit, read_circuit
 from photonic_router.flow import log_error_of_run, run_benchmark
+from photonic_router.flow_reporting import routed_gds_file
 from photonic_router.reporting import show_reports
 from photonic_router.run_arguments import load_benchmark_defaults, run_settings, what_was_applied
 from photonic_router.run_result import RunResult, result_without_a_run
 from photonic_router.ui.result_data import ResultData, result_data
-from photonic_router.ui.run import FOUND_FILE
+from photonic_router.ui.run import FOUND_FILE, LAYOUT_NAME_FILE
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def result_of(source: str, arguments: list[str]) -> RunResult:
+def result_of(source: str, arguments: list[str], layout_named_in: Path | None = None) -> RunResult:
     """Route the circuit `source` with the arguments of the command line `arguments`.
+
+    Before the run begins, the file it will write its layout to is named
+    in `layout_named_in`, when given: the one who started this process
+    then knows where to look for what an ended write left behind.
 
     Returns in every case. A circuit that cannot be read, a flag that is
     not known and a value that does not fit are results with
@@ -77,6 +82,9 @@ def result_of(source: str, arguments: list[str]) -> RunResult:
         return result_without_a_run(name, refused)
     for line in what_was_applied(settings, arguments, toml_settings):
         _LOGGER.info(line)
+    if layout_named_in is not None:
+        layout = routed_gds_file(name, settings.options.output.directory).resolve()
+        _write_whole(str(layout).encode("utf-8"), layout_named_in)
     return run_benchmark(settings.config, settings.options)
 
 
@@ -165,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     end_with_the_parent(int(arguments[0]))
     show_reports()
-    result = result_of(arguments[2], arguments[3:])
+    result = result_of(arguments[2], arguments[3:], Path(arguments[1]).with_name(LAYOUT_NAME_FILE))
     sys.stdout.flush()
     found = found_by(result, arguments[2])
     if found is not None:

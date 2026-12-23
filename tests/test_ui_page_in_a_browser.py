@@ -603,3 +603,187 @@ def test_the_page_shows_the_length_of_a_net_of_a_real_run(session, served, tmp_p
     (length,) = re.findall(r"(\d+\.\d{3}) um · 0 crossings", _one(document, "nets"))
     assert float(length) >= 116.619  # from (20, 0) to (120, 60): no route is shorter
     assert total == length  # the sum the server sent, of one net
+
+
+# --- the gaps named after the smallest cut (issue 42) ------------------------------
+
+
+def test_stop_on_the_page_ends_a_real_run_and_a_second_look_says_it_once(session, served, played):
+    """The buttons of the page with a real process: "Route", then "Stop", then `follow` twice."""
+    try:
+        said = played(
+            served,
+            """
+            $("route").click();
+            for (let i = 0; i < 400 && $("stop").hidden; i++) await wait(25);
+            said.while_running = {stop: !$("stop").hidden, route: $("route").disabled, load: $("load").disabled};
+            $("stop").click();
+            for (let i = 0; i < 400 && !$("progress").textContent.startsWith("Stopped"); i++) await wait(25);
+            follow(); follow();
+            await wait(1500);
+            said.progress = $("progress").textContent;
+            said.outcome = [...$("outcome").children].map((element) => element.textContent);
+            said.after = {stop: !$("stop").hidden, route: $("route").disabled, load: $("load").disabled};
+            said.server = $("server").hidden ? "" : $("server").textContent;
+            """,
+        )
+        run = session.run
+        assert run is not None
+        state = run.state()
+    finally:
+        session.close()
+
+    assert said["while_running"] == {"stop": True, "route": True, "load": True}
+    assert str(said["progress"]).startswith("Stopped after ")
+    (line,) = said["outcome"]  # type: ignore[misc]
+    assert line.startswith("The run was stopped and has no result.")
+    assert said["after"] == {"stop": False, "route": False, "load": False} and said["server"] == ""
+    assert state["status"] == "stopped" and run.stop_asked
+
+
+def test_a_request_that_is_never_answered_ends_at_its_limit_and_is_asked_again(
+    session, served, played, tmp_path
+):
+    """A server that hangs: the request for the state of the run gets no answer at all, once."""
+    _a_run_that_ended(session, tmp_path)
+
+    said = played(
+        served,
+        """
+        for (let i = 0; i < 400 && !routes; i++) await wait(50);   // the page has shown its run
+        const real = window.fetch;
+        let hung = 0, ended = 0, answered = 0;
+        window.fetch = (path, options) => {
+          if (path !== "/api/run") return real(path, options);
+          if (hung) { answered += 1; return real(path, options); }
+          hung += 1;
+          // no answer, as from a process that is stopped: only the limit of the page ends it
+          return new Promise((_answer, refuse) => {
+            options.signal.addEventListener("abort", () => { ended += 1; refuse(new DOMException("aborted", "AbortError")); });
+          });
+        };
+        const begun = Date.now();
+        follow();
+        for (let i = 0; i < 600 && !ended; i++) await wait(50);
+        said.waited_ms = Date.now() - begun;
+        await wait(100);
+        said.server = $("server").hidden ? "" : $("server").textContent;
+        said.progress = $("progress").textContent;
+        said.route_disabled = $("route").disabled;
+        for (let i = 0; i < 400 && !answered; i++) await wait(50);
+        await wait(1000);
+        said.hung = hung; said.ended = ended; said.answered = answered;
+        said.progress_after = $("progress").textContent;
+        said.outcome = $("outcome").textContent;
+        said.server_after = $("server").hidden ? "" : $("server").textContent;
+        """,
+    )
+
+    assert said["hung"] == 1 and said["ended"] == 1
+    assert 10_000 <= said["waited_ms"] < 11_000  # type: ignore[operator]
+    assert said["server"] == (
+        "The server did not answer within 10 s. Its terminal shows whether it still runs."
+    )
+    assert "not known" in str(said["progress"]) and "Asking again" in str(said["progress"])
+    assert said["route_disabled"] is False
+    assert said["answered"] == 1 and str(said["progress_after"]).startswith("Ended after ")
+    assert "In order" in str(said["outcome"]) and said["server_after"] == ""
+
+
+def test_findings_are_listed_when_nothing_can_be_said_per_net(session, served, played, tmp_path):
+    """What the run found has no row of a net and a finding of a net the circuit does not have."""
+    gds = _a_run_that_ended(session, tmp_path)
+    report = _report_of_n0(gds)
+    report["connectivity"]["findings"][1]["nets"] = ["a net of another reading"]
+    _found_out(session, gds, report)
+    assert session.run is not None
+    found = json.loads(session.run.found_file.read_text())
+    found.update(
+        nets=[],
+        total_um=None,
+        notes=["the nets of the circuit cannot be named, so nothing is said per net: x"],
+    )
+    session.run.found_file.write_text(json.dumps(found))
+
+    said = played(
+        served,
+        """
+        for (let i = 0; i < 200 && !found; i++) await wait(50);
+        said.per_net = $("nets").querySelectorAll("small.found").length;
+        said.listed = $("nets").children.length;
+        said.outcome = [...$("outcome").children].map((element) => element.textContent);
+        const findings = [...$("outcome").querySelectorAll("ul li")].filter((li) => li.tabIndex === 0);
+        said.findings = findings.map((li) => li.firstChild.textContent);
+        const before = [view.x, view.y, view.scale];
+        findings[1].click();   // no place and no net of this circuit: nothing to show
+        await wait(100);
+        said.picked = picked;
+        said.moved = [view.x, view.y, view.scale].some((value, i) => value !== before[i]);
+        findings[0].click();   // a place: shown as ever
+        await wait(100);
+        said.view = [view.x, view.y];
+        """,
+    )
+
+    assert said["per_net"] == 0 and said["listed"] == 1
+    outcome = " | ".join(said["outcome"])  # type: ignore[arg-type]
+    assert "the nets of the circuit cannot be named" in outcome and "Lengths:" not in outcome
+    assert "has 2 findings" in outcome and "has no finding" not in outcome
+    assert said["findings"] == ["meet_without_crossing", "not_connected"]
+    assert said["picked"] is None and said["moved"] is False
+    assert said["view"] == [60, 30]
+
+
+def test_the_list_of_the_largest_circuit_says_of_every_net_what_was_found(
+    session, served, played, tmp_path
+):
+    """The 2,176 nets of `benes_64x64_flat`, each with its second line; what was found is made up."""
+    loaded = session.load("benes_64x64_flat")
+    names = [net["name"] for net in loaded["nets"]]
+    gds = _a_run_that_ended(session, tmp_path)
+    rows = [
+        {
+            "net": name,
+            "length_um": None if i % 500 == 0 else 100.0 + i,
+            "pieces": 2 if i % 500 == 0 else 0,
+            "pieces_um": 50.5 if i % 500 == 0 else None,
+            "why": "the two ports are not joined by one polygon" if i % 500 == 0 else "",
+            "crossings": i % 3,
+            "connected": i != 7,
+        }
+        for i, name in enumerate(names)
+    ]
+    found = result_data(gds, "mine", circuit_of(("n0", "a,o2", "b,o1")))
+    whole = [row["length_um"] for row in rows if row["length_um"] is not None]
+    found.update(nets=rows, total_um=round(sum(whole), 3), notes=[], circuit_checked=True)  # type: ignore[typeddict-item]
+    assert session.run is not None
+    child.write_found(found, session.run.found_file)
+
+    began = time.monotonic()
+    said = played(
+        served,
+        """
+        for (let i = 0; i < 400 && !found; i++) await wait(50);
+        const lines = [...$("nets").querySelectorAll("small.found")];
+        said.lines = lines.length; said.listed = $("nets").children.length;
+        said.first = lines[0].textContent; said.second = lines[1].textContent; said.last = lines[lines.length - 1].textContent;
+        said.amiss = [...$("nets").querySelectorAll("small.found.amiss")].map((small) => small.parentElement.dataset.name);
+        said.titled = lines.filter((small) => small.title).length;
+        said.outcome = [...$("outcome").children].map((element) => element.textContent);
+        """,
+    )
+    took = time.monotonic() - began
+
+    assert len(names) == 2176 and said["lines"] == said["listed"] == 2176
+    assert (
+        said["first"]
+        == "no length: 2 pieces through a crossing grid, the pieces alone 50.500 um · 0 crossings"
+    )
+    assert said["second"] == "101.000 um · 1 crossing"
+    assert said["last"] == "2275.000 um · 0 crossings"
+    assert said["amiss"] == [names[7]] and said["titled"] == 5
+    (lengths,) = [line for line in said["outcome"] if line.startswith("Lengths:")]  # type: ignore[union-attr]
+    assert lengths.startswith(
+        f"Lengths: 2171 of 2176 nets measured, {sum(whole):.3f} um in all. 5 nets run"
+    )
+    assert took < 30, f"the page of 2,176 nets took {took:.1f} s to show"
