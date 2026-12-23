@@ -913,6 +913,13 @@ has anything.
   target are not shown, and neither are the findings of the geometry
   check, which as a rule end a run before it writes a layout; the page
   names the error of such a run.
+- A run that is ended while it writes its layout ("Stop", or a process
+  that was killed) leaves the file it wrote into beside the layout
+  (`unfinished_routed_<name>_<process>_<random>.gds`). The page removes
+  that file of a run it started once the process has ended. It removes
+  no such file of another run: one left by a run of the command line, or
+  by a page whose server was killed with its run, stays until it is
+  removed by hand.
 - "GDS in KLayout" needs the program `klayout` on the PATH of the
   server; without it, or when KLayout ends as soon as it began, the
   page names the file. While the KLayout it started for a file runs, a

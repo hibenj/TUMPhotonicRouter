@@ -7,6 +7,7 @@ orchestrator. It should not change routing state.
 from __future__ import annotations
 
 import contextlib
+import glob
 import logging
 import os
 import secrets
@@ -565,8 +566,9 @@ def write_or_show_routed_layout(
     `unfinished_file_of` beside it and moved to its name at the end. A
     write that fails leaves the file of an earlier run as it was. A
     process that is ended while it writes leaves that neighbouring file
-    behind (`unfinished_routed_<name>_<process>_<random>.gds`); nothing
-    removes it.
+    behind (`unfinished_routed_<name>_<process>_<random>.gds`). The run
+    removes nothing; who started the process can (`unfinished_files_of`),
+    and the local page does for the runs it ended.
     """
     if show_klayout:
         try:
@@ -605,6 +607,17 @@ def unfinished_file_of(out_file: Path) -> Path:
     """
     own = f"{os.getpid()}_{secrets.token_hex(4)}"
     return out_file.with_name(f"unfinished_{out_file.stem}_{own}{out_file.suffix}")
+
+
+def unfinished_files_of(out_file: Path, process: int) -> list[Path]:
+    """The files `unfinished_file_of(out_file)` named in the process `process` that are there.
+
+    For the one who started that process and saw it end: a process that
+    was ended while it wrote leaves its file behind, and only its starter
+    knows that nothing writes into it any more.
+    """
+    pattern = f"unfinished_{glob.escape(out_file.stem)}_{process}_????????{out_file.suffix}"
+    return sorted(out_file.parent.glob(pattern))
 
 
 def _write_layout(
