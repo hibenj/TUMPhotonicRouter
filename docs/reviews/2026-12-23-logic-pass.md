@@ -813,3 +813,339 @@ simplify. The three ways: fewer.**
    against guided on the same cell.
 4. Before measuring here: read the three files, and add to this step
    what the reading changes.
+
+## 6. Endpoint correction
+
+`crates/router-core/src/engine/endpoint_correction.rs` (1,470 lines),
+`geometry_realization/second_try.rs`, `verify/endpoint_correction.py`,
+called from `routing/finalize.py`. Read for this step:
+`docs/ARCHITECTURE.md` 2.10 only; every statement about the code below
+is claimed from it.
+
+### What it is for
+
+A route of the search starts and ends on the centre of a cell. A port
+lies where the component puts it. The correction joins the two.
+
+### What the code does (claimed)
+
+The offset between the end of a route and its port is taken up by the
+straight runs of the route: a run is shifted or changes its length, or
+a dogleg or a bump is put in. Where the route has no straight run in
+the direction an end needs, a second try changes the lengths of the
+four straight pieces nearest to each end and solves both ends together.
+A corrected line is tested against the obstacle map and written into
+the record of the net; the map keeps the route of the grid.
+
+### What it assumes
+
+1. **That ports are off the grid.** They are: no port of the nine gate
+   cells lies on the axis of a cell centre (claimed). So this step is
+   not a repair of a rare case. Every net goes through it.
+
+2. **That a route has a straight piece to give.** Where it has none the
+   run ends (exit 70) with both reasons. Two quarter turns back to back
+   between ports that face each other are the case that was met (issue
+   213).
+
+3. **That two geometries of one net can stand side by side.** The map
+   holds the route of the grid, the record the corrected line. They
+   differ by up to a cell. Every later step that routes against the map
+   (the detour pass, the final repair) keeps its distance to the first
+   and is verified against the second. This is a candidate cause for
+   what issue 264 reports (a route closer to a foreign shape than the
+   clearance by less than half a micrometre on three cascades): a
+   hypothesis, not tested.
+
+### Where it fails, and how
+
+By a named error that ends the run, with no layout that reads as good.
+A net with a crossing that is routed again later is not corrected at
+all (a known limit, recorded in 2.10; no pinned run reaches it).
+
+### The numbers
+
+`MAX_OFFSET_CELLS` 2 (measured: 1.55 cells at most over 54 ends), the
+four pieces nearest to an end (no derivation given).
+
+### Does it mend an earlier step, or need mending by a later one
+
+It mends the grid of the search (step 2): a uniform grid that the ports
+do not lie on. The second try mends the first chain.
+
+### What the literature does at this place
+
+From memory, not looked up for this pass: reaching a pin that is off
+the routing tracks is the pin-access problem of detailed routing. The
+usual answers are to make the access part of the search (access points
+per pin, each with its own short piece of exact geometry) or to lay the
+grid through the pins (a non-uniform grid). The repository tried the
+first in one form (a stub with two shallow arcs at every port,
+`experiments/port-runways/`): all 27 cells routed, at 0.5 to 1.1 % more
+length on Benes, and it was not adopted (claimed).
+
+### Judgement
+
+**Keep. The question behind it belongs to stage C: the grid.**
+
+The correction works on every pinned cell, it is checked, it fails by
+name, and the measured alternative was worse. What stage C should ask
+is whether the search can start and end at the port itself: a first and
+a last move of exact length, chosen by the search with its cost, so
+that no line is changed after the search and the map and the record
+hold one geometry. The run of step 3 (a route the cells allowed and the
+realised geometry refused) and the hypothesis on issue 264 are the same
+gap seen from two sides.
+
+### For part 2 to measure
+
+1. Per paper cell and on ADEPT: how many ends are corrected by a shift,
+   by a dogleg, by the second try; how far the corrected line lies from
+   the route of the grid.
+2. On the three cascades of issue 264: whether the place of the least
+   distance lies on a corrected run.
+
+## 7. The detour pass
+
+`python/photonic_router/routing/detour_pass.py` and
+`routing/reroute.py`. Off unless `--detour-pass-factor` is set. Read:
+`docs/ARCHITECTURE.md` 2.10 (phase 7b) only; claimed from it.
+
+### What it is for
+
+A net that came out much longer than its ports are apart is routed
+again, now that the others are in place.
+
+### What the code does (claimed)
+
+Every net longer than F times its lower bound (the Manhattan distance of
+its ports plus two bends) is ripped; the set is routed again in one
+batch, shortest first, up to three passes while the set shrinks.
+
+### What it assumes
+
+That a long net is long because of when it was routed. That is the
+order again (step 1): the net was routed while something stood in its
+way that a later rip-up moved, or it gave way to nets that would have
+found another route.
+
+### Where it fails, and how
+
+A net with a crossing that this pass routes again is left without a
+corrected end: the run ends as not in order (`multiportmmi_8x8`, two
+nets, measured 2026-12 and recorded in 2.10; claimed). A batch that
+does not route every net leaves them ripped and the pass raises.
+
+### The numbers
+
+The factor (a setting, no default), three passes.
+
+### Judgement
+
+**Finish or remove; do not leave.** The pass is off, no pinned run
+takes it, and it has a failure that is written down and not built
+away. It is a third mend of the order after steps 3 and 4. If stage C
+keeps the order, the pass needs its missing correction and a test that
+forces it. If stage C replaces the order, it goes. Until that is
+decided it should say at its switch that a net with a crossing is not
+supported, and refuse such a net before it rips it.
+
+### For part 2 to measure
+
+With F at 1.2, 1.5 and 2.0 on the paper cells and ADEPT: nets taken,
+length before and after, runs that end as not in order.
+
+## 8. The final crossing repair
+
+`python/photonic_router/routing/verify_repair.py`. Read:
+`docs/ARCHITECTURE.md` 2.11 and decisions 0003 and 0005 as quoted
+there; claimed from them.
+
+### What it is for
+
+A crossing that is illegal after all nets are routed and corrected is
+routed again: a square around it is closed, its nets are ripped and
+routed with the loop of step 3, for up to twelve rounds.
+
+### What it assumes
+
+That an illegal crossing can still exist at this point. The kernel is
+meant to commit none (invariant 7). No paper cell reaches the repair
+(claimed).
+
+### Judgement
+
+**Keep, by decision 0003; in stage C it should become a check.** The
+owner decided on the other reading (a mask over a defect of the kernel)
+and kept the step, with a test that forces it. This pass does not
+reopen that. It adds one observation: steps 3 and 5 show a commit that
+refuses what the search allowed, so the invariant is held by the
+commit, not by the search. Once the search and the commit judge a
+crossing by one rule, what reaches this step is a defect by
+definition, and a step that reports it and ends the run is worth more
+than one that routes around it.
+
+### For part 2 to measure
+
+Over all circuits of the full check, the private ones included: how
+often the repair starts, and what it leaves.
+
+## 9. The fan-out
+
+`python/photonic_router/routing/route_jobs.py` (1,590 lines). Read: the
+head of the module with its two constants, the list of its functions,
+`docs/ARCHITECTURE.md` 2.6; the bodies were not read.
+
+### What it is for
+
+A component with many ports side by side (three or more on a side) has
+them closer together than routes can leave them with a bend each. The
+fan-out gives each port a stub that is drawn before the search and ends
+at an anchor with room around it; the net starts there.
+
+### What the code does (claimed, 2.6)
+
+At a dense source side: a stub with two bends per port, on lanes 11
+cells apart. At a dense target side: a straight stub, staggered in
+length, and protected lanes that grow by 3 cells per rank. The stubs
+are static obstacles for every other net.
+
+### What it assumes
+
+1. **That the way out of a dense side can be fixed before the nets are
+   known.** The stubs are laid by the rank of the port, not by where
+   each net goes. Where the nets of neighbouring ports go to opposite
+   sides, the stubs force crossings or detours that a fan-out by
+   destination would not.
+
+2. **That one spacing serves.** The comment at
+   `STATIC_STUB_LANE_SPACING_CELLS` is honest about it: 11 is "a
+   measured number, not a derived one"; one circuit routes with every
+   value from 5 to 22; at a 1 um cell it needs twice the bend radius in
+   cells; at other radii "the values that route are not one range". A
+   length that depends on the bend radius is kept in cells. A user who
+   changes the grid or the radius (issue 241) changes its meaning.
+
+3. **That source and target differ.** The target side got another shape
+   after one net of `multiportmmi_8x8` failed with the first (claimed).
+   A rule made from one net.
+
+### Does it mend an earlier step, or need mending by a later one
+
+It mends nothing; like the crossing plan it decides something from the
+circuit before the search. It is mended by a special net order
+(`topological-stub`, step 1) and by an exemption from the long-straight
+term (`docs/COST_WEIGHTS.md`).
+
+### What the literature does at this place
+
+From memory, not looked up for this pass: escape routing. The order in
+which the nets leave a dense side is planned from where they go, so
+that they leave without crossing unless the circuit needs it, and the
+spacing follows from the design rules.
+
+### Judgement
+
+**Keep the step; derive its numbers; plan it with the crossings in
+stage C.**
+
+- The spacing should be a length from the bend radius, the width and
+  the clearance, with 11 cells as what that rule gives at the
+  benchmarks' values. That is a change with a pin gate and belongs with
+  the user parameters of issue 241.
+- The order of the stubs is a piece of topology, as the crossing plan
+  is. Stage C should plan the two together: which net leaves on which
+  lane is decided by where it has to cross.
+
+### For part 2 to measure
+
+1. The spacing as a multiple of the bend radius on the circuits with a
+   dense side, at two cell sizes and three radii: whether one rule in
+   um gives a range that routes.
+2. Fan-out off on the same circuits: which still route.
+3. On `multiportmmi_8x8`: the crossings that lie between a stub and the
+   first free cell of its net, against the crossings the plan needs.
+
+## 10. What the nine steps say together
+
+### The chain of mends
+
+```text
+fixed order of nets (1)
+   <- rip-up and reroute (3)   <- braid repair (4)   <- detour pass (7)
+one net on a uniform grid, weak estimate (2)
+   <- simple route (2)   <- retry of a fresh net (3)
+grid judgement of a crossing differs from the realised one (5)
+   <- refusal at commit (3)   <- final crossing repair (8)
+ports off the grid (2)
+   <- endpoint correction (6)   <- second try (6)
+```
+
+Three steps decide something from the circuit before the search and
+mend nothing: the crossing plan (5), the fan-out (9) and, weakly, the
+net order (1). Everything else in the list either searches or mends.
+
+### What can be done now, without stage C
+
+Each is small, has its evidence above and goes through a pull request of
+its own with the pin gate:
+
+1. The depth of an instance in a netlist with a cycle must not depend on
+   names (step 1).
+2. A simple route that the realised geometry refuses falls through to
+   the kernel in the same call; the second try of a fresh net and its
+   budget go (steps 2 and 3).
+3. A port outside the map is an error of the input (step 2).
+4. The detour pass refuses a net with a crossing before it rips it
+   (step 7).
+5. The documents say what "negotiated" means here, and that the order
+   of the nets in the circuit file enters the result (steps 1 and 3).
+
+One more is larger and worth trying before stage C because it is cheap
+to test: an estimate from a table of free-space costs (step 2). If it
+holds, the simple route can go.
+
+### The questions for stage C
+
+1. **Order or negotiation.** Steps 1, 3, 4 and 7 stand or fall together
+   with whether nets are walls for each other.
+2. **Topology first.** How far the crossing plan can be widened beyond
+   the band model, and whether the fan-out is planned with it (steps 5
+   and 9).
+3. **The unit of cost.** Loss from the PDK in place of a length with
+   tuned penalties (steps 2 and 5).
+4. **The grid and the ports.** Whether the search can start and end at
+   the port, so that one geometry is searched, committed and verified
+   (steps 2, 5, 6 and 8).
+
+### Numbers found that `docs/COST_WEIGHTS.md` does not list
+
+Not a complete list; these were met while reading.
+
+| Number | Value | Where |
+| --- | --- | --- |
+| Budget of a fresh net's first try, its second, a failed net | 2, 10, 30 million expansions | `router.negotiation.budget_*` |
+| Budget of a braid search | 10 million expansions | `NEGOTIATED_BUDGET_BRAID` |
+| Braid passes per commit | 4 | `NEGOTIATED_BRAID_MAX_PASSES` |
+| Rounds without a commit before the history is cleared | 2 | `RESET_AFTER_ROUNDS_WITHOUT_PROGRESS` |
+| The rip-up at a round's end that clears the history | the second, once | `global_ripup_round` |
+| Expansions per attempt | 5 million | `--max-iterations` |
+| Lane spacing of the fan-out stubs | 11 cells | `STATIC_STUB_LANE_SPACING_CELLS` |
+| Growth of a protected lane per rank | 3 cells | `PROTECTED_LANE_SPACING_CELLS` |
+| Ports on a side that make it dense | 3 | `fanout.dense_fanout_min_ports` |
+| Passes of the detour pass | 3 | `routing/detour_pass.py` |
+| Rounds of the final crossing repair | 12 | `routing/verify_repair.py` |
+| Largest offset an endpoint correction takes | 2 cells | `MAX_OFFSET_CELLS` |
+| Straight pieces tried per end by the second try | 4 | `geometry_realization/second_try.rs` |
+
+### What this pass did not do
+
+- The bodies of `crossing_rules.rs`, `crossing_reservation.rs`,
+  `crossing_geometry.rs`, `endpoint_correction.rs`, `simple_route.rs`,
+  `route_jobs.py`, `detour_pass.py` and `verify_repair.py` were not
+  read. Steps 5 to 9 rest on the architecture document for what the
+  code does.
+- No statement about the literature was looked up. LiDAR's loop was not
+  compared with the loop here (issue 201 has the reference code).
+- The measurements are one run each on two small circuits. Part 2 has
+  the lists.
