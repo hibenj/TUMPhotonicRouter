@@ -49,6 +49,39 @@ def test_depth_by_node_counts_hops_from_true_sources():
     assert depths == {"in": 0, "a": 1, "b": 1, "out1": 2, "out2": 2}
 
 
+def test_the_instances_of_a_cycle_share_the_depth_after_what_feeds_it():
+    jobs = [_job(0, "in", "a"), _job(1, "a", "b"), _job(2, "b", "a"), _job(3, "b", "out")]
+    assert depth_by_node_from_jobs(jobs) == {"in": 0, "a": 1, "b": 1, "out": 2}
+
+
+def test_a_cycle_that_nothing_feeds_has_depth_zero():
+    assert depth_by_node_from_jobs([_job(0, "a", "b"), _job(1, "b", "a")]) == {"a": 0, "b": 0}
+    assert depth_by_node_from_jobs([_job(0, "a", "a"), _job(1, "a", "b")]) == {"a": 0, "b": 1}
+
+
+def test_the_depth_in_a_cycle_does_not_depend_on_names_or_on_the_order_of_the_nets():
+    links = [("in", "a"), ("a", "b"), ("b", "c"), ("c", "a"), ("c", "out"), ("in", "side")]
+    expected = {"in": 0, "a": 1, "b": 1, "c": 1, "out": 2, "side": 1}
+    for renaming in (
+        {},
+        {"a": "z", "b": "y", "c": "x"},
+        {"in": "zz", "a": "m", "out": "aa"},
+    ):
+        for order in (links, links[::-1], links[3:] + links[:3]):
+            jobs = [
+                _job(i, renaming.get(one, one), renaming.get(other, other))
+                for i, (one, other) in enumerate(order)
+            ]
+            assert depth_by_node_from_jobs(jobs) == {
+                renaming.get(name, name): depth for name, depth in expected.items()
+            }
+
+
+def test_the_depth_of_a_long_chain_needs_no_recursion():
+    jobs = [_job(i, f"n{5000 - i}", f"n{4999 - i}") for i in range(5000)]
+    assert depth_by_node_from_jobs(jobs)["n0"] == 5000
+
+
 def test_topological_order_is_depth_then_declaration_order():
     ordered = order_route_jobs(
         JOBS, net_order="topological", depth_by_node=depth_by_node_from_jobs(JOBS)

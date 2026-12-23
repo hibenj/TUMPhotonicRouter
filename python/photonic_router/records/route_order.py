@@ -121,36 +121,66 @@ class InstanceLink(Protocol):
         ...
 
 
+def _reached_in_closing_order(
+    start: str, neighbours: Mapping[str, set[str]], seen: set[str]
+) -> list[str]:
+    """The nodes a walk from `start` reaches that are not in `seen`, each after all it leads to.
+
+    Adds them to `seen`. Without recursion: a chain of instances can be
+    longer than the stack.
+    """
+    seen.add(start)
+    closed: list[str] = []
+    walk = [(start, iter(sorted(neighbours[start])))]
+    while walk:
+        node, others = walk[-1]
+        following = next((other for other in others if other not in seen), None)
+        if following is None:
+            walk.pop()
+            closed.append(node)
+        else:
+            seen.add(following)
+            walk.append((following, iter(sorted(neighbours[following]))))
+    return closed
+
+
 def depth_by_node_from_jobs(jobs: Sequence[InstanceLink]) -> dict[str, int]:
     """Hops from a true source (an instance with no incoming net in `jobs`).
 
-    A cycle member (impossible for a real photonic netlist's signal flow, a
-    DAG) is treated as depth 0 rather than recursing forever.
+    The depth of an instance is one more than the largest depth of the
+    instances that feed it. The instances of a cycle (a ring, a feedback
+    loop, a net from an instance to itself) share one depth: one more than
+    the largest depth of the instances that feed the cycle from outside,
+    and 0 when nothing does. The result does not depend on the names of the
+    instances or on the order of `jobs`.
     """
-    incoming: dict[str, set[str]] = {}
-    all_nodes: set[str] = set()
+    feeds: dict[str, set[str]] = {}
+    fed_by: dict[str, set[str]] = {}
     for job in jobs:
-        all_nodes.add(job.inst1)
-        all_nodes.add(job.inst2)
-        incoming.setdefault(job.inst2, set()).add(job.inst1)
+        feeds.setdefault(job.inst1, set()).add(job.inst2)
+        feeds.setdefault(job.inst2, set())
+        fed_by.setdefault(job.inst2, set()).add(job.inst1)
+        fed_by.setdefault(job.inst1, set())
+
+    # Kosaraju: the instances in the order a walk along the nets closes
+    # them; then, from the one closed last, a walk against the nets
+    # gathers one cycle (or one instance outside every cycle) at a time,
+    # and every group is met after all the groups that feed it.
+    seen: set[str] = set()
+    closing_order: list[str] = []
+    for root in sorted(feeds):
+        if root not in seen:
+            closing_order.extend(_reached_in_closing_order(root, feeds, seen))
 
     depth_by_node: dict[str, int] = {}
-
-    def resolve_depth(node: str, visiting: set[str]) -> int:
-        if node in depth_by_node:
-            return depth_by_node[node]
-        sources = incoming.get(node)
-        if not sources or node in visiting:
-            depth_by_node[node] = 0
-            return 0
-        visiting.add(node)
-        depth = 1 + max(resolve_depth(source, visiting) for source in sources)
-        visiting.discard(node)
-        depth_by_node[node] = depth
-        return depth
-
-    for node in sorted(all_nodes):
-        resolve_depth(node, set())
+    gathered: set[str] = set()
+    for root in reversed(closing_order):
+        if root in gathered:
+            continue
+        members = set(_reached_in_closing_order(root, fed_by, gathered))
+        feeders = {feeder for member in members for feeder in fed_by[member]} - members
+        depth = 1 + max((depth_by_node[feeder] for feeder in feeders), default=-1)
+        depth_by_node.update(dict.fromkeys(members, depth))
     return depth_by_node
 
 
