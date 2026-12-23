@@ -77,6 +77,10 @@ class BlockedPortError(NoRouteError):
         searched = "Nothing was searched." if nets == 1 else f"None of {nets} nets was searched."
         super().__init__(" ".join([*(port.sentence() for port in self.ports), searched]))
 
+    def __reduce__(self) -> tuple[type[BlockedPortError], tuple[tuple[BlockedPort, ...]]]:
+        """Built again from its ports when pickled or copied: the message is not an argument."""
+        return type(self), (self.ports,)
+
 
 def most_a_start_leaves_its_line_um(
     bend_radius_um: float, half_width_um: float, along_um: float
@@ -149,7 +153,32 @@ class _Start(NamedTuple):
         (x, y), (way_x, way_y) = self.line_um, self.way
         return (x + way_x * along_um - way_y * across_um, y + way_y * along_um + way_x * across_um)
 
-    def slices(self, dbu_um: float) -> tuple[Slice, ...]:
+    def reaches_um(self, other_end_um: tuple[float, float]) -> float:
+        """How far along the line the route comes for certain before it can end, in um.
+
+        A route leaves its start along the line and has no bend tighter
+        than the bend radius, so within the slices it only moves on
+        along the line, and it passes every position of them unless it
+        ends first. It ends at the other end of its net. Where that
+        point lies ahead within the slices (no further beside the line
+        than half a route and the margin there), the route may end
+        there, and what lies beyond it is asked of no route: the
+        position of the other end along the line is returned. Infinite
+        where the other end lies behind the start, beside the slices or
+        beyond them.
+        """
+        (x, y), (way_x, way_y) = self.line_um, self.way
+        along_um = (other_end_um[0] - x) * way_x + (other_end_um[1] - y) * way_y
+        across_um = (other_end_um[1] - y) * way_x - (other_end_um[0] - x) * way_y
+        length_um = self.slice_um * self.slice_count
+        widest_um = most_a_start_leaves_its_line_um(
+            self.bend_radius_um, self.half_width_um, min(length_um, along_um)
+        )
+        if along_um <= 0.0 or along_um >= length_um or widest_um is None:
+            return math.inf
+        return along_um if abs(across_um) <= self.half_width_um + widest_um else math.inf
+
+    def slices(self, dbu_um: float, reach_um: float = math.inf) -> tuple[Slice, ...]:
         """The start of the route as slices that hold it wherever it is realised.
 
         The line of the port for the shortest straight move of the
@@ -163,11 +192,15 @@ class _Start(NamedTuple):
         bend radius less half a route width along the line: with a bend
         radius of 2 um the start of one cell of 2 um is asked about for
         1.5 um, and with a bend radius of at most half a route width
-        nothing is asked.
+        nothing is asked. They end as well before a slice that reaches
+        beyond `reach_um` (`reaches_um`): the route may end before it
+        has passed that slice.
         """
         slices: list[Slice] = []
         for number in range(self.slice_count):
             near_um, far_um = self.slice_um * number, self.slice_um * (number + 1)
+            if far_um > reach_um + 1.0e-9:
+                break
             margin_um = most_a_start_leaves_its_line_um(
                 self.bend_radius_um, self.half_width_um, far_um
             )
@@ -216,6 +249,15 @@ def _way_out_of_a_port(port: Port, grid_state: Any) -> tuple[float, float] | Non
         return None
     sign = 1.0 if along >= 0.0 else -1.0
     return (sign * step_x / length, sign * step_y / length)
+
+
+def _end_of_a_route_um(port: Port, anchor: Any | None) -> tuple[float, float] | None:
+    """The point at which the route of a net ends at `port`: the end of its fan-out stub, or the port."""
+    if anchor is not None:
+        stub = tuple(anchor.stub_centerline_um)
+        return (float(stub[-1][0]), float(stub[-1][1])) if stub else None
+    center = center_of_port_um(port)
+    return None if center is None else (float(center[0]), float(center[1]))
 
 
 def _start_at_a_port(
@@ -306,11 +348,17 @@ def blocked_ports(
       it. The same is asked at a net whose straight route gets a bump:
       the margin holds a bump that begins at the port.
 
+    The start is asked about as far as the route comes for certain: a
+    net whose other end lies ahead within the start may end there, and
+    the slices end before it (`_Start.reaches_um`).
+
     A distance below `waveguide_clearance_um` never refuses a port, and
     no cell is closed for one. One difference to the verifier in what is
-    measured: the hand-off knows the owners of pre-placed tiles
-    (`--configuration tiles`) and measures their shapes, the verifier
-    does not measure them.
+    exempt: the two instances of the net are exempt here everywhere, and
+    the verifier lets a route lie on them inside the window around their
+    port only. A net whose route has to lie on its own other instance
+    away from its port is not refused here; the verifier reports the
+    route.
     """
     shape_owners = state.obstacles.shape_owners
     own = {job.inst1, job.inst2}
@@ -318,16 +366,23 @@ def blocked_ports(
         (f"{job.inst1},{job.port1}", job.source_port, "The piece its route starts with"),
         (f"{job.inst2},{job.port2}", job.target_port, "The piece its route ends with"),
     )
+    anchors = [state.fanout.anchor_by_port_spec.get(port_spec) for port_spec, _port, _what in ends]
+    route_ends = [
+        _end_of_a_route_um(port, anchor)
+        for (_spec, port, _what), anchor in zip(ends, anchors, strict=True)
+    ]
     blocked: list[BlockedPort] = []
     judged: list[JudgedAtAPort] = []
-    for (port_spec, port, what), grid_state in zip(ends, grid_states, strict=True):
-        start = _start_at_a_port(
-            settings, state, port, grid_state, state.fanout.anchor_by_port_spec.get(port_spec)
-        )
+    for (port_spec, port, what), grid_state, anchor, other_end_um in zip(
+        ends, grid_states, anchors, reversed(route_ends), strict=True
+    ):
+        start = _start_at_a_port(settings, state, port, grid_state, anchor)
         if start is None:
             judged.append(JudgedAtAPort())
             continue
-        slices = start.slices(shape_owners.dbu_um)
+        # where the other end of the net is not known, no position of the start is certain
+        reach_um = start.reaches_um(other_end_um) if other_end_um is not None else 0.0
+        slices = start.slices(shape_owners.dbu_um, reach_um)
         judged.append(JudgedAtAPort(slices=slices, stub_um=start.stub))
         found = shape_owners.lies_on([start.stub_piece()], own) if start.stub else None
         if found is not None:

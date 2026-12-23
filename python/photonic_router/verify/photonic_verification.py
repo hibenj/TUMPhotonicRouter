@@ -134,18 +134,26 @@ class VerificationChecks:
     port_contact_radius_um: float | None = None
     port_obstacle_exemption_radius_um: float = 25.0
     min_route_overlap_area_um2: float = 0.05
-    #: Measured on `main` at b4511b92 on 2026-12-14 (issue 179), on 23 public
-    #: circuits in their default configuration, 2,761 nets: no route needs
-    #: any overlap outside the shapes of its own two instances, so the need
-    #: is 0. The smallest wrong clip found by hand is
-    #: 0.125 um2. The margin is for slivers of polygon rounding; the largest
-    #: seen is 0.0015 um2, and those lie on the route's own instance.
-    min_obstacle_overlap_area_um2: float = MIN_OBSTACLE_OVERLAP_AREA_UM2
     min_crossing_component_route_overlap_area_um2: float = 0.25
     min_crossing_component_overlap_area_um2: float = 0.25
     #: the resolved `waveguide_clearance_um` of the run: a route closer than
     #: this to a route-layer shape of a foreign instance is a warning
     waveguide_clearance_um: float = 0.0
+
+    @property
+    def min_obstacle_overlap_area_um2(self) -> float:
+        """The area of a route on a foreign shape up to which it is no finding.
+
+        No field: the hand-off refuses a port by the same value before
+        the search (`routing.shape_owners`), so a run has one.
+        """
+        # Measured on `main` at b4511b92 on 2026-12-14 (issue 179), on 23 public
+        # circuits in their default configuration, 2,761 nets: no route needs
+        # any overlap outside the shapes of its own two instances, so the need
+        # is 0. The smallest wrong clip found by hand is
+        # 0.125 um2. The margin is for slivers of polygon rounding; the largest
+        # seen is 0.0015 um2, and those lie on the route's own instance.
+        return MIN_OBSTACLE_OVERLAP_AREA_UM2
 
 
 def _crossing_clip_plan_info(
@@ -1058,9 +1066,10 @@ def _foreign_shape_distances(
     top-level instance of the layout without routes that is the instance
     of neither port of the route. The route's own two instances are
     exempt everywhere, and so is an instance whose shapes the route
-    covers in legal crossing regions only. Crossing components and
-    pre-placed tiles are not in that layout. A shape drawn in the top
-    cell has no instance and is not measured.
+    covers in legal crossing regions only. Crossing components are not
+    in that layout; pre-placed tiles are, as instances, and are measured
+    like any other (the flow hands over the layout with the tiles). A
+    shape drawn in the top cell has no instance and is not measured.
 
     Holds every pair of a route and an instance closer than `reach_um`.
     When there is none, the reach is doubled until a pair is found, so

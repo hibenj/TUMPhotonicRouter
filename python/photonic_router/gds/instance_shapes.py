@@ -38,41 +38,43 @@ def instance_layer_regions(component: Component, layer: Layer) -> dict[str, kdb.
         if instance.bbox(layer_index).empty():
             continue
         region = regions.setdefault(str(placed.name), kdb.Region())
-        region += region_below(layout, instance, layer_index)
+        cell = layout.cell(instance.cell_index)
+        for placement in placements_of(instance):
+            region += region_below(cell, placement, layer_index)
     return regions
 
 
 def region_below(
-    layout: kdb.Layout,
-    instance: kdb.Instance,
+    cell: kdb.Cell,
+    placement: kdb.ICplxTrans,
     layer_index: int,
     *,
     touching: kdb.Box | None = None,
 ) -> kdb.Region:
-    """The shapes on a layer below one instance of the top cell, in the top cell's coordinates.
+    """The shapes on a layer below one placement of `cell` in the top cell, in its coordinates.
 
-    A shape is transformed once, by the placement of the instance and the
-    placements below it together, and rounded to the database unit once:
-    transformed in two steps, a shape of a child placed at an angle that is
-    no multiple of 90 degrees came out 1 dbu beside where
-    `Component.get_polygons` has it.
+    `placement` is one of `placements_of` an instance of the top cell. A
+    shape is transformed once, by that placement and the placements below
+    it together, and rounded to the database unit once, which is where
+    `Component.get_polygons` has it. Transformed in two steps (into the
+    cell of the instance, rounded, then into the top cell, rounded again)
+    a shape comes out up to 1 dbu beside that where both the placement
+    of the instance and a placement below it are at an angle that is no
+    multiple of 90 degrees; with either of them at a multiple of 90
+    degrees the two ways give the same shape.
 
     With `touching`, a box of the top cell, only the shapes whose own box
     touches it, found by the index of the cell and not by a pass over
     all its shapes.
     """
-    region = kdb.Region()
-    cell = layout.cell(instance.cell_index)
-    for trans in _instance_transformations(instance):
-        if touching is None:
-            shapes = cell.begin_shapes_rec(layer_index)
-        else:
-            # one unit wider: the box is rounded when it is turned into the cell
-            shapes = cell.begin_shapes_rec_touching(
-                layer_index, touching.enlarged(1, 1).transformed(trans.inverted())
-            )
-        region += kdb.Region(shapes, trans)
-    return region
+    if touching is None:
+        shapes = cell.begin_shapes_rec(layer_index)
+    else:
+        # one unit wider: the box is rounded when it is turned into the cell
+        shapes = cell.begin_shapes_rec_touching(
+            layer_index, touching.enlarged(1, 1).transformed(placement.inverted())
+        )
+    return kdb.Region(shapes, placement)
 
 
 def top_cell_layer_region(
@@ -95,7 +97,7 @@ def top_cell_layer_region(
     return kdb.Region(shapes)
 
 
-def _instance_transformations(instance: kdb.Instance) -> list[kdb.ICplxTrans]:
+def placements_of(instance: kdb.Instance) -> list[kdb.ICplxTrans]:
     """Where an instance places its cell: once, or once per element of a regular array."""
     if not instance.is_regular_array():
         return [instance.cplx_trans]

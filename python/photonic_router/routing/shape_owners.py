@@ -22,8 +22,17 @@ from typing import Any, NamedTuple
 import klayout.db as kdb
 import shapely
 
-from photonic_router.gds.instance_shapes import Layer, region_below, top_cell_layer_region
-from photonic_router.gds.obstacle_overlap import area_um2, is_an_overlap
+from photonic_router.gds.instance_shapes import (
+    Layer,
+    placements_of,
+    region_below,
+    top_cell_layer_region,
+)
+from photonic_router.gds.obstacle_overlap import (
+    MIN_OBSTACLE_OVERLAP_AREA_UM2,
+    area_um2,
+    is_an_overlap,
+)
 
 #: a coordinate this near a multiple of the database unit lies on it, in database units
 _ON_THE_DATABASE_UNIT = 1.0e-6
@@ -90,24 +99,24 @@ class ShapeOwners:
     """The shapes of a layout on its obstacle layers, by the instance each lies below.
 
     `layout` is the layout without routes the obstacle map was built
-    from, `obstacle_layers` the layers of that map. A layout that is no
-    layout of the database (a stand-in of a test) has no shape, and
-    neither has `ShapeOwners.empty()`.
+    from, a component of the database, and `obstacle_layers` the layers
+    of that map. Nothing is read from the layout before the first
+    question.
     """
 
-    def __init__(self, layout: Any = None, obstacle_layers: Collection[Layer] = ()) -> None:
-        self._layout: Any = layout if hasattr(layout, "kcl") else None
+    def __init__(self, layout: Any, obstacle_layers: Collection[Layer]) -> None:
+        if not hasattr(layout, "kcl"):
+            raise TypeError(
+                f"the shapes of a layout are read from a component of the database, "
+                f"not from a {type(layout).__name__}"
+            )
+        self._layout: Any = layout
         self._layers = tuple((int(layer[0]), int(layer[1])) for layer in obstacle_layers)
-
-    @classmethod
-    def empty(cls) -> ShapeOwners:
-        """The owners of a layout without a shape."""
-        return cls()
 
     @cached_property
     def dbu_um(self) -> float:
-        """The database unit of the layout in um; 0.001 without a layout."""
-        return 0.001 if self._layout is None else float(self._layout.kcl.dbu)
+        """The database unit of the layout in um."""
+        return float(self._layout.kcl.dbu)
 
     @cached_property
     def _layer_indices(self) -> dict[Layer, int]:
@@ -117,19 +126,29 @@ class ShapeOwners:
         return {layer: index for layer, index in found if index is not None}
 
     @cached_property
-    def _instances(self) -> tuple[list[str], list[kdb.Instance], shapely.STRtree]:
-        """The instances of the top cell with a name each, and an index of their boxes."""
-        names: list[str] = []
-        instances: list[kdb.Instance] = []
+    def _placements(
+        self,
+    ) -> tuple[list[tuple[str, kdb.Cell, kdb.ICplxTrans]], shapely.STRtree]:
+        """Every placement of a cell in the top cell, and an index of their boxes.
+
+        One entry per instance, and one per element of an array, each
+        with the name of its instance, its cell and where it is placed:
+        a question about a place reads the elements whose box touches
+        it, not every element of the array.
+        """
+        layout = self._layout.kcl.layout
+        placements: list[tuple[str, kdb.Cell, kdb.ICplxTrans]] = []
         boxes: list[shapely.Polygon] = []
         for placed in self._layout.insts:
-            box = placed.instance.bbox()
-            if box.empty():
+            cell = layout.cell(placed.instance.cell_index)
+            inside = cell.bbox()
+            if inside.empty():
                 continue
-            names.append(str(placed.name))
-            instances.append(placed.instance)
-            boxes.append(shapely.box(box.left, box.bottom, box.right, box.top))
-        return names, instances, shapely.STRtree(boxes)
+            for placement in placements_of(placed.instance):
+                box = inside.transformed(placement)
+                placements.append((str(placed.name), cell, placement))
+                boxes.append(shapely.box(box.left, box.bottom, box.right, box.top))
+        return placements, shapely.STRtree(boxes)
 
     @cached_property
     def _drawn_by_the_top_cell(self) -> tuple[Layer, ...]:
@@ -147,32 +166,32 @@ class ShapeOwners:
 
         Foreign is an instance that is not in `own`, and the top cell
         (owner None), whose shapes are foreign to every net. The one way
-        to the foreign shapes near a place: the instances by the index of
-        their boxes, and of each the shapes its cell holds at the box.
+        to the foreign shapes near a place: the placements by the index
+        of their boxes, and of each the shapes its cell holds at the box.
         """
         found: dict[Layer, dict[str | None, kdb.Region]] = {}
-        if self._layout is None or not self._layer_indices:
+        if not self._layer_indices:
             return found
         for layer in self._drawn_by_the_top_cell:
             near = top_cell_layer_region(self._layout, layer, touching=box)
             if not near.is_empty():
                 found.setdefault(layer, {})[None] = near
-        names, instances, tree = self._instances
-        layout = self._layout.kcl.layout
+        placements, tree = self._placements
         for number in sorted(
             tree.query(shapely.box(box.left, box.bottom, box.right, box.top)).tolist()
         ):
-            if names[number] in own:
+            name, cell, placement = placements[number]
+            if name in own:
                 continue
             for layer, layer_index in self._layer_indices.items():
-                near = region_below(layout, instances[number], layer_index, touching=box)
+                near = region_below(cell, placement, layer_index, touching=box)
                 if near.is_empty():
                     continue
                 by_owner = found.setdefault(layer, {})
-                if names[number] in by_owner:
-                    by_owner[names[number]] += near
+                if name in by_owner:
+                    by_owner[name] += near
                 else:
-                    by_owner[names[number]] = near
+                    by_owner[name] = near
         return found
 
     def lies_on(self, pieces: Sequence[Slice], own: Collection[str]) -> PieceAtAForeignShape | None:
@@ -183,12 +202,13 @@ class ShapeOwners:
         over the pieces, is held against the area the verifier lets a
         realised route lie on a shape, by the verifier's own conversion
         and comparison (`gds.obstacle_overlap`): a refusal is the
-        verifier's `waveguide_obstacle_overlap` before the search, and
-        nothing the verifier would not report. As the verifier does, the
-        shapes of all foreign owners on a layer count together, an area
-        two of them share once. The instances `own` are exempt.
+        verifier's `waveguide_obstacle_overlap` before the search. As
+        the verifier does, the shapes of all foreign owners on a layer
+        count together, an area two of them share once. The instances
+        `own` are exempt everywhere; the verifier lets a route lie on
+        them inside the window around their port only.
         """
-        if not pieces or self._layout is None:
+        if not pieces:
             return None
         dbu = self.dbu_um
         rings = [
@@ -210,7 +230,9 @@ class ShapeOwners:
                 ),
                 dbu,
             )
-            if not is_an_overlap(area) or (most is not None and area <= most.overlap_um2):
+            if not is_an_overlap(area, MIN_OBSTACLE_OVERLAP_AREA_UM2):
+                continue
+            if most is not None and area <= most.overlap_um2:
                 continue
             asked = kdb.Region()
             for ring in rings:

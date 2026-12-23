@@ -48,7 +48,6 @@ from photonic_router.routing.products import (
     StaticHandoffCells,
 )
 from photonic_router.routing.settings import SessionSettings
-from photonic_router.routing.shape_owners import ShapeOwners
 from photonic_router.routing.state import SearchLog, SessionState
 from photonic_router.static_obstacle_builder import StaticObstacleMapConfig, load_rust_backend
 
@@ -140,7 +139,7 @@ def _placeholders() -> dict[str, Any]:
         "grid": None,
         "resolved_obstacle_config": None,
         "debug_path": None,
-        "shape_owners": ShapeOwners.empty(),
+        "shape_owners": None,
         "router": None,
         "primitive_cfg": None,
         "astar_cfg": None,

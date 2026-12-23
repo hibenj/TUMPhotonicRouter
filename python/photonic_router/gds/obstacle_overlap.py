@@ -12,7 +12,9 @@ from __future__ import annotations
 
 #: The area of a route on a foreign shape above which the overlap is an
 #: error of the verifier and blocks a port; `docs/ARCHITECTURE.md` 2.14 has
-#: the measurement behind the value.
+#: the measurement behind the value. The one value of a run: the verifier
+#: reads it as `VerificationChecks.min_obstacle_overlap_area_um2`, which
+#: cannot be set, the hand-off from here.
 MIN_OBSTACLE_OVERLAP_AREA_UM2 = 0.01
 
 
@@ -21,8 +23,6 @@ def area_um2(area_dbu2: float, dbu: float) -> float:
     return float(area_dbu2) * float(dbu) * float(dbu)
 
 
-def is_an_overlap(
-    overlap_um2: float, min_overlap_area_um2: float = MIN_OBSTACLE_OVERLAP_AREA_UM2
-) -> bool:
+def is_an_overlap(overlap_um2: float, min_overlap_area_um2: float) -> bool:
     """Whether an area a route has on a shape counts: it is above the threshold, not at it."""
     return overlap_um2 > float(min_overlap_area_um2)

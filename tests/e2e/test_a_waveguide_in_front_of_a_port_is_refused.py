@@ -64,6 +64,7 @@ def _route(
         env=dict(
             os.environ,
             BROWSER="/bin/true",
+            # the package of this checkout, whatever `PYTHONPATH` the test run itself has
             PYTHONPATH=os.pathsep.join([str(REPO_ROOT / "python"), str(REPO_ROOT)]),
         ),
         capture_output=True,
@@ -671,3 +672,78 @@ def test_a_route_turns_in_front_of_a_foreign_waveguide_across_the_row_ahead_of_i
 
         assert metrics["smallest_foreign_distance_instance"] == "wall"
         assert round(metrics["smallest_foreign_distance_um"], 3) == distance_um
+
+
+_SHORT_CIRCUIT = _CIRCUIT.replace(
+    '    s.add_instance("b", gc, Placement(x=300, y=0))\n',
+    "    s.add_instance(\n"
+    '        "b", Instance(component="straight", settings={"length": 0.3}), Placement(x=111, y=0)\n'
+    "    )\n"
+    '    s.add_instance("z", gc, Placement(x=250, y=-60))\n'
+    '    s.add_instance("z2", gc, Placement(x=250, y=60))\n',
+)
+
+
+def test_a_net_that_ends_within_its_start_is_not_asked_about_what_lies_behind_its_other_end(
+    tmp_path: Path,
+) -> None:
+    # the port `b,o1` 0.5 to 3 um ahead of `s,o2` on its line, and 0.4 um behind it a
+    # foreign waveguide across the line, within the one straight move a start is asked
+    # about (2 um, and 4 um on the grid of 4 um). No route of `n1` reaches that waveguide:
+    # the net is not refused for it, and the search finds no route so short, as without it
+    assert _SHORT_CIRCUIT != _CIRCUIT
+    cases = (
+        (0.5, 2, ()),
+        (1.0, 2, ()),
+        (1.5, 2, ()),
+        (2.0, 4, ("--grid-size-um", "4")),
+        (3.0, 4, ("--grid-size-um", "4")),
+    )
+    for gap_um, grid_um, flags in cases:
+        circuit = _with_the_wall(
+            2.0 * grid_um,
+            110 + gap_um + 0.65,
+            -grid_um,
+            90,
+            _SHORT_CIRCUIT.replace("Placement(x=111, y=0)", f"Placement(x={110 + gap_um}, y=0)"),
+        )
+        run = _route(tmp_path, f"short_{round(gap_um * 10)}_g{grid_um}", circuit, *flags)
+
+        assert run.returncode == 3, run.stderr[-1500:]
+        assert "blocked by" not in run.stderr
+        assert run.stderr.strip().startswith("error: No route found for n1: s,o2 -> b,o1.")
+        assert run.stderr.strip().endswith("error=No route found")
+
+
+def test_a_net_that_has_to_cross_its_own_other_instance_is_the_verifiers_to_report(
+    tmp_path: Path,
+) -> None:
+    # `b` is 100 um of waveguide across the line of `s,o2`, 0.75 um ahead of it, and its
+    # port `b,o1` lies 50 um below: the route of `n1` starts across the instance it ends
+    # at. The two instances of a net are exempt before the search wherever their shapes
+    # lie; the verifier lets a route lie on them at their port only and reports this one
+    own_across = _CIRCUIT.replace(
+        '    s.add_instance("b", gc, Placement(x=300, y=0))\n',
+        "    s.add_instance(\n"
+        '        "b",\n'
+        '        Instance(component="straight", settings={"length": 100.0}),\n'
+        "        Placement(x=111, y=-50, rotation=90),\n"
+        "    )\n"
+        '    s.add_instance("z", gc, Placement(x=250, y=-60))\n'
+        '    s.add_instance("z2", gc, Placement(x=250, y=60))\n',
+    ).replace(
+        '    s.add_instance(\n        "wall",\n'
+        '        Instance(component="straight", settings={"length": 100.0}),\n'
+        "        Placement(x=112, y=-50, rotation=90),\n    )\n",
+        "",
+    )
+    assert '"wall"' not in own_across and "x=111, y=-50" in own_across
+
+    run = _route(tmp_path, "own_across", own_across)
+
+    assert run.returncode == 1, run.stderr[-1500:]
+    assert "blocked by" not in run.stderr
+    assert (
+        "waveguide_obstacle_overlap n1: Waveguide for n1 overlaps obstacle layer (1, 0) "
+        "on instance b. (area=0.25," in run.stderr
+    )

@@ -15,7 +15,9 @@ wide, and the bend radius is 2 um.
 
 from __future__ import annotations
 
+import copy
 import math
+import pickle
 from collections import Counter
 from types import SimpleNamespace
 
@@ -25,15 +27,19 @@ import shapely
 from gdsfactory.component import Component
 from gdsfactory.gpdk import get_generic_pdk
 from photonic_router import _rust
-from photonic_router.gds.instance_shapes import region_below
+from photonic_router.gds.instance_shapes import (
+    instance_layer_regions,
+    placements_of,
+    region_below,
+)
 from photonic_router.gds.obstacle_overlap import (
     MIN_OBSTACLE_OVERLAP_AREA_UM2,
     area_um2,
     is_an_overlap,
 )
 from photonic_router.records.route_types import RouteJob
-from photonic_router.routing import blocked_ports as blocked_ports_module
 from photonic_router.routing import handoff
+from photonic_router.routing import shape_owners as shape_owners_module
 from photonic_router.routing.blocked_ports import (
     BlockedPortError,
     blocked_ports,
@@ -357,8 +363,8 @@ def test_an_area_at_the_threshold_of_the_verifier_is_no_overlap_and_one_above_it
     assert refused.ports[0].found.overlap_um2 == area_um2(21 * 500, 0.001)
     # the one conversion and the one comparison, the verifier's
     assert area_um2(20 * 500, 0.001) == MIN_OBSTACLE_OVERLAP_AREA_UM2
-    assert not is_an_overlap(area_um2(20 * 500, 0.001))
-    assert is_an_overlap(area_um2(20 * 500 + 1, 0.001))
+    assert not is_an_overlap(area_um2(20 * 500, 0.001), MIN_OBSTACLE_OVERLAP_AREA_UM2)
+    assert is_an_overlap(area_um2(20 * 500 + 1, 0.001), MIN_OBSTACLE_OVERLAP_AREA_UM2)
 
 
 def test_the_target_port_is_named_and_a_shape_the_top_cell_draws_is_foreign_to_every_net():
@@ -588,49 +594,172 @@ def test_a_shape_deep_in_an_instance_and_every_element_of_an_array_belong_to_the
     assert owners.lies_on([_piece(103.0, 0.2, 103.5, 0.7)], {"nested"}) is None
 
 
-def test_a_shape_below_a_child_placed_at_30_degrees_is_where_the_layout_has_it():
+def _points(polygon: kdb.Polygon) -> tuple[tuple[int, int], ...]:
+    return tuple((point.x, point.y) for point in polygon.each_point_hull())
+
+
+def _nested(shape: list[tuple[float, float]], inner_deg: float, outer_deg: float) -> Component:
+    """A top cell with the instance `f` at `outer_deg`, whose cell holds `shape` at `inner_deg`."""
     inner = Component()
-    inner.add_polygon([(0, 0), (10.001, 0), (10.001, 0.5), (3.333, 0.777), (0, 0.5)], layer=(1, 0))
+    inner.add_polygon(shape, layer=(1, 0))
     middle = Component()
     turned = middle.add_ref(inner)
-    turned.rotate(30)
+    turned.rotate(inner_deg)
     turned.move((1.2345, 2.3455))
     top = Component()
-    placed = top.add_ref(middle, name="a")
-    placed.rotate(17.3)
+    placed = top.add_ref(middle, name="f")
+    placed.rotate(outer_deg)
     placed.move((100, 50))
+    return top
 
-    def points(polygon: kdb.Polygon) -> tuple[tuple[int, int], ...]:
-        return tuple((point.x, point.y) for point in polygon.each_point_hull())
 
-    of_the_layout = top.get_polygons(merge=False, by="tuple", layers=[(1, 0)])[(1, 0)]
+_FIVE_CORNERS = [(0, 0), (10.001, 0), (10.001, 0.5), (3.333, 0.777), (0, 0.5)]
+_RECTANGLE = [(0, 0), (7.777, 0), (7.777, 0.5), (0, 0.5)]
+
+
+@pytest.mark.parametrize(
+    ("shape", "inner_deg", "outer_deg"),
+    [(_FIVE_CORNERS, 30, 17.3), (_RECTANGLE, 30, 315), (_RECTANGLE, 30, 0), (_RECTANGLE, 45, 90)],
+)
+def test_a_shape_below_a_child_placed_at_an_angle_is_where_the_layout_has_it(
+    shape, inner_deg, outer_deg
+):
+    top = _nested(shape, inner_deg, outer_deg)
+    (placed,) = top.insts
+    cell = top.kcl.layout.cell(placed.instance.cell_index)
+    (placement,) = placements_of(placed.instance)
+
+    of_the_layout = Counter(
+        _points(polygon)
+        for polygon in top.get_polygons(merge=False, by="tuple", layers=[(1, 0)])[(1, 0)]
+    )
     layer_index = top.kcl.layout.find_layer(1, 0)
-    below = region_below(top.kcl.layout, placed.instance, layer_index)
-    at_its_box = region_below(top.kcl.layout, placed.instance, layer_index, touching=below.bbox())
-    elsewhere = region_below(
-        top.kcl.layout, placed.instance, layer_index, touching=kdb.Box(0, 0, 1000, 1000)
-    )
+    below = region_below(cell, placement, layer_index)
+    at_its_box = region_below(cell, placement, layer_index, touching=below.bbox())
+    elsewhere = region_below(cell, placement, layer_index, touching=kdb.Box(0, 0, 1000, 1000))
 
-    assert Counter(points(polygon) for polygon in below.each()) == Counter(
-        points(polygon) for polygon in of_the_layout
-    )
-    assert Counter(points(polygon) for polygon in at_its_box.each()) == Counter(
-        points(polygon) for polygon in of_the_layout
-    )
+    assert Counter(_points(polygon) for polygon in below.each()) == of_the_layout
+    assert Counter(_points(polygon) for polygon in at_its_box.each()) == of_the_layout
     assert elsewhere.is_empty()
+    # the verifier reads the owner of a shape from the same shapes
+    (of_the_instance,) = instance_layer_regions(top, (1, 0)).values()
+    assert Counter(_points(polygon) for polygon in of_the_instance.each()) == of_the_layout
 
 
-def test_a_layout_that_is_none_of_the_database_has_no_shape():
-    wall = _piece(10.5, 20.25, 12.0, 20.75)
+@pytest.mark.parametrize(
+    ("length_um", "inner_deg", "outer_deg", "differs"),
+    [
+        # both placements at an angle that is no multiple of 90 degrees
+        (7.777, 30, 315, True),
+        # one of the two at a multiple of 90 degrees: the same shape
+        (7.776, 30, 0, False),
+        (7.776, 30, 90, False),
+        (7.776, 45, 0, False),
+        (7.777, 0, 315, False),
+        # but for a corner on half a database unit in the cell of the instance (7.777 um at
+        # 30 degrees: 3888.5 units up), which the two ways round to different sides
+        (7.777, 30, 0, True),
+    ],
+)
+def test_two_steps_of_rounding_move_a_shape_where_both_angles_are_no_multiple_of_90(
+    length_um, inner_deg, outer_deg, differs
+):
+    # the verifier used to turn a shape into the cell of its instance, round it, and then
+    # into the top cell, and round it again: that is not the shape `get_polygons` gives
+    # (the test above), by 1 database unit at a corner
+    shape = [(0, 0), (length_um, 0), (length_um, 0.5), (0, 0.5)]
+    top = _nested(shape, inner_deg, outer_deg)
+    (placed,) = top.insts
+    cell = top.kcl.layout.cell(placed.instance.cell_index)
+    layer_index = top.kcl.layout.find_layer(1, 0)
 
-    assert ShapeOwners.empty().lies_on([wall], set()) is None
-    assert ShapeOwners(SimpleNamespace(), ((1, 0),)).lies_on([wall], set()) is None
-    assert (
-        blocked_ports_module.blocked_ports(
-            settings_for_test(),
-            _state({}, shape_owners=ShapeOwners.empty()),
-            _job(),
-            (_rust.State(11, _ROW, 0), _rust.State(68, _ROW, 4)),
-        )[0]
-        == []
+    in_two_steps = kdb.Region(cell.begin_shapes_rec(layer_index)).transformed(
+        placed.instance.cplx_trans
     )
+    in_one_step = region_below(cell, placed.instance.cplx_trans, layer_index)
+
+    assert ((in_two_steps ^ in_one_step).area() > 0) is differs
+
+
+def test_the_shapes_of_a_layout_are_read_from_a_component_of_the_database_only():
+    with pytest.raises(TypeError, match="not from a SimpleNamespace"):
+        ShapeOwners(SimpleNamespace(), ((1, 0),))
+
+
+def test_only_the_elements_of_an_array_at_a_place_are_read(monkeypatch):
+    leaf = Component()
+    leaf.add_polygon([(0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (0.0, 1.0)], layer=(1, 0))
+    top = Component()
+    top.add_ref(leaf, columns=40, rows=30, column_pitch=10.0, row_pitch=10.0).name = "field"
+    owners = ShapeOwners(top, ((1, 0),))
+    read: list[kdb.ICplxTrans] = []
+    below = shape_owners_module.region_below
+
+    def counted(cell, placement, layer_index, *, touching=None):
+        read.append(placement)
+        return below(cell, placement, layer_index, touching=touching)
+
+    monkeypatch.setattr(shape_owners_module, "region_below", counted)
+
+    found = owners.lies_on([_piece(201.0, 100.2, 201.5, 100.7)], set())
+
+    assert found is not None and found.owner == "field"
+    assert [(placement.disp.x, placement.disp.y) for placement in read] == [(200000, 100000)]
+
+
+# -- the net ends within the start ---------------------------------------------------------
+
+
+def _short_job(target_x: float, target_y: float = _ROW + 0.5) -> RouteJob:
+    return _job(target_port=SimpleNamespace(center=(target_x, target_y), orientation=180.0))
+
+
+@pytest.mark.parametrize(("target_x", "asked_to"), [(11.0, 11.0), (11.3, 11.25), (11.5, 11.5)])
+def test_the_start_is_asked_about_no_further_than_the_other_end_of_its_net(target_x, asked_to):
+    # a foreign shape 0.1 um behind the target port, across the line of the source port:
+    # no route of the net reaches it
+    behind = (
+        (target_x + 0.1, 15.0),
+        (target_x + 0.6, 15.0),
+        (target_x + 0.6, 26.0),
+        (target_x + 0.1, 26.0),
+    )
+    state = _state({_OWN_SHAPE: "a", behind: "wall"})
+    job = _short_job(target_x)
+    states = (_rust.State(11, _ROW, 0), _rust.State(12, _ROW, 4))
+
+    blocked, (source, _target) = blocked_ports(settings_for_test(), state, job, states)
+
+    asked = [x for piece in source.slices for x, _y in piece.ring_um]
+    if target_x < 11.5:
+        assert blocked == []
+        assert max(asked) == pytest.approx(asked_to)
+    else:
+        # the other end lies at the end of the start, not within it: asked about in full
+        assert max(asked) == pytest.approx(11.5)
+
+
+def test_an_other_end_beside_the_start_does_not_shorten_it():
+    wall = (11, _ROW - 5, 11, _ROW + 5)
+    state = _state({_OWN_SHAPE: "a", wall: "wall"})
+    # 0.6 um ahead of the source port and 3 um beside its line: a route passes the whole
+    # start before it comes there
+    job = _short_job(11.1, _ROW + 3.5)
+    states = (_rust.State(11, _ROW, 0), _rust.State(12, _ROW + 3, 4))
+
+    blocked, (source, _target) = blocked_ports(settings_for_test(), state, job, states)
+
+    assert len(source.slices) == 4
+    assert [port.port_spec for port in blocked][:1] == ["a,o1"]
+
+
+# -- the error ---------------------------------------------------------------------------
+
+
+def test_the_error_of_a_blocked_port_is_pickled_and_copied_with_its_ports():
+    refused = _refused(_state({_OWN_SHAPE: "a", (11, _ROW - 5, 11, _ROW + 5): "wall"}))
+
+    for again in (pickle.loads(pickle.dumps(refused)), copy.copy(refused), copy.deepcopy(refused)):
+        assert type(again) is BlockedPortError
+        assert str(again) == str(refused)
+        assert again.ports == refused.ports
