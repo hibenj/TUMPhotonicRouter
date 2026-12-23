@@ -651,3 +651,165 @@ remove with the order.**
 2. With `disable_braid_repair`: crossings, length and time of each cell.
 3. How many braids of today's results could be undone by exchanging
    arcs, counted on the routed geometry without building anything.
+
+## 5. The crossing plan and the crossings in the search
+
+The plan: `python/photonic_router/crossings/` (5,900 lines) and
+`routing/crossing_plan_stage.py`. The crossings in the search:
+`crates/router-core/src/search/astar/crossing_rules.rs` (2,400 lines),
+`engine/crossing_reservation.rs` (3,100), `engine/crossing_geometry.rs`
+(1,300), `crossings.rs`.
+
+Read for this step: `docs/ARCHITECTURE.md` 2.3, 2.7, 2.9 and 2.11; the
+types of `crossings.rs` and of `crossing_rules.rs` (the partner, the
+configuration, the key of a state); the verdicts of
+`crossing_geometry.rs`; `search_and_commit` of step 3. **Not read: the
+bodies of the three large files.** What is said below about how a
+crossing is judged in the search is from their types and from the
+architecture document, and is marked claimed. This step is the thinnest
+of the pass so far and the one with the most code behind it; the
+reading of the three files is owed before part 2 measures here.
+
+### What it is for
+
+Where two nets must cross, they cross in a way the crossing component
+allows: at a right angle, with a straight piece before and after on
+both nets, away from the next crossing and from a port. And they cross
+as seldom as the circuit allows.
+
+### What the code does
+
+Three ways, one per configuration (claimed, `docs/ARCHITECTURE.md` 2.3
+and 2.7):
+
+- **discover.** No plan. A search may go through a committed net where
+  the rule allows a crossing, for 200 um of cost.
+- **guided.** A plan first: the chip is cut into bands between columns
+  of components; a net whose two ends face each other across one band
+  is confined to it; two confined nets must cross exactly when their
+  order differs between the two walls. The planned pairs cross for 0,
+  every other pair for 200, a net without a planned crossing may cross
+  nobody until the last round, and the plan sets the net order (step
+  1).
+- **tiles.** The same plan, built before the routing: per band a
+  structure of crossing components is placed, the nets are cut into
+  stubs between ports and tiles, and the stubs are routed without any
+  crossing.
+
+In the search a crossing is a move the kernel sends to a second tier
+(step 2): the state gets an extension (the partners crossed, the
+straight run so far, the straight run still owed after a crossing), and
+the states with an extension are kept in a hash table, not in the dense
+arrays (code: `CrossingExtension`, `Frontier`).
+
+After a route is committed its crossings are judged again on the
+realised geometry, with the verdicts `not_perpendicular`,
+`margin_short_*`, `too_close_*`, `footprint_blocked`, `missing_event`
+(code: `CrossingVerdict::reason`). After all nets are routed they are
+judged a third time (step 8).
+
+### What it assumes
+
+1. **That the band model is the circuit.** For nets confined to a band
+   the count is exact: the fewest crossings of curves between two walls
+   is the number of pairs whose order differs. A design outside the
+   model is refused and routed as in discover (claimed). That is a
+   clean edge. On the circuits that are not the paper's, 10 to 35 % of
+   the nets pass a column (claimed, 2.3), so guided and tiles are ways
+   for Benes and ADEPT, as the owner said on 2026-11-22.
+
+2. **That 200 um is what a crossing is worth.** The number came from a
+   sweep on one circuit that is not kept (`docs/COST_WEIGHTS.md`). In
+   loss a crossing is worth much more waveguide than that (a tenth of a
+   dB against one or two dB per centimetre: several hundred to more
+   than a thousand um; from memory, to be set from the PDK). In
+   discover the price is the only thing that keeps the number of
+   crossings down, so the result depends on it directly. It is the unit
+   question of step 2.
+
+3. **That the search's judgement of a crossing is the realised one.** It
+   is a model of it on the grid. Step 3 shows the two apart on
+   `benes_8x8`: four routes that the cells allowed met a neighbour at an
+   angle once realised (run). Each difference is a search that has to be
+   made twice, and step 8 exists for the ones that are found last.
+
+4. **That a route must carry its straight run in its state.** A crossing
+   needs a straight piece before it, so the search remembers how long it
+   has gone straight. That multiplies the states by the margin and moves
+   nearly every state of a discover search out of the dense arrays
+   (claimed, the comment at `Frontier::extended_state`, with its own
+   measurement of 10 % and 5 % of the run time).
+
+### Where it fails, and how
+
+- A crossing the search made and the realised check refuses: the commit
+  fails with the reason and the place (`Illegal realized crossing: net
+  19 intersects net 18 at (...) (not_perpendicular)`, run). In order as
+  a message; the cost is the second search.
+- In discover, after a net's plain search failed and the crossing
+  search found nothing legal, the call ends with `No legal LiDAR
+  crossing route found` and the net goes to the rip-up (code,
+  `search_and_commit`).
+- A design outside the band model under guided or tiles: one warning,
+  routed as discover (claimed).
+
+### The numbers
+
+The two prices (200 and 0) are in `docs/COST_WEIGHTS.md`. The half size
+of a crossing and the run-out of a bend come from the component and the
+bend radius, as they should. Not collected in this pass: the constants
+inside the three files that were not read.
+
+### Does it mend an earlier step, or need mending by a later one
+
+The plan mends nothing: it is the one place where the router derives
+something from the circuit before it searches. The crossings in the
+search are mended by the retry of step 3, the braid repair of step 4
+and the final repair of step 8.
+
+### What the literature does at this place
+
+From memory, not looked up for this pass: routing in two parts, first
+the topology (which nets cross, in which order along each net), then the
+geometry, is the usual answer where crossings are costly: planarise,
+then embed. The plan here is that first part for one family of
+placements. Discover is the other school: decide the topology while
+searching, at a price.
+
+### Judgement
+
+**The plan: keep, and widen in stage C. The crossings in the search:
+simplify. The three ways: fewer.**
+
+- The plan is the soundest part of the router: exact where it applies,
+  and it says where it does not. Stage C should ask how far it can be
+  widened (the passage paths of 2.3 are a start that reports and plans
+  nothing yet), because a plan removes the order (step 1) and the price
+  (assumption 2) from the result together.
+- Three ways to make a crossing are two too many to keep equally good.
+  The owner's yardstick is Benes and ADEPT, where the plan applies. So
+  the question for stage C is whether discover remains a way of its
+  own or becomes what guided does with an empty plan.
+- An idea to test, not a finding: a crossing as one move ("go straight
+  through the partner, with the margin before and after") would need no
+  straight run in the state, because the move brings its own. The
+  states would be cell and heading again, in the dense arrays, in every
+  configuration.
+- One judgement of a crossing, not three: the rule the realised check
+  applies should be the rule the search applies, so that a commit
+  cannot refuse what the search allowed. `docs/ARCHITECTURE.md` section
+  10, invariant 7 says this is meant; the run of step 3 says it does
+  not hold for the simple route.
+
+### For part 2 to measure
+
+1. Per paper cell and on ADEPT, per configuration: crossings against the
+   number the plan gives (the lower bound for confined nets), and the
+   commits the realised check refused, by reason.
+2. The price of a crossing at 100, 200, 400, 800 and 1,600 um in
+   discover: crossings and length. This shows how much of the result
+   the one number holds.
+3. The share of states with an extension, and the run time, in discover
+   against guided on the same cell.
+4. Before measuring here: read the three files, and add to this step
+   what the reading changes.
