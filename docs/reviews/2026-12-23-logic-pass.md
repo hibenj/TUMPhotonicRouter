@@ -475,10 +475,10 @@ carry the names of LiDAR's functions (claimed).
   unrouted, and returns the rest. In order.
 - The probe finds no route for a net alone: the batch ends at once
   (`ProbeAborted`). Right: no rip-up can help such a net.
-- A net fails by `WindowExhausted` (step 2): the probe runs in the same
-  window, finds a route through the other nets and rips them, although
-  the net may have had a free way outside the window. Not tested; a
-  question for part 2.
+- A net fails by `WindowExhausted` (step 2): if the probe runs in the
+  same window (not read), it finds a route through the other nets and
+  they are ripped, although the net may have had a free way outside
+  the window. Not tested; a question for part 2.
 
 ### The numbers
 
