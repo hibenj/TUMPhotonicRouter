@@ -142,6 +142,30 @@ y = -35.0
 The loaded circuit, its nets, their order, its tables and its settings
 are not written, so none of the four losses of section 3 can occur.
 
+**As built (slice 1, `circuits/placement_file.py`):** `circuit` is a
+name under `benchmarks/` or the path of a Python file, and a path that
+is not absolute starts at the directory of the placement file. A place
+holds both `x` and `y`, the values of the instance's placement in the
+schematic. A placement file that names a GDS is refused: the routed
+result of a GDS circuit is the user's file with the routes added
+(`circuits/gds_result.py`), in which every instance stands where the
+file has it, so moving one needs a decision on what is written (place:
+issue 42). The line of a refusal is the line of the table or key where
+the file spells it plainly; an inline table is named by the file alone.
+
+**As built (slice 2, `ui/placing.py`, `ui/page.html`):** the page moves
+an instance by a drag or by the arrow keys in steps of 1 um (the note
+said "on the grid of the circuit"; a circuit names no grid of its own,
+and the routing grid is a setting of a run). The moves are held by the
+page until they are saved; a run routes what is saved, so "Route" is off
+while moves are not saved. Undo takes back move after move. The file is
+not written beside the circuit: a name is saved in the directory the
+server was started in, a path where it says, so a circuit in a directory
+that cannot be written is placed like any other. A placement file that
+is there is written over at the second press under the same name;
+nothing else is ever written over. An instance placed relative to
+another (`x` as text) is refused when saving.
+
 ## 5. Alternatives considered
 
 - **A, GDS with netlist and `.toml`.** No new form, and the only one of

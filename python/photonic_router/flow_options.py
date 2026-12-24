@@ -54,8 +54,9 @@ class LoadingOptions:
 
     #: the circuit's name: outputs and reports are named after it
     benchmark_name: str = SCRIPT_BENCHMARK
-    #: the Python file or the GDS the circuit is read from, when it was
-    #: given by its path; None reads the module `benchmarks.<benchmark_name>`
+    #: the Python file, the GDS or the placement file the circuit is read
+    #: from, when it was given by its path; None reads the module
+    #: `benchmarks.<benchmark_name>`
     circuit_file: Path | None = None
 
     @property

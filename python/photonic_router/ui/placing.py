@@ -1,0 +1,168 @@
+"""Placing by hand on the page: what the moves of a user are as a placement file.
+
+The page moves instances of the loaded circuit and sends, for each one
+it moved, how far (`dx`, `dy` in micrometres from where the loaded
+circuit has it). Here that becomes the placement file the reader takes
+(`circuits/placement_file.py`, decision 0026): the circuit the loaded
+one is, and a place for every instance that stands elsewhere than that
+circuit puts it.
+
+- The loaded circuit is never written. A placement names it; when the
+  loaded circuit is itself a placement file, the new file names the
+  circuit that one names and holds its places too, so no placement file
+  names another.
+- The file goes where the user says: a name of letters, digits and `_`
+  is `<directory>/<name>.toml`, with `directory` the one the page offers
+  circuits from (where the server was started); a path ending in `.toml`
+  is that path, from `directory` when it is not absolute. Nothing is
+  written beside the circuit unless the user names that place, so a
+  circuit in a directory that cannot be written (an installed package)
+  is placed like any other.
+- A file that is there is written over only when the caller says so,
+  and only when it is a placement file (`write_placement_file`).
+
+Needs nothing beyond the router's own dependencies.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeGuard
+
+from photonic_router.circuit_error import CircuitError
+from photonic_router.circuits import CircuitSource, find_circuit, is_gds_circuit
+from photonic_router.circuits.placement_file import (
+    ENDING,
+    PlacementFile,
+    is_placement_file,
+    write_placement_file,
+)
+
+#: a name the user gives in place of a path: `<directory>/<name>.toml`
+_NAME = re.compile(r"[A-Za-z0-9_]+")
+#: what is added to the name of a circuit for the name the page proposes
+_PROPOSED = "_by_hand"
+#: digits after the point of a micrometre that are written: a thousandth of a nanometre,
+#: which takes the noise out of a sum of two numbers and moves no place
+_DIGITS = 6
+
+
+class PlacementThereError(RuntimeError):
+    """The file a placement was to be saved as is there, and writing over it was not asked for."""
+
+
+@dataclass(frozen=True)
+class Placing:
+    """What the page is told about placing the loaded circuit by hand."""
+
+    #: the name the page proposes for the file: the loaded placement file's
+    #: own, or the circuit's with `_by_hand`
+    save_as: str
+    #: why the instances of this circuit cannot be moved; "" when they can
+    refused: str
+
+
+def placing_of(source: str) -> Placing:
+    """What placing the circuit `source` by hand needs to know; reads the defaults, builds nothing."""
+    found = find_circuit(source)
+    if is_gds_circuit(found.file):
+        return Placing(
+            save_as="",
+            refused=(
+                "The instances of a circuit given as a GDS cannot be moved here: the routed "
+                "result of a GDS is the file itself with the routes added (issue 42)."
+            ),
+        )
+    if found.placed is not None:
+        return Placing(save_as=found.name, refused="")
+    return Placing(save_as=found.name.rsplit(".", 1)[-1] + _PROPOSED, refused="")
+
+
+def file_named(name: str, directory: Path) -> Path:
+    """The file the user means by `name`.
+
+    Raises:
+        CircuitError: `name` is neither a name of letters, digits and `_`
+            nor a path ending in `.toml`.
+    """
+    if _NAME.fullmatch(name):
+        return (directory / f"{name}{ENDING}").resolve()
+    if is_placement_file(name):
+        return (directory / Path(name).expanduser()).resolve()
+    raise CircuitError(
+        f"'{name}' names no placement file: give a name of letters, digits and '_', which "
+        f"is saved as <name>{ENDING} in {directory}, or a path ending in {ENDING}"
+    )
+
+
+def placement_of_moves(
+    source: str, moves: Mapping[str, tuple[float, float]], target: Path
+) -> PlacementFile:
+    """The placement file for the circuit `source` with `moves` applied, to be written as `target`.
+
+    `moves` is instance name to how far it was moved (`dx`, `dy` in
+    micrometres) from where the circuit `source` has it.
+
+    Raises:
+        CircuitError: `source` cannot be read or is a GDS; `moves` names
+            an instance the circuit does not have, or one whose place is
+            given relative to another instance and is no number.
+    """
+    found = find_circuit(source)
+    if is_gds_circuit(found.file):
+        raise CircuitError(placing_of(source).refused)
+    placements = found.read().schematic.placements
+    places = dict(found.places)
+    for instance, (dx, dy) in moves.items():
+        if instance not in placements:
+            raise CircuitError(f"the circuit has no instance '{instance}'")
+        placement = placements[instance]
+        x, y = placement.x, placement.y
+        if not _is_a_number(x) or not _is_a_number(y):
+            raise CircuitError(
+                f"the place of '{instance}' is given relative to another instance "
+                f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
+            )
+        if dx != 0 or dy != 0:
+            places[instance] = (round(x + dx, _DIGITS), round(y + dy, _DIGITS))
+    return PlacementFile(circuit=_named_from(target.parent, found.placed or found), places=places)
+
+
+def save_moves(
+    source: str,
+    moves: Mapping[str, tuple[float, float]],
+    target: Path,
+    *,
+    replace: bool,
+) -> None:
+    """Write the circuit `source` with `moves` applied as the placement file `target`.
+
+    Raises:
+        CircuitError: as `placement_of_moves` and `write_placement_file` say.
+        PlacementThereError: `target` is there and `replace` is false.
+    """
+    placement = placement_of_moves(source, moves, target)
+    if target.exists() and not replace:
+        raise PlacementThereError(
+            f"{target} is there already. Saving again under this name writes over it."
+        )
+    write_placement_file(target, placement)
+
+
+def _is_a_number(value: object) -> TypeGuard[float]:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _named_from(directory: Path, circuit: CircuitSource) -> str:
+    """How a placement file in `directory` names `circuit`: its name, or the path of its file,
+    from `directory` when the file lies in it or below."""
+    if circuit.file is None:
+        return circuit.name
+    try:
+        return circuit.file.relative_to(directory.resolve()).as_posix()
+    except ValueError:
+        return str(circuit.file)

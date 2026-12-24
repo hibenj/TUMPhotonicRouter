@@ -202,8 +202,10 @@ def _add_run_and_debug_arguments(parser: argparse.ArgumentParser) -> None:
         default=SCRIPT_BENCHMARK,
         help=(
             "The circuit: a module name from benchmarks/, the path of a Python "
-            "file with build_schematic(), or the path of a GDS written by gdsfactory "
-            f"with its nets in a SPICE netlist <name>.cir beside it (default: {SCRIPT_BENCHMARK})."
+            "file with build_schematic(), the path of a GDS written by gdsfactory "
+            "with its nets in a SPICE netlist <name>.cir beside it, or the path of a "
+            "placement file (a .toml that names a circuit and holds places for its "
+            f"instances) (default: {SCRIPT_BENCHMARK})."
         ),
     )
     parser.add_argument(
