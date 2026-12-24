@@ -334,7 +334,6 @@ impl Router {
             config: &crossing_search_cfg,
         };
         let outcome = self.search_engine.search(&env, &request);
-        self.note_kernel_search(&outcome.stats);
         let Some(result) = outcome.route else {
             return Ok(None);
         };
@@ -494,13 +493,10 @@ impl Router {
     /// Whether the crossing searches of this net are traced: the net the
     /// diagnostics name, or every net when they name none.
     fn traces_crossing(&self, net_id: u64) -> bool {
-        self.router_config
-            .diagnostics
-            .trace_crossing_net
-            .map_or_else(
-                || self.router_config.diagnostics.trace_crossing,
-                |trace_net_id| trace_net_id == net_id,
-            )
+        self.router_config.diagnostics.trace_crossing_net.map_or(
+            self.router_config.diagnostics.trace_crossing,
+            |trace_net_id| trace_net_id == net_id,
+        )
     }
 
     /// The committed centerlines of `partner_ids` as partners of a
@@ -748,7 +744,7 @@ impl Router {
                 discover_crossing_attempted = true;
                 deferred_crossing_attempt = self
                     .collision_crossing_attempt(&setup, &owner_lookup_partner_ids)
-                    .map_err(&with_refusal)?;
+                    .map_err(with_refusal)?;
             }
         }
         // A crossing attempt exists only where crossings are open to this
@@ -759,7 +755,7 @@ impl Router {
         if let Some((crossing_result, crossing_events)) = deferred_crossing_attempt {
             let committed = self
                 .commit_crossing_route(&setup, &mut timings, crossing_result, crossing_events)
-                .map_err(&with_refusal)?;
+                .map_err(with_refusal)?;
             if let Some(result) = committed {
                 return Ok(result);
             }
@@ -777,9 +773,9 @@ impl Router {
         }
         let result = self
             .ordinary_search(&setup, &timings)
-            .map_err(&with_refusal)?;
+            .map_err(with_refusal)?;
         self.commit_ordinary_route(&setup, result)
-            .map_err(&with_refusal)
+            .map_err(with_refusal)
     }
 
     /// What the stages of `search_and_commit` share for one call.
@@ -1085,7 +1081,6 @@ impl Router {
             config: search_cfg,
         };
         let outcome = self.search_engine.search(&env, &request);
-        self.note_kernel_search(&outcome.stats);
         let fallback_search_stats = outcome.stats;
         let search_option = outcome.route;
         let mut result = if call.is_repair() {
@@ -1267,17 +1262,7 @@ impl Router {
             config: &cfg,
         };
         let outcome = self.search_engine.search(&env, &request);
-        self.note_kernel_search(&outcome.stats);
         outcome.route.ok_or_else(|| "No route found".to_string())
-    }
-
-    /// Records a kernel search's iteration count for the negotiated loop's
-    /// first-attempt rule (`Router::attempt_max_heap_pops`). `heap_pops` is
-    /// the kernel's iteration counter: a search succeeds under an iteration
-    /// cap exactly when its goal pop is at or below the cap.
-    pub(crate) fn note_kernel_search(&self, stats: &crate::search::state::RouteSearchStats) {
-        self.attempt_max_heap_pops
-            .fetch_max(stats.heap_pops as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The baseline attempt: routes the net directly via `route_and_commit`

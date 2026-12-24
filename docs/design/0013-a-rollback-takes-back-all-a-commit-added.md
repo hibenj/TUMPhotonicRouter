@@ -1,6 +1,7 @@
 # 0013: A rollback takes back all a commit added
 
-Status: **proposal, 2026-12-23, with its first slice built and measured.**
+Status: **built, 2026-12-24: both slices of section 7. The second
+slice is record 0027 (`docs/adr/`).**
 It moves five pinned lengths and the pinned count of search attempts
 (section 5). Written from the logic pass of
 issue 239 (`docs/reviews/2026-12-23-logic-pass.md`, step 3).
@@ -169,8 +170,29 @@ up (section 3).
 
 1. The two changes of section 3, with the pins of section 5.
 2. After slice 1 a second try of a net that has not failed repeats its
-   first on an unchanged map. Count on the 27 cells and the generated
-   circuits how often a second try still ends differently from the
-   first; if never, remove the second try and
-   `router.negotiation.budget_first`, with the settings reference and
-   the changelog.
+   first on an unchanged map, so it goes.
+
+   Counted on the 27 cells run for slice 1: 22 second tries, in four
+   ADEPT cells (`multiportmmi_32x32` guided 5, `multiportmmi_64x64`
+   discover 1 and guided 13, `multiportmmi_128x128` tiles 3), and each
+   of them failed; the 14 Benes cells had none. Without the second try
+   (2026-12-24, this machine): the 13 ADEPT cells have the pinned
+   crossing counts and lengths with 0 verifier errors, their search
+   attempts fall by exactly those 5, 1, 13 and 3, and all 62 generated
+   circuits end as pinned. The nine gate cells had no second try, so
+   their pinned count of attempts stays.
+
+   What goes: the second try in `route_net_this_round`, the attempt kind
+   `FirstRetry`, the two rules that decided whether it ran, and the
+   counter of kernel iterations they read. What stays: both settings.
+   `router.negotiation.budget_first_retry` is the budget of the one
+   search of a net that has not failed, as since 2026-11-09;
+   `router.negotiation.budget_first` is the budget of the search after
+   the rip-up in the turn a net fails first, which it also was. Their
+   names are from the two-step sequence and no longer say what they do;
+   a rename is a change of the settings a user writes and is not part of
+   this slice.
+
+   The second try was a decision of the owner of 2026-09-15
+   (`docs/adr/EARLIER.md`); removing it needs the owner's word and a
+   decision record that supersedes that row.

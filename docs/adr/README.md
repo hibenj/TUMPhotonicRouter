@@ -44,3 +44,4 @@ else was possible and why it was not chosen), **Decision** and
 | [0024](0024-the-call-from-python-applies-the-toml-of-a-circuit.md) | The call from Python applies the `.toml` beside a circuit | 2026-12-22 |
 | [0025](0025-a-tracked-map-for-agents-and-an-advisory-full-check.md) | A map for agents is tracked (`CLAUDE.md`); GitHub's full check stays advisory and "ready" is defined in text (narrows decision 21 of 2026-11-05) | 2026-12-22 |
 | [0026](0026-a-circuit-placed-by-hand-is-saved-as-a-placement-file.md) | A circuit placed by hand is saved as a placement file; the GDS form follows when instances and nets are added | 2026-12-24 |
+| [0027](0027-a-net-that-has-not-failed-is-searched-once.md) | A net that has not failed is searched once (supersedes the line of 2026-09-15 in `EARLIER.md`) | 2026-12-24 |
