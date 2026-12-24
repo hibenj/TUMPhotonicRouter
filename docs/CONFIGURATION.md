@@ -150,7 +150,7 @@ Stage 1, `load_benchmark`: which circuit the flow routes.
 | field | type | default | command line | description |
 | --- | --- | --- | --- | --- |
 | `benchmark_name` | `str` | `'benes_16x16'` | -- | the circuit's name: outputs and reports are named after it |
-| `circuit_file` | `Path \| None` | `None` | -- | the Python file or the GDS the circuit is read from, when it was given by its path; None reads the module `benchmarks.<benchmark_name>` |
+| `circuit_file` | `Path \| None` | `None` | -- | the Python file, the GDS or the placement file the circuit is read from, when it was given by its path; None reads the module `benchmarks.<benchmark_name>` |
 
 ### `layout` -- `LayoutOptions`
 

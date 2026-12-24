@@ -135,6 +135,17 @@ routes nothing (`circuits/description.py`); for a GDS without a netlist
 that switch prints one to fill in, after it was read back with the file.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
+A third source names no new circuit: a placement file
+(`circuits/placement_file.py`, decision 0026) is a `.toml` given by its
+path that names a Python circuit and holds places (`x`, `y`) for some of
+its instances. `find_circuit` resolves the circuit it names and takes
+its flags and settings; `CircuitSource.read` builds that circuit, copies
+its schematic and sets the places, and the `Circuit` has the name of the
+placement file. Nothing after the reader knows of the file: the flow,
+the checks and the page see a circuit. A placement file that names a GDS
+is refused (the routed file of a GDS circuit is the user's file with
+the routes added, and its instances stand where that file has them;
+issue 42).
 The routed GDS of a GDS circuit is the file with the routes added
 (`circuits/gds_result.py`): the flat copies the flow routes on do not
 reach the result, the cells of the file do.
@@ -1751,7 +1762,7 @@ way; a case that is in neither column is a defect
 
 | stage | statements (8.1) | second way, by its name | ends the run |
 | --- | --- | --- | --- |
-| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y`; a circuit's `.toml` that is not valid TOML or holds a name at its top that is no table read for the circuit; for a GDS (`circuits/gds_source.py`, `circuits/declarations.py`): a file or a netlist that cannot be read as a circuit, and an entry of `[kinds]` or `[instances]` with an unknown key, a value of the wrong form, or a kind, an instance or a port the GDS does not have; a GDS circuit with path-length matching on whose tables have gaps (`flow.py`, the message lists the entries to add); a GDS circuit with a net at a port that is not optical, not 0.5 um wide or not on layer (1, 0) |
+| reading (2.1, 2.2) | `reading.py` | none | a benchmark module that is missing, has no `build_schematic()` or returns no schematic; an instance without a placement, or a placement without `x` or `y`; a circuit's `.toml` that is not valid TOML or holds a name at its top that is no table read for the circuit; for a GDS (`circuits/gds_source.py`, `circuits/declarations.py`): a file or a netlist that cannot be read as a circuit, and an entry of `[kinds]` or `[instances]` with an unknown key, a value of the wrong form, or a kind, an instance or a port the GDS does not have; for a placement file (`circuits/placement_file.py`): a file without `circuit`, an unknown key, a place without `x` or `y` or with a value that is no finite number, an instance its circuit does not have, a name that is its circuit's or that of a circuit beside it, and a file that names a GDS or another placement file; a GDS circuit with path-length matching on whose tables have gaps (`flow.py`, the message lists the entries to add); a GDS circuit with a net at a port that is not optical, not 0.5 um wide or not on layer (1, 0) |
 | placement analysis, pre-placed grids (2.3) | `crossing_plan.py` (demand) | `flow.standard_router`: a design outside the band model is routed by the standard router; `crossings.layer_to_router`: a layer without a feasible crossing structure keeps its nets for the router | a mixed run whose tiles and router crossings do not add up to the plan; a number of placed crossing components unequal to the number the structures expect (`flow.py`); a chosen structure that cannot be placed (a `ValueError` of `preplaced_crossing_grids.py`, for example lanes not ordered by their source rows or a planned crossing between two level lanes); a guided session whose design cannot be analysed (`crossing_plan_record.py`) |
 | 1 obstacle map (2.4) | `obstacle_map.py` | none | the kernel extension is missing or too old |
 | 2 router setup (2.5) | `router_setup.py` | none | the kernel extension is missing or too old |
@@ -2157,7 +2168,7 @@ holds a router's path-length-matching state and syncs on the router's
 occupancy prefix and a static reset drops the registration.
 `python/photonic_router/_rust.pyi` (760 lines) is the generated type stub.
 
-### 7.4 The Python package `python/photonic_router/` (about 59,800 lines)
+### 7.4 The Python package `python/photonic_router/` (about 60,200 lines)
 
 Top-level modules (29 files, 8,600 lines) and `circuits/`:
 
@@ -2173,7 +2184,8 @@ Top-level modules (29 files, 8,600 lines) and `circuits/`:
 | `circuits/derived_tables.py` | 330 | `derive_tables`: the tables of the path-length analysis for a GDS circuit, from its `.toml`, the built-in table and the file, the entries nothing says, and for each instance on a net what says each of its values |
 | `circuits/description.py` | 290 | `short_report` (the lines of the load step of a GDS), `describe` and `full_report` (what `--describe-circuit true` prints): what was read, what was derived and from what, what is missing; for a GDS without a netlist the one to fill in |
 | `circuits/gds_source.py` | 770 | `netlist_to_fill_in` (a netlist of open ends for a GDS that has none, read back before it is handed out) and `circuit_of_gds`: the circuit of a GDS written by gdsfactory, each cell copied flat and registered with the active PDK under its kind, the nets from a SPICE netlist in the order of the instance lines and pointing along the light; what the `.toml` declares is checked against the file |
-| `circuits/reader.py` | 330 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
+| `circuits/placement_file.py` | 320 | the form of a placement file (decision 0026): `read_placement_file` with its refusals, `write_placement_file` (whole or not at all, never over a file that is no placement file), `apply_places` (the places into a schematic), `check_the_name` |
+| `circuits/reader.py` | 410 | `is_gds_circuit` (the one place that says whether a circuit is given as a GDS), `find_circuit` (the defaults of a run and, for a GDS, the declarations of its `.toml`; for a placement file the circuit it names and its places; nothing built), `read_circuit` (the `Circuit`: schematic, the tables as declared or derived, what is missing for the matching, and the warnings of the reader) |
 | `flow_options.py`, `flow_config.py` | 330, 160 | `FlowOptions`; the `SCRIPT_*` defaults and option resolution |
 | `flow_optical.py`, `flow_verification.py`, `flow_plm.py`, `flow_electrical.py`, `flow_gds_check.py` | 250, 380, 420, 230, 260 | the flow's stage helpers; `flow_plm.py` also reports a matching that failed its acceptance (2.16); the last one is the two checks of the written GDS, the circuit in every run and the lengths in a run with matching (2.14) |
 | `flow_reporting.py`, `flow_stats.py`, `flow_component_info.py`, `reporting.py` | 660, 420, 30, 40 | console output, GDS write; `RoutingFlowStats`, `FlowRun` and the SUMMARY line; component info; the console handler of the reports (`show_reports`) |

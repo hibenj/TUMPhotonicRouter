@@ -142,6 +142,17 @@ y = -35.0
 The loaded circuit, its nets, their order, its tables and its settings
 are not written, so none of the four losses of section 3 can occur.
 
+**As built (slice 1, `circuits/placement_file.py`):** `circuit` is a
+name under `benchmarks/` or the path of a Python file, and a path that
+is not absolute starts at the directory of the placement file. A place
+holds both `x` and `y`, the values of the instance's placement in the
+schematic. A placement file that names a GDS is refused: the routed
+result of a GDS circuit is the user's file with the routes added
+(`circuits/gds_result.py`), in which every instance stands where the
+file has it, so moving one needs a decision on what is written (place:
+issue 42). The line of a refusal is the line of the table or key where
+the file spells it plainly; an inline table is named by the file alone.
+
 ## 5. Alternatives considered
 
 - **A, GDS with netlist and `.toml`.** No new form, and the only one of
