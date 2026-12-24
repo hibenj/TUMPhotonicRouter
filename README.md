@@ -18,8 +18,10 @@ every crossing of two waveguides is a crossing cell.
 - **Legal crossings**: two waveguides may cross only perpendicularly, with a
   straight margin on both sides; each realized crossing becomes a crossing
   component in the GDS.
-- **Negotiated rip-up and reroute**: a failing net asks who blocks it, rips
-  them up, and the loop iterates with history costs until every net routes.
+- **Negotiated rip-up and reroute**: the nets are routed one after another;
+  a failing net asks who blocks it, rips them up, and the loop iterates
+  with history costs until every net routes. The order of the nets
+  enters the result.
 - **Pre-placed crossing grids**: the crossings a placement forces (band
   inversions between component columns) can be placed as crossing tiles
   before routing, so the rest routes crossing-free.

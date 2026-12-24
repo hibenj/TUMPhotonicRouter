@@ -198,6 +198,16 @@ as under `discover`, and the run says so in a warning. Which of the three
 gives fewer crossings or less length on which circuit is in the table of
 the [`README`](../README.md).
 
+The nets are routed one after another, and a net routed earlier is in
+the way of every later one or is crossed by it. So the order enters the
+result: which net gets the short path and where the crossings are. Each
+configuration has an order of its own (`--net-order` names them and
+chooses another). All of them route the nets nearest to the inputs of
+the circuit first, and each ends with the order in which the circuit
+names its nets; under `discover` that order decides everything else.
+Two files that hold the same circuit with its nets in a different order
+can therefore be routed differently.
+
 Without `--configuration` the benchmark's own file decides
 (`benchmarks/<name>.toml`), and a flag on the command line wins over the
 file.
