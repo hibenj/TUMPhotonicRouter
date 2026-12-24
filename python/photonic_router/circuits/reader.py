@@ -12,6 +12,13 @@ that file also holds what the user says of its tables, as `[kinds]` and
 `[instances]` (`declarations`); the rest of them is derived from the
 file (`derived_tables`).
 
+A third source is a placement file (decision 0026, `placement_file`): a
+`.toml` given by its path that names a circuit and holds places for some
+of its instances. It is that circuit with those places, under the name
+of the file; its flags and settings are those of the circuit it names.
+The circuit it names is Python: a GDS whose instances are moved is not
+built (issue 42).
+
 The run needs the two halves at different times. The flags and settings
 are the defaults of the command line, so they are read before it is
 parsed: `find_circuit` resolves the name and reads the `.toml` without
@@ -21,6 +28,7 @@ asks: `CircuitSource.read`.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import importlib.util
 import re
@@ -41,6 +49,14 @@ from photonic_router.circuits.declarations import (
     declarations_of_toml,
 )
 from photonic_router.circuits.gds_source import GdsDescription, circuit_of_gds
+from photonic_router.circuits.placement_file import (
+    CIRCUIT,
+    apply_places,
+    check_the_name,
+    is_placement_file,
+    line_of_the_circuit,
+    read_placement_file,
+)
 
 #: the ending of a circuit given as a GDS, and of the netlist beside it (decision 0010)
 _GDS = ".gds"
@@ -96,8 +112,9 @@ class CircuitSource:
     """A circuit that was found and not yet built, with the defaults of its run."""
 
     name: str
-    #: the Python file or the GDS the circuit is in, when it was given by
-    #: its path; None for a name, which is the module `benchmarks.<name>`
+    #: the Python file, the GDS or the placement file the circuit is in,
+    #: when it was given by its path; None for a name, which is the module
+    #: `benchmarks.<name>`
     file: Path | None = None
     #: the `[flags]` table of the circuit's `.toml`, in file order: flag name
     #: without `--` to its value as the command line spells it. Empty
@@ -109,6 +126,11 @@ class CircuitSource:
     #: the tables `[kinds]` and `[instances]` of the `.toml` of a GDS: what
     #: the file does not say about its components (`declarations.py`)
     declarations: Declarations = field(default_factory=Declarations)
+    #: for a placement file: the circuit it names, whose flags and settings
+    #: are the ones above; None for every other source
+    placed: CircuitSource | None = None
+    #: for a placement file: instance name to its place (x, y) in micrometres
+    places: Mapping[str, tuple[float, float]] = field(default_factory=dict)
 
     @property
     def netlist_file(self) -> Path | None:
@@ -128,8 +150,21 @@ class CircuitSource:
                 name of a table (`benchmark_metadata.misspelt_table_names`); a
                 GDS has no netlist beside it, or the two cannot be read as a
                 circuit, or its `.toml` names something the GDS does not
-                have (`gds_source.circuit_of_gds`).
+                have (`gds_source.circuit_of_gds`); a placement file names
+                an instance its circuit does not have, or its circuit
+                cannot be read, which is said with the line that names it.
         """
+        if self.placed is not None and self.file is not None:
+            try:
+                circuit = self.placed.read()
+            except CircuitError as unreadable:
+                raise CircuitError(
+                    f"{line_of_the_circuit(self.file)}: {unreadable}"
+                ) from unreadable
+            # a copy: a module may hand out one schematic to every caller
+            schematic = circuit.schematic.model_copy(deep=True)
+            apply_places(schematic, self.places, self.file)
+            return dataclasses.replace(circuit, name=self.name, schematic=schematic)
         if self.file is not None and is_gds_circuit(self.file):
             if not self.file.is_file():
                 raise CircuitError(f"circuit file '{self.file}' not found")
@@ -160,8 +195,10 @@ def find_circuit(source: str) -> CircuitSource:
 
     `source` ending in `.py` or `.gds` is the path of a Python file or of
     a GDS; its name is the file's name without the ending, and its
-    defaults are in the `.toml` of the same name beside it. Anything else
-    is a name under
+    defaults are in the `.toml` of the same name beside it. `source`
+    ending in `.toml` is the path of a placement file; its name is the
+    file's name, and its defaults are those of the circuit it names.
+    Anything else is a name under
     `benchmarks/`. A circuit without a `.toml`, and a name that is no
     module name, has no defaults. That the module of a name exists is
     checked by `CircuitSource.read`.
@@ -170,8 +207,13 @@ def find_circuit(source: str) -> CircuitSource:
         CircuitError: `source` is a path and there is no such file; the
             `.toml` of the circuit is not valid TOML, holds a table that
             is not known, or an entry of `[kinds]` or `[instances]` that
-            is not of the shape `declarations.py` describes.
+            is not of the shape `declarations.py` describes; a placement
+            file is not of the form `placement_file.py` describes, has
+            the name of its circuit or of a circuit beside it, or names
+            a GDS or another placement file.
     """
+    if is_placement_file(source):
+        return _circuit_of_a_placement_file(source)
     file: Path | None = None
     if source.endswith((".py", _GDS)):
         file = Path(source).resolve()
@@ -209,6 +251,43 @@ def find_circuit(source: str) -> CircuitSource:
             if of_a_gds
             else Declarations()
         ),
+    )
+
+
+def _circuit_of_a_placement_file(source: str) -> CircuitSource:
+    """The placement file `source` as a circuit: the one it names, with its places."""
+    file = Path(source).resolve()
+    if not file.is_file():
+        raise CircuitError(f"circuit file '{source}' not found")
+    check_the_name(file)
+    placement = read_placement_file(file)
+    named = placement.circuit
+    where = line_of_the_circuit(file)
+    if is_placement_file(named):
+        raise CircuitError(
+            f"{where}: '{CIRCUIT}' names a placement file, '{named}'; it must name the "
+            "circuit itself, a name under benchmarks/ or the path of a Python file"
+        )
+    if is_gds_circuit(named):
+        raise CircuitError(
+            f"{where}: '{CIRCUIT}' names a GDS, '{named}'; a placement file moves the "
+            "instances of a Python circuit only. Moving those of a GDS is not built "
+            "(issue 42)"
+        )
+    if named.endswith(".py") and not Path(named).is_absolute():
+        named = str(file.parent / named)
+    try:
+        of = find_circuit(named)
+    except CircuitError as unreadable:
+        raise CircuitError(f"{where}: {unreadable}") from unreadable
+    check_the_name(file, of.name)
+    return CircuitSource(
+        name=file.stem,
+        file=file,
+        flags=of.flags,
+        settings=of.settings,
+        placed=of,
+        places=placement.places,
     )
 
 
@@ -268,7 +347,8 @@ def _module(name: str) -> ModuleType:
         )
         raise CircuitError(
             f"circuit '{name}' not found: {expected}; a circuit is the name of a file "
-            "under benchmarks/ or the path of a file ending in .py or .gds"
+            "under benchmarks/, the path of a file ending in .py or .gds, or the path of "
+            "a placement file ending in .toml"
         ) from e
 
 

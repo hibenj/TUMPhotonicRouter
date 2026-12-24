@@ -653,6 +653,53 @@ its file: `gdsfactory.import_gds(result.gds_file)` reads it as a
 component without routing again. `route_file` is the call that returns
 the routed component itself.
 
+### 7.4 The same circuit with instances at other places
+
+A placement file is a `.toml` that names a circuit and gives some of its
+instances another place. The circuit itself stays the file it is:
+
+```toml
+# benes_4x4_flat_by_hand.toml
+circuit = "benes_4x4_flat"
+
+[place.in_3]
+x = -20.0
+y = -60.0
+```
+
+```bash
+.venv/bin/python -m photonic_router route benes_4x4_flat_by_hand.toml
+```
+
+routes `benes_4x4_flat` with `in_3` at that place and writes
+`build/routed_benes_4x4_flat_by_hand.gds`: the run has the name of the
+placement file, so the layout of the circuit itself is not written
+over. The flags and settings are those of the circuit
+(`benchmarks/benes_4x4_flat.toml`). `lengths`, `connectivity`,
+`route_file` and the local page (section 10) take the file like any
+other circuit.
+
+- `circuit` is a name under `benchmarks/` or the path of a Python file.
+  A path that is not absolute starts at the directory of the placement
+  file. A GDS cannot be named: moving the instances of a GDS is not
+  built (issue 42).
+- `x` and `y` are in micrometres and are the `x` and `y` of the
+  instance's placement in the schematic, as `build_schematic()` sets
+  them. Both are given. An instance the file does not name stays where
+  the circuit puts it; rotation and mirroring stay as the circuit has
+  them.
+- The name of the file is letters, digits and `_`, and is neither the
+  name of the circuit it names nor that of a circuit beside it (whose
+  `.toml` with flags and settings it would be).
+- Refused with the file and, where the file has one, the line: a file
+  without `circuit`, a key that is not known, a place without `x` or
+  `y` or with a value that is no finite number, an instance the circuit
+  does not have, a circuit that is not found.
+
+The router does not check that the moved instance leaves room: two
+components that overlap, or a port with no room in front of it, end as
+any other placement that cannot be routed (section 8).
+
 ## 8. When a net does not route
 
 The run prints `ok=no` in its SUMMARY line and ends with one line on
