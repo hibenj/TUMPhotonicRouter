@@ -943,6 +943,13 @@ it.
   is written beside the circuit unless you name that place, so a
   circuit in a directory you cannot write, an installed one for
   example, is placed like any other.
+- The page offers the placement files of that directory with the
+  circuits: every `.toml` there that says `circuit` and is not the file
+  beside a circuit of its name. One with a mistake is offered too, and
+  loading it says the mistake.
+- A name or a path is written wherever you, the user of the page, may
+  write; the page asks the server, which acts for you as the command
+  line does.
 - A file that is there is not written over at once: the page says that
   it is there, and a second press of "Save as" under the same name
   writes over it. Only a placement file is ever written over; any other

@@ -378,8 +378,20 @@ def test_the_placement_files_of_the_directory_are_offered_with_the_circuits(tmp_
     (tmp_path / "settings.toml").write_text("[tool]\nname = 1\n")
     (tmp_path / "broken.toml").write_text('circuit = "mine.py"\n[place.a]\nx = 1\n')
     (tmp_path / "_hidden.toml").write_text('circuit = "mine.py"\n')
+    (tmp_path / "no_toml.toml").write_text('circuit = "mine.py\n')
 
     offered = circuits_to_pick(tmp_path)
 
-    assert offered[:2] == ["by_hand.toml", "mine.py"]
-    assert not {"mine.toml", "settings.toml", "broken.toml", "_hidden.toml"} & set(offered)
+    # one with a mistake in a place is offered: loading it says the mistake
+    assert offered[:3] == ["broken.toml", "by_hand.toml", "mine.py"]
+    assert not {"mine.toml", "settings.toml", "_hidden.toml", "no_toml.toml"} & set(offered)
+
+
+def test_an_offered_placement_file_with_a_mistake_says_it_when_it_is_loaded(page, tmp_path) -> None:
+    (tmp_path / "broken.toml").write_text('circuit = "mine.py"\n[place.a]\nx = 1\n')
+    assert "broken.toml" in page.get("/api/circuits").json()["circuits"]
+
+    answer = page.post("/api/circuit", json={"path": "broken.toml"})
+
+    assert answer.status_code == 400
+    assert "broken.toml:2: the place of 'a' has no y" in answer.json()["error"]

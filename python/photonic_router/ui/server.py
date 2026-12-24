@@ -56,6 +56,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import NoReturn, TypedDict, cast
 
+import tomllib
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -67,7 +68,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.circuits.placement_file import ENDING, read_placement_file
+from photonic_router.circuits.placement_file import CIRCUIT, ENDING
 from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
@@ -276,10 +277,10 @@ def circuits_to_pick(directory: Path) -> list[str]:
     """The circuits a page offers: the files of `directory`, then the names of the benchmarks.
 
     A file is a `.py` or a `.gds` directly in `directory`, or a placement
-    file there (a `.toml` that names a circuit and is not the file beside
+    file there (a `.toml` that says `circuit` and is not the file beside
     a circuit of its name); a benchmark is a module of the package
-    `benchmarks`, when that package can be found. Whether a `.py` or a
-    `.gds` is a circuit is known when it is read.
+    `benchmarks`, when that package can be found. Whether each one is a
+    circuit that can be read is known when it is read.
     """
     files = sorted(
         path.name
@@ -299,14 +300,20 @@ def circuits_to_pick(directory: Path) -> list[str]:
 
 
 def _is_a_placement_file(path: Path) -> bool:
-    """Whether `path` is a placement file a page can offer: of the form, with a name of its own."""
+    """Whether `path` is offered as a placement file: a `.toml` that says `circuit` at its top
+    and is not the file beside a circuit of its name.
+
+    Whether its places can be taken is known when it is read, as for any
+    circuit: a placement file with a mistake is offered, and loading it
+    says the mistake. A `.toml` that is no TOML says nothing of itself
+    and is not offered.
+    """
     if path.suffix != ENDING or any(path.with_suffix(e).exists() for e in (".py", ".gds")):
         return False
     try:
-        read_placement_file(path)
-    except CircuitError:
+        return CIRCUIT in tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError):
         return False
-    return True
 
 
 def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
