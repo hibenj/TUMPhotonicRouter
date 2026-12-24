@@ -135,7 +135,7 @@ routes nothing (`circuits/description.py`); for a GDS without a netlist
 that switch prints one to fill in, after it was read back with the file.
 The outputs and reports of a run are named after the circuit's name, for
 a file its name without the ending.
-A fourth way names no new circuit: a placement file
+A third source names no new circuit: a placement file
 (`circuits/placement_file.py`, decision 0026) is a `.toml` given by its
 path that names a Python circuit and holds places (`x`, `y`) for some of
 its instances. `find_circuit` resolves the circuit it names and takes

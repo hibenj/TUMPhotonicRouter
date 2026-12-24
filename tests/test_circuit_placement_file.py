@@ -232,6 +232,23 @@ def test_a_placement_file_that_is_there_is_written_over(tmp_path: Path) -> None:
     assert read_placement_file(file) == PlacementFile("c", {"b": (3.0, 4.0)})
 
 
+@pytest.mark.skipif(os.name != "posix", reason="the modes of POSIX")
+def test_a_written_file_can_be_read_as_any_file_the_process_makes_and_keeps_its_mode(
+    tmp_path: Path,
+) -> None:
+    mask = os.umask(0o022)
+    try:
+        file = tmp_path / "saved.toml"
+        write_placement_file(file, PlacementFile("c"))
+        assert stat.S_IMODE(file.stat().st_mode) == 0o644
+
+        file.chmod(0o660)
+        write_placement_file(file, PlacementFile("c", {"a": (1.0, 2.0)}))
+        assert stat.S_IMODE(file.stat().st_mode) == 0o660
+    finally:
+        os.umask(mask)
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), True, "1"])
 def test_a_place_that_is_no_finite_number_is_not_written(tmp_path: Path, value: object) -> None:
     placement = PlacementFile("c", {"a": (1.0, value)})  # type: ignore[dict-item]
