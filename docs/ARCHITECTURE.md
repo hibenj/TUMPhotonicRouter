@@ -1978,14 +1978,13 @@ The code has the same shape. `run_negotiated_batch` is the rounds;
 
 * the batch starts by clearing history and congestion
   (`begin_negotiated_batch`);
-* a net that has not failed yet is searched at the larger first-retry
-  budget before the probe runs, except in the last round. Since 2026-11-09
-  this is one search and not two: its first attempt runs at that budget
-  right away, and a second one follows only when the first failed within
-  the smaller budget `budget_first` (a route found and rejected at the
-  commit, an open set exhausted). Routes and failures equal those of the
-  two-step sequence (`experiments/negotiation-budget-schedule/`). A
-  simple route that the crossing judgement refuses is no failed attempt
+* a net that has not failed yet is searched once, at the budget
+  `budget_first_retry`, before the probe runs (unbounded in the last
+  round). Until 2026-12-24 a second try followed a first that failed
+  within the smaller budget `budget_first`; it repeated the first search
+  on an unchanged map and is gone (design note 0013, slice 2). The
+  setting `budget_first` is the budget of the search after the rip-up in
+  the turn a net fails first. A simple route that the crossing judgement refuses is no failed attempt
   since 2026-12-23: it is taken back before its congestion marks and its
   history are added, and the same call goes on to the searches (in
   every plain call: first try, after a rip-up, braid pass)
@@ -2007,7 +2006,7 @@ before the first round:
 
 | policy | types (`src/engine/negotiation/`) | what it decides |
 | --- | --- | --- |
-| Budget | `BudgetSchedule`, `LadderBudgets` (`budget.rs`) | the expansion budget of one attempt from its `AttemptKind` (`First`, `FirstRetry`, `PostRipUp`), the net's failure count and the round (`NegotiationConfig.budget_first`, `budget_first_retry`, `budget_retry`); the braid passes use the constant `NEGOTIATED_BUDGET_BRAID` (`src/engine/jobs.rs`) |
+| Budget | `BudgetSchedule`, `LadderBudgets` (`budget.rs`) | the expansion budget of one attempt from its `AttemptKind` (`First`, `PostRipUp`), the net's failure count and the round (`NegotiationConfig.budget_first`, `budget_first_retry`, `budget_retry`); the braid passes use the constant `NEGOTIATED_BUDGET_BRAID` (`src/engine/jobs.rs`) |
 | Crossing-free | `CrossingFreePolicy`, `PlannedPairsOnly`, `Never` (`crossing_free.rs`) | whether this net's searches run crossing-free this round (the guided router: nets the plan gives no crossing; `Never` without guidance) |
 | Rip-up | `ripup_illegal_crossing_partners` (`ripup.rs`), behind `if no_ripup` in the loop | which committed nets a blocked net displaces; it does the ripping and returns the ids. `no_ripup` with `max_rounds = 1` is the no-repair mode (`RipupRerouteConfig(enabled=False)`) |
 | Queue | `NetQueue` (`queue.rs`) | the work order plus the tables the other rules read: failure counts, the nets already ripped this epoch, each net's most recent probe blockers |

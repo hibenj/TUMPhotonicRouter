@@ -14,16 +14,13 @@ use crate::error::RouterError;
 /// read in `src/engine/negotiation/`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NegotiationConfig {
-    /// `router.negotiation.budget_first`: the iteration cap of a fresh net's first negotiated
-    /// attempt in the two-step sequence (first attempt, then one retry at `budget_first_retry`).
-    /// Since 2026-11-09 the first attempt runs at the retry budget right away and this cap decides
-    /// whether a failed first attempt still gets the retry: only when every search of the attempt
-    /// stayed within it (the retry is the identical search with the larger cap, so a first attempt
-    /// that went beyond this cap and failed is the retry's own failure). Routes are identical to
-    /// the two-step sequence; see `engine/negotiation/budget.rs`.
+    /// `router.negotiation.budget_first`: expansion budget of the search after a rip-up in the
+    /// turn in which a net fails for the first time. The name is from the two-step sequence of
+    /// 2026-09-15 (a first attempt at this budget, then one retry); the search of a net that has
+    /// not failed runs at `budget_first_retry` (`engine/negotiation/budget.rs`).
     pub budget_first: u64,
-    /// `router.negotiation.budget_first_retry`: expansion budget of a fresh net's merged first
-    /// attempt and of its retry (see `budget_first`).
+    /// `router.negotiation.budget_first_retry`: expansion budget of the search of a net that has
+    /// not failed yet (see `budget_first` for the name).
     pub budget_first_retry: u64,
     /// `router.negotiation.budget_retry`: expansion budget for every
     /// retry after the first.
