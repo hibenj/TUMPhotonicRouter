@@ -1,6 +1,7 @@
 # 0013: A rollback takes back all a commit added
 
-Status: **proposal, 2026-12-23, with its first slice built and measured.**
+Status: **built, 2026-12-24: both slices of section 7. The second
+slice is record 0027 (`docs/adr/`).**
 It moves five pinned lengths and the pinned count of search attempts
 (section 5). Written from the logic pass of
 issue 239 (`docs/reviews/2026-12-23-logic-pass.md`, step 3).
