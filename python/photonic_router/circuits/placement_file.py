@@ -29,11 +29,12 @@ import difflib
 import math
 import os
 import re
+import secrets
 import stat
-import tempfile
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeGuard
 
 import tomllib
 from gdsfactory.schematic import Schematic
@@ -46,6 +47,8 @@ ENDING = ".toml"
 CIRCUIT = "circuit"
 PLACE = "place"
 _KEYS = ("x", "y")
+#: a whole number of more digits is said by its length, not written out
+_DIGITS_SHOWN = 40
 
 #: the name of a placement file without its ending: the name of a circuit in a run
 _FILE_NAME = re.compile(r"[A-Za-z0-9_]+")
@@ -82,10 +85,10 @@ def read_placement_file(path: Path) -> PlacementFile:
     try:
         text = path.read_text(encoding="utf-8")
         data = tomllib.loads(text)
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
-        raise CircuitError(f"{path}: not valid TOML: {error}") from error
     except OSError as error:
         raise CircuitError(f"{path}: cannot be read: {error.strerror}") from error
+    except ValueError as error:  # no TOML, no text, or a whole number Python does not take
+        raise CircuitError(f"{path}: not valid TOML: {error}") from error
     if CIRCUIT not in data:
         raise CircuitError(
             f"{path}: a .toml given as a circuit is a placement file and must name its "
@@ -137,7 +140,7 @@ def _place_of(instance: str, place: object, where: str) -> tuple[float, float]:
                 f"{where}: the place of '{instance}' has no {key}; a place holds "
                 "both x and y in micrometres"
             )
-        if not _is_a_place_value(place[key]):
+        if not is_a_finite_number(place[key]):
             raise CircuitError(
                 f"{where}: {key} of '{instance}' must be a finite number in "
                 f"micrometres, it is {_shown(place[key])}"
@@ -159,7 +162,10 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
     A placement file never goes over anything else: `path` may be new or
     a placement file that is there, and nothing besides. A file that is
     written over keeps who may read and write it; a new one gets what
-    the process gives a file it makes.
+    the process gives a file it makes. Until it is whole the text lies
+    beside `path` under a name that begins with a point and does not end
+    in `.toml`, so a file left by a process that was killed is no
+    placement file and is offered nowhere.
 
     Raises:
         CircuitError: `path` does not end in `.toml`, or its name is no
@@ -179,37 +185,27 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
             ) from other
     for instance, place in placement.places.items():
         for key, value in zip(_KEYS, place, strict=True):
-            if not _is_a_place_value(value):
+            if not is_a_finite_number(value):
                 raise CircuitError(
                     f"{path}: not written: {key} of '{instance}' must be a finite number "
                     f"in micrometres, it is {_shown(value)}"
                 )
     text = text_of(placement)
+    unfinished = path.with_name(f".{path.name}.{secrets.token_hex(4)}.unfinished")
     try:
-        handle, name = tempfile.mkstemp(
-            dir=path.parent, prefix=f"unfinished_{path.stem}_", suffix=ENDING
-        )
-        unfinished = Path(name)
+        # made as the process makes any file, so a new placement file is for whom its files are
+        handle = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 file.write(text)
-            # a temporary file is for its owner alone; the placement file is not
-            unfinished.chmod(_mode_for(path))
+            if path.exists():
+                unfinished.chmod(stat.S_IMODE(path.stat().st_mode))
             unfinished.replace(path)
         except BaseException:
             unfinished.unlink(missing_ok=True)
             raise
     except OSError as error:
         raise CircuitError(f"{path}: cannot be written: {error.strerror}") from error
-
-
-def _mode_for(path: Path) -> int:
-    """Who may read and write `path` once it is written: as before, or as a new file of the process."""
-    if path.exists():
-        return stat.S_IMODE(path.stat().st_mode)
-    mask = os.umask(0)
-    os.umask(mask)
-    return 0o666 & ~mask
 
 
 def apply_places(
@@ -276,8 +272,15 @@ def _check_the_name(path: Path) -> None:
             )
 
 
-def _is_a_place_value(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+def is_a_finite_number(value: object) -> TypeGuard[float]:
+    """Whether `value` is a number a place or a move can be: an int or a float, no truth
+    value, finite, and no whole number too large to be a float."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def _shown(value: object) -> str:
@@ -288,6 +291,8 @@ def _shown(value: object) -> str:
         return "a list"
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, int) and abs(value) >= 10**_DIGITS_SHOWN:
+        return f"a whole number of more than {_DIGITS_SHOWN} digits"
     return repr(value)
 
 

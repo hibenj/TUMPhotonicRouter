@@ -212,6 +212,10 @@ def find_circuit(source: str) -> CircuitSource:
             the name of its circuit or of a circuit beside it, or names
             a GDS or another placement file.
     """
+    if "\0" in source:
+        raise CircuitError(
+            f"circuit {source!r} not found: no name and no path holds a null character"
+        )
     if is_placement_file(source):
         return _circuit_of_a_placement_file(source)
     file: Path | None = None

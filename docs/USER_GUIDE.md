@@ -954,12 +954,22 @@ it.
   it is there, and a second press of "Save as" under the same name
   writes over it. Only a placement file is ever written over; any other
   file under that name is refused.
-- While moves are not saved, "Route" is off: a run routes the loaded
-  circuit as it was saved. The routes and the result of the last run
-  are of the placement before the first move and are no longer shown;
-  undoing every move shows them again.
-- Moves that are not saved are lost when the page is loaded again or
-  another circuit is loaded. The page does not ask.
+- While a component stands elsewhere than the loaded circuit has it,
+  "Route" is off: a run routes the loaded circuit as it was saved. The
+  routes and the result of the last run are of that placement and are
+  no longer shown; they are shown again when every component is back
+  where it was, by "Undo move" or by moving it there.
+- Loading a circuit while moves are not saved says so first; loading
+  again drops them. Moves that are not saved are lost without a word
+  when the page itself is loaded again or closed.
+- While a placement is being saved or a circuit loaded, nothing can be
+  moved, and a drag that was under way is taken back: the answer is the
+  circuit as it was sent.
+- A file that is being written lies beside its place under a name that
+  begins with a point and ends in `.unfinished`
+  (`.<name>.toml.<random>.unfinished`) until it is whole. One that a
+  killed server left is no placement file, is offered nowhere, and can
+  be removed.
 - The instances of a GDS cannot be moved (section 7.4); the page says
   so. An instance whose place is given relative to another one
   (`x = "<instance>,<port>"`) is refused when saving.

@@ -26,18 +26,17 @@ Needs nothing beyond the router's own dependencies.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeGuard
 
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import CircuitSource, find_circuit, is_gds_circuit
 from photonic_router.circuits.placement_file import (
     ENDING,
     PlacementFile,
+    is_a_finite_number,
     is_placement_file,
     write_placement_file,
 )
@@ -87,12 +86,15 @@ def file_named(name: str, directory: Path) -> Path:
 
     Raises:
         CircuitError: `name` is neither a name of letters, digits and `_`
-            nor a path ending in `.toml`.
+            nor a path ending in `.toml` that a file can have.
     """
     if _NAME.fullmatch(name):
         return (directory / f"{name}{ENDING}").resolve()
-    if is_placement_file(name):
-        return (directory / Path(name).expanduser()).resolve()
+    if is_placement_file(name) and "\0" not in name:
+        try:
+            return (directory / Path(name).expanduser()).resolve()
+        except (OSError, RuntimeError) as error:  # a path too long, a home that is not known
+            raise CircuitError(f"'{name}' names no file: {error}") from error
     raise CircuitError(
         f"'{name}' names no placement file: give a name of letters, digits and '_', which "
         f"is saved as <name>{ENDING} in {directory}, or a path ending in {ENDING}"
@@ -122,7 +124,7 @@ def placement_of_moves(
             raise CircuitError(f"the circuit has no instance '{instance}'")
         placement = placements[instance]
         x, y = placement.x, placement.y
-        if not _is_a_number(x) or not _is_a_number(y):
+        if not is_a_finite_number(x) or not is_a_finite_number(y):
             raise CircuitError(
                 f"the place of '{instance}' is given relative to another instance "
                 f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
@@ -151,10 +153,6 @@ def save_moves(
             f"{target} is there already. Saving again under this name writes over it."
         )
     write_placement_file(target, placement)
-
-
-def _is_a_number(value: object) -> TypeGuard[float]:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _named_from(directory: Path, circuit: CircuitSource) -> str:

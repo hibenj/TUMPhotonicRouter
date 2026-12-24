@@ -541,3 +541,113 @@ def _exit_code(arguments: list[str]) -> object:
     with pytest.raises(SystemExit) as ended:
         command(arguments)
     return ended.value.code
+
+
+# --- the review of the page and the server (follow-up) ---------------------
+
+
+@pytest.mark.parametrize("digits", [400, 5000])
+def test_a_whole_number_no_place_can_be_is_refused_and_not_thrown(
+    tmp_path: Path, digits: int
+) -> None:
+    """A whole number too large for a float, and one Python does not read at all, are no place."""
+    file = _file(tmp_path, f'circuit = "c"\n\n[place.a]\nx = 1{"0" * digits}\ny = 0\n')
+
+    with pytest.raises(CircuitError) as refused:
+        read_placement_file(file)
+
+    said = str(refused.value)
+    assert "by_hand.toml" in said and len(said) < 400
+    assert "must be a finite number" in said or "not valid TOML" in said
+
+
+def test_a_place_too_large_for_a_float_is_not_written(tmp_path: Path) -> None:
+    file = tmp_path / "saved.toml"
+
+    with pytest.raises(CircuitError, match="x of 'a' must be a finite number") as refused:
+        write_placement_file(file, PlacementFile("c", {"a": (10**400, 0.0)}))
+
+    assert "a whole number of more than 40 digits" in str(refused.value)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_placement_is_not_saved_over_a_directory_or_through_a_link_to_another_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "folder.toml").mkdir()
+    flags = _file(tmp_path, "[flags]\ncrossings = true\n", "flags_of_something")
+    (tmp_path / "linked.toml").symlink_to(flags)
+
+    for name in ("folder.toml", "linked.toml"):
+        with pytest.raises(CircuitError, match="not written: the file that is there"):
+            write_placement_file(tmp_path / name, PlacementFile("c", {"a": (1.0, 2.0)}))
+
+    assert (tmp_path / "folder.toml").is_dir() and (tmp_path / "linked.toml").is_symlink()
+    assert flags.read_text(encoding="utf-8") == "[flags]\ncrossings = true\n"
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
+        "flags_of_something",
+        "folder.toml",
+        "linked.toml",
+    ]
+
+
+def test_a_toml_that_says_circuit_and_more_is_no_placement_file_and_is_not_written_over(
+    tmp_path: Path,
+) -> None:
+    there = 'circuit = "c"\n\n[tool]\nkeep = "this"\n'
+    other = _file(tmp_path, there, "other.toml")
+
+    with pytest.raises(CircuitError, match="'tool' is not known"):
+        write_placement_file(other, PlacementFile("c", {"a": (1.0, 2.0)}))
+
+    assert other.read_text(encoding="utf-8") == there
+
+
+def test_a_write_that_fails_at_its_last_step_leaves_the_file_as_it_was_and_nothing_beside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "saved.toml"
+    write_placement_file(file, PlacementFile("c", {"a": (1.0, 2.0)}))
+    seen: list[list[str]] = []
+
+    def fails(self: Path, target: Path) -> Path:
+        seen.append(sorted(entry.name for entry in tmp_path.iterdir()))
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", fails)
+
+    with pytest.raises(CircuitError, match="cannot be written: No space left on device"):
+        write_placement_file(file, PlacementFile("c", {"b": (3.0, 4.0)}))
+
+    assert read_placement_file(file) == PlacementFile("c", {"a": (1.0, 2.0)})
+    assert [entry.name for entry in tmp_path.iterdir()] == ["saved.toml"]
+    # until it is whole the text lies under a name that is no placement file and is offered nowhere
+    ((unfinished, whole),) = seen
+    assert whole == "saved.toml"
+    assert unfinished.startswith(".saved.toml.") and unfinished.endswith(".unfinished")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the modes of POSIX")
+def test_writing_does_not_touch_the_mask_of_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another thread that makes a file meanwhile gets the mode it would have had."""
+    mask = os.umask(0o027)
+    try:
+
+        def touched(_mask: int) -> int:
+            raise AssertionError("the mask of the process was set")
+
+        monkeypatch.setattr(os, "umask", touched)
+        file = tmp_path / "saved.toml"
+        write_placement_file(file, PlacementFile("c"))
+        assert stat.S_IMODE(file.stat().st_mode) == 0o640
+    finally:
+        monkeypatch.undo()
+        os.umask(mask)
+
+
+@pytest.mark.parametrize("source", ["a\0b.py", "a\0b.gds", "a\0b.toml", "a\0b"])
+def test_a_name_with_a_null_character_is_no_circuit(source: str) -> None:
+    with pytest.raises(CircuitError, match="no name and no path holds a null character"):
+        find_circuit(source)
