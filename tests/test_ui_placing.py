@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.circuits.placement_file import PlacementFile, read_placement_file
+from photonic_router.circuits.placement_file import Place, PlacementFile, read_placement_file
 from photonic_router.ui.placing import (
     PlacementThereError,
     Placing,
@@ -189,7 +189,7 @@ def test_a_file_that_is_there_is_written_over_only_when_that_is_said(page, tmp_p
     )
 
     assert again.status_code == 200, again.text
-    assert read_placement_file(tmp_path / "by_hand.toml").places == {"b": (126.0, 50.0)}
+    assert read_placement_file(tmp_path / "by_hand.toml").places == {"b": Place(126.0, 50.0)}
 
 
 @pytest.mark.parametrize(
@@ -459,3 +459,23 @@ def test_a_placement_is_not_saved_over_a_directory_a_link_or_a_toml_that_holds_m
     assert _everything_in(tmp_path) == as_it_was
     assert Path("folder.toml").is_dir() and Path("linked.toml").is_symlink()
     assert page.get("/api/circuit").json()["source"] == "mine.py"
+
+
+def test_a_move_keeps_the_turn_and_the_mirror_the_loaded_placement_file_says(
+    page, tmp_path
+) -> None:
+    Path("turned.toml").write_text(
+        'circuit = "mine.py"\n\n[place.b]\nx = 125.0\ny = 50.0\nrotation = 90.0\nmirror = true\n'
+    )
+    page.post("/api/circuit", json={"path": "turned.toml"})
+
+    answer = page.post(
+        "/api/placement", json={"name": "again", "moves": {"b": [1, 2], "a": [3, 0]}}
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert read_placement_file(tmp_path / "again.toml") == PlacementFile(
+        "mine.py", {"b": Place(126.0, 52.0, 90.0, True), "a": (3.0, 0.0)}
+    )
+    (b,) = (entry for entry in answer.json()["circuit"]["instances"] if entry["name"] == "b")
+    assert (b["angle"], b["mirror"]) != (0.0, False)

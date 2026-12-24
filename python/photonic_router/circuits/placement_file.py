@@ -13,8 +13,20 @@ the places that were changed, and nothing of the circuit itself:
 `benchmarks/`, or the path of a Python file; a path that is not absolute
 starts at the directory of the placement file. `x` and `y` are the `x`
 and `y` of the instance's placement in the schematic, in micrometres,
-as the circuit's own `build_schematic()` sets them. An instance the file
-does not name stays where the circuit puts it.
+as the circuit's own `build_schematic()` sets them. A place may also
+turn and mirror the instance:
+
+    [place.sw_s0_0__mmi_in]
+    x = 120.0
+    y = -35.0
+    rotation = 90.0
+    mirror = true
+
+`rotation` (degrees, counter-clockwise) and `mirror` (true or false)
+are those of the same placement in the schematic and mean what they
+mean there. A place that does not say one of them leaves it as the
+circuit has it, and an instance the file does not name stays where the
+circuit puts it.
 
 This module owns the form: `read_placement_file` reads it with its
 refusals, `write_placement_file` writes it, and `apply_places` puts the
@@ -34,7 +46,7 @@ import stat
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeGuard
+from typing import NamedTuple, TypeGuard
 
 import tomllib
 from gdsfactory.schematic import Schematic
@@ -47,6 +59,9 @@ ENDING = ".toml"
 CIRCUIT = "circuit"
 PLACE = "place"
 _KEYS = ("x", "y")
+#: what a place may say besides: the turn and the mirror of the placement in the schematic
+ROTATION = "rotation"
+MIRROR = "mirror"
 #: a whole number of more digits is said by its length, not written out
 _DIGITS_SHOWN = 40
 
@@ -56,14 +71,30 @@ _FILE_NAME = re.compile(r"[A-Za-z0-9_]+")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 
+class Place(NamedTuple):
+    """Where a placement file puts one instance: the entries of its placement in the schematic."""
+
+    #: micrometres
+    x: float
+    y: float
+    #: degrees, counter-clockwise; None: as the circuit has it
+    rotation: float | None = None
+    #: None: as the circuit has it
+    mirror: bool | None = None
+
+
 @dataclass(frozen=True)
 class PlacementFile:
     """What a placement file says."""
 
     #: the circuit the places belong to, as the file names it
     circuit: str
-    #: instance name to its place (x, y) in micrometres, in file order
-    places: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    #: instance name to its place, in file order; a pair (x, y) given here is taken as a `Place`
+    places: Mapping[str, Place] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        places = {instance: Place(*place) for instance, place in self.places.items()}
+        object.__setattr__(self, "places", places)
 
 
 def is_placement_file(file: Path | str | None) -> bool:
@@ -78,8 +109,9 @@ def read_placement_file(path: Path) -> PlacementFile:
         CircuitError: the file cannot be read or is not valid TOML; it
             holds no `circuit`, or one that is no text; it holds a key
             that is not known; `place` or one of its entries is no
-            table; a place lacks `x` or `y`, holds another key, or a
-            value that is no finite number. Where the file has a line
+            table; a place lacks `x` or `y`, holds a key that is not
+            known, an `x`, `y` or `rotation` that is no finite number,
+            or a `mirror` that is neither true nor false. Where the file has a line
             for what is refused, the message names it.
     """
     try:
@@ -121,7 +153,7 @@ def read_placement_file(path: Path) -> PlacementFile:
     return PlacementFile(circuit=circuit, places=places)
 
 
-def _place_of(instance: str, place: object, where: str) -> tuple[float, float]:
+def _place_of(instance: str, place: object, where: str) -> Place:
     """The place of `instance` as its table of the file gives it; `where` is the file and line."""
     if not isinstance(place, dict):
         raise CircuitError(
@@ -129,10 +161,11 @@ def _place_of(instance: str, place: object, where: str) -> tuple[float, float]:
             f"([{PLACE}.{_key(instance)}]), it is {_shown(place)}"
         )
     for key in place:
-        if key not in _KEYS:
+        if key not in (*_KEYS, ROTATION, MIRROR):
             raise CircuitError(
                 f"{where}: '{key}' is not known in the place of '{instance}'; a place "
-                "holds x and y in micrometres and nothing else"
+                f"holds x and y in micrometres, and may hold {ROTATION} in degrees and "
+                f"{MIRROR} (true or false), and nothing else"
             )
     for key in _KEYS:
         if key not in place:
@@ -145,14 +178,42 @@ def _place_of(instance: str, place: object, where: str) -> tuple[float, float]:
                 f"{where}: {key} of '{instance}' must be a finite number in "
                 f"micrometres, it is {_shown(place[key])}"
             )
-    return float(place["x"]), float(place["y"])
+    rotation, mirror = _turn_of(instance, place.get(ROTATION), place.get(MIRROR), where)
+    return Place(float(place["x"]), float(place["y"]), rotation, mirror)
+
+
+def _turn_of(
+    instance: str, rotation: object, mirror: object, where: str
+) -> tuple[float | None, bool | None]:
+    """The turn and the mirror the table of `instance` says, checked; None for one it does not say."""
+    if rotation is not None and not is_a_finite_number(rotation):
+        raise CircuitError(
+            f"{where}: {ROTATION} of '{instance}' must be a finite number in degrees, "
+            f"it is {_shown(rotation)}"
+        )
+    if mirror is not None and not isinstance(mirror, bool):
+        raise CircuitError(
+            f"{where}: {MIRROR} of '{instance}' must be true or false, it is "
+            f"{_shown(mirror)}; a mirror at a port or at an x, as a schematic can say "
+            "it, is not taken here"
+        )
+    return (None if rotation is None else float(rotation)), mirror
 
 
 def text_of(placement: PlacementFile) -> str:
     """`placement` as the text of a placement file; read again it is equal."""
     lines = [f"{CIRCUIT} = {_quoted(placement.circuit)}"]
-    for instance, (x, y) in placement.places.items():
-        lines += ["", f"[{PLACE}.{_key(instance)}]", f"x = {_number(x)}", f"y = {_number(y)}"]
+    for instance, place in placement.places.items():
+        lines += [
+            "",
+            f"[{PLACE}.{_key(instance)}]",
+            f"x = {_number(place.x)}",
+            f"y = {_number(place.y)}",
+        ]
+        if place.rotation is not None:
+            lines.append(f"{ROTATION} = {_number(place.rotation)}")
+        if place.mirror is not None:
+            lines.append(f"{MIRROR} = {'true' if place.mirror else 'false'}")
     return "\n".join(lines) + "\n"
 
 
@@ -183,13 +244,7 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
                 f"{path}: not written: the file that is there is no placement file "
                 f"({other}), and a placement is never saved over another file"
             ) from other
-    for instance, place in placement.places.items():
-        for key, value in zip(_KEYS, place, strict=True):
-            if not is_a_finite_number(value):
-                raise CircuitError(
-                    f"{path}: not written: {key} of '{instance}' must be a finite number "
-                    f"in micrometres, it is {_shown(value)}"
-                )
+    _check_the_places(path, placement)
     text = text_of(placement)
     unfinished = path.with_name(f".{path.name}.{secrets.token_hex(4)}.unfinished")
     try:
@@ -208,24 +263,48 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
         raise CircuitError(f"{path}: cannot be written: {error.strerror}") from error
 
 
-def apply_places(
-    schematic: Schematic, places: Mapping[str, tuple[float, float]], path: Path
-) -> None:
+def _check_the_places(path: Path, placement: PlacementFile) -> None:
+    """Every place of `placement` can be read again as it is written."""
+    for instance, place in placement.places.items():
+        numbers = {"x": place.x, "y": place.y}
+        if place.rotation is not None:
+            numbers[ROTATION] = place.rotation
+        for key, value in numbers.items():
+            if not is_a_finite_number(value):
+                raise CircuitError(
+                    f"{path}: not written: {key} of '{instance}' must be a finite number "
+                    f"in {'degrees' if key == ROTATION else 'micrometres'}, it is {_shown(value)}"
+                )
+        if place.mirror is not None and not isinstance(place.mirror, bool):
+            raise CircuitError(
+                f"{path}: not written: {MIRROR} of '{instance}' must be true or false, "
+                f"it is {_shown(place.mirror)}"
+            )
+
+
+def apply_places(schematic: Schematic, places: Mapping[str, Place], path: Path) -> None:
     """Put `places` of the placement file `path` into `schematic`.
+
+    What a place does not say (`rotation`, `mirror`) stays as the
+    schematic has it.
 
     Raises:
         CircuitError: the file names an instance the circuit does not have.
     """
     known = schematic.placements
-    for instance, (x, y) in places.items():
+    for instance, place in places.items():
         if instance not in known:
             text = _text_or_nothing(path)
             raise CircuitError(
                 f"{_at(path, text, PLACE, instance)}: the circuit has no instance "
                 f"'{instance}'{_nearest(instance, list(known))}"
             )
-        known[instance].x = x
-        known[instance].y = y
+        known[instance].x = place.x
+        known[instance].y = place.y
+        if place.rotation is not None:
+            known[instance].rotation = place.rotation
+        if place.mirror is not None:
+            known[instance].mirror = place.mirror
 
 
 def line_of_the_circuit(path: Path) -> str:

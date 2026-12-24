@@ -166,6 +166,21 @@ is there is written over at the second press under the same name;
 nothing else is ever written over. An instance placed relative to
 another (`x` as text) is refused when saving.
 
+**As built (slice 3, `circuits/placement_file.py`):** a place may hold
+`rotation` (degrees, counter-clockwise) and `mirror` (true or false)
+beside `x` and `y`. They are the entries of the same name of the
+instance's placement in the schematic and mean what they mean there, so
+the file adds no rule of its own: a circuit read from a placement file
+is the circuit whose `build_schematic()` sets those values. A place
+that does not say one of them leaves it as the circuit has it (a file
+that only moves does not turn an instance back, and every file written
+before means what it meant). `x` and `y` stay required. `rotation` is
+any finite number, as in a schematic; `mirror` only a truth value: a
+mirror at a port or at an x, which a schematic can say, is refused.
+Measured before on `main`: a schematic with a turned or mirrored
+instance is read, drawn and routed without a refusal or a warning, and
+the ports follow.
+
 ## 5. Alternatives considered
 
 - **A, GDS with netlist and `.toml`.** No new form, and the only one of
@@ -233,3 +248,6 @@ table routes to the layout of its circuit (XOR empty).
 2. The page: drag an instance on the grid of the circuit, the nets
    follow, routes of an earlier run are dropped and that is said, undo
    of the last move, "save as" and loading what was saved.
+3. A place turns and mirrors: the two keys in the file. No page.
+4. The page turns an instance by quarter turns and mirrors it, about
+   the middle of its box, and saves what that is in the schematic.

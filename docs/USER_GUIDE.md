@@ -698,14 +698,29 @@ there and saved.
 - `x` and `y` are in micrometres and are the `x` and `y` of the
   instance's placement in the schematic, as `build_schematic()` sets
   them. Both are given. An instance the file does not name stays where
-  the circuit puts it; rotation and mirroring stay as the circuit has
-  them.
+  the circuit puts it.
+- A place may also turn and mirror its instance:
+
+  ```toml
+  [place.in_3]
+  x = -20.0
+  y = -60.0
+  rotation = 90.0
+  mirror = true
+  ```
+
+  `rotation` is in degrees, counter-clockwise, and `mirror` is `true`
+  or `false`. Both are the entries of the same name of the placement in
+  the schematic and mean what they mean there. A place that does not say one of them leaves it as
+  the circuit has it. A mirror at a port or at an x, which a schematic
+  can say, is not taken.
 - The name of the file is letters, digits and `_`, and is neither the
   name of the circuit it names nor that of a circuit beside it (whose
   `.toml` with flags and settings it would be).
 - Refused with the file and, where the file has one, the line: a file
   without `circuit`, a key that is not known, a place without `x` or
-  `y` or with a value that is no finite number, an instance the circuit
+  `y`, an `x`, `y` or `rotation` that is no finite number, a `mirror`
+  that is neither `true` nor `false`, an instance the circuit
   does not have, a circuit that is not found.
 
 The router does not check that the moved instance leaves room: two
