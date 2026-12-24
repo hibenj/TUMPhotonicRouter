@@ -27,14 +27,12 @@ ALL_NETS: str = "*"
 class NegotiationConfig:
     """Mirrors Rust `NegotiationConfig`."""
 
-    #: the iteration cap of a fresh net's first attempt in the
-    #: two-step sequence (first attempt, then one retry at `budget_first_retry`). Since 2026-11-09 the
-    #: first attempt runs at the retry budget right away and this cap decides whether a failed first
-    #: attempt still gets the retry: only when every search of the attempt stayed within it. Routes are
-    #: identical to the two-step sequence.
+    #: expansion budget of the search after a rip-up in the turn
+    #: in which a net fails for the first time. The name is from the two-step sequence of 2026-09-15;
+    #: the search of a net that has not failed runs at `budget_first_retry`.
     budget_first: int = 2_000_000
-    #: expansion budget of a fresh net's merged first
-    #: attempt and of its retry.
+    #: expansion budget of the search of a net that
+    #: has not failed yet.
     budget_first_retry: int = 10_000_000
     #: expansion budget of every attempt of a net that has
     #: already failed a round; the last round is unbounded.
