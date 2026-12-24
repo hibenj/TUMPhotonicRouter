@@ -239,7 +239,12 @@ def test_a_body_that_is_no_form_is_refused_and_is_no_error_of_the_server(page, s
 
 
 def test_without_a_circuit_the_answer_says_so(page):
-    assert page.get("/api/circuit").json() == {"source": None, "circuit": None}
+    assert page.get("/api/circuit").json() == {
+        "source": None,
+        "circuit": None,
+        "placing": None,
+        "saved": None,
+    }
     assert page.get("/api/image").status_code == 404  # the server draws nothing
 
 

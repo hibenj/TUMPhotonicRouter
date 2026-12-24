@@ -5,6 +5,9 @@
     /                 the page
     /api/circuits     the circuits a user can pick
     /api/circuit      the circuit that is loaded (GET), load one (POST)
+    /api/placement    save the loaded circuit with the instances the user
+                      moved as a placement file, and load that file (POST;
+                      `placing`)
     /api/form         the settings the page offers, with what a run of the
                       loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
@@ -42,16 +45,18 @@ Needs `starlette` and `uvicorn` (the optional extra `ui`).
 from __future__ import annotations
 
 import importlib.util
+import math
 import secrets
 import signal
 import socket
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import NoReturn, TypedDict, cast
 
+import tomllib
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -63,9 +68,17 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
+from photonic_router.circuits.placement_file import CIRCUIT, ENDING
 from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
+from photonic_router.ui.placing import (
+    PlacementThereError,
+    Placing,
+    file_named,
+    placing_of,
+    save_moves,
+)
 from photonic_router.ui.routes_data import Written, written_data
 
 _PAGE = Path(__file__).with_name("page.html")
@@ -96,6 +109,8 @@ class Session:
     source: str | None = None
     #: the loaded circuit as the page draws it; None when none is loaded
     circuit: CircuitData | None = None
+    #: what the page is told about placing the loaded circuit by hand; None when none is loaded
+    placing: Placing | None = None
     #: the run of the loaded circuit: the one that goes on, or the last one; None before the first
     run: runs.Run | None = None
     _written: Written | None = None
@@ -104,7 +119,9 @@ class Session:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def load(self, source: str) -> CircuitData:
-        """Read the circuit `source` (a name, a Python file or a GDS) and make it the loaded one.
+        """Read the circuit `source` and make it the loaded one.
+
+        `source` is a name, a Python file, a GDS or a placement file.
 
         The last run belongs to the circuit that was loaded before and is
         discarded with it; the layout it wrote stays where it was written.
@@ -118,6 +135,7 @@ class Session:
         if self.run_goes_on():
             raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
         data = circuit_data(read_circuit(source))
+        placing = placing_of(source)
         with self._lock:
             if self.run is not None:
                 # reading took its time: a run that was started meanwhile is not ended for it
@@ -125,7 +143,38 @@ class Session:
                     raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
                 self.run.discard()
             self.source, self.circuit, self.run, self._written = source, data, None, None
+            self.placing = placing
         return data
+
+    def save_placement(
+        self, name: str, moves: dict[str, tuple[float, float]], directory: Path, *, replace: bool
+    ) -> Path:
+        """Save the loaded circuit with `moves` applied as a placement file and load that file.
+
+        `name` is the file as the user names it (`placing.file_named`, from
+        `directory`); `moves` is instance name to how far the page moved
+        it, in micrometres. The loaded circuit is not written; the file
+        that is written becomes the loaded circuit, and the run of the
+        one before is discarded with it.
+
+        Raises:
+            LookupError: no circuit is loaded.
+            RunGoesOnError: a run goes on; the circuit it routes stays.
+            CircuitError: the file cannot be named or written, or the
+                moves do not fit the circuit; nothing is written and the
+                loaded circuit stays.
+            PlacementThereError: the file is there and `replace` is false.
+        """
+        with self._lock:
+            source = self.source
+        if source is None:
+            raise LookupError("no circuit is loaded")
+        if self.run_goes_on():
+            raise RunGoesOnError("a run goes on; stop it before the placement is saved")
+        target = file_named(name, directory)
+        save_moves(source, moves, target, replace=replace)
+        self.load(str(target))
+        return target
 
     def run_goes_on(self) -> bool:
         """Whether the process of a run lives."""
@@ -203,10 +252,21 @@ class Session:
                 self.run.discard()
                 self.run = None
 
-    def described(self) -> JSONResponse:
-        """The loaded circuit and its source for the page; `circuit` is null when none is loaded."""
+    def described(self, saved: Path | None = None) -> JSONResponse:
+        """The loaded circuit and its source for the page; `circuit` is null when none is loaded.
+
+        `placing` says what the page needs for placing by hand, and `saved`
+        the placement file an answer to saving wrote.
+        """
         with self._lock:
-            return JSONResponse({"source": self.source, "circuit": self.circuit})
+            return JSONResponse(
+                {
+                    "source": self.source,
+                    "circuit": self.circuit,
+                    "placing": None if self.placing is None else asdict(self.placing),
+                    "saved": None if saved is None else str(saved),
+                }
+            )
 
 
 class RunGoesOnError(RuntimeError):
@@ -216,14 +276,18 @@ class RunGoesOnError(RuntimeError):
 def circuits_to_pick(directory: Path) -> list[str]:
     """The circuits a page offers: the files of `directory`, then the names of the benchmarks.
 
-    A file is a `.py` or a `.gds` directly in `directory`; a benchmark is a
-    module of the package `benchmarks`, when that package can be found.
-    Whether each one is a circuit is known when it is read.
+    A file is a `.py` or a `.gds` directly in `directory`, or a placement
+    file there (a `.toml` that says `circuit` and is not the file beside
+    a circuit of its name); a benchmark is a module of the package
+    `benchmarks`, when that package can be found. Whether each one is a
+    circuit that can be read is known when it is read.
     """
     files = sorted(
         path.name
         for path in directory.iterdir()
-        if path.is_file() and path.suffix in {".py", ".gds"} and not path.name.startswith("_")
+        if path.is_file()
+        and not path.name.startswith("_")
+        and (path.suffix in {".py", ".gds"} or _is_a_placement_file(path))
     )
     benchmarks: list[str] = []
     found = importlib.util.find_spec("benchmarks")
@@ -233,6 +297,40 @@ def circuits_to_pick(directory: Path) -> list[str]:
                 path.stem for path in Path(location).glob("*.py") if not path.name.startswith("_")
             ]
     return [*files, *sorted(set(benchmarks))]
+
+
+def _is_a_placement_file(path: Path) -> bool:
+    """Whether `path` is offered as a placement file: a `.toml` that says `circuit` at its top
+    and is not the file beside a circuit of its name.
+
+    Whether its places can be taken is known when it is read, as for any
+    circuit: a placement file with a mistake is offered, and loading it
+    says the mistake. A `.toml` that is no TOML says nothing of itself
+    and is not offered.
+    """
+    if path.suffix != ENDING or any(path.with_suffix(e).exists() for e in (".py", ".gds")):
+        return False
+    try:
+        return CIRCUIT in tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError):
+        return False
+
+
+def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
+    """What a request gives as the moves of its instances, checked; None for anything else."""
+    if not isinstance(given, dict):
+        return None
+    moves: dict[str, tuple[float, float]] = {}
+    for instance, by in given.items():
+        if not (isinstance(instance, str) and isinstance(by, list) and len(by) == 2):
+            return None
+        if not all(
+            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+            for value in by
+        ):
+            return None
+        moves[instance] = (float(by[0]), float(by[1]))
+    return moves
 
 
 class _OnlyThePage(BaseHTTPMiddleware):
@@ -282,6 +380,9 @@ class _Body(TypedDict, total=False):
     path: object
     values: object
     settings: object
+    name: object
+    moves: object
+    replace: object
 
 
 async def _form_of(request: Request) -> _Body | None:
@@ -331,6 +432,43 @@ class _Answers:
         except RunGoesOnError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
         return self.session.described()
+
+    async def save_placement(self, request: Request) -> Response:
+        body = await _form_of(request)
+        name = body.get("name") if body is not None else None
+        moves = _moves_of(body.get("moves")) if body is not None else None
+        replace = body.get("replace", False) if body is not None else None
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or moves is None
+            or replace not in (True, False)
+        ):
+            return JSONResponse(
+                {
+                    "error": "a placement is saved with `name` (the file) and `moves` (instance "
+                    "name to [dx, dy] in micrometres)"
+                },
+                400,
+            )
+        try:
+            # the circuit is built to be saved and read again as what was saved
+            saved = await run_in_threadpool(
+                self.session.save_placement,
+                name.strip(),
+                moves,
+                self.directory,
+                replace=bool(replace),
+            )
+        except (CircuitError, LookupError) as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        except PlacementThereError as error:
+            return JSONResponse(
+                {"error": str(error), "kind": type(error).__name__, "there": True}, 409
+            )
+        return self.session.described(saved)
 
     def form(self, _request: Request) -> Response:
         # for the loaded circuit: what its run takes, its `.toml` applied
@@ -403,6 +541,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/circuits", answers.circuits),
             Route("/api/circuit", answers.circuit, methods=["GET"]),
             Route("/api/circuit", answers.load, methods=["POST"]),
+            Route("/api/placement", answers.save_placement, methods=["POST"]),
             Route("/api/form", answers.form),
             Route("/api/run", answers.state_of_run, methods=["GET"]),
             Route("/api/run", answers.start_run, methods=["POST"]),

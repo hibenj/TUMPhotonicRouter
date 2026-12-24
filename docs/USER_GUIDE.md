@@ -677,7 +677,8 @@ placement file, so the layout of the circuit itself is not written
 over. The flags and settings are those of the circuit (the `.toml`
 beside it, where it has one). `lengths`, `connectivity`,
 `route_file` and the local page (section 10) take the file like any
-other circuit.
+other circuit. The page writes such a file when components are moved
+there and saved.
 
 - `circuit` is a name under `benchmarks/` or the path of a Python file.
   A path that is not absolute starts at the directory of the placement
@@ -863,7 +864,7 @@ picks it: it is drawn in the accent colour and marked in the lists on
 the right, which name the instances and the nets; a click on an entry
 there picks it and shows it, and Escape picks nothing. Close up, a
 component shows its name and the names of its ports. Another circuit is loaded from the field at the top: a
-benchmark name, a Python file or a GDS, as for `route`; a circuit
+benchmark name, a Python file, a GDS or a placement file (section 7.4), as for `route`; a circuit
 that cannot be read is said on the page with the text of its error.
 What the reader warns of is shown under the name of the circuit.
 
@@ -922,6 +923,49 @@ its spread to the digits the run prints, and the pointer over a group
 names the two nets the spread is between. "The check of the written file
 has no finding" is said only when the check was made and neither part
 has anything.
+
+**Place by hand.** With "Move components" ticked, a drag that begins on
+a component moves it, in steps of 1 um, and its nets follow; a drag that
+begins elsewhere still moves the view. The arrow keys move the picked
+component by 1 um, with Shift by 10 um. "Undo move" (Ctrl+Z on the
+drawing) takes back the last move, and again the one before.
+"Save as" writes the placement as a placement file (section 7.4) and
+loads it: the circuit on the page is then that file, and "Route" routes
+it.
+
+- The circuit that was loaded is never written. The file holds its name
+  and the places of the moved instances. Saved from a placement file,
+  the new file names the circuit that one names and holds the places of
+  both.
+- A name of letters, digits and `_` is saved as `<name>.toml` in the
+  directory the server was started in; the page proposes
+  `<circuit>_by_hand`. A path ending in `.toml` is saved there. Nothing
+  is written beside the circuit unless you name that place, so a
+  circuit in a directory you cannot write, an installed one for
+  example, is placed like any other.
+- The page offers the placement files of that directory with the
+  circuits: every `.toml` there that says `circuit` and is not the file
+  beside a circuit of its name. One with a mistake is offered too, and
+  loading it says the mistake.
+- A name or a path is written wherever you, the user of the page, may
+  write; the page asks the server, which acts for you as the command
+  line does.
+- A file that is there is not written over at once: the page says that
+  it is there, and a second press of "Save as" under the same name
+  writes over it. Only a placement file is ever written over; any other
+  file under that name is refused.
+- While moves are not saved, "Route" is off: a run routes the loaded
+  circuit as it was saved. The routes and the result of the last run
+  are of the placement before the first move and are no longer shown;
+  undoing every move shows them again.
+- Moves that are not saved are lost when the page is loaded again or
+  another circuit is loaded. The page does not ask.
+- The instances of a GDS cannot be moved (section 7.4); the page says
+  so. An instance whose place is given relative to another one
+  (`x = "<instance>,<port>"`) is refused when saving.
+- The page does not check that a moved component leaves room, or that
+  two do not overlap; a run of the saved file says what cannot be
+  routed (section 8).
 
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance
