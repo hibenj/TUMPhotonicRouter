@@ -29,6 +29,7 @@ import difflib
 import math
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -156,7 +157,9 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
     """Write `placement` as the file `path`, whole or not at all.
 
     A placement file never goes over anything else: `path` may be new or
-    a placement file that is there, and nothing besides.
+    a placement file that is there, and nothing besides. A file that is
+    written over keeps who may read and write it; a new one gets what
+    the process gives a file it makes.
 
     Raises:
         CircuitError: `path` does not end in `.toml`, or its name is no
@@ -190,12 +193,23 @@ def write_placement_file(path: Path, placement: PlacementFile) -> None:
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 file.write(text)
+            # a temporary file is for its owner alone; the placement file is not
+            unfinished.chmod(_mode_for(path))
             unfinished.replace(path)
         except BaseException:
             unfinished.unlink(missing_ok=True)
             raise
     except OSError as error:
         raise CircuitError(f"{path}: cannot be written: {error.strerror}") from error
+
+
+def _mode_for(path: Path) -> int:
+    """Who may read and write `path` once it is written: as before, or as a new file of the process."""
+    if path.exists():
+        return stat.S_IMODE(path.stat().st_mode)
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
 
 
 def apply_places(
