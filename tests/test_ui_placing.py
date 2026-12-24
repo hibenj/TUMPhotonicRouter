@@ -395,3 +395,67 @@ def test_an_offered_placement_file_with_a_mistake_says_it_when_it_is_loaded(page
 
     assert answer.status_code == 400
     assert "broken.toml:2: the place of 'a' has no y" in answer.json()["error"]
+
+
+# --- the review of the page and the server (follow-up) ---------------------
+
+
+def test_a_move_no_float_can_hold_is_a_request_not_of_the_form(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(
+        "/api/placement",
+        content='{"name": "by_hand", "moves": {"b": [1' + "0" * 400 + ", 0]}}",
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert answer.status_code == 400
+    assert "a placement is saved with `name`" in answer.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_a_name_with_a_null_character_names_no_file(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    saved = page.post("/api/placement", json={"name": "a\0b.toml", "moves": {"b": [1, 2]}})
+    loaded = page.post("/api/circuit", json={"path": "a\0b.py"})
+
+    assert saved.status_code == 400 and "names no placement file" in saved.json()["error"]
+    assert loaded.status_code == 400 and "null character" in loaded.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+    assert page.get("/api/circuit").json()["source"] == "mine.py"
+
+
+def test_a_toml_python_cannot_read_and_a_file_left_unfinished_are_not_offered(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "mine.py").write_text(_CIRCUIT)
+    (tmp_path / "huge.toml").write_text('circuit = "mine.py"\n[place.b]\nx = 1' + "0" * 5000 + "\n")
+    (tmp_path / ".by_hand.toml.0a1b2c3d.unfinished").write_text(_MINE_BY_HAND)
+
+    offered = circuits_to_pick(tmp_path)
+
+    assert [name for name in offered if not name.isidentifier()] == ["mine.py"]
+
+
+def test_a_placement_is_not_saved_over_a_directory_a_link_or_a_toml_that_holds_more(
+    page, tmp_path
+) -> None:
+    Path("folder.toml").mkdir()
+    # the page follows a link to the file it names; that file is what must be a placement file
+    Path("flags_of_something.toml").write_text("[flags]\ncrossings = true\n")
+    Path("linked.toml").symlink_to("flags_of_something.toml")
+    Path("more.toml").write_text('circuit = "mine.py"\n\n[tool]\nkeep = "this"\n')
+    page.post("/api/circuit", json={"path": "mine.py"})
+    as_it_was = _everything_in(tmp_path)
+
+    for name in ("folder", "linked", "more"):
+        answer = page.post(
+            "/api/placement", json={"name": name, "moves": {"b": [5, -10]}, "replace": True}
+        )
+        assert answer.status_code == 400, name
+        assert "the file that is there is no placement file" in answer.json()["error"], name
+
+    assert _everything_in(tmp_path) == as_it_was
+    assert Path("folder.toml").is_dir() and Path("linked.toml").is_symlink()
+    assert page.get("/api/circuit").json()["source"] == "mine.py"

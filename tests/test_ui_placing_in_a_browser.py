@@ -332,3 +332,130 @@ def test_a_placement_made_on_the_page_is_routed_and_the_component_stands_where_i
     assert shown["name"] == "mine_by_hand" and shown["b"] == [130, 55]
     assert "In order" in shown["outcome"] and shown["routed"] >= 1
     assert not (tmp_path / "build" / "routed_mine.gds").exists()
+
+
+# --- the review of the page and the server (follow-up) ---------------------
+
+
+def test_a_component_moved_there_and_back_leaves_nothing_to_save_and_the_run_can_be_asked_for(
+    session, served, played
+):
+    """Moves that end where the loaded circuit has the component are no placement to save."""
+    said = played(
+        served,
+        _USER
+        + """
+        $("move").click();
+        pick({what: "instance", name: "b"}, true);
+        key("ArrowRight");
+        said.apart = {buttons: buttons(), note: $("placing-note").textContent, moves: moves.length};
+        key("ArrowLeft");
+        said.back = {buttons: buttons(), note: $("placing-note").textContent, moves: moves.length,
+                     b: placeOf("b"), title: $("route").title};
+        key("z", {ctrlKey: true});
+        said.undone = {buttons: buttons(), b: placeOf("b"), moves: moves.length};
+        """,
+    )
+
+    assert said["apart"]["buttons"] == {"undo": True, "save": True, "route": False}
+    assert "1 instance moved and not saved" in said["apart"]["note"]
+    # back where it was: two moves that can be taken back, nothing to save, and a run is of this
+    assert said["back"]["moves"] == 2 and said["back"]["b"] == [120, 60]
+    assert said["back"]["buttons"] == {"undo": True, "save": False, "route": True}
+    assert said["back"]["note"] == "" and said["back"]["title"] == ""
+    assert said["undone"]["b"] == [121, 60] and said["undone"]["moves"] == 1
+    assert said["undone"]["buttons"] == {"undo": True, "save": True, "route": False}
+
+
+def test_loading_a_circuit_over_moves_that_are_not_saved_is_said_first(session, served, played):
+    said = played(
+        served,
+        _USER
+        + """
+        $("move").click();
+        dragBy("b", 10, -5);
+        const moved = placeOf("b");
+        $("load").click();
+        await wait(400);
+        said.first = {note: $("placing-note").textContent, kind: $("placing-note").firstChild.className,
+                      moves: moves.length, stayed: placeOf("b")[0] === moved[0] && placeOf("b")[1] === moved[1]};
+        $("load").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        await wait(100);
+        said.second = {moves: moves.length, b: placeOf("b"), note: $("placing-note").textContent,
+                       buttons: buttons()};
+        """,
+    )
+
+    assert said["first"]["moves"] == 1 and said["first"]["stayed"]
+    assert "1 instance is moved and not saved" in said["first"]["note"]
+    assert "load again to drop it" in said["first"]["note"]
+    assert said["first"]["kind"] == "note warning"
+    assert said["second"] == {
+        "moves": 0,
+        "b": [120, 60],
+        "note": "",
+        "buttons": {"undo": False, "save": False, "route": True},
+    }
+    assert session.source == "mine.py"
+
+
+def test_nothing_moves_while_a_placement_is_being_saved_and_a_drag_under_way_is_taken_back(
+    session, served, played, tmp_path
+):
+    """The answer to saving is the circuit as it was sent: a move in between would be lost unsaid."""
+    said = played(
+        served,
+        _USER
+        + """
+        const errors = [];
+        window.addEventListener("error", (event) => errors.push(event.message));
+        $("move").click();
+        dragBy("b", 10, -5);
+        // a drag of `a` is under way when saving is asked for
+        const box = circuit.instanceOf.a.box, [px, py] = pixelOf((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+        pointer("pointerdown", px, py);
+        pointer("pointermove", px + 8 * view.scale, py);
+        said.dragged = placeOf("a");
+        $("save-name").value = "by_hand";
+        $("save").click();
+        said.taken_back = placeOf("a");
+        said.still_dragging = stage.classList.contains("dragging");
+        // while the answer is awaited: no drag, no key, no undo
+        said.asking = asking;
+        dragBy("b", 20, 0);
+        pick({what: "instance", name: "b"}, true);
+        key("ArrowUp");
+        key("z", {ctrlKey: true});
+        undo();   // and not by a call past the button either
+        said.meanwhile = {b: placeOf("b"), moves: moves.length, buttons: buttons()};
+        for (let i = 0; i < 400 && !$("placing-note").textContent.startsWith("Saved"); i++) await wait(25);
+        // the pointer of the drag that was ended is let go, and there is nothing to take back
+        pointer("pointerup", px + 8 * view.scale, py);
+        key("z", {ctrlKey: true});
+        undo();
+        said.after = {a: placeOf("a"), b: placeOf("b"), moves: moves.length, asking, name: $("name").textContent,
+                      note: $("placing-note").textContent};
+        $("move").click();   // saving loaded the file, and placing by hand is off with a new circuit
+        dragBy("b", 3, 0);
+        said.moves_again = {b: placeOf("b"), moves: moves.length};
+        said.errors = errors;
+        """,
+    )
+
+    assert said["dragged"] == [8, 0] and said["taken_back"] == [0, 0]
+    assert said["still_dragging"] is False
+    assert said["asking"] is True
+    assert said["meanwhile"] == {
+        "b": [130, 55],
+        "moves": 1,
+        "buttons": {"undo": False, "save": False, "route": False},
+    }
+    assert said["after"]["a"] == [0, 0] and said["after"]["b"] == [130, 55]
+    assert said["after"]["moves"] == 0 and said["after"]["asking"] is False
+    assert said["after"]["name"] == "by_hand" and said["after"]["note"].startswith("Saved as")
+    assert said["moves_again"] == {"b": [133, 55], "moves": 1}
+    assert said["errors"] == []
+    assert read_placement_file(tmp_path / "by_hand.toml") == PlacementFile(
+        "mine.py", {"b": (130.0, 55.0)}
+    )

@@ -197,6 +197,9 @@ let running = false;  // a run of the loaded circuit goes on, as the server last
 let moves = [];       // the moves of instances since the circuit was loaded: {name, from: [x, y], to: [x, y]}
 let loadedAt = {};    // instance name to [x, y] where the loaded circuit has it
 let writeOver = "";   // the name of a file the server said is there: saving under it again writes over it
+let asking = false;   // a circuit is being loaded or a placement saved: the answer replaces the circuit, so nothing moves
+let apart = false;    // an instance stands elsewhere than the loaded circuit has it: there is something to save
+let dropFor = null;   // the circuit the user was told loading would drop the moves for: loading it again does
 const STEP_UM = 1;    // an instance is moved in steps of this many micrometres
 const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
@@ -555,7 +558,9 @@ function fill(list, what, entries, detail) {
 function describe(answer, keepView = false) {
   const kept = view;
   picked = null; routes = null; found = null; shown += 1;
-  moves = []; loadedAt = {}; writeOver = "";
+  moves = []; loadedAt = {}; writeOver = ""; apart = false; dropFor = null;
+  drag = null;   // a drag that is under way holds an instance of the circuit that goes
+  stage.classList.remove("dragging");
   $("run").hidden = !answer.circuit;
   $("placing").hidden = !answer.circuit;
   showRun(null);
@@ -599,36 +604,52 @@ async function askForm() {
 }
 
 async function load(path) {
+  if (asking) return;
+  if (unsaved() && dropFor !== path) {
+    // said once; loading the same circuit again drops the moves
+    dropFor = path;
+    const names = unsaved();
+    aboutPlacing(names + (names === 1 ? " instance is" : " instances are") + " moved and not saved. Loading a circuit drops "
+      + (names === 1 ? "the move" : "the moves") + ": save the placement first, or load again to drop " + (names === 1 ? "it." : "them."));
+    return;
+  }
+  letGo();
+  // nothing moves until the answer is here: the answer replaces the circuit
+  asking = true; aboutPlacing();
   $("load").disabled = true;
+  let answer, loaded = null;
   try {
-    const answer = await api("/api/circuit", {
+    answer = await api("/api/circuit", {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path}),
     });
-    if (answer.ok) { describe(await answer.json()); return; }
-    $("notes").replaceChildren();
-    note("error", await errorOf(answer));
+    if (answer.ok) loaded = await answer.json();
   } finally {
-    $("load").disabled = false;
+    asking = false; dropFor = null;
+    $("load").disabled = running;
   }
+  if (loaded) { describe(loaded); return; }
+  if (circuit) aboutPlacing();
+  $("notes").replaceChildren();
+  note("error", await errorOf(answer));
 }
 
 // --- placing by hand ----------------------------------------------------------
 
 // What is said under the buttons of placing; the buttons follow the moves and the run.
 function aboutPlacing(text) {
-  const movedNames = new Set(moves.map((move) => move.name));
-  $("undo").disabled = running || !moves.length;
-  $("save").disabled = running || !moves.length;
-  $("route").disabled = running || moves.length > 0;
-  $("route").title = moves.length ? "Save the placement first: a run routes the loaded circuit as it was saved." : "";
-  const said = text !== undefined ? text : (moves.length
-    ? movedNames.size + (movedNames.size === 1 ? " instance" : " instances") + " moved and not saved. "
+  const names = unsaved();
+  $("undo").disabled = running || asking || !moves.length;
+  $("save").disabled = running || asking || !names;
+  $("route").disabled = running || asking || names > 0;
+  $("route").title = names ? "Save the placement first: a run routes the loaded circuit as it was saved." : "";
+  const said = text !== undefined ? text : (names
+    ? names + (names === 1 ? " instance" : " instances") + " moved and not saved. "
       + "A run routes what is saved: save the placement to route it."
     : "");
   $("placing-note").replaceChildren();
   if (said) {
     const div = document.createElement("div");
-    div.className = "note " + (moves.length ? "warning" : "");
+    div.className = "note " + (names ? "warning" : "");
     div.textContent = said;
     $("placing-note").append(div);
   }
@@ -642,13 +663,20 @@ function moveTo(instance, x, y) {
   draw();
 }
 
-// A move is done: the routes of the last run are of another placement and go.
+// A move is done: it can be taken back, and what is shown of the last run follows the placement.
 function moved(name, from, to) {
   if (from[0] === to[0] && from[1] === to[1]) return;
   moves.push({name, from, to});
-  writeOver = "";
-  if (moves.length === 1) {
-    // what the last run wrote and found is of the placement that is loaded, not of this one
+  writeOver = ""; dropFor = null;
+  placementChanged();
+}
+
+// The placement changed. The routes of the last run are of the placement that is loaded: they
+// go when an instance stands elsewhere, and are shown again when every one stands where the
+// loaded circuit has it, by whatever moves it came back there.
+function placementChanged() {
+  const now = unsaved() > 0;
+  if (now && !apart) {
     const had = !!routes || !!found || $("outcome").children.length > 0;
     routes = null; found = null; shown += 1; following += 1;
     clearTimeout(polling);
@@ -660,23 +688,42 @@ function moved(name, from, to) {
       $("notes").append(div);
     }
   }
+  if (!now && apart) { if ($("run-dropped")) $("run-dropped").remove(); follow(); }
+  apart = now;
   aboutPlacing();
   draw();
 }
 
 function undo() {
+  if (asking) return;
+  letGo();
   const last = moves.pop();
   if (!last) return;
-  moveTo(circuit.instanceOf[last.name], last.from[0], last.from[1]);
-  aboutPlacing();
-  // back at the placement that is loaded: what its last run wrote is shown again
-  if (!moves.length) { if ($("run-dropped")) $("run-dropped").remove(); follow(); }
+  dropFor = null;
+  const instance = circuit.instanceOf[last.name];
+  if (instance) moveTo(instance, last.from[0], last.from[1]);
+  placementChanged();
+}
+
+// End a drag of an instance that is under way: the instance goes back where the drag took it from.
+function letGo() {
+  if (!drag || !drag.instance) return;
+  const ended = drag;
+  drag = null;
+  stage.classList.remove("dragging");
+  if (ended.moved && circuit && circuit.instanceOf[ended.instance.name] === ended.instance) moveTo(ended.instance, ended.from[0], ended.from[1]);
+}
+
+// How many instances stand elsewhere than the loaded circuit has them.
+function unsaved() {
+  return circuit ? Object.keys(movesToSave()).length : 0;
 }
 
 // How far every moved instance stands from where the loaded circuit has it.
 function movesToSave() {
   const by = {};
   for (const instance of circuit.instances) {
+    if (!loadedAt[instance.name]) continue;
     const [x, y] = loadedAt[instance.name];
     if (instance.x !== x || instance.y !== y) by[instance.name] = [+(instance.x - x).toFixed(6), +(instance.y - y).toFixed(6)];
   }
@@ -686,24 +733,32 @@ function movesToSave() {
 async function save() {
   const name = $("save-name").value.trim();
   if (!name) { aboutPlacing("Name the file the placement is saved as."); return; }
-  $("save").disabled = true;
-  const answer = await api("/api/placement", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({name, moves: movesToSave(), replace: writeOver === name}),
-  });
+  if (asking) return;
+  letGo();
+  // nothing moves until the answer is here: the answer is the circuit as it was sent
+  asking = true; aboutPlacing();
+  let answer, said = null;
+  try {
+    answer = await api("/api/placement", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name, moves: movesToSave(), replace: writeOver === name}),
+    });
+    if (answer.ok || answer.status === 409) said = await answer.json();
+  } finally {
+    asking = false;
+  }
   if (!answer.ok) {
-    const said = answer.status === 409 ? await answer.json() : {error: await errorOf(answer)};
+    if (!said) said = {error: await errorOf(answer)};
     writeOver = said.there ? name : "";
     aboutPlacing(said.error);
     $("placing-note").firstChild.className = "note " + (said.there ? "warning" : "error");
     return;
   }
-  const loaded = await answer.json();
-  $("path").value = loaded.source;
-  describe(loaded, true);
+  $("path").value = said.source;
+  describe(said, true);
   const div = document.createElement("div");
   div.className = "note good";
-  div.textContent = "Saved as " + loaded.saved + " and loaded. The circuit it was made from is as it was.";
+  div.textContent = "Saved as " + said.saved + " and loaded. The circuit it was made from is as it was.";
   $("placing-note").replaceChildren(div);
   const offered = await api("/api/circuits");
   if (offered.ok) offer((await offered.json()).circuits);
@@ -792,9 +847,9 @@ function folded(title, element) {
 // What the server says about the run of this circuit: `null` when there was none.
 function showRun(run) {
   running = !!run && run.status === "running";
-  $("route").disabled = running || moves.length > 0; $("stop").hidden = !running; $("load").disabled = running;
+  $("route").disabled = running || asking || unsaved() > 0; $("stop").hidden = !running; $("load").disabled = running || asking;
   $("move").disabled = running || $("save-name").disabled;
-  $("undo").disabled = running || !moves.length; $("save").disabled = running || !moves.length;
+  $("undo").disabled = running || asking || !moves.length; $("save").disabled = running || asking || !unsaved();
   $("klayout").hidden = !(run && run.result && run.result.gds_file);
   $("stages").replaceChildren(...(run ? run.stages : []).map((stage) => {
     const li = document.createElement("li");
@@ -1024,7 +1079,7 @@ async function follow() {
     $("progress").textContent = "The state of the run is not known: "
       + (answer.status ? "the server answered " + answer.status : "the server does not answer")
       + (again ? ". Asking again." : ". No longer asking; load the page again when the server runs.");
-    $("route").disabled = moves.length > 0;   // a run can be asked for again; the server says if one goes on
+    $("route").disabled = asking || unsaved() > 0;   // a run can be asked for again; the server says if one goes on
     if (again) polling = setTimeout(follow, ASK_AGAIN_MS);
     return;
   }
@@ -1047,7 +1102,7 @@ async function route() {
     body: JSON.stringify({values: valuesOfForm(), settings: $("settings").value}),
   });
   if (!answer.ok) {
-    $("route").disabled = moves.length > 0;
+    $("route").disabled = asking || unsaved() > 0;
     $("outcome").replaceChildren();
     outcome("error", await errorOf(answer));
     return;
@@ -1086,7 +1141,7 @@ stage.addEventListener("wheel", (event) => {
 // The instance a drag that begins at the pixel (px, py) of the stage would move: none unless
 // placing by hand is on and no run goes on.
 function toMove(px, py) {
-  if (!$("move").checked || $("move").disabled || running) return null;
+  if (!$("move").checked || $("move").disabled || running || asking) return null;
   const what = under(...at(px, py));
   return what && what.what === "instance" ? circuit.instanceOf[what.name] : null;
 }
@@ -1145,7 +1200,7 @@ stage.addEventListener("keydown", (event) => {
   if (event.key === "Escape") { pick(null, false); return; }
   if ((event.ctrlKey || event.metaKey) && event.key === "z" && !$("undo").disabled) { event.preventDefault(); undo(); return; }
   const by = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[event.key];
-  if (by && picked && picked.what === "instance" && $("move").checked && !$("move").disabled && !running) {
+  if (by && picked && picked.what === "instance" && $("move").checked && !$("move").disabled && !running && !asking) {
     // placing by hand: the picked component moves, the view stays
     event.preventDefault();
     const instance = circuit.instanceOf[picked.name], from = [instance.x, instance.y];

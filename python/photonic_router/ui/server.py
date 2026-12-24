@@ -45,7 +45,6 @@ Needs `starlette` and `uvicorn` (the optional extra `ui`).
 from __future__ import annotations
 
 import importlib.util
-import math
 import secrets
 import signal
 import socket
@@ -68,7 +67,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.circuits.placement_file import CIRCUIT, ENDING
+from photonic_router.circuits.placement_file import CIRCUIT, ENDING, is_a_finite_number
 from photonic_router.ui import run as runs
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
@@ -160,6 +159,9 @@ class Session:
         Raises:
             LookupError: no circuit is loaded.
             RunGoesOnError: a run goes on; the circuit it routes stays.
+                Nothing is written, unless the run was started while
+                the file was being written: then the file is there and
+                is not loaded.
             CircuitError: the file cannot be named or written, or the
                 moves do not fit the circuit; nothing is written and the
                 loaded circuit stays.
@@ -312,7 +314,7 @@ def _is_a_placement_file(path: Path) -> bool:
         return False
     try:
         return CIRCUIT in tomllib.loads(path.read_text(encoding="utf-8"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError):
+    except (ValueError, OSError):  # no TOML, no text, a number Python does not take
         return False
 
 
@@ -324,10 +326,7 @@ def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
     for instance, by in given.items():
         if not (isinstance(instance, str) and isinstance(by, list) and len(by) == 2):
             return None
-        if not all(
-            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
-            for value in by
-        ):
+        if not all(is_a_finite_number(value) for value in by):
             return None
         moves[instance] = (float(by[0]), float(by[1]))
     return moves
