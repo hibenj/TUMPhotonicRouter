@@ -1975,7 +1975,17 @@ end) are the pattern.
 
 `Router::run_negotiated_batch(jobs, params)` (`src/engine/negotiation/loop_.rs`)
 is the loop every paper row runs, and the repository's only batch routing
-entry point. Read as a sentence: route the nets in the order given; when one
+entry point.
+
+"Negotiated" here means an ordered rip-up and reroute. It is not the
+negotiated congestion of PathFinder: two nets never hold the same cell at
+a price, a net is routed around every committed net or crosses it where
+a crossing is legal, and history is added at every commit, not only
+where two nets wanted the same place. So the order in which the nets are
+routed enters the result (section 2.8 and
+`docs/reviews/2026-12-23-logic-pass.md`, steps 1 and 3).
+
+Read as a sentence: route the nets in the order given; when one
 fails, ask the probe who is blocking it; rip up what the local rip-up rule
 names and search once more (guided by the probe's legal crossing partners
 when it reported both legal and illegal ones); requeue whoever did not

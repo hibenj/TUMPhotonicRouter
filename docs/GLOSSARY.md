@@ -70,7 +70,7 @@ from.
 | window | The part of the grid one search is limited to, around the net's two ends. | 4 |
 | budget | The number of iterations one search may spend before it gives up. | 5 |
 | commit | To write a found route into the obstacle map, so that later nets see it. | 2.9 |
-| negotiation loop | The rounds in which the nets are routed, and failed ones lead to others being removed and routed again. | 5 |
+| negotiation loop | The rounds in which the nets are routed one after another, and failed ones lead to others being removed and routed again. An ordered rip-up and reroute: nets never share a place at a price, as they do in the negotiated congestion of PathFinder. | 5 |
 | rip-up | To remove a committed route so that another net can pass; the removed net is routed again. | 5 |
 | probe | The question the loop asks for a failed net: which committed nets block it. It changes nothing. | 5 |
 | history, congestion | Costs a cell collects over the rounds, so that later searches avoid contested places. | 2.9, 4 |
