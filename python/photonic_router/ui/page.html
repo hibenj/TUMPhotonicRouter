@@ -66,7 +66,8 @@
   #settings { font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
   .buttons { display: flex; gap: 8px; margin-top: 8px; }
   #placing label { display: block; }
-  #save-name { flex: 1; min-width: 60px; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
+  #placing small { display: block; color: var(--quiet); margin: 2px 0 6px; }
+  #save-name { width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
   #stage.placing { cursor: default; }
   #stage.placing.over { cursor: move; }
   #stages { margin: 8px 0 0; padding-left: 18px; list-style: decimal; overflow: visible; color: var(--quiet); }
@@ -114,10 +115,11 @@
     </section>
     <section id="placing" hidden>
       <h2>Place by hand</h2>
-      <label><input type="checkbox" id="move"> Move components: drag one, or pick it and press an arrow key (1 um; with Shift 10 um)</label>
+      <label><input type="checkbox" id="move"> Move components</label>
+      <small>Drag one, or pick it and press an arrow key: 1 um, with Shift 10 um.</small>
+      <input type="text" id="save-name" spellcheck="false" placeholder="Save as: a name, or a path ending in .toml" aria-label="Save the placement as: a name, or a path ending in .toml">
       <div class="buttons">
         <button id="undo" disabled>Undo move</button>
-        <input type="text" id="save-name" spellcheck="false" placeholder="name or path.toml" aria-label="Save the placement as: a name, or a path ending in .toml">
         <button id="save" disabled>Save as</button>
       </div>
       <div id="placing-note" aria-live="polite"></div>
