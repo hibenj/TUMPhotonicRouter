@@ -459,3 +459,168 @@ def test_nothing_moves_while_a_placement_is_being_saved_and_a_drag_under_way_is_
     assert read_placement_file(tmp_path / "by_hand.toml") == PlacementFile(
         "mine.py", {"b": (130.0, 55.0)}
     )
+
+
+# --- turning and mirroring ----------------------------------------------------
+
+_KINDS = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    schematic.add_instance(
+        "a", Instance(component="straight", settings={"length": 20}), Placement(x=0, y=0)
+    )
+    schematic.add_instance("b", Instance(component="mmi1x2"), Placement(x=120, y=60))
+    schematic.add_instance(
+        "c", Instance(component="bend_euler"), Placement(x=200, y=-40, rotation=90, mirror=True)
+    )
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="n0"))
+    schematic.add_net(Net(p1="b,o2", p2="c,o1", name="n1"))
+    return schematic
+"""
+
+#: After `_USER`: loads the circuit with three kinds and says where a component is.
+_TURNING = (
+    _USER
+    + """
+await load("kinds.py");
+for (let i = 0; i < 400 && !(circuit && circuit.name === "kinds"); i++) await wait(25);
+const middleOf = (name) => { const b = circuit.instanceOf[name].box; return [+((b[0] + b[2]) / 2).toFixed(6), +((b[1] + b[3]) / 2).toFixed(6)]; };
+const sizeOf = (name) => { const b = circuit.instanceOf[name].box; return [+(b[2] - b[0]).toFixed(6), +(b[3] - b[1]).toFixed(6)]; };
+const is = (name) => ({where: whereOf(circuit.instanceOf[name]), middle: middleOf(name), size: sizeOf(name),
+                       o2: circuit.portAt[name + ",o2"].map((v) => +v.toFixed(6))});
+const turning = () => ({turn: !$("turn").disabled, flip: !$("flip").disabled});
+"""
+)
+
+
+def test_the_picked_component_is_turned_and_mirrored_about_its_middle_and_undone(
+    session, served, played, tmp_path
+):
+    (tmp_path / "kinds.py").write_text(_KINDS)
+
+    said = played(
+        served,
+        _TURNING
+        + """
+        said.off = turning();
+        $("move").click();
+        said.nothing_picked = turning();
+        pick({what: "instance", name: "b"}, true);
+        said.picked = turning();
+        said.loaded = is("b");
+        key("r");
+        said.turned = is("b");
+        said.after_one = {moves: moves.length, buttons: buttons(), note: $("placing-note").textContent};
+        key("R", {shiftKey: true});
+        said.turned_back = is("b");
+        said.back = {moves: moves.length, buttons: buttons()};
+        key("m");
+        said.mirrored = is("b");
+        $("turn").click();
+        said.mirrored_and_turned = is("b");
+        $("flip").click();
+        $("flip").click();
+        said.mirrored_twice_more = is("b");
+        const count = moves.length;
+        for (let i = 0; i < count; i++) key("z", {ctrlKey: true});
+        said.undone = is("b");
+        said.moves = [count, moves.length];
+        // a net is not turned, and with placing off nothing is
+        pick({what: "net", name: "n0"}, true);
+        said.a_net_picked = turning();
+        key("r");
+        pick({what: "instance", name: "b"}, true);
+        $("move").click();
+        said.placing_off = turning();
+        key("r");
+        said.untouched = is("b");
+        // a component turned where its origin is has moved by nothing and is to be saved all the same
+        moveTo(circuit.instanceOf.b, 120, 60, 90, false);
+        moved("b", [120, 60, 0, false], [120, 60, 90, false]);
+        said.in_place = {moves: movesToSave(), turns: turnsToSave(), unsaved: unsaved()};
+        """,
+    )
+
+    assert said["off"] == said["nothing_picked"] == {"turn": False, "flip": False}
+    assert said["picked"] == {"turn": True, "flip": True}
+    loaded = said["loaded"]
+    assert loaded["where"] == [120, 60, 0, False]
+    width, height = loaded["size"]
+    assert width != height  # a turn shows in the box
+    # a quarter turn: the middle stays, the box lies the other way, the port goes round the middle
+    turned = said["turned"]
+    assert turned["where"][2:] == [90, False]
+    assert turned["middle"] == loaded["middle"] and turned["size"] == [height, width]
+    cx, cy = loaded["middle"]
+    px, py = loaded["o2"]
+    assert turned["o2"] == pytest.approx([cx - (py - cy), cy + (px - cx)])
+    assert said["after_one"]["moves"] == 1
+    assert said["after_one"]["buttons"] == {"undo": True, "save": True, "route": False}
+    assert "1 instance moved and not saved" in said["after_one"]["note"]
+    # the other way: where it was, and nothing to save
+    assert said["turned_back"] == loaded
+    assert said["back"] == {"moves": 2, "buttons": {"undo": True, "save": False, "route": True}}
+    # mirrored left to right: the middle stays, the port is on the other side at its height
+    mirrored = said["mirrored"]
+    assert mirrored["where"][2:] == [180, True]
+    assert mirrored["middle"] == loaded["middle"] and mirrored["size"] == loaded["size"]
+    assert mirrored["o2"] == pytest.approx([2 * cx - px, py])
+    assert said["mirrored_and_turned"]["where"][2:] == [270, True]
+    assert said["mirrored_and_turned"]["middle"] == loaded["middle"]
+    assert said["mirrored_twice_more"] == said["mirrored_and_turned"]
+    assert said["undone"] == loaded and said["moves"] == [6, 0]
+    assert said["a_net_picked"] == said["placing_off"] == {"turn": False, "flip": False}
+    assert said["untouched"] == loaded
+    assert said["in_place"] == {"moves": {"b": [0, 0]}, "turns": {"b": [90, False]}, "unsaved": 1}
+
+
+def test_a_turned_and_mirrored_component_is_saved_and_loaded_where_the_page_had_it(
+    session, served, played, tmp_path
+):
+    """The file says the turn in the terms of the schematic; read again it is drawn as it was."""
+    (tmp_path / "kinds.py").write_text(_KINDS)
+
+    said = played(
+        served,
+        _TURNING
+        + """
+        $("move").click();
+        pick({what: "instance", name: "b"}, true);
+        key("r"); key("m");
+        dragBy("b", 6, -4);
+        pick({what: "instance", name: "c"}, true);   // placed turned and mirrored by the circuit
+        key("R", {shiftKey: true});
+        dragBy("a", -3, 2);
+        said.before = {a: is("a"), b: is("b"), c: is("c")};
+        said.sent = {moves: movesToSave(), turns: turnsToSave()};
+        $("save-name").value = "turned";
+        $("save").click();
+        for (let i = 0; i < 400 && !$("placing-note").textContent.startsWith("Saved"); i++) await wait(25);
+        said.note = $("placing-note").textContent;
+        said.after = {a: is("a"), b: is("b"), c: is("c")};
+        said.left = {moves: moves.length, unsaved: unsaved(), name: $("name").textContent};
+        """,
+    )
+
+    assert said["note"].startswith("Saved as"), said["note"]
+    assert set(said["sent"]["moves"]) == {"a", "b", "c"} and set(said["sent"]["turns"]) == {
+        "b",
+        "c",
+    }
+    assert said["before"]["b"]["where"][2:] == [90, True]
+    assert said["before"]["c"]["where"][2:] != said["before"]["b"]["where"][2:]
+    # the circuit the server read from the saved file is drawn as the page had it
+    for name in ("a", "b", "c"):
+        assert said["after"][name]["where"] == pytest.approx(said["before"][name]["where"]), name
+        assert said["after"][name]["o2"] == pytest.approx(said["before"][name]["o2"]), name
+    assert said["left"] == {"moves": 0, "unsaved": 0, "name": "turned"}
+    places = read_placement_file(tmp_path / "turned.toml").places
+    assert set(places) == {"a", "b", "c"}
+    assert places["a"].rotation is None and places["a"].mirror is None
+    assert places["b"].mirror is True and places["c"].rotation is not None
+    assert session.source == str(tmp_path / "turned.toml")

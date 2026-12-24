@@ -20,6 +20,11 @@ circuit puts it.
   is placed like any other.
 - A file that is there is written over only when the caller says so,
   and only when it is a placement file (`write_placement_file`).
+- A component the user turned or mirrored comes as a `Turn`: where the
+  page draws it now, in the terms of the layout the page was sent. The
+  place written for it is the placement of the schematic that puts it
+  there, by the rule the reader of a GDS has
+  (`placement_of_transformation`); nothing here knows that rule.
 
 Needs nothing beyond the router's own dependencies.
 """
@@ -31,8 +36,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import klayout.db as kdb
+from gdsfactory.schematic import Placement
+
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import CircuitSource, find_circuit, is_gds_circuit
+from photonic_router.circuits.gds_source import placement_of_transformation
 from photonic_router.circuits.placement_file import (
     ENDING,
     Place,
@@ -53,6 +62,25 @@ _DIGITS = 6
 
 class PlacementThereError(RuntimeError):
     """The file a placement was to be saved as is there, and writing over it was not asked for."""
+
+
+@dataclass(frozen=True)
+class Turn:
+    """A component the user turned or mirrored: where the page draws it now.
+
+    In the terms of the layout, as the page was sent them
+    (`circuit_data`): mirrored at the x axis of its cell, then turned,
+    then moved.
+    """
+
+    #: where the origin of the cell is, in micrometres
+    x: float
+    y: float
+    #: degrees, counter-clockwise
+    angle: float
+    mirror: bool
+    #: the left edge of the box of its cell, in micrometres
+    cell_left: float
 
 
 @dataclass(frozen=True)
@@ -103,27 +131,40 @@ def file_named(name: str, directory: Path) -> Path:
 
 
 def placement_of_moves(
-    source: str, moves: Mapping[str, tuple[float, float]], target: Path
+    source: str,
+    moves: Mapping[str, tuple[float, float]],
+    target: Path,
+    turns: Mapping[str, Turn] | None = None,
 ) -> PlacementFile:
     """The placement file for the circuit `source` with `moves` applied, to be written as `target`.
 
     `moves` is instance name to how far it was moved (`dx`, `dy` in
-    micrometres) from where the circuit `source` has it.
+    micrometres) from where the circuit `source` has it. `turns` is
+    instance name to where the page draws an instance that was turned
+    or mirrored; such an instance is placed by its turn, and what
+    `moves` says of it is not read.
 
     Raises:
-        CircuitError: `source` cannot be read or is a GDS; `moves` names
-            an instance the circuit does not have, or one whose place is
-            given relative to another instance and is no number.
+        CircuitError: `source` cannot be read or is a GDS; `moves` or
+            `turns` names an instance the circuit does not have, or one
+            whose place is given relative to another instance and is no
+            number; `turns` names one whose placement is given at a
+            port or by an edge.
     """
     found = find_circuit(source)
     if is_gds_circuit(found.file):
         raise CircuitError(placing_of(source).refused)
     placements = found.read().schematic.placements
     places = dict(found.places)
-    for instance, (dx, dy) in moves.items():
+    turns = turns or {}
+    for instance in (*moves, *(name for name in turns if name not in moves)):
         if instance not in placements:
             raise CircuitError(f"the circuit has no instance '{instance}'")
         placement = placements[instance]
+        if instance in turns:
+            places[instance] = _turned(instance, placement, turns[instance])
+            continue
+        dx, dy = moves[instance]
         x, y = placement.x, placement.y
         if not is_a_finite_number(x) or not is_a_finite_number(y):
             raise CircuitError(
@@ -143,19 +184,46 @@ def save_moves(
     target: Path,
     *,
     replace: bool,
+    turns: Mapping[str, Turn] | None = None,
 ) -> None:
-    """Write the circuit `source` with `moves` applied as the placement file `target`.
+    """Write the circuit `source` with `moves` and `turns` applied as the placement file `target`.
 
     Raises:
         CircuitError: as `placement_of_moves` and `write_placement_file` say.
         PlacementThereError: `target` is there and `replace` is false.
     """
-    placement = placement_of_moves(source, moves, target)
+    placement = placement_of_moves(source, moves, target, turns)
     if target.exists() and not replace:
         raise PlacementThereError(
             f"{target} is there already. Saving again under this name writes over it."
         )
     write_placement_file(target, placement)
+
+
+def _turned(instance: str, placement: Placement, turn: Turn) -> Place:
+    """The place that puts `instance` where `turn` says the page draws it."""
+    anchored = [
+        key
+        for key in ("port", "xmin", "xmax", "ymin", "ymax")
+        if getattr(placement, key) is not None
+    ]
+    relative = not is_a_finite_number(placement.x) or not is_a_finite_number(placement.y)
+    if anchored or relative or placement.dx or placement.dy:
+        raise CircuitError(
+            f"the place of '{instance}' is given at a port, by an edge, by a shift or "
+            f"relative to another instance ({', '.join(anchored) or 'x, y, dx, dy'}) and "
+            "cannot be turned or mirrored by hand"
+        )
+    to = placement_of_transformation(
+        kdb.DCplxTrans(1.0, turn.angle, turn.mirror, turn.x, turn.y), turn.cell_left
+    )
+    assert is_a_finite_number(to.x) and is_a_finite_number(to.y), "a place of numbers"
+    return Place(
+        round(to.x, _DIGITS),
+        round(to.y, _DIGITS),
+        round(float(to.rotation), _DIGITS) % 360.0,
+        bool(to.mirror),
+    )
 
 
 def _named_from(directory: Path, circuit: CircuitSource) -> str:

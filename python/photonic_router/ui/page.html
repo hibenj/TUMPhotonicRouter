@@ -64,7 +64,7 @@
     width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--paper);
   }
   #settings { font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
-  .buttons { display: flex; gap: 8px; margin-top: 8px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   #placing label { display: block; }
   #placing small { display: block; color: var(--quiet); margin: 2px 0 6px; }
   #save-name { width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
@@ -101,7 +101,7 @@
   <button id="fit" disabled>Show all</button>
 </header>
 <main>
-  <div id="stage" tabindex="0" aria-label="The circuit as placed, with its routes after a run. Drag to move the view, turn the wheel to zoom, click a component or a net to pick it. With placing by hand on, drag a component to move it, or pick it and press an arrow key.">
+  <div id="stage" tabindex="0" aria-label="The circuit as placed, with its routes after a run. Drag to move the view, turn the wheel to zoom, click a component or a net to pick it. With placing by hand on, drag a component to move it, or pick it and press an arrow key to move it, R to turn it, M to mirror it.">
     <canvas id="canvas"></canvas>
     <div id="empty">No circuit is loaded. Name one above.</div>
     <div id="where" hidden></div>
@@ -116,9 +116,11 @@
     <section id="placing" hidden>
       <h2>Place by hand</h2>
       <label><input type="checkbox" id="move"> Move components</label>
-      <small>Drag one, or pick it and press an arrow key: 1 um, with Shift 10 um.</small>
+      <small>Drag one, or pick it and press an arrow key: 1 um, with Shift 10 um. R turns the picked one a quarter turn (Shift+R the other way), M mirrors it left to right.</small>
       <input type="text" id="save-name" spellcheck="false" placeholder="Save as: a name, or a path ending in .toml" aria-label="Save the placement as: a name, or a path ending in .toml">
       <div class="buttons">
+        <button id="turn" disabled title="Turn the picked component a quarter turn counter-clockwise (R; Shift+R clockwise)">Turn</button>
+        <button id="flip" disabled title="Mirror the picked component left to right (M)">Mirror</button>
         <button id="undo" disabled>Undo move</button>
         <button id="save" disabled>Save as</button>
       </div>
@@ -195,7 +197,7 @@ let shown = 0;        // counts the circuits shown: an answer that arrives for a
 let unanswered = 0;   // requests for the state of the run in a row that the server did not answer
 let running = false;  // a run of the loaded circuit goes on, as the server last said
 let moves = [];       // the moves of instances since the circuit was loaded: {name, from: [x, y], to: [x, y]}
-let loadedAt = {};    // instance name to [x, y] where the loaded circuit has it
+let loadedAt = {};    // instance name to [x, y, angle, mirror] as the loaded circuit has it
 let writeOver = "";   // the name of a file the server said is there: saving under it again writes over it
 let asking = false;   // a circuit is being loaded or a placement saved: the answer replaces the circuit, so nothing moves
 let apart = false;    // an instance stands elsewhere than the loaded circuit has it: there is something to save
@@ -526,6 +528,7 @@ function pick(what, reveal) {
     const li = [...list.children].find((entry) => entry.dataset.name === picked.name);
     if (li) { li.classList.add("picked"); if (reveal) li.scrollIntoView({block: "nearest"}); }
   }
+  aboutTurning();
   draw();
 }
 
@@ -582,7 +585,7 @@ function describe(answer, keepView = false) {
   circuit.warnings.forEach((warning) => note("warning", warning));
   fill($("instances"), "instance", circuit.instances, (instance) => instance.component);
   fill($("nets"), "net", circuit.nets, (net) => net.from + " to " + net.to);
-  for (const instance of circuit.instances) loadedAt[instance.name] = [instance.x, instance.y];
+  for (const instance of circuit.instances) loadedAt[instance.name] = whereOf(instance);
   const placing = answer.placing || {save_as: "", refused: ""};
   $("move").checked = false; $("move").disabled = !!placing.refused;
   $("save-name").value = placing.save_as; $("save-name").disabled = !!placing.refused;
@@ -641,6 +644,7 @@ function aboutPlacing(text) {
   $("undo").disabled = running || asking || !moves.length;
   $("save").disabled = running || asking || !names;
   $("route").disabled = running || asking || names > 0;
+  aboutTurning();
   $("route").title = names ? "Save the placement first: a run routes the loaded circuit as it was saved." : "";
   const said = text !== undefined ? text : (names
     ? names + (names === 1 ? " instance" : " instances") + " moved and not saved. "
@@ -655,9 +659,24 @@ function aboutPlacing(text) {
   }
 }
 
-// Put `instance` at (x, y): its box and its ports follow, and so does every net at it.
-function moveTo(instance, x, y) {
-  instance.x = x; instance.y = y;
+// Where an instance is, in the four entries the server sent for it.
+const whereOf = (instance) => [instance.x, instance.y, instance.angle, instance.mirror];
+
+// The picked component when it can be placed by hand now; null otherwise.
+function toPlace() {
+  if (!circuit || !picked || picked.what !== "instance" || !$("move").checked || $("move").disabled || running || asking) return null;
+  return circuit.instanceOf[picked.name] || null;
+}
+
+// "Turn" and "Mirror" are of the picked component.
+function aboutTurning() {
+  $("turn").disabled = $("flip").disabled = !toPlace();
+}
+
+// Put `instance` at (x, y), turned and mirrored as it is or as given: its box and its ports
+// follow, and so does every net at it.
+function moveTo(instance, x, y, angle = instance.angle, mirror = instance.mirror) {
+  instance.x = x; instance.y = y; instance.angle = angle; instance.mirror = mirror;
   place(instance);
   circuit.box = boxOf(circuit.instances.map((other) => other.box));
   draw();
@@ -665,7 +684,7 @@ function moveTo(instance, x, y) {
 
 // A move is done: it can be taken back, and what is shown of the last run follows the placement.
 function moved(name, from, to) {
-  if (from[0] === to[0] && from[1] === to[1]) return;
+  if (from.every((value, i) => value === to[i])) return;
   moves.push({name, from, to});
   writeOver = ""; dropFor = null;
   placementChanged();
@@ -701,9 +720,27 @@ function undo() {
   if (!last) return;
   dropFor = null;
   const instance = circuit.instanceOf[last.name];
-  if (instance) moveTo(instance, last.from[0], last.from[1]);
+  if (instance) moveTo(instance, ...last.from);
   placementChanged();
 }
+
+// Turn or mirror the picked component about the middle of its box, which stays where it is.
+// `change` gives where the instance then is, from where it is and that middle.
+function turnPicked(change) {
+  const instance = toPlace();
+  if (!instance) return;
+  letGo();
+  const from = whereOf(instance), box = instance.box;
+  const to = change(from, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2).map((value, i) => i < 3 ? +value.toFixed(6) + 0 : value);
+  moveTo(instance, ...to);
+  moved(instance.name, from, to);
+}
+// A quarter turn, counter-clockwise for 1 and clockwise for -1, about (cx, cy).
+const quarter = (way) => ([x, y, angle, mirror], cx, cy) =>
+  [cx - way * (y - cy), cy + way * (x - cx), (angle + way * 90 + 360) % 360, mirror];
+// Left to right at the vertical through (cx, cy). By the order of the format (mirrored at the
+// x axis of the cell, then turned): the mirror changes and the angle becomes 180 less the angle.
+const leftToRight = ([x, y, angle, mirror], cx) => [2 * cx - x, y, (540 - angle) % 360, !mirror];
 
 // End a drag of an instance that is under way: the instance goes back where the drag took it from.
 function letGo() {
@@ -719,15 +756,27 @@ function unsaved() {
   return circuit ? Object.keys(movesToSave()).length : 0;
 }
 
-// How far every moved instance stands from where the loaded circuit has it.
+// How far every instance that is placed otherwise than in the loaded circuit stands from where
+// that circuit has it; [0, 0] for one that was turned or mirrored where it is.
 function movesToSave() {
   const by = {};
   for (const instance of circuit.instances) {
-    if (!loadedAt[instance.name]) continue;
-    const [x, y] = loadedAt[instance.name];
-    if (instance.x !== x || instance.y !== y) by[instance.name] = [+(instance.x - x).toFixed(6), +(instance.y - y).toFixed(6)];
+    const loaded = loadedAt[instance.name];
+    if (!loaded || whereOf(instance).every((value, i) => value === loaded[i])) continue;
+    by[instance.name] = [+(instance.x - loaded[0]).toFixed(6) + 0, +(instance.y - loaded[1]).toFixed(6) + 0];
   }
   return by;
+}
+
+// The angle and the mirror of every instance that is turned or mirrored otherwise than in the
+// loaded circuit, as it is drawn now.
+function turnsToSave() {
+  const turns = {};
+  for (const instance of circuit.instances) {
+    const loaded = loadedAt[instance.name];
+    if (loaded && (instance.angle !== loaded[2] || instance.mirror !== loaded[3])) turns[instance.name] = [instance.angle, instance.mirror];
+  }
+  return turns;
 }
 
 async function save() {
@@ -741,7 +790,7 @@ async function save() {
   try {
     answer = await api("/api/placement", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({name, moves: movesToSave(), replace: writeOver === name}),
+      body: JSON.stringify({name, moves: movesToSave(), turns: turnsToSave(), replace: writeOver === name}),
     });
     if (answer.ok || answer.status === 409) said = await answer.json();
   } finally {
@@ -772,7 +821,9 @@ function offer(circuits) {
   }));
 }
 
-$("move").addEventListener("change", () => { stage.classList.toggle("placing", $("move").checked); stage.classList.remove("over"); });
+$("move").addEventListener("change", () => { stage.classList.toggle("placing", $("move").checked); stage.classList.remove("over"); aboutTurning(); });
+$("turn").addEventListener("click", () => turnPicked(quarter(1)));
+$("flip").addEventListener("click", () => turnPicked(leftToRight));
 $("undo").addEventListener("click", undo);
 $("save").addEventListener("click", save);
 $("save-name").addEventListener("keydown", (event) => { if (event.key === "Enter" && !$("save").disabled) save(); });
@@ -850,6 +901,7 @@ function showRun(run) {
   $("route").disabled = running || asking || unsaved() > 0; $("stop").hidden = !running; $("load").disabled = running || asking;
   $("move").disabled = running || $("save-name").disabled;
   $("undo").disabled = running || asking || !moves.length; $("save").disabled = running || asking || !unsaved();
+  aboutTurning();
   $("klayout").hidden = !(run && run.result && run.result.gds_file);
   $("stages").replaceChildren(...(run ? run.stages : []).map((stage) => {
     const li = document.createElement("li");
@@ -1199,6 +1251,8 @@ stage.addEventListener("keydown", (event) => {
   const move = pans[event.key];
   if (event.key === "Escape") { pick(null, false); return; }
   if ((event.ctrlKey || event.metaKey) && event.key === "z" && !$("undo").disabled) { event.preventDefault(); undo(); return; }
+  const turn = !event.ctrlKey && !event.metaKey && !event.altKey && {r: quarter(event.shiftKey ? -1 : 1), m: leftToRight}[event.key.toLowerCase()];
+  if (turn && toPlace()) { event.preventDefault(); turnPicked(turn); return; }
   const by = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[event.key];
   if (by && picked && picked.what === "instance" && $("move").checked && !$("move").disabled && !running && !asking) {
     // placing by hand: the picked component moves, the view stays

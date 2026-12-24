@@ -6,8 +6,8 @@
     /api/circuits     the circuits a user can pick
     /api/circuit      the circuit that is loaded (GET), load one (POST)
     /api/placement    save the loaded circuit with the instances the user
-                      moved as a placement file, and load that file (POST;
-                      `placing`)
+                      moved, turned or mirrored as a placement file, and
+                      load that file (POST; `placing`)
     /api/form         the settings the page offers, with what a run of the
                       loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
@@ -74,6 +74,7 @@ from photonic_router.ui.form import arguments_of, form_for
 from photonic_router.ui.placing import (
     PlacementThereError,
     Placing,
+    Turn,
     file_named,
     placing_of,
     save_moves,
@@ -146,15 +147,23 @@ class Session:
         return data
 
     def save_placement(
-        self, name: str, moves: dict[str, tuple[float, float]], directory: Path, *, replace: bool
+        self,
+        name: str,
+        moves: dict[str, tuple[float, float]],
+        directory: Path,
+        *,
+        replace: bool,
+        turns: dict[str, tuple[float, bool]] | None = None,
     ) -> Path:
         """Save the loaded circuit with `moves` applied as a placement file and load that file.
 
         `name` is the file as the user names it (`placing.file_named`, from
         `directory`); `moves` is instance name to how far the page moved
-        it, in micrometres. The loaded circuit is not written; the file
-        that is written becomes the loaded circuit, and the run of the
-        one before is discarded with it.
+        it, in micrometres; `turns` is instance name to the angle and
+        the mirror the page now draws it with, for one that was turned
+        or mirrored. The loaded circuit is not written; the file that is
+        written becomes the loaded circuit, and the run of the one
+        before is discarded with it.
 
         Raises:
             LookupError: no circuit is loaded.
@@ -168,13 +177,15 @@ class Session:
             PlacementThereError: the file is there and `replace` is false.
         """
         with self._lock:
-            source = self.source
-        if source is None:
+            source, drawn = self.source, self.circuit
+        if source is None or drawn is None:
             raise LookupError("no circuit is loaded")
         if self.run_goes_on():
             raise RunGoesOnError("a run goes on; stop it before the placement is saved")
         target = file_named(name, directory)
-        save_moves(source, moves, target, replace=replace)
+        save_moves(
+            source, moves, target, replace=replace, turns=_turns_as_drawn(drawn, moves, turns or {})
+        )
         self.load(str(target))
         return target
 
@@ -318,6 +329,52 @@ def _is_a_placement_file(path: Path) -> bool:
         return False
 
 
+def _turns_as_drawn(
+    drawn: CircuitData,
+    moves: dict[str, tuple[float, float]],
+    turns: dict[str, tuple[float, bool]],
+) -> dict[str, Turn]:
+    """Where the page draws each instance of `turns`: where `drawn` has it, plus its move, turned so.
+
+    Raises:
+        CircuitError: `turns` names an instance the circuit does not have.
+    """
+    instances = {instance["name"]: instance for instance in drawn["instances"]}
+    as_drawn: dict[str, Turn] = {}
+    for name, (angle, mirror) in turns.items():
+        if name not in instances:
+            raise CircuitError(f"the circuit has no instance '{name}'")
+        instance = instances[name]
+        dx, dy = moves.get(name, (0.0, 0.0))
+        as_drawn[name] = Turn(
+            x=instance["x"] + dx,
+            y=instance["y"] + dy,
+            angle=angle,
+            mirror=mirror,
+            cell_left=drawn["kinds"][instance["kind"]]["box"][0],
+        )
+    return as_drawn
+
+
+def _turns_of(given: object) -> dict[str, tuple[float, bool]] | None:
+    """What a request gives as the turns of its instances, checked; None for anything else.
+
+    No `turns` at all is no turn."""
+    if given is None:
+        return {}
+    if not isinstance(given, dict):
+        return None
+    turns: dict[str, tuple[float, bool]] = {}
+    for instance, as_drawn in given.items():
+        if not (isinstance(instance, str) and isinstance(as_drawn, list) and len(as_drawn) == 2):
+            return None
+        angle, mirror = as_drawn
+        if not is_a_finite_number(angle) or not isinstance(mirror, bool):
+            return None
+        turns[instance] = (float(angle), mirror)
+    return turns
+
+
 def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
     """What a request gives as the moves of its instances, checked; None for anything else."""
     if not isinstance(given, dict):
@@ -436,17 +493,20 @@ class _Answers:
         body = await _form_of(request)
         name = body.get("name") if body is not None else None
         moves = _moves_of(body.get("moves")) if body is not None else None
+        turns = _turns_of(body.get("turns")) if body is not None else None
         replace = body.get("replace", False) if body is not None else None
         if (
             not isinstance(name, str)
             or not name.strip()
             or moves is None
+            or turns is None
             or replace not in (True, False)
         ):
             return JSONResponse(
                 {
                     "error": "a placement is saved with `name` (the file) and `moves` (instance "
-                    "name to [dx, dy] in micrometres)"
+                    "name to [dx, dy] in micrometres), and may hold `turns` (instance name "
+                    "to [angle in degrees, mirror as true or false])"
                 },
                 400,
             )
@@ -458,6 +518,7 @@ class _Answers:
                 moves,
                 self.directory,
                 replace=bool(replace),
+                turns=turns,
             )
         except (CircuitError, LookupError) as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)

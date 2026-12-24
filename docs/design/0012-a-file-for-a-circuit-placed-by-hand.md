@@ -181,7 +181,7 @@ Measured before on `main`: a schematic with a turned or mirrored
 instance is read, drawn and routed without a refusal or a warning, and
 the ports follow.
 
-**Planned (slice 4, the page turns and mirrors):**
+**As planned and built (slice 4, the page turns and mirrors; `ui/page.html`, `ui/placing.py`, `ui/server.py`):**
 
 - *What the user does.* With "Move components" on and a component
   picked: "Turn" (key R) turns it a quarter turn counter-clockwise,
@@ -211,7 +211,14 @@ the ports follow.
 - *What is refused.* A turn of an instance whose placement in the
   schematic is given at a port or by an edge (`port`, `xmin`, ...): its
   `x` and `y` are then not the place of its origin, and the rule above
-  does not hold.
+  does not hold. As built, also one given by a shift (`dx`, `dy`) or
+  relative to another instance.
+- *As built besides.* The rule is `placement_of_transformation` in
+  `circuits/gds_source.py`. Measured before it was used here: for a
+  `straight`, an `mmi1x2` and a `bend_euler` at rotation 0, 90, 180,
+  270 and 45, mirrored and not, it gives back the placement the
+  schematic had, exactly for the quarter turns and within 0.2 nm at 45
+  degrees (the page is sent places rounded to the nanometre).
 
 ## 5. Alternatives considered
 
