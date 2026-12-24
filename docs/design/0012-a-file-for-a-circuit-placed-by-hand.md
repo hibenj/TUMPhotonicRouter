@@ -1,9 +1,11 @@
 # 0012: A file for a circuit placed by hand
 
-Status: **proposal, 2026-12-23. Nothing is built.** The note recommends;
-which file a user saves a hand-placed circuit in is the owner's to choose
-(section 7). Written from issue 42, whose smallest cut (the local page,
-slices 1 to 6) is in `main`.
+Status: **agreed by the repository owner on 2026-12-24: the placement
+file (alternative B) now, the GDS form (alternative A) when instances and
+nets are added** (section 7, answer 1; decision
+[0026](../adr/0026-a-circuit-placed-by-hand-is-saved-as-a-placement-file.md)).
+Nothing is built yet. Proposed on 2026-12-23 from issue 42, whose
+smallest cut (the local page, slices 1 to 6) is in `main`.
 
 ## 1. Context
 
@@ -173,9 +175,10 @@ the file spells it plainly; an inline table is named by the file alone.
 Adding an instance, removing one and drawing a net change the circuit,
 not its places, and a placement file cannot hold them. They need a whole
 circuit in a file, for which A is the candidate, with the three mends of
-section 5 first. That is a note of its own when that slice starts
-(place: issue 42). Choosing B now does not decide it: the places of B
-apply to a circuit of either form.
+section 5 first (issues 268, the order of the nets; 269, a second save;
+270, the delay `"auto"`). That is a note of its own when that slice
+starts (place: issue 42). Choosing B now does not decide it: the places
+of B apply to a circuit of either form.
 
 ## 7. For the owner to choose
 
@@ -187,6 +190,11 @@ Which file a hand-placed circuit is saved in:
    the reader of a GDS before the first instance can be moved, and net
    names in capitals and component names that change with every save
    stay.
+
+**Chosen on 2026-12-24: answer 1.** Asked "Platzierungsdatei neben der
+Schaltung (empfohlen) oder GDS mit Nebendateien?" (a placement file
+beside the circuit, recommended, or a GDS with its files beside it), the
+owner answered: "Übernimm das empfohlene" (take the recommended one).
 
 ## 8. Effect on the pins
 
