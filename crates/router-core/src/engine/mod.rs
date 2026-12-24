@@ -210,12 +210,6 @@ pub struct Router {
     /// Expanded states of the most recent ordinary search of a plain
     /// `route_and_commit`, found or failed; not reset between calls.
     pub last_search_expanded_states: u64,
-    /// The largest `heap_pops` (= kernel iterations) of any kernel search run
-    /// since `run_plain_attempt` last reset it. The negotiated loop's first
-    /// attempt runs at the retry budget and reads this to decide whether the
-    /// attempt would also have failed at `budget_first`, i.e. whether today's
-    /// retry would be the identical search again (`budget::retry_after_failed_first`).
-    pub attempt_max_heap_pops: std::sync::atomic::AtomicU64,
     // Every production call site reaches the single-net search through
     // `NetSearch::search`. Set once at construction from
     // `RouterConfig::search.engine` (`search_engine_for` below) and never
@@ -301,7 +295,6 @@ impl Router {
             negotiated_batch_start: None,
             long_straight_exempt_net_ids: FxHashSet::default(),
             last_search_expanded_states: 0,
-            attempt_max_heap_pops: std::sync::atomic::AtomicU64::new(0),
             search_engine,
         }
     }

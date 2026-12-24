@@ -64,8 +64,8 @@ Mirrors Rust `NegotiationConfig`.
 
 | field | type | default | path | description |
 | --- | --- | --- | --- | --- |
-| `budget_first` | `int` | `2000000` | `router.negotiation.budget_first` | the iteration cap of a fresh net's first attempt in the two-step sequence (first attempt, then one retry at `budget_first_retry`). Since 2026-11-09 the first attempt runs at the retry budget right away and this cap decides whether a failed first attempt still gets the retry: only when every search of the attempt stayed within it. Routes are identical to the two-step sequence. |
-| `budget_first_retry` | `int` | `10000000` | `router.negotiation.budget_first_retry` | expansion budget of a fresh net's merged first attempt and of its retry. |
+| `budget_first` | `int` | `2000000` | `router.negotiation.budget_first` | expansion budget of the search after a rip-up in the turn in which a net fails for the first time. The name is from the two-step sequence of 2026-09-15; the search of a net that has not failed runs at `budget_first_retry`. |
+| `budget_first_retry` | `int` | `10000000` | `router.negotiation.budget_first_retry` | expansion budget of the search of a net that has not failed yet. |
 | `budget_retry` | `int` | `30000000` | `router.negotiation.budget_retry` | expansion budget of every attempt of a net that has already failed a round; the last round is unbounded. |
 | `crossing_free_unplanned` | `bool` | `True` | `router.negotiation.crossing_free_unplanned` | -- |
 | `disable_braid_repair` | `bool` | `False` | `router.negotiation.disable_braid_repair` | -- |

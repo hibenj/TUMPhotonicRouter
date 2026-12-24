@@ -103,18 +103,6 @@ impl<'a> PlainAttempt<'a> {
         }
     }
 
-    /// The one retry a never-failed net gets before probe and rip-up run
-    /// at all (owner decision 2026-09-15 01:30).
-    pub(crate) fn first_retry(budget: Option<u64>, crossing_free: bool) -> Self {
-        PlainAttempt {
-            kind: AttemptKind::FirstRetry,
-            trace_kind: "plain_retry",
-            budget,
-            crossing_free,
-            guided_partner_ids: &[],
-        }
-    }
-
     /// The search on the map the rip-up freed: crossing-free, guided (the
     /// mixed case, where the probe also blamed legal partners) or plain,
     /// exactly as its trace kind reports it.
@@ -158,8 +146,6 @@ impl Router {
         } = attempt;
         let net_id = job.net_id;
         let started = Instant::now();
-        self.attempt_max_heap_pops
-            .store(0, std::sync::atomic::Ordering::Relaxed);
         let call = SearchCall::plain(job, args.radii)
             .budget(budget)
             .history_weight(args.history_weight)
@@ -300,19 +286,18 @@ mod tests {
 
     #[test]
     fn no_attempt_kind_but_the_first_prints_an_error_field() {
-        for kind in [AttemptKind::FirstRetry, AttemptKind::PostRipUp] {
-            let mut attempt = record(kind, "plain_retry", Some(10_000_000));
-            attempt.error = Some("suppressed".to_string());
-            let line = trace_line(&attempt);
-            assert!(
-                !line.contains("error="),
-                "{kind:?} must not print an error field, got {line:?}"
-            );
-            assert!(
-                line.ends_with("budget=10000000\n"),
-                "{kind:?}'s line must end at budget=, got {line:?}"
-            );
-        }
+        let kind = AttemptKind::PostRipUp;
+        let mut attempt = record(kind, "post_ripup_plain", Some(10_000_000));
+        attempt.error = Some("suppressed".to_string());
+        let line = trace_line(&attempt);
+        assert!(
+            !line.contains("error="),
+            "{kind:?} must not print an error field, got {line:?}"
+        );
+        assert!(
+            line.ends_with("budget=10000000\n"),
+            "{kind:?}'s line must end at budget=, got {line:?}"
+        );
     }
 
     #[test]
@@ -336,14 +321,6 @@ mod tests {
     fn each_plain_attempt_constructor_carries_its_own_trace_kind() {
         assert_eq!(PlainAttempt::first(None, false).trace_kind, "plain");
         assert_eq!(PlainAttempt::first(None, false).kind, AttemptKind::First);
-        assert_eq!(
-            PlainAttempt::first_retry(None, false).trace_kind,
-            "plain_retry"
-        );
-        assert_eq!(
-            PlainAttempt::first_retry(None, false).kind,
-            AttemptKind::FirstRetry
-        );
         // The post-rip-up search reports which of its three flavours ran.
         assert_eq!(
             PlainAttempt::post_ripup(None, true, &[]).trace_kind,

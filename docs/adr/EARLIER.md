@@ -30,7 +30,7 @@ in `python/` and `crates/` on 2026-12-07.
 
 | When | Decision | Cited in | State |
 | --- | --- | --- | --- |
-| 2026-09-15 | A net that has never failed gets one retry before probe and rip-up run. | `engine/negotiation/attempt.rs` (`first_retry`) | in force |
+| 2026-09-15 | A net that has never failed gets one retry before probe and rip-up run. | no longer cited; `first_retry` is removed | superseded by [record 0027](0027-a-net-that-has-not-failed-is-searched-once.md) |
 | 2026-09-24 | The final crossing repair calls the kernel's negotiated repair loop, the only batch entry point; the legacy repair loop is gone. | `routing/verify_repair.py` | in force; see also [record 0003](0003-final-crossing-repair.md) |
 
 ## Path-length matching (decisions 10 to 13, 2026-11-05)
