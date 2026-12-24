@@ -710,6 +710,7 @@ function letGo() {
   if (!drag || !drag.instance) return;
   const ended = drag;
   drag = null;
+  stage.classList.remove("dragging");
   if (ended.moved && circuit && circuit.instanceOf[ended.instance.name] === ended.instance) moveTo(ended.instance, ended.from[0], ended.from[1]);
 }
 

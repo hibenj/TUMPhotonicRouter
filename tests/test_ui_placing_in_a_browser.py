@@ -420,6 +420,7 @@ def test_nothing_moves_while_a_placement_is_being_saved_and_a_drag_under_way_is_
         $("save-name").value = "by_hand";
         $("save").click();
         said.taken_back = placeOf("a");
+        said.still_dragging = stage.classList.contains("dragging");
         // while the answer is awaited: no drag, no key, no undo
         said.asking = asking;
         dragBy("b", 20, 0);
@@ -443,6 +444,7 @@ def test_nothing_moves_while_a_placement_is_being_saved_and_a_drag_under_way_is_
     )
 
     assert said["dragged"] == [8, 0] and said["taken_back"] == [0, 0]
+    assert said["still_dragging"] is False
     assert said["asking"] is True
     assert said["meanwhile"] == {
         "b": [130, 55],
