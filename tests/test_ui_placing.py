@@ -1,0 +1,385 @@
+"""Placing by hand on the page, as the server does it: moves become a placement file.
+
+The page sends how far each instance was moved; the server writes the
+placement file the reader takes (decision 0026) and loads it. The loaded
+circuit is never written.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+from photonic_router.circuits import CircuitError, read_circuit
+from photonic_router.circuits.placement_file import PlacementFile, read_placement_file
+from photonic_router.ui.placing import (
+    PlacementThereError,
+    Placing,
+    file_named,
+    placement_of_moves,
+    placing_of,
+    save_moves,
+)
+from photonic_router.ui.server import circuits_to_pick
+
+from tests import test_ui_server as server_tests
+from tests.test_route_file import _CIRCUIT
+
+session = server_tests.session
+page = server_tests.page
+started = server_tests.started
+
+_MINE_BY_HAND = 'circuit = "mine.py"\n\n[place.b]\nx = 125.0\ny = 50.0\n'
+
+
+def _places(answer) -> dict[str, tuple[float, float]]:
+    return {
+        entry["name"]: (entry["x"], entry["y"]) for entry in answer.json()["circuit"]["instances"]
+    }
+
+
+def _everything_in(folder: Path) -> dict[str, bytes]:
+    """Every file under `folder` with what it holds; what Python keeps of a module it ran is left out."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+
+def _files_of(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.iterdir() if path.name != "__pycache__")
+
+
+# --- what the page is told ----------------------------------------------
+
+
+def test_the_page_is_told_the_name_it_proposes(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    Path("placed_twice.toml").write_text('circuit = "mine.py"\n')
+
+    assert placing_of("mine.py") == Placing(save_as="mine_by_hand", refused="")
+    assert placing_of("placed_twice.toml") == Placing(save_as="placed_twice", refused="")
+    assert placing_of("benes_4x4_flat") == Placing(save_as="benes_4x4_flat_by_hand", refused="")
+    assert placing_of("private.some_circuit").save_as == "some_circuit_by_hand"
+
+
+def test_the_instances_of_a_gds_are_not_moved_and_the_page_is_told_why(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("chip.gds").write_bytes(b"")
+
+    told = placing_of("chip.gds")
+
+    assert told.save_as == "" and "issue 42" in told.refused
+    with pytest.raises(CircuitError, match="given as a GDS cannot be moved"):
+        placement_of_moves("chip.gds", {"a": (1.0, 0.0)}, tmp_path / "x.toml")
+
+
+def test_the_answer_for_a_circuit_says_what_placing_needs(page) -> None:
+    assert page.get("/api/circuit").json()["placing"] is None
+
+    answer = page.post("/api/circuit", json={"path": "mine.py"}).json()
+
+    assert answer["placing"] == {"save_as": "mine_by_hand", "refused": ""}
+    assert answer["saved"] is None
+
+
+# --- where the file goes ------------------------------------------------
+
+
+def test_a_name_is_a_file_of_the_directory_and_a_path_is_itself(tmp_path: Path) -> None:
+    elsewhere = tmp_path.parent / "elsewhere" / "p.toml"
+
+    assert file_named("by_hand", tmp_path) == tmp_path / "by_hand.toml"
+    assert file_named("sub/p.toml", tmp_path) == tmp_path / "sub" / "p.toml"
+    assert file_named(str(elsewhere), tmp_path) == elsewhere
+
+
+@pytest.mark.parametrize("name", ["by hand", "by-hand", "p.txt", "sub/p", "a.b", "mine.py"])
+def test_what_names_no_placement_file_is_refused(tmp_path: Path, name: str) -> None:
+    with pytest.raises(CircuitError, match="names no placement file: give a name of letters"):
+        file_named(name, tmp_path)
+
+
+# --- saving through the server ------------------------------------------
+
+
+def test_a_move_is_saved_as_a_placement_file_and_that_file_is_loaded(page, tmp_path) -> None:
+    before = _places(page.post("/api/circuit", json={"path": "mine.py"}))
+    circuit_as_it_was = Path("mine.py").read_bytes()
+
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [5, -10]}})
+
+    assert answer.status_code == 200, answer.text
+    saved = tmp_path / "by_hand.toml"
+    assert answer.json()["saved"] == answer.json()["source"] == str(saved)
+    assert saved.read_text() == _MINE_BY_HAND
+    after = _places(answer)
+    assert after["a"] == before["a"]
+    assert (after["b"][0] - before["b"][0], after["b"][1] - before["b"][1]) == (5, -10)
+    assert answer.json()["circuit"]["name"] == "by_hand"
+    assert answer.json()["placing"] == {"save_as": "by_hand", "refused": ""}
+    assert page.get("/api/circuit").json()["source"] == str(saved)
+    assert Path("mine.py").read_bytes() == circuit_as_it_was
+    assert _files_of(tmp_path) == ["by_hand.toml", "mine.py"]
+
+
+def test_what_is_saved_is_the_circuit_the_reader_reads_with_those_places(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [5, -10], "a": [0.5, 0]}})
+
+    placements = read_circuit(str(tmp_path / "by_hand.toml")).schematic.placements
+    assert [(placements[name].x, placements[name].y) for name in ("a", "b")] == [
+        (0.5, 0.0),
+        (125.0, 50.0),
+    ]
+
+
+def test_an_instance_that_was_not_moved_gets_no_place(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [0, 0]}})
+
+    assert answer.status_code == 200
+    assert (tmp_path / "by_hand.toml").read_text() == 'circuit = "mine.py"\n'
+
+
+def test_a_placement_saved_from_a_placement_names_the_circuit_and_keeps_its_places(
+    page, tmp_path
+) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [5, -10]}})
+
+    answer = page.post("/api/placement", json={"name": "again", "moves": {"a": [-2, 3]}})
+
+    assert answer.status_code == 200, answer.text
+    # `b` was not moved this time: its place is the one of the file that was loaded
+    assert read_placement_file(tmp_path / "again.toml") == PlacementFile(
+        "mine.py", {"b": (125.0, 50.0), "a": (-2.0, 3.0)}
+    )
+    assert (tmp_path / "by_hand.toml").read_text() == _MINE_BY_HAND
+
+    further = page.post("/api/placement", json={"name": "third", "moves": {"b": [1, 1]}})
+
+    assert further.status_code == 200, further.text
+    # a move is counted from where the loaded file has the instance
+    assert read_placement_file(tmp_path / "third.toml") == PlacementFile(
+        "mine.py", {"b": (126.0, 51.0), "a": (-2.0, 3.0)}
+    )
+
+
+def test_a_file_that_is_there_is_written_over_only_when_that_is_said(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [5, -10]}})
+
+    refused = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [1, 0]}})
+
+    assert refused.status_code == 409
+    assert refused.json()["there"] is True and "is there already" in refused.json()["error"]
+    assert (tmp_path / "by_hand.toml").read_text() == _MINE_BY_HAND
+
+    again = page.post(
+        "/api/placement", json={"name": "by_hand", "moves": {"b": [1, 0]}, "replace": True}
+    )
+
+    assert again.status_code == 200, again.text
+    assert read_placement_file(tmp_path / "by_hand.toml").places == {"b": (126.0, 50.0)}
+
+
+@pytest.mark.parametrize(
+    ("name", "there", "message"),
+    [
+        ("mine", None, "the file with the flags and settings of the circuit 'mine.py' beside it"),
+        ("other", "[flags]\ncrossings = true\n", "the file that is there is no placement file"),
+        ("notes.toml", "to do: route\n", "the file that is there is no placement file"),
+        ("mine.py", None, "names no placement file"),
+    ],
+)
+def test_nothing_but_a_placement_file_is_ever_written_over(
+    page, tmp_path, name: str, there: str | None, message: str
+) -> None:
+    if there is not None:
+        Path(name).with_suffix(".toml").write_text(there)
+    page.post("/api/circuit", json={"path": "mine.py"})
+    as_it_was = _everything_in(tmp_path)
+
+    answer = page.post(
+        "/api/placement", json={"name": name, "moves": {"b": [5, -10]}, "replace": True}
+    )
+
+    assert answer.status_code == 400
+    assert message in answer.json()["error"]
+    assert _everything_in(tmp_path) == as_it_was
+    assert page.get("/api/circuit").json()["source"] == "mine.py"
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs a directory it may not write"
+)
+def test_a_circuit_in_a_directory_that_cannot_be_written_is_placed_and_stays_as_it_is(
+    page, tmp_path
+) -> None:
+    kept = tmp_path / "installed"
+    kept.mkdir()
+    (kept / "theirs.py").write_text(_CIRCUIT)
+    (kept / "theirs.toml").write_text("[flags]\ncrossings = true\n")
+    as_it_was = _everything_in(kept)
+    kept.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        page.post("/api/circuit", json={"path": "installed/theirs.py"})
+
+        saved = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [5, -10]}})
+
+        assert saved.status_code == 200, saved.text
+        assert (tmp_path / "by_hand.toml").read_text() == (
+            'circuit = "installed/theirs.py"\n\n[place.b]\nx = 125.0\ny = 50.0\n'
+        )
+        assert _everything_in(kept) == as_it_was
+
+        beside = page.post(
+            "/api/placement", json={"name": "installed/beside.toml", "moves": {"a": [1, 1]}}
+        )
+
+        assert beside.status_code == 400
+        assert "beside.toml: cannot be written: Permission denied" in beside.json()["error"]
+        assert _everything_in(kept) == as_it_was
+        assert page.get("/api/circuit").json()["source"] == str(tmp_path / "by_hand.toml")
+    finally:
+        kept.chmod(stat.S_IRWXU)
+
+
+def test_a_placement_elsewhere_names_its_circuit_by_its_whole_path(page, tmp_path) -> None:
+    elsewhere = tmp_path / "placements"
+    elsewhere.mkdir()
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(
+        "/api/placement", json={"name": "placements/p.toml", "moves": {"b": [5, -10]}}
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert read_placement_file(elsewhere / "p.toml").circuit == str(tmp_path / "mine.py")
+    assert read_circuit(str(elsewhere / "p.toml")).schematic.placements["b"].x == 125.0
+
+
+def test_a_benchmark_is_named_by_its_name(tmp_path: Path) -> None:
+    placement = placement_of_moves("benes_4x4_flat", {"in_3": (-20.0, -15.0)}, tmp_path / "p.toml")
+
+    assert placement == PlacementFile("benes_4x4_flat", {"in_3": (-20.0, -60.0)})
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": "by_hand"},
+        {"moves": {"b": [1, 2]}},
+        {"name": "", "moves": {}},
+        {"name": 3, "moves": {}},
+        {"name": "by_hand", "moves": [["b", 1, 2]]},
+        {"name": "by_hand", "moves": {"b": [1]}},
+        {"name": "by_hand", "moves": {"b": [1, "2"]}},
+        {"name": "by_hand", "moves": {"b": [True, 2]}},
+        {"name": "by_hand", "moves": {"b": {"dx": 1, "dy": 2}}},
+        {"name": "by_hand", "moves": {"b": [1, 2]}, "replace": "yes"},
+    ],
+)
+def test_a_request_that_is_not_of_the_form_saves_nothing(page, tmp_path, body) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post("/api/placement", json=body)
+
+    assert answer.status_code == 400
+    assert "a placement is saved with `name`" in answer.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_a_move_of_an_instance_the_circuit_does_not_have_saves_nothing(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {"c": [1, 2]}})
+
+    assert answer.status_code == 400
+    assert answer.json()["error"] == "the circuit has no instance 'c'"
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_without_a_circuit_nothing_is_saved(page, tmp_path) -> None:
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [1, 2]}})
+
+    assert (answer.status_code, answer.json()["error"]) == (400, "no circuit is loaded")
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_while_a_run_goes_on_nothing_is_saved(page, started, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [1, 2]}})
+
+    assert answer.status_code == 409
+    assert "a run goes on" in answer.json()["error"]
+    assert not (tmp_path / "by_hand.toml").exists()
+    assert page.get("/api/circuit").json()["source"] == "mine.py"
+
+
+def test_saving_drops_the_run_of_the_placement_before(page, session, started, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+    page.post("/api/run", json={"values": {}, "settings": ""})
+    server_tests._ends_with_a_layout(started[0], tmp_path)
+    assert page.get("/api/routes").status_code == 200
+
+    page.post("/api/placement", json={"name": "by_hand", "moves": {"b": [1, 2]}})
+
+    assert page.get("/api/run").json() == {"run": None}
+    assert page.get("/api/routes").status_code == 404
+
+
+def test_an_instance_placed_relative_to_another_is_not_moved(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("relative.py").write_text(
+        _CIRCUIT.replace("Placement(x=120, y=60)", 'Placement(x="a,o2", y=60)')
+    )
+
+    with pytest.raises(
+        CircuitError, match=r"the place of 'b' is given relative to another .*'a,o2'"
+    ):
+        placement_of_moves("relative.py", {"b": (1.0, 0.0)}, tmp_path / "p.toml")
+
+
+def test_save_moves_says_that_the_file_is_there_before_it_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("mine.py").write_text(_CIRCUIT)
+    target = tmp_path / "p.toml"
+    save_moves("mine.py", {"b": (5.0, -10.0)}, target, replace=False)
+    written = target.read_text()
+
+    with pytest.raises(PlacementThereError, match=r"p\.toml is there already"):
+        save_moves("mine.py", {"b": (6.0, 0.0)}, target, replace=False)
+
+    assert target.read_text() == written
+
+
+# --- what the page offers -----------------------------------------------
+
+
+def test_the_placement_files_of_the_directory_are_offered_with_the_circuits(tmp_path: Path) -> None:
+    (tmp_path / "mine.py").write_text(_CIRCUIT)
+    (tmp_path / "mine.toml").write_text("[flags]\ncrossings = true\n")
+    (tmp_path / "by_hand.toml").write_text('circuit = "mine.py"\n')
+    (tmp_path / "settings.toml").write_text("[tool]\nname = 1\n")
+    (tmp_path / "broken.toml").write_text('circuit = "mine.py"\n[place.a]\nx = 1\n')
+    (tmp_path / "_hidden.toml").write_text('circuit = "mine.py"\n')
+
+    offered = circuits_to_pick(tmp_path)
+
+    assert offered[:2] == ["by_hand.toml", "mine.py"]
+    assert not {"mine.toml", "settings.toml", "broken.toml", "_hidden.toml"} & set(offered)
