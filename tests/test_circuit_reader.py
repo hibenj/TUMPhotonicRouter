@@ -278,7 +278,8 @@ def test_build_schematic_that_returns_something_else_is_refused_with_what_it_ret
             (
                 "error: circuit 'no_such_circuit' not found: there is no "
                 "benchmarks/no_such_circuit.py; a circuit is the name of a file under "
-                "benchmarks/ or the path of a file ending in .py or .gds\n"
+                "benchmarks/, the path of a file ending in .py or .gds, or the path of a "
+                "placement file ending in .toml\n"
             ),
         ),
     ),

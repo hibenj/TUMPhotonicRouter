@@ -674,8 +674,8 @@ y = -60.0
 routes `benes_4x4_flat` with `in_3` at that place and writes
 `build/routed_benes_4x4_flat_by_hand.gds`: the run has the name of the
 placement file, so the layout of the circuit itself is not written
-over. The flags and settings are those of the circuit
-(`benchmarks/benes_4x4_flat.toml`). `lengths`, `connectivity`,
+over. The flags and settings are those of the circuit (the `.toml`
+beside it, where it has one). `lengths`, `connectivity`,
 `route_file` and the local page (section 10) take the file like any
 other circuit.
 
