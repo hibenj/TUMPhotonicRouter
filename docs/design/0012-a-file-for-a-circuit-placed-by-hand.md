@@ -181,6 +181,38 @@ Measured before on `main`: a schematic with a turned or mirrored
 instance is read, drawn and routed without a refusal or a warning, and
 the ports follow.
 
+**Planned (slice 4, the page turns and mirrors):**
+
+- *What the user does.* With "Move components" on and a component
+  picked: "Turn" (key R) turns it a quarter turn counter-clockwise,
+  Shift+R clockwise, and "Mirror" (key M) mirrors it left to right. The
+  middle of its box stays where it is. Each is one move for "Undo
+  move". The page offers quarter turns only.
+- *Who knows what.* The page keeps to the terms the server sent it: the
+  place, angle and mirror of the instance in the layout (mirrored at
+  the x axis of the cell, then turned, then moved). It does not know
+  the terms of a schematic. A schematic mirrors at the other axis, and
+  the installed gdsfactory moves a mirrored reference besides
+  (`circuits/gds_source.py` says how, for the reader of a GDS, which
+  has the same question in the other direction).
+- *What the page sends.* Beside `moves` (instance to `[dx, dy]`, as
+  before) a request to save may hold `turns`: instance to
+  `[angle, mirror]`, the angle and the mirror the instance has on the
+  page now. An instance that was only moved is in `moves` alone, and
+  its place is the schematic's plus the move, as before.
+- *What the server writes.* For a turned instance: where the loaded
+  circuit draws it, plus its move, with the angle and mirror sent, is
+  a transformation in the layout; the one rule that turns such a
+  transformation into a placement of the schematic (today
+  `_placement` of the reader of a GDS, then shared) gives the `x`, `y`,
+  `rotation` and `mirror` of its place. There is one such rule in the
+  code, and a test reads the saved file back and finds the instance
+  drawn where the page had it.
+- *What is refused.* A turn of an instance whose placement in the
+  schematic is given at a port or by an edge (`port`, `xmin`, ...): its
+  `x` and `y` are then not the place of its origin, and the rule above
+  does not hold.
+
 ## 5. Alternatives considered
 
 - **A, GDS with netlist and `.toml`.** No new form, and the only one of
