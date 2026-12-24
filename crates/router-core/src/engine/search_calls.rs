@@ -493,13 +493,10 @@ impl Router {
     /// Whether the crossing searches of this net are traced: the net the
     /// diagnostics name, or every net when they name none.
     fn traces_crossing(&self, net_id: u64) -> bool {
-        self.router_config
-            .diagnostics
-            .trace_crossing_net
-            .map_or_else(
-                || self.router_config.diagnostics.trace_crossing,
-                |trace_net_id| trace_net_id == net_id,
-            )
+        self.router_config.diagnostics.trace_crossing_net.map_or(
+            self.router_config.diagnostics.trace_crossing,
+            |trace_net_id| trace_net_id == net_id,
+        )
     }
 
     /// The committed centerlines of `partner_ids` as partners of a
@@ -747,7 +744,7 @@ impl Router {
                 discover_crossing_attempted = true;
                 deferred_crossing_attempt = self
                     .collision_crossing_attempt(&setup, &owner_lookup_partner_ids)
-                    .map_err(&with_refusal)?;
+                    .map_err(with_refusal)?;
             }
         }
         // A crossing attempt exists only where crossings are open to this
@@ -758,7 +755,7 @@ impl Router {
         if let Some((crossing_result, crossing_events)) = deferred_crossing_attempt {
             let committed = self
                 .commit_crossing_route(&setup, &mut timings, crossing_result, crossing_events)
-                .map_err(&with_refusal)?;
+                .map_err(with_refusal)?;
             if let Some(result) = committed {
                 return Ok(result);
             }
@@ -776,9 +773,9 @@ impl Router {
         }
         let result = self
             .ordinary_search(&setup, &timings)
-            .map_err(&with_refusal)?;
+            .map_err(with_refusal)?;
         self.commit_ordinary_route(&setup, result)
-            .map_err(&with_refusal)
+            .map_err(with_refusal)
     }
 
     /// What the stages of `search_and_commit` share for one call.
