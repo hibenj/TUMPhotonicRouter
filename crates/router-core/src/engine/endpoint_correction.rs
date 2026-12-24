@@ -589,7 +589,6 @@ impl Router {
         }
         self.remember_corrected_realized_centerline(net_id, centerline)?;
         self.remember_committed_route_opened_cells(net_id, Some(&correction.opened_keys));
-        self.add_post_commit_guidance_for_route(net_id, route);
         if let Err(error) = self.validate_committed_crossings_for_route_with_ports(
             net_id,
             route,
@@ -600,6 +599,9 @@ impl Router {
             self.rollback_committed_route(net_id);
             return Err(error);
         }
+        // As in `finish_committed_route`: only a route that stays marks
+        // the map.
+        self.add_post_commit_guidance_for_route(net_id, route);
         self.invalidate_meander_base_prefix();
         Ok(())
     }

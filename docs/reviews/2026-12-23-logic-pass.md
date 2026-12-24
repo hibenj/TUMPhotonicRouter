@@ -490,7 +490,11 @@ carry the names of LiDAR's functions (claimed).
 - A net fails by `WindowExhausted` (step 2): if the probe runs in the
   same window (not read), it finds a route through the other nets and
   they are ripped, although the net may have had a free way outside
-  the window. Not tested; a question for part 2.
+  the window. Not tested; a question for part 2. Issue 242 has a
+  measured case of the window.
+- A route that is ripped keeps its long-straight marks on the map (its
+  history is meant to stay). Found while tracing design note 0013; not
+  measured, a question for part 2.
 
 ### The numbers
 
@@ -1109,10 +1113,16 @@ its own with the pin gate:
    names (step 1).
 2. A simple route that the realised geometry refuses falls through to
    the kernel in the same call; the second try of a fresh net and its
-   budget go (steps 2 and 3).
+   budget go (steps 2 and 3). The first half is design note
+   [0013](../design/0013-a-rollback-takes-back-all-a-commit-added.md):
+   the refused route left its long-straight marks (of a straight of
+   200 um or more) and its history on the map, and the marks are why
+   the second try ran the kernel at all.
 3. A port outside the map is an error of the input (step 2).
-4. The detour pass refuses a net with a crossing before it rips it
-   (step 7).
+4. (Corrected 2026-12-23.) No change of its own: a refusal before
+   the rip-up would not close the gap of step 7, because a net can get
+   its crossing in the reroute. The gap is issue 224 (a rerouted net
+   with a crossing gets no endpoint correction).
 5. The documents say what "negotiated" means here, and that the order
    of the nets in the circuit file enters the result (steps 1 and 3).
 

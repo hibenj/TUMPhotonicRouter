@@ -13,8 +13,8 @@
     "cells": 9,
     "routing_loop_s": 34.417,
     "limit_part": 0.15,
-    "search_attempts": 1004,
-    "since": "2026-12-15: the smallest of five runs of gate_short.sh on main at c691f06 (34.4 to 40.1 s with a full check beside them)"
+    "search_attempts": 986,
+    "since": "2026-12-15: the smallest of five runs of gate_short.sh on main at c691f06 (34.4 to 40.1 s with a full check beside them); 2026-12-23: the search attempts 1004 -> 986, a refused simple route is followed by the search in the same call (design note 0013)"
   },
   "cells": {
     "benes_4x4_flat": {
@@ -66,9 +66,9 @@
       },
       "guided": {
         "crossing_count": 88,
-        "gds_length_um": 92106.172,
+        "gds_length_um": 92094.853,
         "reference_routing_loop_s": 39.327,
-        "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
+        "since": "2026-12-23 a rollback takes back all a commit added (design note 0013)"
       },
       "tiles": {
         "crossing_count": 88,
@@ -116,15 +116,15 @@
     "multiportmmi_8x8": {
       "discover": {
         "crossing_count": 33,
-        "gds_length_um": 25171.624,
+        "gds_length_um": 25163.136,
         "reference_routing_loop_s": 9.26,
-        "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
+        "since": "2026-12-23 a rollback takes back all a commit added (design note 0013)"
       },
       "guided": {
         "crossing_count": 33,
-        "gds_length_um": 25090.058,
+        "gds_length_um": 25073.63,
         "reference_routing_loop_s": 3.771,
-        "since": "2026-11-05 one crossing legality (phase 4 decision 1)"
+        "since": "2026-12-23 a rollback takes back all a commit added (design note 0013)"
       },
       "tiles": {
         "crossing_count": 33,
@@ -136,9 +136,9 @@
     "multiportmmi_16x16": {
       "discover": {
         "crossing_count": 63,
-        "gds_length_um": 90200.066,
+        "gds_length_um": 90187.056,
         "reference_routing_loop_s": 33.909,
-        "since": "the paper (archives of 2026-09-19 to 2026-09-22)"
+        "since": "2026-12-23 a rollback takes back all a commit added (design note 0013)"
       },
       "guided": {
         "crossing_count": 63,
@@ -176,9 +176,9 @@
     "multiportmmi_64x64": {
       "discover": {
         "crossing_count": 211,
-        "gds_length_um": 1305454.237,
+        "gds_length_um": 1305442.338,
         "reference_routing_loop_s": 3265.555,
-        "since": "2026-11-05 window-0 ladder (S4), then one crossing legality (phase 4 decision 1)"
+        "since": "2026-12-23 a rollback takes back all a commit added (design note 0013)"
       },
       "guided": {
         "crossing_count": 209,

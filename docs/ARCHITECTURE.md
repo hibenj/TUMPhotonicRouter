@@ -1984,7 +1984,12 @@ The code has the same shape. `run_negotiated_batch` is the rounds;
   right away, and a second one follows only when the first failed within
   the smaller budget `budget_first` (a route found and rejected at the
   commit, an open set exhausted). Routes and failures equal those of the
-  two-step sequence (`experiments/negotiation-budget-schedule/`);
+  two-step sequence (`experiments/negotiation-budget-schedule/`). A
+  simple route that the crossing judgement refuses is no failed attempt
+  since 2026-12-23: it is taken back before its congestion marks and its
+  history are added, and the same call goes on to the searches (in
+  every plain call: first try, after a rip-up, braid pass)
+  (`docs/design/0013-a-rollback-takes-back-all-a-commit-added.md`);
 * the probe is diagnostic only; a probe that finds no path at all aborts the
   batch naming the failed net (the loop's only early exit);
 * a braid pass (`braid.rs`, the local swap of two crossing routes) follows
