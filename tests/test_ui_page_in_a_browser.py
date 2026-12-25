@@ -270,6 +270,43 @@ def test_routes_that_arrive_after_the_circuit_was_loaded_again_are_not_drawn(
     assert "have no route" not in str(said["outcome"])
 
 
+@pytest.mark.parametrize("path", ["/api/routes", "/api/result"])
+def test_a_refusal_read_after_the_circuit_was_shown_anew_is_not_said(
+    session, served, played, tmp_path, path
+):
+    """The server refuses, and what it says is read only after the circuit is shown anew.
+
+    Reading what an answer says waits like the answer does: the page asks whether the
+    answer is still wanted after that wait, not before it.
+    """
+    _a_run_that_ended(session, tmp_path)
+
+    said = played(
+        served,
+        f'const refused = "{path}";'
+        """
+        const real = window.fetch;
+        let release, asked = 0;
+        const held = new Promise((done) => { release = done; });
+        window.fetch = async (path, options) => {
+          if (path !== refused) return real(path, options);
+          asked += 1;
+          return {ok: false, status: 404, json: async () => { await held; return {error: "gone"}; }};
+        };
+        for (let i = 0; i < 200 && !asked; i++) await wait(50);
+        await wait(100);   // the page has the answer and reads what it says
+        said.asked = asked;
+        describe(await (await real("/api/circuit", {headers: {"X-Token": TOKEN}})).json());
+        release();
+        await wait(500);
+        said.outcome = $("outcome").textContent;
+        """,
+    )
+
+    assert said["asked"] == 1
+    assert "could not be fetched" not in str(said["outcome"]) and "gone" not in str(said["outcome"])
+
+
 def test_a_server_that_does_not_answer_is_said_and_asked_again(session, served, played, tmp_path):
     """Two requests for the state of the run fail; the page says so, asks again and then shows the run."""
     _a_run_that_ended(session, tmp_path)
