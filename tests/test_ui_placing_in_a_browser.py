@@ -561,7 +561,7 @@ def test_the_picked_component_is_turned_and_mirrored_about_its_middle_and_undone
     assert turned["o2"] == pytest.approx([cx - (py - cy), cy + (px - cx)])
     assert said["after_one"]["moves"] == 1
     assert said["after_one"]["buttons"] == {"undo": True, "save": True, "route": False}
-    assert "1 instance moved and not saved" in said["after_one"]["note"]
+    assert "1 instance turned and not saved" in said["after_one"]["note"]
     # the other way: where it was, and nothing to save
     assert said["turned_back"] == loaded
     assert said["back"] == {"moves": 2, "buttons": {"undo": True, "save": False, "route": True}}
@@ -624,3 +624,47 @@ def test_a_turned_and_mirrored_component_is_saved_and_loaded_where_the_page_had_
     assert places["a"].rotation is None and places["a"].mirror is None
     assert places["b"].mirror is True and places["c"].rotation is not None
     assert session.source == str(tmp_path / "turned.toml")
+
+
+def test_a_component_that_is_not_turned_by_hand_says_so_when_it_is_tried(
+    session, served, played, tmp_path
+):
+    """b is placed by the right middle of its box: it is moved, not turned, and that is said at once."""
+    (tmp_path / "kinds.py").write_text(
+        _KINDS.replace("Placement(x=120, y=60)", 'Placement(x=120, y=60, port="ce")')
+    )
+
+    said = played(
+        served,
+        _TURNING
+        + """
+        const note = () => $("placing-note").textContent;
+        $("move").click();
+        pick({what: "instance", name: "a"}, true);
+        said.a = Object.assign(turning(), {title: $("turn").title});
+        pick({what: "instance", name: "b"}, true);
+        said.b = Object.assign(turning(), {title: $("turn").title, flip_title: $("flip").title});
+        const before = is("b");
+        key("r"); key("m");
+        said.b_keyed = {same: JSON.stringify(is("b")) === JSON.stringify(before), moves: moves.length, note: note()};
+        dragBy("b", 10, -5);
+        said.b_dragged = {moves: moves.length, note: note()};
+        pick({what: "instance", name: "a"}, true);
+        key("r");
+        said.both = {moves: moves.length, note: note()};
+        """,
+    )
+
+    assert said["a"] == {"turn": True, "flip": True, "title": ""}
+    # b: the buttons are off and say why; the keys change nothing and say why
+    assert said["b"]["turn"] is False and said["b"]["flip"] is False
+    why = "The place of 'b' is given at a port, by an edge, by a shift or relative to another"
+    assert said["b"]["title"].startswith(why) and said["b"]["flip_title"] == said["b"]["title"]
+    assert said["b"]["title"].endswith("(port) and cannot be turned or mirrored by hand.")
+    assert said["b_keyed"] == {"same": True, "moves": 0, "note": said["b"]["title"]}
+    # moved it is
+    assert said["b_dragged"]["moves"] == 1
+    assert "1 instance moved and not saved" in said["b_dragged"]["note"]
+    # one moved and one turned
+    assert said["both"]["moves"] == 2
+    assert "2 instances moved or turned and not saved" in said["both"]["note"]

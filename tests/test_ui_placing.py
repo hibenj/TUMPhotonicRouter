@@ -86,7 +86,11 @@ def test_the_answer_for_a_circuit_says_what_placing_needs(page) -> None:
 
     answer = page.post("/api/circuit", json={"path": "mine.py"}).json()
 
-    assert answer["placing"] == {"save_as": "mine_by_hand", "refused": ""}
+    assert answer["placing"] == {
+        "save_as": "mine_by_hand",
+        "refused": "",
+        "not_turned": {},
+    }
     assert answer["saved"] is None
 
 
@@ -124,7 +128,11 @@ def test_a_move_is_saved_as_a_placement_file_and_that_file_is_loaded(page, tmp_p
     assert after["a"] == before["a"]
     assert (after["b"][0] - before["b"][0], after["b"][1] - before["b"][1]) == (5, -10)
     assert answer.json()["circuit"]["name"] == "by_hand"
-    assert answer.json()["placing"] == {"save_as": "by_hand", "refused": ""}
+    assert answer.json()["placing"] == {
+        "save_as": "by_hand",
+        "refused": "",
+        "not_turned": {},
+    }
     assert page.get("/api/circuit").json()["source"] == str(saved)
     assert Path("mine.py").read_bytes() == circuit_as_it_was
     assert _files_of(tmp_path) == ["by_hand.toml", "mine.py"]
@@ -608,3 +616,26 @@ def test_an_instance_placed_at_a_port_is_not_turned_by_hand(tmp_path: Path, monk
     # moved it is, as before
     moved = placement_of_moves("anchored.py", {"b": (1.0, 2.0)}, tmp_path / "x.toml")
     assert moved.places == {"b": Place(121.0, 62.0)}
+
+
+@pytest.mark.parametrize(
+    ("placement", "named"),
+    [
+        ('x=120, y=60, port="ce"', "(port)"),
+        ("x=120, y=60, xmin=5", "(xmin)"),
+        ("x=120, y=60, dx=3", "(x, y, dx, dy)"),
+    ],
+)
+def test_the_page_is_told_which_instances_are_not_turned_and_why(
+    page, tmp_path: Path, placement: str, named: str
+) -> None:
+    """What the page is told at loading is what a save of that turn is refused with."""
+    (tmp_path / "held.py").write_text(_WITH_AN_MMI % placement)
+    turn = Turn(x=120.0, y=60.0, angle=90.0, mirror=False, cell_left=-10.0)
+
+    placing = page.post("/api/circuit", json={"path": "held.py"}).json()["placing"]
+
+    assert sorted(placing["not_turned"]) == ["b"] and named in placing["not_turned"]["b"]
+    with pytest.raises(CircuitError) as refused:
+        placement_of_moves("held.py", {}, tmp_path / "x.toml", {"b": turn})
+    assert str(refused.value) == placing["not_turned"]["b"]
