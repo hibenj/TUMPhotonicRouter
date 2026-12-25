@@ -17,6 +17,7 @@ from photonic_router.circuits.placement_file import Place, PlacementFile, read_p
 from photonic_router.ui.placing import (
     PlacementThereError,
     Placing,
+    Turn,
     file_named,
     placement_of_moves,
     placing_of,
@@ -479,3 +480,131 @@ def test_a_move_keeps_the_turn_and_the_mirror_the_loaded_placement_file_says(
     )
     (b,) = (entry for entry in answer.json()["circuit"]["instances"] if entry["name"] == "b")
     assert (b["angle"], b["mirror"]) != (0.0, False)
+
+
+# --- turned and mirrored on the page ----------------------------------------
+
+_WITH_AN_MMI = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    schematic.add_instance(
+        "a", Instance(component="straight", settings={"length": 20}), Placement(x=0, y=0)
+    )
+    # a kind whose box does not begin at its origin, placed turned and mirrored already
+    schematic.add_instance("b", Instance(component="mmi1x2"), Placement(%s))
+    schematic.add_instance("c", Instance(component="bend_euler"), Placement(x=200, y=-40))
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="n0"))
+    schematic.add_net(Net(p1="b,o2", p2="c,o1", name="n1"))
+    return schematic
+"""
+
+
+def _drawn(answer, name: str) -> tuple[float, float, float, bool]:
+    (entry,) = (e for e in answer.json()["circuit"]["instances"] if e["name"] == name)
+    return entry["x"], entry["y"], entry["angle"], entry["mirror"]
+
+
+@pytest.mark.parametrize("placed", ["x=120, y=60", "x=120, y=60, rotation=90, mirror=True"])
+@pytest.mark.parametrize("angle", [0.0, 90.0, 180.0, 270.0])
+@pytest.mark.parametrize("mirror", [False, True])
+def test_a_turned_component_is_saved_so_that_it_is_drawn_where_the_page_had_it(
+    page, tmp_path, placed: str, angle: float, mirror: bool
+) -> None:
+    """The page says where it draws the component; the file says what the schematic needs for that."""
+    Path("kinds.py").write_text(_WITH_AN_MMI % placed)
+    loaded = page.post("/api/circuit", json={"path": "kinds.py"})
+    x, y, _angle, _mirror = _drawn(loaded, "b")
+    others = {name: _drawn(loaded, name) for name in ("a", "c")}
+
+    answer = page.post(
+        "/api/placement",
+        json={"name": "turned", "moves": {"b": [7, -3]}, "turns": {"b": [angle, mirror]}},
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert _drawn(answer, "b") == (x + 7, y - 3, angle, mirror)
+    assert {name: _drawn(answer, name) for name in ("a", "c")} == others
+    place = read_placement_file(tmp_path / "turned.toml").places["b"]
+    assert place.rotation is not None and place.mirror is not None
+    assert set(read_placement_file(tmp_path / "turned.toml").places) == {"b"}
+
+
+def test_a_component_turned_in_its_place_and_one_only_moved_are_saved_together(
+    page, tmp_path
+) -> None:
+    Path("kinds.py").write_text(_WITH_AN_MMI % "x=120, y=60")
+    loaded = page.post("/api/circuit", json={"path": "kinds.py"})
+    b, c = _drawn(loaded, "b"), _drawn(loaded, "c")
+
+    answer = page.post(
+        "/api/placement",
+        json={"name": "both", "moves": {"c": [5, 5]}, "turns": {"b": [90, False]}},
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert _drawn(answer, "b") == (b[0], b[1], 90.0, False)
+    assert _drawn(answer, "c") == (c[0] + 5, c[1] + 5, c[2], c[3])
+    places = read_placement_file(tmp_path / "both.toml").places
+    assert places["b"] == Place(120.0, 60.0, 90.0, False)
+    # only moved: what the file does not say of it stays as the circuit has it
+    assert places["c"] == Place(205.0, -35.0)
+
+    # saved again from that file with nothing new: the turn stays said, and nothing moves
+    again = page.post("/api/placement", json={"name": "again", "moves": {"c": [1, 0]}})
+
+    assert again.status_code == 200, again.text
+    assert _drawn(again, "b") == (b[0], b[1], 90.0, False)
+    assert read_placement_file(tmp_path / "again.toml").places["b"] == Place(
+        120.0, 60.0, 90.0, False
+    )
+
+
+@pytest.mark.parametrize(
+    "turns",
+    [
+        ["b", 90, False],
+        {"b": [90]},
+        {"b": [90, 0]},
+        {"b": ["90", False]},
+        {"b": [True, False]},
+        {"b": {"angle": 90, "mirror": False}},
+    ],
+)
+def test_turns_that_are_not_of_the_form_save_nothing(page, tmp_path, turns) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post("/api/placement", json={"name": "by_hand", "moves": {}, "turns": turns})
+
+    assert answer.status_code == 400
+    assert "may hold `turns`" in answer.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_a_turn_of_an_instance_the_circuit_does_not_have_saves_nothing(page, tmp_path) -> None:
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post(
+        "/api/placement", json={"name": "by_hand", "moves": {}, "turns": {"z": [90, False]}}
+    )
+
+    assert answer.status_code == 400
+    assert "the circuit has no instance 'z'" in answer.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+def test_an_instance_placed_at_a_port_is_not_turned_by_hand(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("anchored.py").write_text(_WITH_AN_MMI % 'x=120, y=60, port="o1"')
+    turn = Turn(x=120.0, y=60.0, angle=90.0, mirror=False, cell_left=-10.0)
+
+    with pytest.raises(CircuitError, match=r"\(port\) and cannot be turned or mirrored by hand"):
+        placement_of_moves("anchored.py", {}, tmp_path / "x.toml", {"b": turn})
+
+    # moved it is, as before
+    moved = placement_of_moves("anchored.py", {"b": (1.0, 2.0)}, tmp_path / "x.toml")
+    assert moved.places == {"b": Place(121.0, 62.0)}

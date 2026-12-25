@@ -953,8 +953,11 @@ has anything.
 **Place by hand.** With "Move components" ticked, a drag that begins on
 a component moves it, in steps of 1 um, and its nets follow; a drag that
 begins elsewhere still moves the view. The arrow keys move the picked
-component by 1 um, with Shift by 10 um. "Undo move" (Ctrl+Z on the
-drawing) takes back the last move, and again the one before.
+component by 1 um, with Shift by 10 um. "Turn" (the key R) turns the
+picked component a quarter turn counter-clockwise, Shift+R clockwise,
+and "Mirror" (the key M) mirrors it left to right; the middle of its
+box stays where it is. "Undo move" (Ctrl+Z on the drawing) takes back
+the last move, turn or mirror, and again the one before.
 "Save as" writes the placement as a placement file (section 7.4) and
 loads it: the circuit on the page is then that file, and "Route" routes
 it.
@@ -999,6 +1002,13 @@ it.
 - The instances of a GDS cannot be moved (section 7.4); the page says
   so. An instance whose place is given relative to another one
   (`x = "<instance>,<port>"`) is refused when saving.
+- A turned or mirrored component is saved with `rotation` and `mirror`
+  (section 7.4), as the schematic needs them to draw it where the page
+  had it; they are not the angle the page shows, because a schematic
+  mirrors at the other axis. The page turns by quarter turns only. A
+  component whose placement in the schematic is given at a port, by an
+  edge or by a shift (`port`, `xmin`, `dx`, ...) can be moved but not
+  turned or mirrored; saving says so.
 - The page does not check that a moved component leaves room, or that
   two do not overlap; a run of the saved file says what cannot be
   routed (section 8).

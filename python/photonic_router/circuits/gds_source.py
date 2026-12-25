@@ -231,7 +231,9 @@ def _circuit(
             )
         component = _registered_cell(gds_file, file_key, cell)
         schematic.add_instance(
-            name, Instance(component=component), _placement(trans, cell.dbbox().left)
+            name,
+            Instance(component=component),
+            placement_of_transformation(trans, cell.dbbox().left),
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
         cells[name] = CellOfFile(
@@ -699,7 +701,7 @@ def _flat_copy(name: str, cell: kf.DKCell, *, whole: bool) -> gf.Component:
     return copy
 
 
-def _placement(trans: kdb.DCplxTrans, cell_left_um: float) -> Placement:
+def placement_of_transformation(trans: kdb.DCplxTrans, cell_left_um: float) -> Placement:
     """The placement that `records.layout_from_schematic` turns into `trans`.
 
     Without a mirror the two say the same. With one, KLayout mirrors at
@@ -708,6 +710,10 @@ def _placement(trans: kdb.DCplxTrans, cell_left_um: float) -> Placement:
     reference in the installed gdsfactory (kfactory's `dmirror`) moves
     it by twice the left edge of its cell besides, so the placement's
     place is the transformation's place with that taken back.
+
+    The one place that knows this: the reader of a GDS turns every
+    reference of the file into a placement with it, and the local page
+    a component the user turned or mirrored (`ui/placing.py`).
     """
     if not trans.is_mirror():
         return Placement(x=trans.disp.x, y=trans.disp.y, rotation=trans.angle % 360.0)
