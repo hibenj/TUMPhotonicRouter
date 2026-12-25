@@ -10,6 +10,8 @@
 # one line of it; a change that removes tests lowers it and says why. What
 # the bound does not see: tests that disappear in a change that adds as many.
 # Run from the repository root with the kernel built.
+# A run that does not pass prints the lines of the failed tests with their
+# reasons and keeps its logs; the directory is named in the last line.
 #   TEST_BASELINE_UPDATE=1  rewrites the pinned file from this run instead.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$R" || exit 1
@@ -53,4 +55,11 @@ if ! awk -v s="$not_e2e_seconds" 'BEGIN { exit !(s < 60) }'; then
   echo "'-m not e2e' run took ${not_e2e_seconds}s, must be under 60s"; rc=1
 fi
 [ $rc = 0 ] && echo "test baseline: OK (rust $rust_passed of at least $pinned_rust, python $py_passed of at least $pinned_py, failures as pinned, not-e2e ${not_e2e_seconds}s)"
-rm -rf "$tmp"; exit $rc
+if [ $rc = 0 ]; then
+  rm -rf "$tmp"
+else
+  # A run that fails says why: a failure that does not come again is otherwise lost with the log.
+  grep -E "^(FAILED|ERROR) " "$tmp/pytest.log" "$tmp/pytest_not_e2e.log" | sed "s|^$tmp/||"
+  echo "the logs of this run are kept in $tmp (cargo.log, pytest.log, pytest_not_e2e.log)"
+fi
+exit $rc
