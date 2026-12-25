@@ -51,6 +51,7 @@ from photonic_router.circuits.declarations import (
 from photonic_router.circuits.gds_source import GdsDescription, circuit_of_gds
 from photonic_router.circuits.placement_file import (
     CIRCUIT,
+    Place,
     apply_places,
     check_the_name,
     is_placement_file,
@@ -130,7 +131,7 @@ class CircuitSource:
     #: are the ones above; None for every other source
     placed: CircuitSource | None = None
     #: for a placement file: instance name to its place (x, y) in micrometres
-    places: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    places: Mapping[str, Place] = field(default_factory=dict)
 
     @property
     def netlist_file(self) -> Path | None:

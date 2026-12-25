@@ -35,6 +35,7 @@ from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import CircuitSource, find_circuit, is_gds_circuit
 from photonic_router.circuits.placement_file import (
     ENDING,
+    Place,
     PlacementFile,
     is_a_finite_number,
     is_placement_file,
@@ -130,7 +131,9 @@ def placement_of_moves(
                 f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
             )
         if dx != 0 or dy != 0:
-            places[instance] = (round(x + dx, _DIGITS), round(y + dy, _DIGITS))
+            # what a loaded placement file says of the turn and the mirror stays said
+            said = places.get(instance, Place(x, y))
+            places[instance] = said._replace(x=round(x + dx, _DIGITS), y=round(y + dy, _DIGITS))
     return PlacementFile(circuit=_named_from(target.parent, found.placed or found), places=places)
 
 

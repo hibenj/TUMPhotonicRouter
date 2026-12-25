@@ -18,6 +18,7 @@ import pytest
 from photonic_router.__main__ import main as command
 from photonic_router.circuits import CircuitError, find_circuit, read_circuit
 from photonic_router.circuits.placement_file import (
+    Place,
     PlacementFile,
     read_placement_file,
     text_of,
@@ -74,7 +75,7 @@ def test_a_placement_file_says_its_circuit_and_its_places_in_file_order(tmp_path
     read = read_placement_file(file)
 
     assert read.circuit == "c"
-    assert list(read.places.items()) == [("b", (120.0, -35.5)), ("a.b c", (0.0, 100.0))]
+    assert list(read.places.items()) == [("b", Place(120.0, -35.5)), ("a.b c", Place(0.0, 100.0))]
 
 
 def test_a_placement_file_without_places_is_its_circuit_as_it_is(tmp_path: Path) -> None:
@@ -131,8 +132,8 @@ def test_the_text_of_a_placement_file_is_the_form_of_the_note() -> None:
             r"by_hand\.toml: the place of 'a' must be a table with x and y \(\[place\.a\]\), it is 1",
         ),
         (
-            'circuit = "c"\n\n[place.a]\nx = 1\ny = 2\nrotation = 90\n',
-            r"by_hand\.toml:3: 'rotation' is not known in the place of 'a'",
+            'circuit = "c"\n\n[place.a]\nx = 1\ny = 2\nport = "o1"\n',
+            r"by_hand\.toml:3: 'port' is not known in the place of 'a'",
         ),
         (
             'circuit = "c"\n[place.b]\nx=1\ny=2\n[place.a]\nx = 1\n',
@@ -651,3 +652,153 @@ def test_writing_does_not_touch_the_mask_of_the_process(
 def test_a_name_with_a_null_character_is_no_circuit(source: str) -> None:
     with pytest.raises(CircuitError, match="no name and no path holds a null character"):
         find_circuit(source)
+
+
+# --- a place turns and mirrors -------------------------------------------
+
+_TURNED = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    schematic.add_instance(
+        "a", Instance(component="straight", settings={"length": 20}), Placement(x=0, y=0)
+    )
+    schematic.add_instance("b", Instance(component="bend_euler"), Placement(%s))
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="n0"))
+    return schematic
+"""
+
+
+def _turned(folder: Path, name: str, placement: str) -> Path:
+    return _file(folder, _TURNED % placement, name)
+
+
+def _of_b(source: Path) -> dict[str, object]:
+    """Where the page is told the instance `b` of the circuit `source` stands, and its ports."""
+    from photonic_router.ui.circuit_data import circuit_data
+
+    data = circuit_data(read_circuit(str(source)))
+    (b,) = (instance for instance in data["instances"] if instance["name"] == "b")
+    return {key: b[key] for key in ("x", "y", "angle", "mirror")}
+
+
+def test_a_place_reads_its_turn_and_its_mirror(tmp_path: Path) -> None:
+    file = _file(
+        tmp_path,
+        'circuit = "c"\n\n[place.a]\nx = 1\ny = 2\nrotation = 90\nmirror = true\n'
+        "\n[place.b]\nx = 3\ny = 4\nmirror = false\n\n[place.d]\nx = 5\ny = 6\nrotation = -45.5\n",
+    )
+
+    assert read_placement_file(file).places == {
+        "a": Place(1.0, 2.0, 90.0, True),
+        "b": Place(3.0, 4.0, None, False),
+        "d": Place(5.0, 6.0, -45.5, None),
+    }
+
+
+def test_a_place_with_a_turn_and_a_mirror_is_written_and_read_again_equal(tmp_path: Path) -> None:
+    placement = PlacementFile(
+        "c",
+        {
+            "a": Place(1.0, 2.0, 270.0, True),
+            "b": Place(3.0, 4.0, 0.0, False),  # said, and so not "as the circuit has it"
+            "d": (5.0, 6.0),
+        },
+    )
+    file = tmp_path / "saved.toml"
+
+    write_placement_file(file, placement)
+
+    assert read_placement_file(file) == placement
+    assert file.read_text(encoding="utf-8") == (
+        'circuit = "c"\n\n[place.a]\nx = 1.0\ny = 2.0\nrotation = 270.0\nmirror = true\n'
+        "\n[place.b]\nx = 3.0\ny = 4.0\nrotation = 0.0\nmirror = false\n"
+        "\n[place.d]\nx = 5.0\ny = 6.0\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ('rotation = "90"', "by_hand.toml:3: rotation of 'a' must be a finite number in degrees"),
+        ("rotation = inf", "rotation of 'a' must be a finite number in degrees, it is inf"),
+        ("rotation = true", "rotation of 'a' must be a finite number in degrees, it is true"),
+        ("rotation = 1" + "0" * 400, "it is a whole number of more than 40 digits"),
+        ('mirror = "o1"', "mirror of 'a' must be true or false, it is 'o1'; a mirror at a port"),
+        ("mirror = 1", "mirror of 'a' must be true or false, it is 1"),
+        ("mirror = 12.5", "mirror of 'a' must be true or false, it is 12.5"),
+        (
+            "angle = 90",
+            (
+                "'angle' is not known in the place of 'a'; a place holds x and y in "
+                "micrometres, and may hold rotation in degrees and mirror (true or false)"
+            ),
+        ),
+    ],
+)
+def test_a_turn_that_is_no_number_and_a_mirror_that_is_no_truth_value_are_refused(
+    tmp_path: Path, line: str, message: str
+) -> None:
+    file = _file(tmp_path, f'circuit = "c"\n\n[place.a]\nx = 1\ny = 2\n{line}\n')
+
+    with pytest.raises(CircuitError) as refused:
+        read_placement_file(file)
+
+    assert message in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("place", "message"),
+    [
+        (Place(1.0, 2.0, float("nan")), "rotation of 'a' must be a finite number in degrees"),
+        (Place(1.0, 2.0, None, "o1"), "mirror of 'a' must be true or false"),
+    ],
+)
+def test_a_place_that_cannot_be_read_again_is_not_written(
+    tmp_path: Path, place: Place, message: str
+) -> None:
+    with pytest.raises(CircuitError, match=message):
+        write_placement_file(tmp_path / "saved.toml", PlacementFile("c", {"a": place}))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "schematic"),
+    [
+        ("rotation = 90.0", "x=130, y=40, rotation=90"),
+        ("rotation = 45.0", "x=130, y=40, rotation=45"),
+        ("mirror = true", "x=130, y=40, mirror=True"),
+        ("rotation = 270.0\nmirror = true", "x=130, y=40, rotation=270, mirror=True"),
+    ],
+)
+def test_a_turned_place_is_the_circuit_with_that_placement_in_its_schematic(
+    tmp_path: Path, said: str, schematic: str
+) -> None:
+    """The file says what the schematic says: the layout is the one of the circuit written so."""
+    _turned(tmp_path, "mine.py", "x=120, y=60")
+    written_so = _turned(tmp_path, "written_so.py", schematic)
+    file = _file(tmp_path, f'circuit = "mine.py"\n\n[place.b]\nx = 130\ny = 40\n{said}\n')
+
+    assert _of_b(file) == _of_b(written_so)
+    assert _of_b(file) != _of_b(tmp_path / "mine.py")
+
+
+def test_what_a_place_does_not_say_stays_as_the_circuit_has_it(tmp_path: Path) -> None:
+    """A file that only moves does not turn back an instance the circuit turns and mirrors."""
+    _turned(tmp_path, "mine.py", "x=120, y=60, rotation=90, mirror=True")
+    written_so = _turned(tmp_path, "written_so.py", "x=130, y=40, rotation=90, mirror=True")
+    back = _turned(tmp_path, "back.py", "x=130, y=40")
+    moved = _file(tmp_path, 'circuit = "mine.py"\n\n[place.b]\nx = 130\ny = 40\n', "moved.toml")
+    turned_back = _file(
+        tmp_path,
+        'circuit = "mine.py"\n\n[place.b]\nx = 130\ny = 40\nrotation = 0\nmirror = false\n',
+        "turned_back.toml",
+    )
+
+    assert _of_b(moved) == _of_b(written_so)
+    assert _of_b(turned_back) == _of_b(back) != _of_b(written_so)
