@@ -59,7 +59,7 @@ if [ $rc = 0 ]; then
   rm -rf "$tmp"
 else
   # A run that fails says why: a failure that does not come again is otherwise lost with the log.
-  grep -E "^(FAILED|ERROR) " "$tmp/pytest.log" "$tmp/pytest_not_e2e.log" | sed 's|^.*/pytest|pytest|'
+  grep -E "^(FAILED|ERROR) " "$tmp/pytest.log" "$tmp/pytest_not_e2e.log" | sed "s|^$tmp/||"
   echo "the logs of this run are kept in $tmp (cargo.log, pytest.log, pytest_not_e2e.log)"
 fi
 exit $rc
