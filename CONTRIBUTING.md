@@ -47,7 +47,9 @@ The pinned counts are lower bounds: a change that adds tests leaves the
 pin alone, so two pull requests that add tests do not change the same
 line; a change that removes tests re-pins it with `TEST_BASELINE_UPDATE=1
 scripts/test_baseline.sh`. The pin is raised to the counts of `main` now
-and then, in a commit of its own.
+and then, in a commit of its own. A run that does not pass prints the lines of
+the failed tests with their reasons and keeps its logs in the directory
+its last line names; a run that passes removes them.
 
 Tests sit next to what they test: Rust tests in their module (fixtures in
 `search/test_support.rs`, `engine/test_support.rs`), Python unit tests in
