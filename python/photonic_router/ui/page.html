@@ -947,10 +947,10 @@ function showRun(run) {
 
 async function fetchRoutes(mine, chain) {
   const answer = await api("/api/routes");
+  // what the answer says is read before it is asked whether the answer is still wanted: reading waits
+  const refused = answer.ok ? "" : await errorOf(answer), written = answer.ok ? await answer.json() : null;
   if (!stillMine(mine, chain)) return;
-  if (!answer.ok) { outcome("error", "The routes could not be fetched: " + await errorOf(answer) + " The layout is in the written file."); return; }
-  const written = await answer.json();
-  if (!stillMine(mine, chain)) return;
+  if (!answer.ok) { outcome("error", "The routes could not be fetched: " + refused + " The layout is in the written file."); return; }
   if (written.error) outcome("error", written.error);
   prepareRoutes(written.routes, written.added);
   if (!written.error && !written.routes.length) {
@@ -1105,13 +1105,12 @@ const stillMine = (mine, chain) => mine === shown && chain === following && !!ci
 async function fetchResult(mine, chain) {
   if (!stillMine(mine, chain)) return;
   const answer = await api("/api/result");
-  if (!stillMine(mine, chain)) return;
+  const refused = answer.ok ? "" : await errorOf(answer), data = answer.ok ? await answer.json() : null;
+  if (!stillMine(mine, chain)) return;   // after the last wait: nothing is written for a run no longer shown
   if (!answer.ok) {
-    outcome("error", "What the run found out about its layout could not be fetched: " + await errorOf(answer));
+    outcome("error", "What the run found out about its layout could not be fetched: " + refused);
     return;
   }
-  const data = await answer.json();
-  if (!stillMine(mine, chain)) return;
   found = data;
   showFound();
   draw();
