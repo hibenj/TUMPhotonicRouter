@@ -1,0 +1,1 @@
+- The local page asks before it is left while components are moved or turned and not saved: loading the page again, closing it or going to another address brings the browser's own question first. Before, what was not saved was lost without a word. With nothing to save the page is left as before (issue 42).

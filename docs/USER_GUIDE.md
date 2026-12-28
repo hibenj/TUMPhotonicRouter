@@ -998,8 +998,11 @@ it.
   no longer shown; they are shown again when every component is back
   where it was, by "Undo move" or by moving it there.
 - Loading a circuit while moves are not saved says so first; loading
-  again drops them. Moves that are not saved are lost without a word
-  when the page itself is loaded again or closed.
+  again drops them. When the page itself is loaded again, closed or
+  left for another address while something is not saved, the browser
+  asks first, in its own words; with nothing to save it does not ask.
+  A browser that is killed or crashes asks nothing, and what was not
+  saved is lost: the moves are held by the page alone (issue 42).
 - While a placement is being saved or a circuit loaded, nothing can be
   moved, and a drag that was under way is taken back: the answer is the
   circuit as it was sent.

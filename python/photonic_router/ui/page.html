@@ -844,6 +844,14 @@ $("save").addEventListener("click", save);
 $("save-name").addEventListener("keydown", (event) => { if (event.key === "Enter" && !$("save").disabled) save(); });
 $("save-name").addEventListener("input", () => { writeOver = ""; });
 
+// Leaving the page (loading it again, closing it, going elsewhere) drops what is not saved: the
+// browser asks first, in its own words. It asks only when there is something to lose.
+window.addEventListener("beforeunload", (event) => {
+  if (!unsaved()) return;
+  event.preventDefault();
+  event.returnValue = "";   // what older browsers ask by
+});
+
 $("load").addEventListener("click", () => load($("path").value.trim()));
 $("path").addEventListener("keydown", (event) => { if (event.key === "Enter") load($("path").value.trim()); });
 $("fit").addEventListener("click", () => circuit && show(circuit.box));
