@@ -576,7 +576,15 @@ or layer is refused.
    returns a gdsfactory `Schematic`: the instances, where each is placed,
    and the nets between their ports. `benchmarks/heater_single.py` is a
    small example of the form. A Python file anywhere is named by its
-   path.
+   path. A placement gives `x` and `y` as numbers in micrometres, with
+   `rotation` and `mirror`; `port` may name the point of the instance's
+   bounding box that `x` and `y` are for (`sw`, `se`, `nw`, `ne`, `sc`,
+   `nc`, `cw`, `ce`, `cc`, `center`). What a gdsfactory placement can
+   say besides is not read, and a circuit that says it is refused with
+   exit code 2 and a sentence that names the instance: a place relative
+   to a port of another instance (`x="a,o2"`), a port of the instance
+   itself as `port`, a shift (`dx`, `dy` other than 0) and an edge
+   (`xmin`, `xmax`, `ymin`, `ymax`).
 2. If the circuit needs other flags than the defaults, write them into
    `benchmarks/<name>.toml`.
 3. Run `.venv/bin/python -m photonic_router route <name>` and read the
@@ -1000,15 +1008,15 @@ it.
   killed server left is no placement file, is offered nowhere, and can
   be removed.
 - The instances of a GDS cannot be moved (section 7.4); the page says
-  so. A circuit with an instance whose place is given relative to
-  another one (`x = "<instance>,<port>"`) is not loaded by the page at
-  all: loading it ends with an internal error (issue 283).
+  so. A circuit a run refuses for what a placement says (section 7.2)
+  is not loaded by the page either: the page says the sentence and
+  keeps the circuit it shows.
 - A turned or mirrored component is saved with `rotation` and `mirror`
   (section 7.4), as the schematic needs them to draw it where the page
   had it; they are not the angle the page shows, because a schematic
   mirrors at the other axis. The page turns by quarter turns only. A
-  component whose placement in the schematic is given at a port, by an
-  edge or by a shift (`port`, `xmin`, `dx`, ...) can be moved but not
+  component whose placement in the schematic is given for a point of
+  its bounding box (`port`, section 7.2) can be moved but not
   turned or mirrored: when it is picked, "Turn" and "Mirror" are off
   and say why when the pointer rests on them, and the keys R and M say
   it under the buttons.

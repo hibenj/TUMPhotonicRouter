@@ -357,7 +357,7 @@ def test_an_instance_placed_relative_to_another_is_not_moved(tmp_path: Path, mon
     )
 
     with pytest.raises(
-        CircuitError, match=r"the place of 'b' is given relative to another .*'a,o2'"
+        CircuitError, match=r"instance 'b': .* relative to another instance \(x='a,o2', y=60.0\)"
     ):
         placement_of_moves("relative.py", {"b": (1.0, 0.0)}, tmp_path / "p.toml")
 
@@ -605,12 +605,16 @@ def test_a_turn_of_an_instance_the_circuit_does_not_have_saves_nothing(page, tmp
     assert _files_of(tmp_path) == ["mine.py"]
 
 
-def test_an_instance_placed_at_a_port_is_not_turned_by_hand(tmp_path: Path, monkeypatch) -> None:
+def test_an_instance_placed_by_a_point_of_its_box_is_not_turned_by_hand(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
-    Path("anchored.py").write_text(_WITH_AN_MMI % 'x=120, y=60, port="o1"')
+    Path("anchored.py").write_text(_WITH_AN_MMI % 'x=120, y=60, port="ce"')
     turn = Turn(x=120.0, y=60.0, angle=90.0, mirror=False, cell_left=-10.0)
 
-    with pytest.raises(CircuitError, match=r"\(port\) and cannot be turned or mirrored by hand"):
+    with pytest.raises(
+        CircuitError, match=r"\(port='ce'\) and cannot be turned or mirrored by hand"
+    ):
         placement_of_moves("anchored.py", {}, tmp_path / "x.toml", {"b": turn})
 
     # moved it is, as before
@@ -618,24 +622,47 @@ def test_an_instance_placed_at_a_port_is_not_turned_by_hand(tmp_path: Path, monk
     assert moved.places == {"b": Place(121.0, 62.0)}
 
 
-@pytest.mark.parametrize(
-    ("placement", "named"),
-    [
-        ('x=120, y=60, port="ce"', "(port)"),
-        ("x=120, y=60, xmin=5", "(xmin)"),
-        ("x=120, y=60, dx=3", "(x, y, dx, dy)"),
-    ],
-)
-def test_the_page_is_told_which_instances_are_not_turned_and_why(
-    page, tmp_path: Path, placement: str, named: str
-) -> None:
+def test_the_page_is_told_which_instances_are_not_turned_and_why(page, tmp_path: Path) -> None:
     """What the page is told at loading is what a save of that turn is refused with."""
-    (tmp_path / "held.py").write_text(_WITH_AN_MMI % placement)
+    (tmp_path / "held.py").write_text(_WITH_AN_MMI % 'x=120, y=60, port="ce"')
     turn = Turn(x=120.0, y=60.0, angle=90.0, mirror=False, cell_left=-10.0)
 
     placing = page.post("/api/circuit", json={"path": "held.py"}).json()["placing"]
 
-    assert sorted(placing["not_turned"]) == ["b"] and named in placing["not_turned"]["b"]
+    assert placing["not_turned"] == {
+        "b": "the place of 'b' is given for a point of its box (port='ce') and cannot be "
+        "turned or mirrored by hand"
+    }
     with pytest.raises(CircuitError) as refused:
         placement_of_moves("held.py", {}, tmp_path / "x.toml", {"b": turn})
     assert str(refused.value) == placing["not_turned"]["b"]
+
+
+@pytest.mark.parametrize(
+    ("placement", "says"),
+    [
+        ('x="a,o2", y=60', "a place given relative to another instance (x='a,o2', y=60.0)"),
+        ('x=120, y=60, port="o1"', "port='o1' of a placement is not read"),
+        ("x=120, y=60, dx=3", "a shift of a placement (dx=3.0, dy=0) is not read"),
+        ("x=120, y=60, xmin=5", "xmin=5.0 of a placement is not read"),
+    ],
+)
+def test_a_circuit_whose_placement_is_not_read_is_refused_by_the_page_and_by_a_save(
+    page, tmp_path: Path, placement: str, says: str
+) -> None:
+    """Issue 283: the first two were an answer 500 with a traceback in the log, the other
+    two were shown with the instance where the circuit does not have it."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    (tmp_path / "held.py").write_text(_WITH_AN_MMI % placement)
+
+    answer = page.post("/api/circuit", json={"path": "held.py"})
+
+    assert answer.status_code == 400 and answer.json()["kind"] == "CircuitContentError"
+    assert answer.json()["error"].startswith("instance 'b': ") and says in answer.json()["error"]
+    with pytest.raises(CircuitError) as refused:
+        placement_of_moves("held.py", {"b": (1.0, 2.0)}, tmp_path / "x.toml")
+    assert str(refused.value) == answer.json()["error"]
+    turn = Turn(x=120.0, y=60.0, angle=90.0, mirror=False, cell_left=-10.0)
+    with pytest.raises(CircuitError) as refused:
+        placement_of_moves("held.py", {}, tmp_path / "x.toml", {"b": turn})
+    assert str(refused.value) == answer.json()["error"]

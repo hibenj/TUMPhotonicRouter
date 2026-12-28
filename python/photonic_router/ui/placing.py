@@ -39,7 +39,7 @@ from pathlib import Path
 import klayout.db as kdb
 from gdsfactory.schematic import Placement
 
-from photonic_router.circuit_error import CircuitError
+from photonic_router.circuit_error import CircuitContentError, CircuitError
 from photonic_router.circuits import CircuitSource, find_circuit, is_gds_circuit
 from photonic_router.circuits.gds_source import placement_of_transformation
 from photonic_router.circuits.placement_file import (
@@ -50,6 +50,7 @@ from photonic_router.circuits.placement_file import (
     is_placement_file,
     write_placement_file,
 )
+from photonic_router.records.layout_from_schematic import what_is_not_read
 
 #: a name the user gives in place of a path: `<directory>/<name>.toml`
 _NAME = re.compile(r"[A-Za-z0-9_]+")
@@ -96,30 +97,20 @@ class Placing:
     not_turned: Mapping[str, str] = field(default_factory=dict)
 
 
-def _why_not_moved(instance: str, placement: Placement) -> str:
-    """Why `instance`, placed by `placement` in its schematic, cannot be moved by hand; "" when it can."""
-    x, y = placement.x, placement.y
-    if is_a_finite_number(x) and is_a_finite_number(y):
-        return ""
-    return (
-        f"the place of '{instance}' is given relative to another instance "
-        f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
-    )
-
-
 def why_not_turned(instance: str, placement: Placement) -> str:
-    """Why `instance`, placed by `placement`, cannot be turned or mirrored by hand; "" when it can."""
-    anchored = [
-        key
-        for key in ("port", "xmin", "xmax", "ymin", "ymax")
-        if getattr(placement, key) is not None
-    ]
-    if not (anchored or _why_not_moved(instance, placement) or placement.dx or placement.dy):
+    """Why `instance`, placed by `placement`, cannot be turned or mirrored by hand; "" when it can.
+
+    A placement the circuit gives for a point of the instance's box
+    (`port="ce"`) is not turned: the place written for the turn would
+    be one for the origin of the cell. The other ways a schematic has to
+    hold an instance (an edge, a shift, a port of another instance) are
+    in no circuit that is read (`records.layout_from_schematic.what_is_not_read`).
+    """
+    if placement.port is None:
         return ""
     return (
-        f"the place of '{instance}' is given at a port, by an edge, by a shift or "
-        f"relative to another instance ({', '.join(anchored) or 'x, y, dx, dy'}) and "
-        "cannot be turned or mirrored by hand"
+        f"the place of '{instance}' is given for a point of its box "
+        f"(port={str(placement.port)!r}) and cannot be turned or mirrored by hand"
     )
 
 
@@ -129,9 +120,7 @@ def placing_of(source: str, placements: Mapping[str, Placement] | None = None) -
     `placements` are those of the schematic of the circuit when it has
     been built: the instances among them that cannot be turned or
     mirrored by hand are then named with the reason, which is the one a
-    save would be refused with. (One that cannot be moved, placed
-    relative to another, is in no circuit the page loads: the layout of
-    the page is not built from it.)
+    save would be refused with.
     """
     found = find_circuit(source)
     if is_gds_circuit(found.file):
@@ -188,9 +177,9 @@ def placement_of_moves(
     Raises:
         CircuitError: `source` cannot be read or is a GDS; `moves` or
             `turns` names an instance the circuit does not have, or one
-            whose place is given relative to another instance and is no
-            number; `turns` names one whose placement is given at a
-            port or by an edge.
+            whose placement says what is not read (`what_is_not_read`);
+            `turns` names one whose placement is given for a point of
+            its box.
     """
     found = find_circuit(source)
     if is_gds_circuit(found.file):
@@ -202,13 +191,14 @@ def placement_of_moves(
         if instance not in placements:
             raise CircuitError(f"the circuit has no instance '{instance}'")
         placement = placements[instance]
+        if not_read := what_is_not_read(instance, placement):
+            raise CircuitContentError(not_read)
         if instance in turns:
             places[instance] = _turned(instance, placement, turns[instance])
             continue
         dx, dy = moves[instance]
         x, y = placement.x, placement.y
-        if not is_a_finite_number(x) or not is_a_finite_number(y):
-            raise CircuitError(_why_not_moved(instance, placement))
+        assert is_a_finite_number(x) and is_a_finite_number(y), "what is read is numbers"
         if dx != 0 or dy != 0:
             # what a loaded placement file says of the turn and the mirror stays said
             said = places.get(instance, Place(x, y))

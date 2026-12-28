@@ -658,9 +658,8 @@ def test_a_component_that_is_not_turned_by_hand_says_so_when_it_is_tried(
     assert said["a"] == {"turn": True, "flip": True, "title": ""}
     # b: the buttons are off and say why; the keys change nothing and say why
     assert said["b"]["turn"] is False and said["b"]["flip"] is False
-    why = "The place of 'b' is given at a port, by an edge, by a shift or relative to another"
-    assert said["b"]["title"].startswith(why) and said["b"]["flip_title"] == said["b"]["title"]
-    assert said["b"]["title"].endswith("(port) and cannot be turned or mirrored by hand.")
+    why = "The place of 'b' is given for a point of its box (port='ce') and cannot be turned "
+    assert said["b"]["title"] == said["b"]["flip_title"] == why + "or mirrored by hand."
     assert said["b_keyed"] == {"same": True, "moves": 0, "note": said["b"]["title"]}
     # moved it is
     assert said["b_dragged"]["moves"] == 1
