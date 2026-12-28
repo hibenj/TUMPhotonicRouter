@@ -1930,6 +1930,9 @@ fn shift_source_existing_axis_run_x(
     let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
         return Err(GeometryError::NoStraightPieceForPortOffset);
     };
+    if !run_keeps_its_direction(centerline, run, MovedEnd::Start, dx) {
+        return Err(GeometryError::NoStraightPieceForPortOffset);
+    }
     for point in centerline.iter_mut().take(run.start_index + 1) {
         point.0 += dx;
     }
@@ -1947,6 +1950,9 @@ fn shift_source_existing_axis_run_y(
     let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Vertical) else {
         return Err(GeometryError::NoStraightPieceForPortOffset);
     };
+    if !run_keeps_its_direction(centerline, run, MovedEnd::Start, dy) {
+        return Err(GeometryError::NoStraightPieceForPortOffset);
+    }
     for point in centerline.iter_mut().take(run.start_index + 1) {
         point.1 += dy;
     }
@@ -1964,6 +1970,9 @@ fn shift_target_existing_axis_run_x(
     let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
         return Err(GeometryError::NoStraightPieceForPortOffset);
     };
+    if !run_keeps_its_direction(centerline, run, MovedEnd::End, dx) {
+        return Err(GeometryError::NoStraightPieceForPortOffset);
+    }
     for point in centerline.iter_mut().skip(run.end_index) {
         point.0 += dx;
     }
@@ -1981,6 +1990,9 @@ fn shift_target_existing_axis_run_y(
     let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Vertical) else {
         return Err(GeometryError::NoStraightPieceForPortOffset);
     };
+    if !run_keeps_its_direction(centerline, run, MovedEnd::End, dy) {
+        return Err(GeometryError::NoStraightPieceForPortOffset);
+    }
     for point in centerline.iter_mut().skip(run.end_index) {
         point.1 += dy;
     }
@@ -2279,8 +2291,15 @@ fn validate_directional_run_segment(
     if run.end_index >= centerline.len() || run.start_index >= run.end_index {
         return Err(GeometryError::DegenerateRoute);
     }
-    let delta = sub(centerline[run.end_index], centerline[run.start_index]);
-    if segment_is_aligned_with_dir(delta, angle_to_unit_vector(run.angle)) {
+    // Every piece, not the run from end to end: a run read from a
+    // centerline can hold points between its ends, and a shift of one end
+    // by more than the piece next to it folds the run although its ends
+    // still lie the right way round (issue 282).
+    let dir = angle_to_unit_vector(run.angle);
+    let every_piece_points_along = centerline[run.start_index..=run.end_index]
+        .windows(2)
+        .all(|piece| segment_is_aligned_with_dir(sub(piece[1], piece[0]), dir));
+    if every_piece_points_along {
         Ok(())
     } else {
         Err(GeometryError::DegenerateRoute)
@@ -2513,7 +2532,9 @@ fn absorb_source_x_delta(
     if dx.abs() <= EPS {
         return Ok(EndpointDeltaMutation::Unchanged);
     }
-    let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
+    let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Horizontal)
+        .filter(|&run| run_keeps_its_direction(centerline, run, MovedEnd::Start, dx))
+    else {
         if let Ok(after_index) = insert_source_delta_dogleg(
             centerline,
             dogleg_absorbers,
@@ -2547,7 +2568,9 @@ fn absorb_source_y_delta(
     if dy.abs() <= EPS {
         return Ok(EndpointDeltaMutation::Unchanged);
     }
-    let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Vertical) else {
+    let Some(run) = first_run(straight_runs, AxisAlignedRunKind::Vertical)
+        .filter(|&run| run_keeps_its_direction(centerline, run, MovedEnd::Start, dy))
+    else {
         if let Ok(after_index) = insert_source_delta_dogleg(
             centerline,
             dogleg_absorbers,
@@ -2581,7 +2604,9 @@ fn absorb_target_x_delta(
     if dx.abs() <= EPS {
         return Ok(EndpointDeltaMutation::Unchanged);
     }
-    let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Horizontal) else {
+    let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Horizontal)
+        .filter(|&run| run_keeps_its_direction(centerline, run, MovedEnd::End, dx))
+    else {
         if let Ok(after_index) = insert_target_delta_dogleg(
             centerline,
             dogleg_absorbers,
@@ -2615,7 +2640,9 @@ fn absorb_target_y_delta(
     if dy.abs() <= EPS {
         return Ok(EndpointDeltaMutation::Unchanged);
     }
-    let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Vertical) else {
+    let Some(run) = last_run(straight_runs, AxisAlignedRunKind::Vertical)
+        .filter(|&run| run_keeps_its_direction(centerline, run, MovedEnd::End, dy))
+    else {
         if let Ok(after_index) = insert_target_delta_dogleg(
             centerline,
             dogleg_absorbers,
@@ -2637,6 +2664,54 @@ fn absorb_target_y_delta(
         point.1 += dy;
     }
     Ok(EndpointDeltaMutation::CoordinatesOnly)
+}
+
+/// Which end of a run a port offset moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MovedEnd {
+    /// Every point up to the start of the run moves (an offset of the source).
+    Start,
+    /// Every point from the end of the run on moves (an offset of the target).
+    End,
+}
+
+/// Whether `run` still points the way it did everywhere after the points
+/// on one side of it are moved by `shift_um` along its axis.
+///
+/// A port offset is taken up by moving everything on one side of a run
+/// along it. That changes the length of one piece of the run only: the
+/// piece between the moved end and the point of the run next to it (a run
+/// read from a centerline can hold points between its ends). A piece
+/// shorter than an offset against it would end pointing backwards: the
+/// line folds back on itself there, which no check of this module sees
+/// and the verifier refuses as a route that crosses its own path (issue
+/// 282). Such a run takes up nothing; the caller goes on as if the route
+/// had no run of that kind.
+fn run_keeps_its_direction(
+    centerline: &[(f64, f64)],
+    run: AxisAlignedRun,
+    moved: MovedEnd,
+    shift_um: f64,
+) -> bool {
+    if run.end_index <= run.start_index {
+        return false;
+    }
+    let (from, to) = match moved {
+        MovedEnd::Start => (run.start_index, run.start_index + 1),
+        MovedEnd::End => (run.end_index - 1, run.end_index),
+    };
+    let (Some(&from), Some(&to)) = (centerline.get(from), centerline.get(to)) else {
+        return false;
+    };
+    let piece = match run.kind {
+        AxisAlignedRunKind::Horizontal => to.0 - from.0,
+        AxisAlignedRunKind::Vertical => to.1 - from.1,
+    };
+    let after = match moved {
+        MovedEnd::Start => piece - shift_um,
+        MovedEnd::End => piece + shift_um,
+    };
+    after * piece.signum() > EPS
 }
 
 fn first_run(straight_runs: &[AxisAlignedRun], kind: AxisAlignedRunKind) -> Option<AxisAlignedRun> {
@@ -5460,5 +5535,192 @@ mod tests {
         let err = generate_waveguide_polygon(&[(0.0, 0.0), (1.0, 0.0)], 0.0).unwrap_err();
 
         assert_eq!(err, GeometryError::InvalidWidth(0.0));
+    }
+}
+
+#[cfg(test)]
+mod a_run_shorter_than_the_offset {
+    //! Issue 282: a port offset against a straight run that is shorter than
+    //! the offset folded the line back on itself.
+
+    use super::*;
+
+    /// East, a short piece north, east again: the piece north is the only
+    /// vertical run, from index 1 to index 2.
+    fn line_with_a_run_north_of(length_um: f64) -> (Vec<(f64, f64)>, Vec<AxisAlignedRun>) {
+        let line = vec![
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, length_um),
+            (20.0, length_um),
+        ];
+        let runs = axis_runs_from_centerline(&line);
+        (line, runs)
+    }
+
+    fn points_north_everywhere(line: &[(f64, f64)]) -> bool {
+        line.windows(2)
+            .filter(|w| (w[1].0 - w[0].0).abs() <= EPS)
+            .all(|w| w[1].1 > w[0].1)
+    }
+
+    #[test]
+    fn a_run_long_enough_takes_up_the_offset_of_the_target() {
+        let (mut line, runs) = line_with_a_run_north_of(5.0);
+        absorb_endpoint_delta_into_existing_axis_runs(&mut line, &runs, None, Some((20.0, 4.861)))
+            .expect("a run of 5 um takes up 0.139 um");
+        assert_eq!(line[3], (20.0, 4.861));
+        assert!(points_north_everywhere(&line));
+    }
+
+    #[test]
+    fn a_run_shorter_than_the_offset_of_the_target_is_not_folded_back() {
+        let (mut line, runs) = line_with_a_run_north_of(0.05);
+        let before = line.clone();
+        let result = absorb_endpoint_delta_into_existing_axis_runs(
+            &mut line,
+            &runs,
+            None,
+            Some((20.0, 0.05 - 0.139)),
+        );
+        assert_eq!(result, Err(GeometryError::NoStraightPieceForPortOffset));
+        assert_eq!(line, before);
+    }
+
+    #[test]
+    fn a_run_shorter_than_the_offset_of_the_source_is_not_folded_back() {
+        let (mut line, runs) = line_with_a_run_north_of(0.05);
+        let before = line.clone();
+        let result = absorb_endpoint_delta_into_existing_axis_runs(
+            &mut line,
+            &runs,
+            Some((0.0, 0.139)),
+            None,
+        );
+        assert_eq!(result, Err(GeometryError::NoStraightPieceForPortOffset));
+        assert_eq!(line, before);
+    }
+
+    #[test]
+    fn an_offset_that_makes_the_run_longer_is_taken_by_a_short_run() {
+        let (mut line, runs) = line_with_a_run_north_of(0.05);
+        absorb_endpoint_delta_into_existing_axis_runs(&mut line, &runs, None, Some((20.0, 0.5)))
+            .expect("the run gets longer");
+        assert!(points_north_everywhere(&line));
+    }
+
+    #[test]
+    fn a_run_of_exactly_the_offset_is_not_taken_to_nothing() {
+        let (line, runs) = line_with_a_run_north_of(0.139);
+        assert!(!run_keeps_its_direction(
+            &line,
+            runs[1],
+            MovedEnd::End,
+            -0.139
+        ));
+        assert!(run_keeps_its_direction(
+            &line,
+            runs[1],
+            MovedEnd::End,
+            -0.138
+        ));
+        assert!(!run_keeps_its_direction(
+            &line,
+            runs[1],
+            MovedEnd::Start,
+            0.139
+        ));
+        assert!(run_keeps_its_direction(
+            &line,
+            runs[1],
+            MovedEnd::Start,
+            0.138
+        ));
+    }
+
+    /// North, then east over four points on one line, then north: the run
+    /// east is one run from index 1 to index 4 with two points between.
+    fn line_with_points_inside_its_run() -> (Vec<(f64, f64)>, Vec<AxisAlignedRun>) {
+        let line = vec![
+            (0.0, 0.0),
+            (0.0, 5.0),
+            (1.0, 5.0),
+            (2.0, 5.0),
+            (3.0, 5.0),
+            (3.0, 10.0),
+        ];
+        let runs = axis_runs_from_centerline(&line);
+        (line, runs)
+    }
+
+    #[test]
+    fn a_run_is_judged_by_the_piece_next_to_the_moved_end_not_by_its_whole_length() {
+        let (mut line, runs) = line_with_points_inside_its_run();
+        let run = runs
+            .iter()
+            .copied()
+            .find(|run| run.kind == AxisAlignedRunKind::Horizontal)
+            .expect("the run east");
+        assert_eq!((run.start_index, run.end_index), (1, 4));
+        // The run is 3 um long, its first piece 1 um: an offset of 1.5 um
+        // would put the start of the run behind the next point.
+        let before = line.clone();
+        let result =
+            absorb_endpoint_delta_into_existing_axis_runs(&mut line, &runs, Some((1.5, 0.0)), None);
+        assert_eq!(result, Err(GeometryError::NoStraightPieceForPortOffset));
+        assert_eq!(line, before);
+        let result = absorb_endpoint_delta_into_existing_axis_runs(
+            &mut line,
+            &runs,
+            None,
+            Some((1.5, 10.0)),
+        );
+        assert_eq!(result, Err(GeometryError::NoStraightPieceForPortOffset));
+        assert_eq!(line, before);
+        // Half a um is taken by the first piece.
+        absorb_endpoint_delta_into_existing_axis_runs(&mut line, &runs, Some((0.5, 0.0)), None)
+            .expect("the first piece is 1 um long");
+        assert_eq!(&line[..3], &[(0.5, 0.0), (0.5, 5.0), (1.0, 5.0)]);
+    }
+
+    #[test]
+    fn a_diagonal_run_is_judged_piece_by_piece_too() {
+        // North-east over three points on one line, as one run of angle 1.
+        let mut line = vec![(0.0, 0.0), (1.0, 1.0), (2.0, 2.0), (3.0, 3.0), (3.0, 8.0)];
+        let run = DirectionalStraightRun {
+            start_index: 0,
+            end_index: 3,
+            angle: 1,
+        };
+        assert_eq!(validate_directional_run_segment(&line, run), Ok(()));
+        // The start moved 1.5 um along the run: its ends still lie the
+        // right way round, its first piece points back.
+        line[0] = (1.5, 1.5);
+        assert_eq!(
+            validate_directional_run_segment(&line, run),
+            Err(GeometryError::DegenerateRoute)
+        );
+    }
+
+    #[test]
+    fn a_run_west_is_judged_by_its_own_direction() {
+        let line = vec![(10.0, 0.0), (10.0, 5.0), (9.95, 5.0), (9.95, 10.0)];
+        let runs = axis_runs_from_centerline(&line);
+        let run = runs
+            .iter()
+            .copied()
+            .find(|run| run.kind == AxisAlignedRunKind::Horizontal)
+            .expect("the run west");
+        // Moving the start west by more than the run's 0.05 um folds it.
+        assert!(!run_keeps_its_direction(
+            &line,
+            run,
+            MovedEnd::Start,
+            -0.139
+        ));
+        // Moving the start east makes the run longer.
+        assert!(run_keeps_its_direction(&line, run, MovedEnd::Start, 0.139));
+        assert!(!run_keeps_its_direction(&line, run, MovedEnd::End, 0.139));
+        assert!(run_keeps_its_direction(&line, run, MovedEnd::End, -0.139));
     }
 }
