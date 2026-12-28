@@ -8,49 +8,27 @@ import kfactory as kf
 import klayout.db as kdb
 from gdsfactory.schematic import Instance, Placement, Schematic
 from photonic_router.circuits.gds_source import spice_word
+from photonic_router.circuits.gds_writer import netlist_of
 from photonic_router.gds.instance_names import NAME_PROPERTY, name_of_instance
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 
 def write_gds_and_netlist(schematic: Schematic, gds_file: Path, top: str = "top") -> Path:
     """Write the placed, unrouted layout of `schematic` to `gds_file` and its nets to the
-    `.cir` beside it; returns the netlist's path.
+    `.cir` beside it, as `gds_writer.netlist_of` spells them; returns the netlist's path.
 
-    A net keeps its name when it has one and is `net_<n>` otherwise. A
-    port that no net connects gets a net of its own, which is a pin of
-    the top circuit.
+    Unlike `gds_writer.write_circuit` it writes no `.toml` and reads
+    nothing back, so it also writes what the reader refuses.
     """
     layout = layout_from_schematic(schematic)
     layout.write_gds(gds_file)
-    net_of_port: dict[str, str] = {}
-    for index, net in enumerate(schematic.nets):
-        name = net.name or f"net_{index}"
-        net_of_port[net.p1] = name
-        net_of_port[net.p2] = name
-    cells: dict[str, tuple[str, ...]] = {}
-    lines: list[str] = []
-    open_ends: list[str] = []
-    for instance in layout.insts:
-        ports = tuple(str(port.name) for port in instance.cell.ports)
-        cell = f"cell_{len(cells)}" if instance.cell.name not in cells else ""
-        cells.setdefault(instance.cell.name, (cell, *ports))
-        nets = []
-        for port in ports:
-            key = f"{instance.name},{port}"
-            if key not in net_of_port:
-                net_of_port[key] = f"open_{instance.name}_{port}"
-                open_ends.append(net_of_port[key])
-            nets.append(net_of_port[key])
-        lines.append(f"X{instance.name} {' '.join(nets)} {cells[instance.cell.name][0]}")
-    text = [f"* nets of {gds_file.name}"]
-    for cell, *ports in cells.values():
-        text += [f".subckt {cell} {' '.join(ports)}", ".ends"]
-    text.append(f".subckt {top}")
-    for index in range(0, len(open_ends), 8):
-        text.append("+ " + " ".join(open_ends[index : index + 8]))
-    text += [*lines, ".ends", ""]
     netlist_file = gds_file.with_suffix(".cir")
-    netlist_file.write_text("\n".join(text), encoding="utf-8")
+    # the lines in the order the layout hands out its instances, which circuits of the tests
+    # and a case of the yardstick are written against
+    lines = [str(instance.name) for instance in layout.insts]
+    netlist_file.write_text(
+        netlist_of(schematic, layout, gds_file.name, lines, top), encoding="utf-8"
+    )
     return netlist_file
 
 

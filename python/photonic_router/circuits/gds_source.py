@@ -112,7 +112,7 @@ _SIGNS_OF_A_WORD = "_!#$&+,./:<>[]|"
 _LINE_OF_AN_ERROR = re.compile(r", line (\d+)")
 
 #: the entries of the `info` of a copy that say what the cell it copies was built by and
-#: with (`_kind_of`, `_settings_of`)
+#: with (`kind_of`, `_settings_of`)
 _KIND_OF_THE_COPIED = "photonic_router_kind"
 _SETTINGS_OF_THE_COPIED = "photonic_router_settings"
 
@@ -243,12 +243,12 @@ def _circuit(
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
         cells[name] = CellOfFile(
-            kind=str(_kind_of(cell)),
+            kind=str(kind_of(cell)),
             component=component,
             optical_ports=frozenset(
                 str(port.name) for port in cell.ports if port.port_type == "optical"
             ),
-            length_by_rule_um=internal_delay_um_by_rule(str(_kind_of(cell)), _settings_of(cell)),
+            length_by_rule_um=internal_delay_um_by_rule(str(kind_of(cell)), _settings_of(cell)),
             own_length_um=_own_length_um(cell),
         )
         index = instance.cell.cell_index()
@@ -405,7 +405,7 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
             index = instance.cell.cell_index()
             if index not in subcircuits:
                 cell = layout.dkcells[index]
-                name = _not_taken(str(_kind_of(cell) or cell.name), taken)
+                name = _not_taken(str(kind_of(cell) or cell.name), taken)
                 subcircuits[index] = (name, tuple(str(port.name) for port in cell.ports))
             name, ports = subcircuits[index]
             instance_name = name_of_instance(instance.instance)
@@ -621,7 +621,7 @@ def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:
     still do, and the same cell of the same file is one cell however often
     the file is read.
     """
-    kind = _kind_of(cell)
+    kind = kind_of(cell)
     if not kind:
         raise CircuitError(
             f"{gds_file}: the cell '{cell.name}' does not say which gdsfactory function "
@@ -631,7 +631,7 @@ def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:
     return _register(f"{kind}_gds_{file_key}_{cell_key}", cell, whole=True)
 
 
-def _kind_of(cell: kf.DKCell) -> str | None:
+def kind_of(cell: kf.DKCell) -> str | None:
     """The kind of the component `cell` is: the gdsfactory function that built it; None when
     the cell does not say.
 
@@ -647,7 +647,7 @@ def _kind_of(cell: kf.DKCell) -> str | None:
 
 
 def _settings_of(cell: kf.DKCell) -> Mapping[str, Setting]:
-    """The settings `cell` was built with, or those of the cell it is a copy of (`_kind_of`)."""
+    """The settings `cell` was built with, or those of the cell it is a copy of (`kind_of`)."""
     if getattr(cell, "function_name", None):
         settings: Mapping[str, Setting] = cell.settings.model_dump()
         return settings
@@ -726,7 +726,7 @@ def _flat_copy(name: str, cell: kf.DKCell, *, whole: bool) -> gf.Component:
         copied.info.update(port.info.model_dump())
     copy.info.update(cell.info.model_dump())
     if whole:
-        copy.info[_KIND_OF_THE_COPIED] = _kind_of(cell)
+        copy.info[_KIND_OF_THE_COPIED] = kind_of(cell)
         copy.info[_SETTINGS_OF_THE_COPIED] = _settings_of(cell)
     copy.lock()
     return copy
@@ -846,6 +846,9 @@ def _in_the_declared_order(
     (`_nets_of_netlist`), and nets of one depth are routed in the order
     they are declared in. A circuit whose order is another one, as a
     Python circuit saved as a GDS, says it in the `.toml` (issue 268).
+    A net that `order` names has its name as `order` writes it, capitals
+    and small letters as they are there; the netlist gives every name
+    in capitals.
 
     Raises:
         CircuitError: `order` names what is no net of two ports of the
@@ -868,7 +871,8 @@ def _in_the_declared_order(
             f"{where} leaves out {_some(left_out)}; it names every net of two ports of "
             f"the netlist once ({len(order)} of {len(nets)} named)"
         )
-    return [by_capitals[name.upper()] for name in order]
+    # the name as `order` writes it: a netlist does not tell upper case from lower case
+    return [(name, by_capitals[name.upper()][1]) for name in order]
 
 
 def _is_undeclared(circuit: kdb.Circuit) -> bool:
