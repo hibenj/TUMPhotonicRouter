@@ -628,8 +628,12 @@ stubs, crossing nets, plain nets).
 The checked correction takes up the offset between a route's end on the
 grid and its port with the runs of the route's straight primitives: a
 run is shifted or changes its length, and where the route allows it a
-dogleg or an offset bump is put in. A route that has no such run in the
-direction an end needs fails there. Two turns back to back between two
+dogleg or an offset bump is put in. A run takes an offset only if it
+still points the way it did afterwards: the piece of the run next to the
+moved end must stay longer than nothing, or the line would fold back on
+itself (issue 282). A route that has no such run in the direction an end
+needs, or only runs too short for the offset, fails there. Two turns
+back to back between two
 ports that face each other are the case that was met (issue 213): each
 end needs the joint of the two turns, and the chain has one dogleg for
 it. For such a route, and only after the chain has failed for it with
