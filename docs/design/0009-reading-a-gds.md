@@ -112,6 +112,22 @@ without it): the flag is the answer, and no question is asked.
   that of the Python circuit, all 346 ports and the shapes of all seven
   layers. The cell is copied flat: a copy with its sub-cells hid the
   PDK's cells of the same names, and the next build of `mzi` failed.
+  Added on 2026-12-28 (issue 269): the copy is built by no function, so
+  a circuit that was read from a GDS and written as a GDS again was
+  refused at its second reading ("does not say which gdsfactory
+  function built it"; `benes_4x4_flat`, `cascade_12_compact` and
+  `heater_s_mod` on `main` `6df9a241`). The copy now says the kind and
+  the settings of the cell it copies in its `info`
+  (`photonic_router_kind`, `photonic_router_settings`), which is
+  written with it, and the reader takes the kind of a cell from its
+  function or, without one, from that entry (`gds_source._kind_of`).
+  Not by giving the copy the function's name: gdsfactory then takes an
+  instance by the function, and the second save wrote the PDK's cell in
+  place of the file's (measured; the same shapes on these three, not on
+  a file whose cell differs). Saved and read three times, the three
+  circuits keep their nets, kinds, input ports, delays, node types and
+  layout; the names of the components change with every save, since
+  they carry a key of the file.
 - **With `--pdk <python module>`.** The reader activates that PDK and
   builds each cell with the function and the settings the file names.
   The built cell must have the ports of the file; a function the PDK

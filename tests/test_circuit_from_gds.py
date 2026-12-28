@@ -120,6 +120,57 @@ def test_a_component_is_named_by_its_kind_and_is_one_cell_however_often_it_is_re
     assert gf.get_component(names["h"]).info["length"] == 320
 
 
+@pytest.mark.parametrize("benchmark", ["heater_s_mod", "benes_4x4_flat", "cascade_12_compact"])
+def test_a_circuit_read_from_a_gds_is_written_as_a_gds_and_read_again(
+    benchmark: str, tmp_path: Path
+) -> None:
+    """Issue 269: the second reading was refused, the copy of a cell did not say its kind.
+    Saved and read three times, the circuit is the same but for the keys in the names of
+    its components, which are of the file."""
+    import importlib
+
+    from photonic_router.circuits.declarations import Declarations
+    from photonic_router.circuits.gds_source import circuit_of_gds
+
+    schematic = importlib.import_module(f"benchmarks.{benchmark}").build_schematic()
+    reads = []
+    for save in (1, 2, 3):
+        gds_file = tmp_path / f"save_{save}.gds"
+        netlist = write_gds_and_netlist(schematic, gds_file)
+        reads.append(circuit_of_gds(gds_file, netlist, Declarations()))
+        schematic = reads[-1].schematic
+
+    def kind_of(component: str) -> str:
+        return component.split("_gds_")[0]
+
+    def said(read) -> dict[str, object]:
+        placed = read.schematic
+        return {
+            "nets": [(net.name, net.p1, net.p2) for net in placed.nets],
+            "kinds": {
+                name: kind_of(instance.component)
+                for name, instance in placed.netlist.instances.items()
+            },
+            "input ports": {
+                kind_of(component): ports
+                for component, ports in read.derived.tables.input_ports_by_component.items()
+            },
+            "delays": dict(read.derived.tables.internal_delays_um),
+            "node types": dict(read.derived.tables.node_types),
+            "missing": read.derived.missing,
+            "facts": read.derived.facts,
+            "warnings": read.warnings,
+        }
+
+    first, second, third = reads
+    assert said(first) == said(second) == said(third)
+    _same_layout(first.schematic, second.schematic)
+    _same_layout(second.schematic, third.schematic)
+    # each save writes the cells of the file it was read from, not cells the PDK builds anew
+    components = {instance.component for instance in third.schematic.netlist.instances.values()}
+    assert all("_gds_" in component for component in components)
+
+
 def test_a_cell_with_cells_inside_is_read_whole_and_hides_no_cell_of_the_pdk(
     tmp_path: Path,
 ) -> None:
