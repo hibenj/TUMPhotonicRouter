@@ -45,6 +45,7 @@ from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.declarations import (
     INSTANCES,
     KINDS,
+    NETS,
     Declarations,
     declarations_of_toml,
 )
@@ -124,8 +125,9 @@ class CircuitSource:
     #: the `[config]` table of the `.toml`: path of a setting
     #: (`<group>.<field>`) to its value as text. Empty without a file.
     settings: Mapping[str, str] = field(default_factory=dict)
-    #: the tables `[kinds]` and `[instances]` of the `.toml` of a GDS: what
-    #: the file does not say about its components (`declarations.py`)
+    #: the tables `[kinds]`, `[instances]` and `[nets]` of the `.toml` of a
+    #: GDS: what the file does not say about its components and the order
+    #: of its nets (`declarations.py`)
     declarations: Declarations = field(default_factory=Declarations)
     #: for a placement file: the circuit it names, whose flags and settings
     #: are the ones above; None for every other source
@@ -207,8 +209,8 @@ def find_circuit(source: str) -> CircuitSource:
     Raises:
         CircuitError: `source` is a path and there is no such file; the
             `.toml` of the circuit is not valid TOML, holds a table that
-            is not known, or an entry of `[kinds]` or `[instances]` that
-            is not of the shape `declarations.py` describes; a placement
+            is not known, or an entry of `[kinds]`, `[instances]` or
+            `[nets]` that is not of the shape `declarations.py` describes; a placement
             file is not of the form `placement_file.py` describes, has
             the name of its circuit or of a circuit beside it, or names
             a GDS or another placement file.
@@ -252,7 +254,7 @@ def find_circuit(source: str) -> CircuitSource:
         flags={key: _as_text(value) for key, value in data.get(_FLAGS, {}).items()},
         settings=_settings_by_path(data.get(_CONFIG, {})),
         declarations=(
-            declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}))
+            declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}), data.get(NETS))
             if of_a_gds
             else Declarations()
         ),
@@ -298,11 +300,11 @@ def _circuit_of_a_placement_file(source: str) -> CircuitSource:
 
 def _check_the_table_names(path: Path, tables: Iterable[str], *, of_a_gds: bool) -> None:
     """Every name at the top of a circuit's `.toml` is a table that is read for this circuit."""
-    known = (*_RUN_TABLES, KINDS, INSTANCES) if of_a_gds else _RUN_TABLES
+    known = (*_RUN_TABLES, KINDS, INSTANCES, NETS) if of_a_gds else _RUN_TABLES
     for table in tables:
         if table in known:
             continue
-        if table in (KINDS, INSTANCES):
+        if table in (KINDS, INSTANCES, NETS):
             raise CircuitError(
                 f"{path}: [{table}] is read for a circuit given as a GDS; a Python circuit "
                 f"declares its tables in its module ({', '.join(TABLE_NAMES)})"

@@ -309,9 +309,10 @@ than the text above:
   the 1x1 and of the 2x2). Such a file cannot be given input ports for
   that kind yet; an entry per instance would be the way.
 - `internal_delay_um` is a finite number, 0 or more.
-- `[kinds]` and `[instances]` are read for a GDS only. In the `.toml` of
-  a Python circuit they are an error that points to the tables of the
-  module, so one circuit has one place for them.
+- `[kinds]` and `[instances]` are read for a GDS only, and so is `[nets]`
+  (section 6). In the `.toml` of a Python circuit they are an error that
+  points to the tables of the module, so one circuit has one place for
+  them.
 - An entry of a kind that the file has no component of is an error and
   names the kinds of the file. A `.toml` cannot be shared by several
   GDS files with different kinds; none was asked for.
@@ -356,6 +357,24 @@ nets in any order, a netlist only in orders that follow its lines, and
 the names of its nets are in capitals. The test builds the Python twin
 with its nets in the reader's order and names, and requires the same
 result from both.
+
+Added on 2026-12-28 (issue 268): a netlist can say only the orders that
+follow its lines, since one instance line brings up to all the nets of
+its ports at once, in the order of the ports. Measured on `main`
+`f8a1919f`: a Python circuit written as a GDS and read back has 0 of 40
+(`benes_4x4_flat`), 0 of 128 (`benes_8x8_flat`) and 4 of 129
+(`cascade_12_compact`) nets at the place the module declares them at,
+and on the third the routed layout differs. So the `.toml` beside the
+GDS may give the order: a table `[nets]` with the one key `order`, a
+list of the names of all nets of two ports, each once, matched without
+regard to case (`gds_source._in_the_declared_order`). With it the three
+circuits have every net at its place. Without it the order is the one
+above, for every file there is: `main` refused a name `nets` at the top
+of the `.toml`, so no file holds one. It is the same reader reading one
+entry more, not a second order made up by the reader: the order is
+still what the circuit declares. Not in the netlist, because SPICE has
+no place for it that KLayout's reader hands on (comments are dropped,
+the pins of the top circuit are the open ends).
 
 Alternative not taken: sort the nets by name or place. The order within
 a depth is a setting of the router (`--net-order`); a second order in

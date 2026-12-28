@@ -37,6 +37,7 @@ from photonic_router.plm.path_length_graph import NodeType
 
 KINDS = "kinds"
 INSTANCES = "instances"
+NETS = "nets"
 
 #: a name TOML takes without quotes
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -46,6 +47,7 @@ _INTERNAL_DELAY_UM = "internal_delay_um"
 _NODE_TYPE = "node_type"
 _KIND_KEYS = (_INPUT_PORTS, _INTERNAL_DELAY_UM)
 _INSTANCE_KEYS = (_NODE_TYPE, _INTERNAL_DELAY_UM)
+_ORDER = "order"
 
 
 @dataclass(frozen=True)
@@ -75,15 +77,23 @@ class Declarations:
     file: Path | None = None
     kinds: Mapping[str, KindDeclaration] = field(default_factory=dict)
     instances: Mapping[str, InstanceDeclaration] = field(default_factory=dict)
+    #: `order` of `[nets]`: the names of the nets in the order they are declared in, as
+    #: written; None: the file does not say, and the order is that of the netlist
+    net_order: tuple[str, ...] | None = None
 
 
-def declarations_of_toml(file: Path, kinds: object, instances: object) -> Declarations:
-    """The two tables of a parsed `.toml` (`kinds` and `instances` as TOML gave them), checked.
+def declarations_of_toml(
+    file: Path, kinds: object, instances: object, nets: object = None
+) -> Declarations:
+    """The tables of a parsed `.toml` (`kinds`, `instances` and `nets` as TOML gave them), checked.
+
+    `nets` is None when the file has no `[nets]`.
 
     Raises:
         CircuitError: `kinds` or `instances` is no table of tables, an
             entry holds a key that is not known, or a value is not what
-            the key takes.
+            the key takes; `nets` is no table with the one key `order`,
+            or `order` is no list of names or names a net twice.
     """
     of_kinds = {}
     for kind, (ports, length) in _entries(file, KINDS, kinds, _KIND_KEYS).items():
@@ -99,7 +109,34 @@ def declarations_of_toml(file: Path, kinds: object, instances: object) -> Declar
             node_type=_node_type(file, where, node_type),
             internal_delay_um=_length(file, where, length),
         )
-    return Declarations(file=file, kinds=of_kinds, instances=of_instances)
+    return Declarations(
+        file=file, kinds=of_kinds, instances=of_instances, net_order=_net_order(file, nets)
+    )
+
+
+def _net_order(file: Path, nets: object) -> tuple[str, ...] | None:
+    """`order` of the table `[nets]`; None when the file has no such table."""
+    if nets is None:
+        return None
+    takes = f"[{NETS}] takes {_ORDER}, the names of the nets in the order they are declared in"
+    if not isinstance(nets, dict):
+        raise CircuitError(f"{file}: '{NETS}' must be a table; {takes}")
+    for key in nets:
+        if key != _ORDER:
+            raise CircuitError(f"{file}: [{NETS}] has the key '{key}', which is not known; {takes}")
+    order = nets.get(_ORDER)
+    if not isinstance(order, list) or not all(isinstance(name, str) for name in order):
+        raise CircuitError(
+            f'{file}: [{NETS}] {_ORDER} must be a list of net names such as ["n0", "n1"], '
+            f"it is {order!r}"
+        )
+    seen: set[str] = set()
+    for name in order:
+        # a netlist does not tell upper case from lower case
+        if name.upper() in seen:
+            raise CircuitError(f"{file}: [{NETS}] {_ORDER} names the net '{name}' twice")
+        seen.add(name.upper())
+    return tuple(order)
 
 
 def _entries(

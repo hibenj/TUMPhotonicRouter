@@ -564,6 +564,22 @@ for the circuit go into a table `[flags]` of the same `chip.toml`
 A run with matching on and an entry missing ends before it routes and
 prints the entries.
 
+The nets are routed in the order they are declared in where nothing
+else decides (`--net-order`, the depth of a net). For a GDS that order
+is the one in which the nets first appear on the instance lines of the
+netlist. A circuit that needs another order says it in the same
+`chip.toml`:
+
+```toml
+[nets]
+order = ["upper_1", "upper_2", "lower", "a", "b", "c", "d"]
+```
+
+`order` names every net of two ports once (an open end is not named),
+in upper or lower case as a netlist does not tell them apart. A name
+that is no such net, a net left out and a name given twice are refused
+with exit code 2.
+
 What is not read: a GDS of another tool (its cells do not say which
 gdsfactory function built them), a GDS that already holds routed
 waveguides as nets, and a technology other than the generic PDK's
