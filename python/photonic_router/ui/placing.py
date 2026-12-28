@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import klayout.db as kdb
@@ -92,10 +92,47 @@ class Placing:
     save_as: str
     #: why the instances of this circuit cannot be moved; "" when they can
     refused: str
+    #: instance name to why that one cannot be turned or mirrored by hand (`why_not_turned`)
+    not_turned: Mapping[str, str] = field(default_factory=dict)
 
 
-def placing_of(source: str) -> Placing:
-    """What placing the circuit `source` by hand needs to know; reads the defaults, builds nothing."""
+def _why_not_moved(instance: str, placement: Placement) -> str:
+    """Why `instance`, placed by `placement` in its schematic, cannot be moved by hand; "" when it can."""
+    x, y = placement.x, placement.y
+    if is_a_finite_number(x) and is_a_finite_number(y):
+        return ""
+    return (
+        f"the place of '{instance}' is given relative to another instance "
+        f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
+    )
+
+
+def why_not_turned(instance: str, placement: Placement) -> str:
+    """Why `instance`, placed by `placement`, cannot be turned or mirrored by hand; "" when it can."""
+    anchored = [
+        key
+        for key in ("port", "xmin", "xmax", "ymin", "ymax")
+        if getattr(placement, key) is not None
+    ]
+    if not (anchored or _why_not_moved(instance, placement) or placement.dx or placement.dy):
+        return ""
+    return (
+        f"the place of '{instance}' is given at a port, by an edge, by a shift or "
+        f"relative to another instance ({', '.join(anchored) or 'x, y, dx, dy'}) and "
+        "cannot be turned or mirrored by hand"
+    )
+
+
+def placing_of(source: str, placements: Mapping[str, Placement] | None = None) -> Placing:
+    """What placing the circuit `source` by hand needs to know; reads the defaults, builds nothing.
+
+    `placements` are those of the schematic of the circuit when it has
+    been built: the instances among them that cannot be turned or
+    mirrored by hand are then named with the reason, which is the one a
+    save would be refused with. (One that cannot be moved, placed
+    relative to another, is in no circuit the page loads: the layout of
+    the page is not built from it.)
+    """
     found = find_circuit(source)
     if is_gds_circuit(found.file):
         return Placing(
@@ -105,9 +142,13 @@ def placing_of(source: str) -> Placing:
                 "result of a GDS is the file itself with the routes added (issue 42)."
             ),
         )
-    if found.placed is not None:
-        return Placing(save_as=found.name, refused="")
-    return Placing(save_as=found.name.rsplit(".", 1)[-1] + _PROPOSED, refused="")
+    save_as = found.name if found.placed is not None else found.name.rsplit(".", 1)[-1] + _PROPOSED
+    not_turned = {
+        instance: reason
+        for instance, placement in (placements or {}).items()
+        if (reason := why_not_turned(instance, placement))
+    }
+    return Placing(save_as=save_as, refused="", not_turned=not_turned)
 
 
 def file_named(name: str, directory: Path) -> Path:
@@ -167,10 +208,7 @@ def placement_of_moves(
         dx, dy = moves[instance]
         x, y = placement.x, placement.y
         if not is_a_finite_number(x) or not is_a_finite_number(y):
-            raise CircuitError(
-                f"the place of '{instance}' is given relative to another instance "
-                f"(x = {x!r}, y = {y!r}) and cannot be moved by hand"
-            )
+            raise CircuitError(_why_not_moved(instance, placement))
         if dx != 0 or dy != 0:
             # what a loaded placement file says of the turn and the mirror stays said
             said = places.get(instance, Place(x, y))
@@ -202,18 +240,8 @@ def save_moves(
 
 def _turned(instance: str, placement: Placement, turn: Turn) -> Place:
     """The place that puts `instance` where `turn` says the page draws it."""
-    anchored = [
-        key
-        for key in ("port", "xmin", "xmax", "ymin", "ymax")
-        if getattr(placement, key) is not None
-    ]
-    relative = not is_a_finite_number(placement.x) or not is_a_finite_number(placement.y)
-    if anchored or relative or placement.dx or placement.dy:
-        raise CircuitError(
-            f"the place of '{instance}' is given at a port, by an edge, by a shift or "
-            f"relative to another instance ({', '.join(anchored) or 'x, y, dx, dy'}) and "
-            "cannot be turned or mirrored by hand"
-        )
+    if reason := why_not_turned(instance, placement):
+        raise CircuitError(reason)
     to = placement_of_transformation(
         kdb.DCplxTrans(1.0, turn.angle, turn.mirror, turn.x, turn.y), turn.cell_left
     )

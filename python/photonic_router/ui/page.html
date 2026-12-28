@@ -201,6 +201,7 @@ let loadedAt = {};    // instance name to [x, y, angle, mirror] as the loaded ci
 let writeOver = "";   // the name of a file the server said is there: saving under it again writes over it
 let asking = false;   // a circuit is being loaded or a placement saved: the answer replaces the circuit, so nothing moves
 let apart = false;    // an instance stands elsewhere than the loaded circuit has it: there is something to save
+let notTurned = {};   // instance name to why it cannot be turned or mirrored by hand
 let dropFor = null;   // the circuit the user was told loading would drop the moves for: loading it again does
 const STEP_UM = 1;    // an instance is moved in steps of this many micrometres
 const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
@@ -587,6 +588,7 @@ function describe(answer, keepView = false) {
   fill($("nets"), "net", circuit.nets, (net) => net.from + " to " + net.to);
   for (const instance of circuit.instances) loadedAt[instance.name] = whereOf(instance);
   const placing = answer.placing || {save_as: "", refused: ""};
+  notTurned = placing.not_turned || {};
   $("move").checked = false; $("move").disabled = !!placing.refused;
   $("save-name").value = placing.save_as; $("save-name").disabled = !!placing.refused;
   stage.classList.remove("placing", "over");
@@ -612,8 +614,8 @@ async function load(path) {
     // said once; loading the same circuit again drops the moves
     dropFor = path;
     const names = unsaved();
-    aboutPlacing(names + (names === 1 ? " instance is" : " instances are") + " moved and not saved. Loading a circuit drops "
-      + (names === 1 ? "the move" : "the moves") + ": save the placement first, or load again to drop " + (names === 1 ? "it." : "them."));
+    aboutPlacing(names + (names === 1 ? " instance is " : " instances are ") + changedHow() + " and not saved. Loading a circuit drops "
+      + (names === 1 ? "that" : "those") + ": save the placement first, or load again to drop " + (names === 1 ? "it." : "them."));
     return;
   }
   letGo();
@@ -647,7 +649,7 @@ function aboutPlacing(text) {
   aboutTurning();
   $("route").title = names ? "Save the placement first: a run routes the loaded circuit as it was saved." : "";
   const said = text !== undefined ? text : (names
-    ? names + (names === 1 ? " instance" : " instances") + " moved and not saved. "
+    ? names + (names === 1 ? " instance " : " instances ") + changedHow() + " and not saved. "
       + "A run routes what is saved: save the placement to route it."
     : "");
   $("placing-note").replaceChildren();
@@ -670,8 +672,13 @@ function toPlace() {
 
 // "Turn" and "Mirror" are of the picked component.
 function aboutTurning() {
-  $("turn").disabled = $("flip").disabled = !toPlace();
+  const instance = toPlace(), why = instance ? sentence(notTurned[instance.name]) : "";
+  $("turn").disabled = $("flip").disabled = !instance || !!why;
+  $("turn").title = $("flip").title = why;
 }
+
+// A reason of the server as a sentence of the page; "" for none.
+const sentence = (reason) => reason ? reason[0].toUpperCase() + reason.slice(1) + "." : "";
 
 // Put `instance` at (x, y), turned and mirrored as it is or as given: its box and its ports
 // follow, and so does every net at it.
@@ -729,6 +736,7 @@ function undo() {
 function turnPicked(change) {
   const instance = toPlace();
   if (!instance) return;
+  if (notTurned[instance.name]) { aboutPlacing(sentence(notTurned[instance.name])); return; }   // said now, not when it is saved
   letGo();
   const from = whereOf(instance), box = instance.box;
   const to = change(from, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2).map((value, i) => i < 3 ? +value.toFixed(6) + 0 : value);
@@ -749,6 +757,13 @@ function letGo() {
   drag = null;
   stage.classList.remove("dragging");
   if (ended.moved && circuit && circuit.instanceOf[ended.instance.name] === ended.instance) moveTo(ended.instance, ended.from[0], ended.from[1]);
+}
+
+// What was done to the instances that stand otherwise than the loaded circuit has them:
+// "moved", "turned" (turned or mirrored, wherever it stands now) or "moved or turned".
+function changedHow() {
+  const turned = Object.keys(turnsToSave()).length, all = unsaved();
+  return turned === 0 ? "moved" : turned === all ? "turned" : "moved or turned";
 }
 
 // How many instances stand elsewhere than the loaded circuit has them.

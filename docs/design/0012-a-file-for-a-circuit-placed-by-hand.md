@@ -212,7 +212,10 @@ the ports follow.
   schematic is given at a port or by an edge (`port`, `xmin`, ...): its
   `x` and `y` are then not the place of its origin, and the rule above
   does not hold. As built, also one given by a shift (`dx`, `dy`) or
-  relative to another instance.
+  relative to another instance. The page is told at loading which
+  instances these are and why (`Placing.not_turned`, the sentence a
+  save is refused with), so it says so when the turn is tried and not
+  only when it is saved.
 - *As built besides.* The rule is `placement_of_transformation` in
   `circuits/gds_source.py`. Measured before it was used here: for a
   `straight`, an `mmi1x2` and a `bend_euler` at rotation 0, 90, 180,

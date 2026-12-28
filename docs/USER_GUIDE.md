@@ -1000,15 +1000,21 @@ it.
   killed server left is no placement file, is offered nowhere, and can
   be removed.
 - The instances of a GDS cannot be moved (section 7.4); the page says
-  so. An instance whose place is given relative to another one
-  (`x = "<instance>,<port>"`) is refused when saving.
+  so. A circuit with an instance whose place is given relative to
+  another one (`x = "<instance>,<port>"`) is not loaded by the page at
+  all: loading it ends with an internal error (issue 283).
 - A turned or mirrored component is saved with `rotation` and `mirror`
   (section 7.4), as the schematic needs them to draw it where the page
   had it; they are not the angle the page shows, because a schematic
   mirrors at the other axis. The page turns by quarter turns only. A
   component whose placement in the schematic is given at a port, by an
   edge or by a shift (`port`, `xmin`, `dx`, ...) can be moved but not
-  turned or mirrored; saving says so.
+  turned or mirrored: when it is picked, "Turn" and "Mirror" are off
+  and say why when the pointer rests on them, and the keys R and M say
+  it under the buttons.
+- The note under the buttons says what is not saved: instances
+  "moved", "turned" (turned or mirrored, wherever they stand now) or
+  "moved or turned".
 - The page does not check that a moved component leaves room, or that
   two do not overlap; a run of the saved file says what cannot be
   routed (section 8).
