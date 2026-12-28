@@ -249,8 +249,11 @@ not its places, and a placement file cannot hold them. They need a whole
 circuit in a file, for which A is the candidate, with the three mends of
 section 5 first (issues 268, the order of the nets; 269, a second save;
 270, the delay `"auto"`). That is a note of its own when that slice
-starts (place: issue 42). Choosing B now does not decide it: the places
-of B apply to a circuit of either form.
+starts (place: issue 42). *Added on 2026-12-28:* that note is
+[0014](0014-a-circuit-with-instances-and-nets-added-by-hand.md); its
+section 1 says where the three mends stand (268 and 269 are built, 270
+became a requirement for the writer of a circuit). Choosing B now does
+not decide it: the places of B apply to a circuit of either form.
 
 ## 7. For the owner to choose
 
