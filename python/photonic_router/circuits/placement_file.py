@@ -158,7 +158,7 @@ def _place_of(instance: str, place: object, where: str) -> Place:
     if not isinstance(place, dict):
         raise CircuitError(
             f"{where}: the place of '{instance}' must be a table with x and y "
-            f"([{PLACE}.{_key(instance)}]), it is {_shown(place)}"
+            f"([{PLACE}.{toml_key(instance)}]), it is {_shown(place)}"
         )
     for key in place:
         if key not in (*_KEYS, ROTATION, MIRROR):
@@ -202,11 +202,11 @@ def _turn_of(
 
 def text_of(placement: PlacementFile) -> str:
     """`placement` as the text of a placement file; read again it is equal."""
-    lines = [f"{CIRCUIT} = {_quoted(placement.circuit)}"]
+    lines = [f"{CIRCUIT} = {toml_string(placement.circuit)}"]
     for instance, place in placement.places.items():
         lines += [
             "",
-            f"[{PLACE}.{_key(instance)}]",
+            f"[{PLACE}.{toml_key(instance)}]",
             f"x = {_number(place.x)}",
             f"y = {_number(place.y)}",
         ]
@@ -379,7 +379,7 @@ def _number(value: float) -> str:
     return repr(float(value))
 
 
-def _quoted(text: str) -> str:
+def toml_string(text: str) -> str:
     """`text` as a basic string of TOML."""
     escaped = []
     for character in text:
@@ -392,9 +392,9 @@ def _quoted(text: str) -> str:
     return '"' + "".join(escaped) + '"'
 
 
-def _key(name: str) -> str:
+def toml_key(name: str) -> str:
     """`name` as a key of TOML: bare where TOML takes it so, quoted otherwise."""
-    return name if _BARE_KEY.fullmatch(name) else _quoted(name)
+    return name if _BARE_KEY.fullmatch(name) else toml_string(name)
 
 
 def _text_or_nothing(path: Path) -> str:
@@ -410,7 +410,9 @@ def _at(path: Path, text: str, key: str, instance: str | None = None) -> str:
     if instance is None:
         pattern = rf"\s*(\[\s*{re.escape(key)}\s*[.\]]|{re.escape(key)}\s*[=.])"
     else:
-        spelt = "|".join(re.escape(form) for form in {instance, _quoted(instance), f"'{instance}'"})
+        spelt = "|".join(
+            re.escape(form) for form in {instance, toml_string(instance), f"'{instance}'"}
+        )
         pattern = rf"\s*\[\s*{re.escape(key)}\s*\.\s*({spelt})\s*\]"
     for number, line in enumerate(text.splitlines(), start=1):
         if re.match(pattern, line):

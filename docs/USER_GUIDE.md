@@ -576,7 +576,9 @@ order = ["upper_1", "upper_2", "lower", "a", "b", "c", "d"]
 ```
 
 `order` names every net of two ports once (an open end is not named),
-in upper or lower case as a netlist does not tell them apart. A name
+in upper or lower case as a netlist does not tell them apart. A net has
+its name as `order` writes it, in the reports of a run too; without
+`order` the names are in capitals, as the netlist gives them. A name
 that is no such net, a net left out and a name given twice are refused
 with exit code 2.
 

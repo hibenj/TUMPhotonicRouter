@@ -305,7 +305,8 @@ def _order(gds_file: Path, names: list[str]) -> None:
 
 def test_the_nets_are_in_the_order_the_toml_gives_when_it_gives_one(tmp_path: Path) -> None:
     """Issue 268: a netlist says only the orders that follow its lines. Names are matched
-    without regard to case, as everything of a netlist is; the reader's names are in capitals."""
+    without regard to case, as everything of a netlist is. A net has its name as `order`
+    writes it; without `order` the names are in capitals, as the netlist gives them."""
     schematic = Schematic()
     for index, name in enumerate(("first", "mid", "last")):
         schematic.add_instance(name, Instance(component="mmi2x2"), Placement(x=300 * index, y=0))
@@ -322,9 +323,10 @@ def test_the_nets_are_in_the_order_the_toml_gives_when_it_gives_one(tmp_path: Pa
     nets = read_circuit(str(gds_file)).schematic.nets
 
     assert [net.name for net in without] == ["N9", "N8", "N1", "N5"]
-    assert [net.name for net in nets] == ["N1", "N9", "N5", "N8"]
-    # the order alone differs: every net is the same two ports, pointing the same way
-    assert {net.name: (net.p1, net.p2) for net in nets} == {
+    assert [net.name for net in nets] == ["n1", "N9", "n5", "n8"]
+    # the order and the spelling alone differ: every net is the same two ports, pointing
+    # the same way
+    assert {net.name.upper(): (net.p1, net.p2) for net in nets} == {
         net.name: (net.p1, net.p2) for net in without
     }
 
@@ -348,8 +350,9 @@ def test_a_python_circuit_saved_as_a_gds_with_its_order_has_every_net_at_its_pla
     read = read_circuit(str(gds_file)).schematic.nets
 
     assert without != [name.upper() for name in declared]
+    assert declared != [name.upper() for name in declared]
     assert [(net.name, net.p1, net.p2) for net in read] == [
-        (net.name.upper(), net.p1, net.p2) for net in schematic.nets
+        (net.name, net.p1, net.p2) for net in schematic.nets
     ]
 
 

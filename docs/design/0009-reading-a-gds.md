@@ -372,7 +372,13 @@ circuits have every net at its place. Without it the order is the one
 above, for every file there is: `main` refused a name `nets` at the top
 of the `.toml`, so no file holds one. It is the same reader reading one
 entry more, not a second order made up by the reader: the order is
-still what the circuit declares. Not in the netlist, because SPICE has
+still what the circuit declares. *Added with the writer of a circuit
+(`circuits/gds_writer.py`, note 0014):* a net that `order` names has
+its name as `order` writes it. The netlist gives every name in
+capitals, `order` is matched without regard to case and refuses two
+names that differ in case only, so the spelling of `order` is the one
+spelling a net has; 40, 129 and 81 nets of three circuits come back
+with the names of their modules (0 before). Not in the netlist, because SPICE has
 no place for it that KLayout's reader hands on (comments are dropped,
 the pins of the top circuit are the open ends).
 
