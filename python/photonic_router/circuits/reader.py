@@ -125,8 +125,9 @@ class CircuitSource:
     #: the `[config]` table of the `.toml`: path of a setting
     #: (`<group>.<field>`) to its value as text. Empty without a file.
     settings: Mapping[str, str] = field(default_factory=dict)
-    #: the tables `[kinds]` and `[instances]` of the `.toml` of a GDS: what
-    #: the file does not say about its components (`declarations.py`)
+    #: the tables `[kinds]`, `[instances]` and `[nets]` of the `.toml` of a
+    #: GDS: what the file does not say about its components and the order
+    #: of its nets (`declarations.py`)
     declarations: Declarations = field(default_factory=Declarations)
     #: for a placement file: the circuit it names, whose flags and settings
     #: are the ones above; None for every other source
@@ -208,8 +209,8 @@ def find_circuit(source: str) -> CircuitSource:
     Raises:
         CircuitError: `source` is a path and there is no such file; the
             `.toml` of the circuit is not valid TOML, holds a table that
-            is not known, or an entry of `[kinds]` or `[instances]` that
-            is not of the shape `declarations.py` describes; a placement
+            is not known, or an entry of `[kinds]`, `[instances]` or
+            `[nets]` that is not of the shape `declarations.py` describes; a placement
             file is not of the form `placement_file.py` describes, has
             the name of its circuit or of a circuit beside it, or names
             a GDS or another placement file.

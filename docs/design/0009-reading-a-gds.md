@@ -293,9 +293,10 @@ than the text above:
   the 1x1 and of the 2x2). Such a file cannot be given input ports for
   that kind yet; an entry per instance would be the way.
 - `internal_delay_um` is a finite number, 0 or more.
-- `[kinds]` and `[instances]` are read for a GDS only. In the `.toml` of
-  a Python circuit they are an error that points to the tables of the
-  module, so one circuit has one place for them.
+- `[kinds]` and `[instances]` are read for a GDS only, and so is `[nets]`
+  (section 6). In the `.toml` of a Python circuit they are an error that
+  points to the tables of the module, so one circuit has one place for
+  them.
 - An entry of a kind that the file has no component of is an error and
   names the kinds of the file. A `.toml` cannot be shared by several
   GDS files with different kinds; none was asked for.
