@@ -12,39 +12,31 @@ from gdsfactory.schematic import Placement, Schematic
 
 from photonic_router.circuit_error import CircuitContentError
 
-ANCHORS = ("sw", "se", "nw", "ne", "sc", "nc", "cw", "ce", "cc", "center")
-"""The points of an instance's bounding box a placement can name as `port`."""
 
-
-def _anchor_point_from_bbox(bbox: kdb.DBox, anchor: str) -> tuple[float, float]:
-    """Return a dbbox anchor point using gdsfactory placement anchor names."""
+def _anchor_points(bbox: kdb.DBox) -> dict[str, tuple[float, float]]:
+    """The points of `bbox` a placement can name as `port`, by gdsfactory's names for them."""
     left = float(bbox.left)
     right = float(bbox.right)
     bottom = float(bbox.bottom)
     top = float(bbox.top)
     center_x = 0.5 * (left + right)
     center_y = 0.5 * (bottom + top)
-    match anchor:
-        case "sw":
-            return left, bottom
-        case "se":
-            return right, bottom
-        case "nw":
-            return left, top
-        case "ne":
-            return right, top
-        case "sc":
-            return center_x, bottom
-        case "nc":
-            return center_x, top
-        case "cw":
-            return left, center_y
-        case "ce":
-            return right, center_y
-        case "center" | "cc":
-            return center_x, center_y
-        case _:
-            raise ValueError(f"Unsupported placement anchor '{anchor}'")
+    return {
+        "sw": (left, bottom),
+        "se": (right, bottom),
+        "nw": (left, top),
+        "ne": (right, top),
+        "sc": (center_x, bottom),
+        "nc": (center_x, top),
+        "cw": (left, center_y),
+        "ce": (right, center_y),
+        "cc": (center_x, center_y),
+        "center": (center_x, center_y),
+    }
+
+
+ANCHORS = tuple(_anchor_points(kdb.DBox(0, 0, 1, 1)))
+"""The points of an instance's bounding box a placement can name as `port`."""
 
 
 def what_is_not_read(instance_name: str, placement: Placement) -> str:
@@ -147,7 +139,7 @@ def layout_from_schematic(schematic: Schematic) -> Component:
             if mirror:
                 ref.mirror()
             ref.rotate(rotation)
-            anchor_x, anchor_y = _anchor_point_from_bbox(ref.dbbox(), str(anchor))
+            anchor_x, anchor_y = _anchor_points(ref.dbbox())[str(anchor)]
             ref.dmove((float(x) - anchor_x, float(y) - anchor_y))
 
     return component

@@ -117,4 +117,8 @@ def test_a_placement_for_a_point_of_the_box_is_read_also_when_it_writes_out_what
     left, bottom, right, top = _bbox_tuple(layout.insts["rect_0"])
     assert what_is_not_read("rect_0", placement) == ""
     assert (right - left, top - bottom) == pytest.approx((10, 2))
-    assert left <= 100 <= right and bottom <= 50 <= top
+    # the point the name says lies at x, y: s, n, w, e are the sides, c and "center" the middle
+    vertical, horizontal = ("c", "c") if anchor == "center" else tuple(anchor)
+    at_x = {"w": left, "e": right, "c": (left + right) / 2}[horizontal]
+    at_y = {"s": bottom, "n": top, "c": (bottom + top) / 2}[vertical]
+    assert (at_x, at_y) == pytest.approx((100, 50))
