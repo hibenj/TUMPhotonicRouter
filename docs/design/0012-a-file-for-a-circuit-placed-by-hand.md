@@ -252,8 +252,8 @@ section 5 first (issues 268, the order of the nets; 269, a second save;
 starts (place: issue 42). *Added on 2026-12-28:* that note is
 [0014](0014-a-circuit-with-instances-and-nets-added-by-hand.md); its
 section 1 says where the three mends stand (268 and 269 are built, 270
-became a requirement for the writer of a circuit). Choosing B now does not decide it: the places
-of B apply to a circuit of either form.
+became a requirement for the writer of a circuit). Choosing B now does
+not decide it: the places of B apply to a circuit of either form.
 
 ## 7. For the owner to choose
 

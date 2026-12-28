@@ -117,12 +117,14 @@ also writes what the reader refuses (no `.toml`, nothing read back) and
 keeps the order of lines its tests and a case of the yardstick are
 written against.
 
-The names of the nets come back as they were. A netlist gives every
-name in capitals, but `[nets] order` holds each name as written, and
-the reader takes the name from there (*added on 2026-12-28 with slice
-1, from the review of this note:* 40, 129 and 81 nets of three circuits
-come back under the names of their modules, 0 before; a routed run
-with matching is the same either way).
+The names of the nets come back as they were, once slice 1 is merged
+(pull request 293, open when this was written). On `main` every name of
+a GDS circuit is in capitals, as a netlist gives it. `[nets] order`
+holds each name as written, and slice 1 has the reader take the name
+from there (*added on 2026-12-28, from the review of this note;
+measured on the branch of slice 1:* 40, 129 and 81 nets of three
+circuits come back under the names of their modules, 0 on `main`; a
+routed run with matching is the same either way).
 
 What a saved circuit does not keep, and cannot in this form (note 0012,
 section 3, point 4): the name of a component is
@@ -133,12 +135,12 @@ about 100 instances on, whichever form the circuit has, and the reader
 takes that order (measured: `cascade_16_compact`, 135 instances, routes
 to the same layout from both forms, without and with matching).
 
-What the form cannot hold, found by running the writer over the 45
-public circuits (30 are written, and written again from what was
-read): a cell that no gdsfactory function built (`clements_8x8`,
+What the form cannot hold, found by running the writer of slice 1 over
+the 50 public circuits (32 are written, and written again from what
+was read): a cell that no gdsfactory function built (`clements_8x8`,
 `permutation_synthetic`, seven `elite_*`), and a node type the analysis
-does not know (six `multiportmmi_*` say `"delay"`). Each is refused
-with the reader's sentence and nothing is written. Module attributes other
+does not know (nine `multiportmmi_*` say `"delay"`; issue 294). Each is
+refused with the reader's sentence and nothing is written. Module attributes other
 than the three tables (`NODE_DEPTHS` and others of the Benes modules)
 are written nowhere; the flow reads only the three
 (`benchmark_metadata.TABLE_NAMES`).
@@ -258,7 +260,7 @@ both forms and compares the layouts.
 
 1. The writer in `circuits/`, with its read-back, and the tests on it;
    the helper of the tests spells its netlist through it. No page.
-   (Pull request 293.)
+   (Pull request 293, open when this was written.)
 2. The page removes and draws a net; such a circuit is saved whole and
    loaded again.
 3. The page adds an instance of a kind the loaded circuit has, and
