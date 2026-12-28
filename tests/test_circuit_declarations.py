@@ -225,7 +225,7 @@ def test_a_gds_without_these_tables_has_what_the_file_gives(benes: Path) -> None
             "[kind.x]\na = 1\n",
             (
                 r"'kind' is not known; the file holds the tables \[flags\], \[config\], "
-                r"\[kinds\], \[instances\] and nothing else"
+                r"\[kinds\], \[instances\], \[nets\] and nothing else"
             ),
         ),
         (
@@ -303,6 +303,17 @@ def test_the_tables_of_a_python_circuit_stay_in_its_module(tmp_path: Path) -> No
 
     with pytest.raises(
         CircuitError, match=r"own\.toml: \[kinds\] is read for a circuit given as a GDS"
+    ):
+        find_circuit(str(file))
+
+
+def test_the_order_of_the_nets_of_a_python_circuit_stays_in_its_module(tmp_path: Path) -> None:
+    file = tmp_path / "own.py"
+    file.write_text("def build_schematic():\n    return None\n", encoding="utf-8")
+    file.with_suffix(".toml").write_text('[nets]\norder = ["n0"]\n', "utf-8")
+
+    with pytest.raises(
+        CircuitError, match=r"own\.toml: \[nets\] is read for a circuit given as a GDS"
     ):
         find_circuit(str(file))
 

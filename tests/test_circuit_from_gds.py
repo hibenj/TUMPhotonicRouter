@@ -246,6 +246,141 @@ def test_every_net_of_a_benchmark_points_the_way_its_python_module_writes_it(
     assert {(net.p1, net.p2) for net in read.nets} == {(net.p1, net.p2) for net in schematic.nets}
 
 
+def _order(gds_file: Path, names: list[str]) -> None:
+    """A `.toml` beside `gds_file` that gives the nets in the order of `names`."""
+    listed = ", ".join(f'"{name}"' for name in names)
+    gds_file.with_suffix(".toml").write_text(f"[nets]\norder = [{listed}]\n", encoding="utf-8")
+
+
+def test_the_nets_are_in_the_order_the_toml_gives_when_it_gives_one(tmp_path: Path) -> None:
+    """Issue 268: a netlist says only the orders that follow its lines. Names are matched
+    without regard to case, as everything of a netlist is; the reader's names are in capitals."""
+    schematic = Schematic()
+    for index, name in enumerate(("first", "mid", "last")):
+        schematic.add_instance(name, Instance(component="mmi2x2"), Placement(x=300 * index, y=0))
+    gds_file = tmp_path / "order.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    _netlist(
+        gds_file,
+        "Xlast  n9 n8 zz n1 mmi\nXfirst aa n5 n8 n9 mmi\nXmid n5 n1 bb cc mmi",
+        "zz aa bb cc",
+    )
+    without = read_circuit(str(gds_file)).schematic.nets
+    _order(gds_file, ["n1", "N9", "n5", "n8"])
+
+    nets = read_circuit(str(gds_file)).schematic.nets
+
+    assert [net.name for net in without] == ["N9", "N8", "N1", "N5"]
+    assert [net.name for net in nets] == ["N1", "N9", "N5", "N8"]
+    # the order alone differs: every net is the same two ports, pointing the same way
+    assert {net.name: (net.p1, net.p2) for net in nets} == {
+        net.name: (net.p1, net.p2) for net in without
+    }
+
+
+@pytest.mark.parametrize("benchmark", ["benes_4x4_flat", "cascade_12_compact"])
+def test_a_python_circuit_saved_as_a_gds_with_its_order_has_every_net_at_its_place(
+    benchmark: str, tmp_path: Path
+) -> None:
+    """Issue 268: without the order 0 of 40 and 4 of 129 nets were at the place the module
+    declares them at."""
+    import importlib
+
+    schematic = importlib.import_module(f"benchmarks.{benchmark}").build_schematic()
+    gds_file = tmp_path / f"{benchmark}.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    declared = [net.name for net in schematic.nets]
+    assert all(declared) and len(set(declared)) == len(declared)
+    without = [net.name for net in read_circuit(str(gds_file)).schematic.nets]
+    _order(gds_file, declared)
+
+    read = read_circuit(str(gds_file)).schematic.nets
+
+    assert without != [name.upper() for name in declared]
+    assert [(net.name, net.p1, net.p2) for net in read] == [
+        (net.name.upper(), net.p1, net.p2) for net in schematic.nets
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        (
+            '[nets]\norder = ["n9", "n8", "n1", "n5", "n7"]\n',
+            (
+                "order.toml: [nets] order names 'n7', which is no net of two ports of the "
+                "netlist; its nets are N9, N8, N1, N5"
+            ),
+        ),
+        (
+            '[nets]\norder = ["n9", "zz", "n8", "n1", "n5"]\n',  # an open end is no net of two
+            (
+                "order.toml: [nets] order names 'zz', which is no net of two ports of the "
+                "netlist; its nets are N9, N8, N1, N5"
+            ),
+        ),
+        (
+            '[nets]\norder = ["n9", "n5"]\n',
+            (
+                "order.toml: [nets] order leaves out N1, N8; it names every net of two ports of "
+                "the netlist once (2 of 4 named)"
+            ),
+        ),
+        (
+            '[nets]\norder = ["n9", "N8", "n1", "n5", "n8"]\n',
+            "order.toml: [nets] order names the net 'n8' twice",
+        ),
+        (
+            '[nets]\norder = "n9"\n',
+            (
+                'order.toml: [nets] order must be a list of net names such as ["n0", "n1"], '
+                "it is 'n9'"
+            ),
+        ),
+        (
+            "[nets]\n",
+            (
+                'order.toml: [nets] order must be a list of net names such as ["n0", "n1"], '
+                "it is None"
+            ),
+        ),
+        (
+            '[nets]\norder = ["n9", "n8", "n1", "n5"]\nsorted = true\n',
+            (
+                "order.toml: [nets] has the key 'sorted', which is not known; [nets] takes order, "
+                "the names of the nets in the order they are declared in"
+            ),
+        ),
+        (
+            'nets = ["n9"]\n',
+            (
+                "order.toml: 'nets' must be a table; [nets] takes order, the names of the nets "
+                "in the order they are declared in"
+            ),
+        ),
+    ],
+)
+def test_an_order_that_is_not_the_nets_of_the_netlist_is_refused(
+    text: str, says: str, tmp_path: Path
+) -> None:
+    schematic = Schematic()
+    for index, name in enumerate(("first", "mid", "last")):
+        schematic.add_instance(name, Instance(component="mmi2x2"), Placement(x=300 * index, y=0))
+    gds_file = tmp_path / "order.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    _netlist(
+        gds_file,
+        "Xlast  n9 n8 zz n1 mmi\nXfirst aa n5 n8 n9 mmi\nXmid n5 n1 bb cc mmi",
+        "zz aa bb cc",
+    )
+    gds_file.with_suffix(".toml").write_text(text, encoding="utf-8")
+
+    with pytest.raises(CircuitError) as refused:
+        read_circuit(str(gds_file))
+
+    assert str(refused.value) == f"{tmp_path}/{says}"
+
+
 def test_a_gds_has_its_defaults_in_the_toml_beside_it(
     tmp_path: Path,
 ) -> None:
@@ -594,6 +729,36 @@ def test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python(
     waveguides, twin_waveguides = _shapes(from_gds)[(1, 0)], _shapes(from_python)[(1, 0)]
     assert waveguides.area() > _shapes(layout_from_schematic(written))[(1, 0)].area()
     assert (waveguides ^ twin_waveguides).area() == 0
+
+
+@pytest.mark.e2e
+def test_a_circuit_saved_with_the_order_of_its_nets_routes_as_its_python_module_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 268, `cascade_12_compact` as its module writes it: without the order the
+    waveguides of the two forms differed by 2,577.3 um2, both runs in order."""
+    from photonic_router import cli
+
+    from benchmarks import cascade_12_compact
+
+    flags = ["--path-length-matching", "false", "--electrical-routing", "false"]
+    monkeypatch.chdir(tmp_path)
+    schematic = cascade_12_compact.build_schematic()
+    gds_file = tmp_path / "from_gds.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    defaults = (REPO_ROOT / "benchmarks" / "cascade_12_compact.toml").read_text(encoding="utf-8")
+    gds_file.with_suffix(".toml").write_text(defaults, encoding="utf-8")
+    from_python = _shapes(cli.main(["cascade_12_compact", *flags]))[(1, 0)]
+
+    without = _shapes(cli.main([str(gds_file), *flags]))[(1, 0)]
+    listed = ", ".join(f'"{net.name}"' for net in schematic.nets)
+    gds_file.with_suffix(".toml").write_text(
+        f"{defaults}\n[nets]\norder = [{listed}]\n", encoding="utf-8"
+    )
+    with_order = _shapes(cli.main([str(gds_file), *flags]))[(1, 0)]
+
+    assert (from_python ^ without).area() > 0  # the circuit is one whose order matters
+    assert (from_python ^ with_order).area() == 0
 
 
 @pytest.mark.e2e

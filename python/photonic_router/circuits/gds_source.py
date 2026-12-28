@@ -73,7 +73,7 @@ import klayout.db as kdb
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
 from photonic_router.circuit_error import CircuitError
-from photonic_router.circuits.declarations import INSTANCES, KINDS, Declarations, header
+from photonic_router.circuits.declarations import INSTANCES, KINDS, NETS, Declarations, header
 from photonic_router.circuits.derived_tables import (
     CellOfFile,
     DerivedTables,
@@ -257,8 +257,9 @@ def _circuit(
             OWN_SHAPES_INSTANCE, Instance(component=own_shapes), Placement(x=0, y=0)
         )
     _check_against_the_file(gds_file, declarations, cells, own_shapes is not None)
-    for net_name, (first, second) in _nets_of_netlist(
-        gds_file, netlist_file, ports_by_instance, _Light(cells, declarations)
+    for net_name, (first, second) in _in_the_declared_order(
+        declarations,
+        _nets_of_netlist(gds_file, netlist_file, ports_by_instance, _Light(cells, declarations)),
     ):
         schematic.add_net(Net(p1=first, p2=second, name=net_name))
     nets = [(str(net.p1), str(net.p2)) for net in schematic.nets]
@@ -804,6 +805,40 @@ def _nets_of_netlist(
                 f"pin of the circuit '{top.name}'"
             )
     return [(name, ends) for _first_seen, name, ends in sorted(found)]
+
+
+def _in_the_declared_order(
+    declarations: Declarations, nets: list[tuple[str, tuple[str, str]]]
+) -> list[tuple[str, tuple[str, str]]]:
+    """`nets` in the order `[nets] order` of the `.toml` gives; as they are when it gives none.
+
+    A netlist can only say the orders that follow its lines
+    (`_nets_of_netlist`), and nets of one depth are routed in the order
+    they are declared in. A circuit whose order is another one, as a
+    Python circuit saved as a GDS, says it in the `.toml` (issue 268).
+
+    Raises:
+        CircuitError: `order` names what is no net of two ports of the
+            netlist, or leaves one out.
+    """
+    order = declarations.net_order
+    if order is None:
+        return nets
+    by_capitals = {name.upper(): (name, ends) for name, ends in nets}
+    where = f"{declarations.file}: [{NETS}] order"
+    for name in order:
+        if name.upper() not in by_capitals:
+            raise CircuitError(
+                f"{where} names '{name}', which is no net of two ports of the netlist; "
+                f"its nets are {_some(name for name, _ends in nets)}"
+            )
+    left_out = sorted(set(by_capitals) - {name.upper() for name in order})
+    if left_out:
+        raise CircuitError(
+            f"{where} leaves out {_some(left_out)}; it names every net of two ports of "
+            f"the netlist once ({len(order)} of {len(nets)} named)"
+        )
+    return [by_capitals[name.upper()] for name in order]
 
 
 def _is_undeclared(circuit: kdb.Circuit) -> bool:
