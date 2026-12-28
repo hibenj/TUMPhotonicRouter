@@ -38,6 +38,17 @@ def _written(name: str, folder: Path, file_name: str | None = None) -> Path:
     return gds_file
 
 
+def test_the_writer_hands_back_the_entries_it_wrote(tmp_path: Path) -> None:
+    """What the writer adds to the tables is said to the caller, not only written."""
+    benes, cascade = find_circuit("benes_4x4_flat"), find_circuit("cascade_12_compact")
+
+    added = write_circuit(tmp_path / "benes.gds", benes.read(), flags=benes.flags)
+    nothing = write_circuit(tmp_path / "cascade.gds", cascade.read(), flags=cascade.flags)
+
+    assert added == ("[kinds.mmi2x2]", "internal_delay_um = 0.0")
+    assert nothing == ()
+
+
 def _two_mmis(net_names: tuple[str | None, ...] = ("upper",)) -> Schematic:
     schematic = Schematic()
     schematic.add_instance("a", Instance(component="mmi2x2"), Placement(x=0, y=0))

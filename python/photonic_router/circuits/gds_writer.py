@@ -71,8 +71,13 @@ def write_circuit(
     *,
     flags: Mapping[str, str] | None = None,
     settings: Mapping[str, str] | None = None,
-) -> None:
+) -> tuple[str, ...]:
     """Write `circuit` as `gds_file` with its netlist and `.toml` beside it, whole or not at all.
+
+    Returns the lines it wrote under `[kinds]` and `[instances]`, for
+    the caller to show: what the reader would have derived differently
+    from the circuit it was given. Empty when the reader derives all of
+    it.
 
     `flags` and `settings` are the defaults of its run as `CircuitSource`
     holds them: flag name without `--` and path of a setting, each to its
@@ -137,6 +142,7 @@ def write_circuit(
                 f"it was given ({len(differs)} differences): {'; '.join(differs[:_NAMED])}"
             )
         _move_into_place(unfinished, gds_file)
+        return tuple(line for line in declared.splitlines() if line)
     except OSError as error:
         raise CircuitError(f"{gds_file}: cannot be written: {error.strerror}") from error
     finally:
