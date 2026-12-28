@@ -75,7 +75,10 @@ name:
 - `<name>.cir`: one `.subckt` line per cell with its ports, the top
   circuit with one line per instance, and every port no net connects as
   a pin of the top circuit. A name that is no word of a netlist is
-  written in quotes (`gds_source.spice_word`).
+  written in quotes (`gds_source.spice_word`). The lines of the
+  instances follow the nets, the first end of a net before its second:
+  the reader starts a net of which nothing says the direction at the
+  end the netlist names first.
 - `<name>.toml`: `[flags]` and `[config]` as the loaded circuit has
   them; `[nets] order` with every net in the order of the schematic;
   and under `[kinds]` and `[instances]` what the reader would not
@@ -87,10 +90,20 @@ compares the three tables with those of the circuit it was given, and
 writes an entry for each difference (an `internal_delay_um` as the
 resolved number, a `node_type`, the `input_ports` of a kind). For
 `benes_4x4_flat` that is the two lines `[kinds.mmi2x2]`,
-`internal_delay_um = 0.0`. Then it reads back once more and compares the
-whole circuit: instances, places, nets, their order and direction, the
+`internal_delay_um = 0.0`. The entries it wrote are handed back to the
+caller, which shows them: they are a rule that is said, not a repair
+made in silence. Then it reads back once more and compares the whole
+circuit: instances, places, nets, their names, order and direction, the
 tables. A save that does not come back as the circuit it was given is
-removed and refused with what differs. The reader of a netlist to fill
+removed and refused with what differs.
+
+The tables are compared as the analysis takes them, per instance on a
+net: the resolved internal delay, the node type with a gate where none
+is written, the ports the light enters by, the side of each end of a
+net. Compared as text the two forms never agree (measured on three
+circuits: a module leaves out its gates and its input ports, which the
+reader writes out; 24 to 75 node types and every component differ as
+written, and the routed layouts are equal). The reader of a netlist to fill
 in is checked the same way today (`netlist_to_fill_in`).
 
 The three files are written under names that end in `.unfinished`, as a
@@ -98,14 +111,34 @@ placement file is, and renamed with the GDS last: the reader finds a
 circuit by its GDS, so a save that was interrupted is a `.cir` and a
 `.toml` without a circuit, never half a circuit.
 
-`circuits/` owns the form and the refusals. The helper of the tests is
-replaced by this writer, so there is one.
+`circuits/` owns the form and the refusals. The netlist has one speller,
+the writer's; the helper of the tests calls it and stays, because it
+also writes what the reader refuses (no `.toml`, nothing read back) and
+keeps the order of lines its tests and a case of the yardstick are
+written against.
+
+The names of the nets come back as they were. A netlist gives every
+name in capitals, but `[nets] order` holds each name as written, and
+the reader takes the name from there (*added on 2026-12-28 with slice
+1, from the review of this note:* 40, 129 and 81 nets of three circuits
+come back under the names of their modules, 0 before; a routed run
+with matching is the same either way).
 
 What a saved circuit does not keep, and cannot in this form (note 0012,
-section 3, point 4): the names of the nets come back in capitals, since
-a netlist does not tell upper case from lower case, and the name of a
-component is `<kind>_gds_<key>_<key>` with keys that change with every
-save. Nothing reads either; reports show them. Module attributes other
+section 3, point 4): the name of a component is
+`<kind>_gds_<key>_<key>` with keys that change with every save. Nothing
+reads it; reports show it. The order of the instances is not kept
+either: a layout hands out its instances in an order of its own from
+about 100 instances on, whichever form the circuit has, and the reader
+takes that order (measured: `cascade_16_compact`, 135 instances, routes
+to the same layout from both forms, without and with matching).
+
+What the form cannot hold, found by running the writer over the 45
+public circuits (30 are written, and written again from what was
+read): a cell that no gdsfactory function built (`clements_8x8`,
+`permutation_synthetic`, seven `elite_*`), and a node type the analysis
+does not know (six `multiportmmi_*` say `"delay"`). Each is refused
+with the reader's sentence and nothing is written. Module attributes other
 than the three tables (`NODE_DEPTHS` and others of the Benes modules)
 are written nowhere; the flow reads only the three
 (`benchmark_metadata.TABLE_NAMES`).
@@ -175,8 +208,8 @@ something through.
 
 - **E, changes in the placement file** (`[add.<instance>]`,
   `[remove]`, `[net.<name>]` over the circuit it names). The smallest
-  file, and nothing of the loaded circuit is rewritten: no capitals, no
-  keys in names. Not taken: every operation that follows needs a key of
+  file, and nothing of the loaded circuit is rewritten: no keys in the
+  names of components. Not taken: every operation that follows needs a key of
   its own (the settings of an added component, its delay, where a new
   net stands in the order), so the file grows into a second way of
   writing a circuit, laid over the first; and an edit refers to a
@@ -207,9 +240,10 @@ both forms and compares the layouts.
 
 ## 6. Checks
 
-- The writer: every public benchmark circuit is written and comes back
-  equal (instances, places, nets, order, direction, the three tables),
-  by the writer's own comparison; a circuit read from a GDS is written
+- The writer: every public benchmark circuit the form can hold is
+  written and comes back equal (instances, places, nets, names, order,
+  direction, the three tables as the analysis takes them), by the
+  writer's own comparison; a circuit read from a GDS is written
   again and comes back equal; `benes_4x4_flat`, `cascade_12_compact`
   and `heater_s_mod` route to the layout of their Python form, without
   and with path-length matching (XOR 0 on every layer).
@@ -223,7 +257,8 @@ both forms and compares the layouts.
 ## 7. Slices
 
 1. The writer in `circuits/`, with its read-back, and the tests on it;
-   the helper of the tests goes. No page.
+   the helper of the tests spells its netlist through it. No page.
+   (Pull request 293.)
 2. The page removes and draws a net; such a circuit is saved whole and
    loaded again.
 3. The page adds an instance of a kind the loaded circuit has, and
@@ -252,12 +287,11 @@ used. Each has a recommendation; nothing is built before an answer.
    `.toml`) and says which before it saves. The other way: every save
    asks the user which of the two.
 2. **What a whole saved circuit looks like** (section 3.1). It is three
-   files of one name in the directory the server was started in, the
-   names of its nets are in capitals when it is loaded again, and the
-   names of its components carry keys that change with every save. That
-   follows from decision 0026; alternatives E and F of section 4 avoid
-   it and were not taken for the reasons there. Recommended: keep the
-   decision.
+   files of one name in the directory the server was started in, and
+   the names of its components carry keys that change with every save
+   (the names of its nets stay as they were). That follows from
+   decision 0026; alternatives E and F of section 4 avoid it and were
+   not taken for the reasons there. Recommended: keep the decision.
 3. **Which kinds can be added first** (section 3.3, slices 3 and 5).
    Recommended: first only kinds the loaded circuit already has, with
    the settings they have there; the kinds of the PDK with their
