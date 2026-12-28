@@ -98,6 +98,42 @@ def test_a_component_is_dragged_its_net_follows_and_the_moves_are_undone(session
     assert said["undone"]["note"] == "" and said["undone"]["box"] == said["loaded"]["box"]
 
 
+def test_leaving_the_page_is_asked_about_only_while_something_is_not_saved(session, served, played):
+    """Issue 42: moves that were not saved were lost without a word when the page was loaded again."""
+    said = played(
+        served,
+        _USER
+        + """
+        // what a browser does before it leaves the page; a handler that cancels it makes it ask
+        const asks = () => !window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
+        said.loaded = asks();
+        $("move").click();
+        dragBy("b", 10, -5);
+        said.moved = asks();
+        $("undo").click();
+        said.undone = asks();
+        dragBy("b", 10, -5);
+        dragBy("b", -10, 5);
+        said.back_by_hand = {asks: asks(), moves: moves.length};
+        pick({what: "instance", name: "a"}, true);
+        key("r");
+        said.turned = asks();
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        await wait(300);
+        said.saved = {asks: asks(), note: $("placing-note").textContent};
+        """,
+    )
+
+    assert said["loaded"] is False
+    assert said["moved"] is True
+    assert said["undone"] is False
+    # two moves that end where the circuit has the component: nothing to lose
+    assert said["back_by_hand"] == {"asks": False, "moves": 2}
+    assert said["turned"] is True
+    assert said["saved"]["asks"] is False and "Saved" in said["saved"]["note"]
+
+
 def test_a_move_drops_what_the_last_run_wrote_and_undoing_it_shows_it_again(
     session, served, played, tmp_path
 ):
