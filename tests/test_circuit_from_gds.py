@@ -732,6 +732,36 @@ def test_a_circuit_routes_to_the_same_waveguides_from_its_gds_as_from_python(
 
 
 @pytest.mark.e2e
+def test_a_circuit_saved_with_the_order_of_its_nets_routes_as_its_python_module_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 268, `cascade_12_compact` as its module writes it: without the order the
+    waveguides of the two forms differed by 2,577.3 um2, both runs in order."""
+    from photonic_router import cli
+
+    from benchmarks import cascade_12_compact
+
+    flags = ["--path-length-matching", "false", "--electrical-routing", "false"]
+    monkeypatch.chdir(tmp_path)
+    schematic = cascade_12_compact.build_schematic()
+    gds_file = tmp_path / "from_gds.gds"
+    write_gds_and_netlist(schematic, gds_file)
+    defaults = (REPO_ROOT / "benchmarks" / "cascade_12_compact.toml").read_text(encoding="utf-8")
+    gds_file.with_suffix(".toml").write_text(defaults, encoding="utf-8")
+    from_python = _shapes(cli.main(["cascade_12_compact", *flags]))[(1, 0)]
+
+    without = _shapes(cli.main([str(gds_file), *flags]))[(1, 0)]
+    listed = ", ".join(f'"{net.name}"' for net in schematic.nets)
+    gds_file.with_suffix(".toml").write_text(
+        f"{defaults}\n[nets]\norder = [{listed}]\n", encoding="utf-8"
+    )
+    with_order = _shapes(cli.main([str(gds_file), *flags]))[(1, 0)]
+
+    assert (from_python ^ without).area() > 0  # the circuit is one whose order matters
+    assert (from_python ^ with_order).area() == 0
+
+
+@pytest.mark.e2e
 def test_a_circuit_of_a_cell_no_pdk_has_routes_from_its_gds_in_a_process_of_its_own(
     tmp_path: Path,
 ) -> None:
