@@ -211,8 +211,10 @@ the ports follow.
 - *What is refused.* A turn of an instance whose placement in the
   schematic is given at a port or by an edge (`port`, `xmin`, ...): its
   `x` and `y` are then not the place of its origin, and the rule above
-  does not hold. As built, also one given by a shift (`dx`, `dy`) or
-  relative to another instance. The page is told at loading which
+  does not hold. As built: one given for a point of its box (`port`);
+  a circuit with an edge, a shift or a place relative to another
+  instance is refused when it is read, before the page shows it
+  (issue 283, `records.layout_from_schematic.what_is_not_read`). The page is told at loading which
   instances these are and why (`Placing.not_turned`, the sentence a
   save is refused with), so it says so when the turn is tried and not
   only when it is saved.

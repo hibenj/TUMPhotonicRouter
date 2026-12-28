@@ -3,5 +3,5 @@
   turns the picked component a quarter turn and "Mirror" (M) mirrors it
   left to right, about the middle of its box. "Undo move" takes each
   back. "Save as" writes the `rotation` and `mirror` the schematic needs
-  to draw the component where the page had it. A component placed at a
-  port, by an edge or by a shift is moved but not turned.
+  to draw the component where the page had it. A component placed by a
+  point of its box (`port`) is moved but not turned.
