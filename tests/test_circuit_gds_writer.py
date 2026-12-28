@@ -189,10 +189,14 @@ def test_nothing_is_written_over_a_file_that_is_there(ending: str, tmp_path: Pat
     assert there.read_text(encoding="utf-8") == "kept"
 
 
-def test_two_nets_of_one_name_in_other_capitals_are_refused(tmp_path: Path) -> None:
-    with pytest.raises(CircuitError, match="two nets are named 'Upper' and 'upper'"):
+@pytest.mark.parametrize("second", ["upper", "Upper"])
+def test_two_nets_of_one_name_are_refused_whatever_their_capitals(
+    second: str, tmp_path: Path
+) -> None:
+    """The same name twice, and the same name in other capitals."""
+    with pytest.raises(CircuitError, match=f"two nets are named 'upper' and '{second}'"):
         write_circuit(
-            tmp_path / "pair.gds", Circuit(name="pair", schematic=_two_mmis(("Upper", "upper")))
+            tmp_path / "pair.gds", Circuit(name="pair", schematic=_two_mmis(("upper", second)))
         )
 
     assert _files(tmp_path) == []

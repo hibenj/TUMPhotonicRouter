@@ -265,8 +265,9 @@ def _check_the_place(gds_file: Path) -> None:
 def _check_the_net_names(gds_file: Path, names: list[str]) -> None:
     seen: dict[str, str] = {}
     for name in names:
-        other = seen.setdefault(name.upper(), name)
-        if other is not name:
+        other = seen.get(name.upper())
+        seen[name.upper()] = name
+        if other is not None:
             raise CircuitError(
                 f"{gds_file}: not written: two nets are named '{other}' and '{name}', and a "
                 "netlist does not tell upper case from lower case"
