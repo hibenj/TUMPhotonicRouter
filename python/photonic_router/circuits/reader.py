@@ -45,6 +45,7 @@ from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.declarations import (
     INSTANCES,
     KINDS,
+    NETS,
     Declarations,
     declarations_of_toml,
 )
@@ -252,7 +253,7 @@ def find_circuit(source: str) -> CircuitSource:
         flags={key: _as_text(value) for key, value in data.get(_FLAGS, {}).items()},
         settings=_settings_by_path(data.get(_CONFIG, {})),
         declarations=(
-            declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}))
+            declarations_of_toml(path, data.get(KINDS, {}), data.get(INSTANCES, {}), data.get(NETS))
             if of_a_gds
             else Declarations()
         ),
@@ -298,11 +299,11 @@ def _circuit_of_a_placement_file(source: str) -> CircuitSource:
 
 def _check_the_table_names(path: Path, tables: Iterable[str], *, of_a_gds: bool) -> None:
     """Every name at the top of a circuit's `.toml` is a table that is read for this circuit."""
-    known = (*_RUN_TABLES, KINDS, INSTANCES) if of_a_gds else _RUN_TABLES
+    known = (*_RUN_TABLES, KINDS, INSTANCES, NETS) if of_a_gds else _RUN_TABLES
     for table in tables:
         if table in known:
             continue
-        if table in (KINDS, INSTANCES):
+        if table in (KINDS, INSTANCES, NETS):
             raise CircuitError(
                 f"{path}: [{table}] is read for a circuit given as a GDS; a Python circuit "
                 f"declares its tables in its module ({', '.join(TABLE_NAMES)})"
