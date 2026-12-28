@@ -120,6 +120,57 @@ def test_a_component_is_named_by_its_kind_and_is_one_cell_however_often_it_is_re
     assert gf.get_component(names["h"]).info["length"] == 320
 
 
+@pytest.mark.parametrize("benchmark", ["heater_s_mod", "benes_4x4_flat", "cascade_12_compact"])
+def test_a_circuit_read_from_a_gds_is_written_as_a_gds_and_read_again(
+    benchmark: str, tmp_path: Path
+) -> None:
+    """Issue 269: the second reading was refused, the copy of a cell did not say its kind.
+    Saved and read three times, the circuit is the same but for the keys in the names of
+    its components, which are of the file."""
+    import importlib
+
+    from photonic_router.circuits.declarations import Declarations
+    from photonic_router.circuits.gds_source import circuit_of_gds
+
+    schematic = importlib.import_module(f"benchmarks.{benchmark}").build_schematic()
+    reads = []
+    for save in (1, 2, 3):
+        gds_file = tmp_path / f"save_{save}.gds"
+        netlist = write_gds_and_netlist(schematic, gds_file)
+        reads.append(circuit_of_gds(gds_file, netlist, Declarations()))
+        schematic = reads[-1].schematic
+
+    def kind_of(component: str) -> str:
+        return component.split("_gds_")[0]
+
+    def said(read) -> dict[str, object]:
+        placed = read.schematic
+        return {
+            "nets": [(net.name, net.p1, net.p2) for net in placed.nets],
+            "kinds": {
+                name: kind_of(instance.component)
+                for name, instance in placed.netlist.instances.items()
+            },
+            "input ports": {
+                kind_of(component): ports
+                for component, ports in read.derived.tables.input_ports_by_component.items()
+            },
+            "delays": dict(read.derived.tables.internal_delays_um),
+            "node types": dict(read.derived.tables.node_types),
+            "missing": read.derived.missing,
+            "facts": read.derived.facts,
+            "warnings": read.warnings,
+        }
+
+    first, second, third = reads
+    assert said(first) == said(second) == said(third)
+    _same_layout(first.schematic, second.schematic)
+    _same_layout(second.schematic, third.schematic)
+    # each save writes the cells of the file it was read from, not cells the PDK builds anew
+    components = {instance.component for instance in third.schematic.netlist.instances.values()}
+    assert all("_gds_" in component for component in components)
+
+
 def test_a_cell_with_cells_inside_is_read_whole_and_hides_no_cell_of_the_pdk(
     tmp_path: Path,
 ) -> None:
@@ -759,6 +810,40 @@ def test_a_circuit_saved_with_the_order_of_its_nets_routes_as_its_python_module_
 
     assert (from_python ^ without).area() > 0  # the circuit is one whose order matters
     assert (from_python ^ with_order).area() == 0
+
+
+@pytest.mark.e2e
+def test_a_circuit_saved_a_second_time_routes_as_it_did_from_its_first_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 269, `heater_s_mod`: the file written from what was read of the first one. Both
+    give their nets in the order of the first reading, which a second netlist would not keep
+    (issue 268)."""
+    from photonic_router import cli
+
+    from benchmarks import heater_s_mod
+
+    flags = ["--path-length-matching", "false", "--electrical-routing", "false"]
+    monkeypatch.chdir(tmp_path)
+    first, second = tmp_path / "first.gds", tmp_path / "second.gds"
+    write_gds_and_netlist(heater_s_mod.build_schematic(), first)
+    read = read_circuit(str(first)).schematic
+    write_gds_and_netlist(read, second)
+    defaults = (REPO_ROOT / "benchmarks" / "heater_s_mod.toml").read_text(encoding="utf-8")
+    listed = ", ".join(f'"{net.name}"' for net in read.nets)
+    for gds_file in (first, second):
+        gds_file.with_suffix(".toml").write_text(
+            f"{defaults}\n[nets]\norder = [{listed}]\n", encoding="utf-8"
+        )
+
+    from_first = _shapes(cli.main([str(first), *flags]))
+    from_second = _shapes(cli.main([str(second), *flags]))
+
+    assert from_first[(1, 0)].area() > _shapes(layout_from_schematic(read))[(1, 0)].area()
+    assert set(from_first) == set(from_second)
+    assert {layer: (from_first[layer] ^ from_second[layer]).area() for layer in from_first} == (
+        dict.fromkeys(from_first, 0)
+    )
 
 
 @pytest.mark.e2e

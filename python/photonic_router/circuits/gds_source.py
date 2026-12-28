@@ -66,6 +66,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import gdsfactory as gf
 import kfactory as kf
@@ -81,7 +82,7 @@ from photonic_router.circuits.derived_tables import (
     derive_tables,
     port_side,
 )
-from photonic_router.gds.gds_circuit_components import internal_delay_um_by_rule
+from photonic_router.gds.gds_circuit_components import Setting, internal_delay_um_by_rule
 from photonic_router.gds.instance_names import name_of_instance
 from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
 from photonic_router.port_roles import source_is_first
@@ -109,6 +110,11 @@ _PORTS_NAMED = 8
 _SIGNS_OF_A_WORD = "_!#$&+,./:<>[]|"
 #: the line an error of that reader names
 _LINE_OF_AN_ERROR = re.compile(r", line (\d+)")
+
+#: the entries of the `info` of a copy that say what the cell it copies was built by and
+#: with (`_kind_of`, `_settings_of`)
+_KIND_OF_THE_COPIED = "photonic_router_kind"
+_SETTINGS_OF_THE_COPIED = "photonic_router_settings"
 
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
@@ -237,14 +243,12 @@ def _circuit(
         )
         ports_by_instance[name] = tuple(str(port.name) for port in cell.ports)
         cells[name] = CellOfFile(
-            kind=str(cell.function_name),
+            kind=str(_kind_of(cell)),
             component=component,
             optical_ports=frozenset(
                 str(port.name) for port in cell.ports if port.port_type == "optical"
             ),
-            length_by_rule_um=internal_delay_um_by_rule(
-                str(cell.function_name), cell.settings.model_dump()
-            ),
+            length_by_rule_um=internal_delay_um_by_rule(str(_kind_of(cell)), _settings_of(cell)),
             own_length_um=_own_length_um(cell),
         )
         index = instance.cell.cell_index()
@@ -401,7 +405,7 @@ def _netlist_of_open_ends(gds_file: Path) -> str:
             index = instance.cell.cell_index()
             if index not in subcircuits:
                 cell = layout.dkcells[index]
-                name = _not_taken(str(cell.function_name or cell.name), taken)
+                name = _not_taken(str(_kind_of(cell) or cell.name), taken)
                 subcircuits[index] = (name, tuple(str(port.name) for port in cell.ports))
             name, ports = subcircuits[index]
             instance_name = name_of_instance(instance.instance)
@@ -617,7 +621,7 @@ def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:
     still do, and the same cell of the same file is one cell however often
     the file is read.
     """
-    kind = getattr(cell, "function_name", None)
+    kind = _kind_of(cell)
     if not kind:
         raise CircuitError(
             f"{gds_file}: the cell '{cell.name}' does not say which gdsfactory function "
@@ -625,6 +629,29 @@ def _registered_cell(gds_file: Path, file_key: str, cell: kf.DKCell) -> str:
         )
     cell_key = hashlib.sha1(str(cell.name).encode(), usedforsecurity=False).hexdigest()[:8]
     return _register(f"{kind}_gds_{file_key}_{cell_key}", cell, whole=True)
+
+
+def _kind_of(cell: kf.DKCell) -> str | None:
+    """The kind of the component `cell` is: the gdsfactory function that built it; None when
+    the cell does not say.
+
+    A cell gdsfactory built says it itself. A copy this module made of a
+    cell of a file (`_flat_copy`) is built by no function, and gdsfactory
+    would take an instance of a cell that names one by that function and
+    not by the cell; such a copy says the kind of the cell it copies in
+    its `info`, which is written with it, so a circuit read from a GDS
+    can be written as a GDS and read again (issue 269).
+    """
+    kind = getattr(cell, "function_name", None) or cell.info.get(_KIND_OF_THE_COPIED)
+    return str(kind) if kind else None
+
+
+def _settings_of(cell: kf.DKCell) -> Mapping[str, Setting]:
+    """The settings `cell` was built with, or those of the cell it is a copy of (`_kind_of`)."""
+    if getattr(cell, "function_name", None):
+        settings: Mapping[str, Setting] = cell.settings.model_dump()
+        return settings
+    return cast("Mapping[str, Setting]", cell.info.get(_SETTINGS_OF_THE_COPIED) or {})
 
 
 def _own_shapes(file_key: str, top: kf.DKCell) -> str | None:
@@ -698,6 +725,9 @@ def _flat_copy(name: str, cell: kf.DKCell, *, whole: bool) -> gf.Component:
         )
         copied.info.update(port.info.model_dump())
     copy.info.update(cell.info.model_dump())
+    if whole:
+        copy.info[_KIND_OF_THE_COPIED] = _kind_of(cell)
+        copy.info[_SETTINGS_OF_THE_COPIED] = _settings_of(cell)
     copy.lock()
     return copy
 
