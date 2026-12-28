@@ -813,6 +813,40 @@ def test_a_circuit_saved_with_the_order_of_its_nets_routes_as_its_python_module_
 
 
 @pytest.mark.e2e
+def test_a_circuit_saved_a_second_time_routes_as_it_did_from_its_first_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 269, `heater_s_mod`: the file written from what was read of the first one. Both
+    give their nets in the order of the first reading, which a second netlist would not keep
+    (issue 268)."""
+    from photonic_router import cli
+
+    from benchmarks import heater_s_mod
+
+    flags = ["--path-length-matching", "false", "--electrical-routing", "false"]
+    monkeypatch.chdir(tmp_path)
+    first, second = tmp_path / "first.gds", tmp_path / "second.gds"
+    write_gds_and_netlist(heater_s_mod.build_schematic(), first)
+    read = read_circuit(str(first)).schematic
+    write_gds_and_netlist(read, second)
+    defaults = (REPO_ROOT / "benchmarks" / "heater_s_mod.toml").read_text(encoding="utf-8")
+    listed = ", ".join(f'"{net.name}"' for net in read.nets)
+    for gds_file in (first, second):
+        gds_file.with_suffix(".toml").write_text(
+            f"{defaults}\n[nets]\norder = [{listed}]\n", encoding="utf-8"
+        )
+
+    from_first = _shapes(cli.main([str(first), *flags]))
+    from_second = _shapes(cli.main([str(second), *flags]))
+
+    assert from_first[(1, 0)].area() > _shapes(layout_from_schematic(read))[(1, 0)].area()
+    assert set(from_first) == set(from_second)
+    assert {layer: (from_first[layer] ^ from_second[layer]).area() for layer in from_first} == (
+        dict.fromkeys(from_first, 0)
+    )
+
+
+@pytest.mark.e2e
 def test_a_circuit_of_a_cell_no_pdk_has_routes_from_its_gds_in_a_process_of_its_own(
     tmp_path: Path,
 ) -> None:
