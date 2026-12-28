@@ -169,7 +169,7 @@ gdsfactory's netlist in YAML (it repeats the placements of the GDS)
 
 `records/layout_from_schematic.py` turns the `Schematic` into an unrouted
 `Component`: every instance placed, no route. An instance without a
-placement is an error. A placement is read as `x` and `y` in um, `rotation`,
+placement is refused (a `CircuitContentError`, exit code 2). A placement is read as `x` and `y` in um, `rotation`,
 `mirror`, and `port` as the point of the instance's bounding box that `x`
 and `y` are for (`ANCHORS`). One that says what is not read is refused as a
 circuit that says what cannot be (`what_is_not_read`, a

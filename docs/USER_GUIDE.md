@@ -576,7 +576,7 @@ or layer is refused.
    returns a gdsfactory `Schematic`: the instances, where each is placed,
    and the nets between their ports. `benchmarks/heater_single.py` is a
    small example of the form. A Python file anywhere is named by its
-   path. A placement gives `x` and `y` as numbers in micrometres, with
+   path. Every instance has a placement. A placement gives `x` and `y` as numbers in micrometres, with
    `rotation` and `mirror`; `port` may name the point of the instance's
    bounding box that `x` and `y` are for (`sw`, `se`, `nw`, `ne`, `sc`,
    `nc`, `cw`, `ce`, `cc`, `center`). What a gdsfactory placement can
@@ -584,7 +584,8 @@ or layer is refused.
    exit code 2 and a sentence that names the instance: a place relative
    to a port of another instance (`x="a,o2"`), a port of the instance
    itself as `port`, a shift (`dx`, `dy` other than 0) and an edge
-   (`xmin`, `xmax`, `ymin`, `ymax`).
+   (`xmin`, `xmax`, `ymin`, `ymax`). An instance without a placement
+   is refused in the same way.
 2. If the circuit needs other flags than the defaults, write them into
    `benchmarks/<name>.toml`.
 3. Run `.venv/bin/python -m photonic_router route <name>` and read the

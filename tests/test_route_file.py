@@ -70,3 +70,22 @@ def test_a_circuit_whose_placement_is_not_read_is_a_wrong_input_and_writes_nothi
     assert str(refused.value).startswith(says)
     assert end_of_error(refused.value) is RunEnd.WRONG_INPUT
     assert not Path("build").exists()
+
+
+def test_a_circuit_with_an_instance_without_a_placement_is_a_wrong_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of 285: it was a ValueError of the same function, a defect by its exit code."""
+    monkeypatch.chdir(tmp_path)
+    placed = '    schematic.add_instance("b", straight, Placement(x=120, y=60))'
+    assert placed in _CIRCUIT
+    Path("held.py").write_text(
+        _CIRCUIT.replace(placed, placed + '\n    del schematic.placements["b"]')
+    )
+
+    with pytest.raises(photonic_router.CircuitError) as refused:
+        photonic_router.route_file("held.py")
+
+    assert str(refused.value) == "instance 'b': the circuit gives it no placement"
+    assert end_of_error(refused.value) is RunEnd.WRONG_INPUT
+    assert not Path("build").exists()

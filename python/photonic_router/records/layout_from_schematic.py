@@ -108,7 +108,9 @@ def layout_from_schematic(schematic: Schematic) -> Component:
         placement = schematic.placements.get(instance_name)
 
         if placement is None:
-            raise ValueError(f"No placement found for instance '{instance_name}'")
+            raise CircuitContentError(
+                f"instance {instance_name!r}: the circuit gives it no placement"
+            )
 
         if refusal := what_is_not_read(instance_name, placement):
             raise CircuitContentError(refusal)
