@@ -3,7 +3,8 @@
 The page draws the circuit itself and is sent data, not images:
 
 - `kinds`: one entry per placed cell (a component with its settings):
-  its box, its outline and its ports, in the coordinates of the cell.
+  what it is called, its box, its outline and its ports, in the
+  coordinates of the cell.
 - `instances`: one entry per placed component: its name, its kind and
   where the kind is put (`x`, `y`, `angle`, `mirror`: mirrored at the x
   axis of the cell first, then turned, then moved). Moving a component
@@ -27,6 +28,7 @@ import klayout.db as kdb
 
 from photonic_router.circuit_error import CircuitContentError
 from photonic_router.circuits import Circuit
+from photonic_router.circuits.gds_source import kind_of
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 if TYPE_CHECKING:
@@ -56,6 +58,10 @@ class Port(TypedDict):
 class Kind(TypedDict):
     """A placed cell: what every instance of it looks like."""
 
+    #: what a component of this kind is called: the function that built it (`mmi2x2`), or the
+    #: name of its cell when nothing says. The page names a kind by it and proposes the name
+    #: of an added instance from it.
+    named: str
     #: left, bottom, right, top
     box: list[float]
     #: closed polygons, each a list of `[x, y]`
@@ -155,6 +161,7 @@ def _outline(cell: DKCell) -> list[list[list[float]]]:
 def _kind(cell: DKCell) -> Kind:
     box = cell.dbbox()
     return {
+        "named": kind_of(cell) or str(cell.name),
         "box": [_um(box.left), _um(box.bottom), _um(box.right), _um(box.top)],
         "outline": _outline(cell),
         "ports": [

@@ -330,7 +330,8 @@ def test_the_places_of_a_python_circuit_alone_are_not_saved_whole(page, tmp_path
 
     assert answer.status_code == 400, answer.text
     assert answer.json()["error"] == (
-        "no net was drawn or removed: the places of a circuit alone are saved as a placement file"
+        "no net and no instance was added or removed: the places of a circuit alone are saved "
+        "as a placement file"
     )
     assert _files_of(tmp_path) == ["mine.py"]
 
