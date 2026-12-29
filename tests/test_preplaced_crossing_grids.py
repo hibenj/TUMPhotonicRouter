@@ -10,6 +10,7 @@ placed instance, not a routed record).
 
 from __future__ import annotations
 
+import functools
 import importlib
 from dataclasses import replace
 
@@ -39,6 +40,16 @@ def _benchmark(name: str):
     return schematic, schedule
 
 
+@functools.cache
+def _derived(name: str):
+    """A benchmark, its schedule and its derived tiles, derived once: the tests that ask only read."""
+    schematic, schedule = _benchmark(name)
+    derived = pcg.derive_preplaced_crossing_layout(
+        schematic, layout_from_schematic(schematic), schedule
+    )
+    return schematic, schedule, derived
+
+
 def _piece_regions(component) -> list[kdb.Region]:
     layer = component.kcl.layer(1, 0)
     regions = []
@@ -66,11 +77,8 @@ def _internal_overlap_count(component, *, min_area_um2: float = 0.05) -> int:
 
 @pytest.mark.parametrize("name", _BENES)
 def test_derived_tiles_cover_every_planned_crossing_without_internal_collisions(name: str) -> None:
-    schematic, schedule = _benchmark(name)
+    _schematic, schedule, derived = _derived(name)
     assert schedule.event_count == BENES_EXPECTED_CROSSINGS[name]
-    derived = pcg.derive_preplaced_crossing_layout(
-        schematic, layout_from_schematic(schematic), schedule
-    )
     assert derived.placed_crossing_count == BENES_EXPECTED_CROSSINGS[name]
     assert derived.expected_crossing_count == BENES_EXPECTED_CROSSINGS[name]
     assert derived.plan_event_count == BENES_EXPECTED_CROSSINGS[name]
@@ -80,10 +88,7 @@ def test_derived_tiles_cover_every_planned_crossing_without_internal_collisions(
 
 @pytest.mark.parametrize("name", _BENES)
 def test_derived_schematic_splits_only_crossing_lanes(name: str) -> None:
-    schematic, schedule = _benchmark(name)
-    derived = pcg.derive_preplaced_crossing_layout(
-        schematic, layout_from_schematic(schematic), schedule
-    )
+    schematic, _schedule, derived = _derived(name)
     original_nets = set(schematic.netlist.routes)
     derived_nets = set(derived.schematic.netlist.routes)
     split = set(derived.stub_nets_by_original_net)
@@ -222,10 +227,7 @@ def test_the_tiles_free_band_starts_at_the_schedule_bands_left_wall_and_ends_at_
 
 
 def test_the_derivation_reports_one_layer_decision_per_scheduled_stage() -> None:
-    schematic, schedule = _benchmark("benes_8x8")
-    derived = pcg.derive_preplaced_crossing_layout(
-        schematic, layout_from_schematic(schematic), schedule
-    )
+    _schematic, schedule, derived = _derived("benes_8x8")
     assert tuple(d.stage_key for d in derived.layer_decisions) == schedule.keys
     assert derived.plan_event_count == schedule.event_count == 16
     # tile names carry the stage's source column index (`source_depth`)

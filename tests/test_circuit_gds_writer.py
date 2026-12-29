@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import gdsfactory as gf
@@ -38,6 +39,20 @@ def _written(name: str, folder: Path, file_name: str | None = None) -> Path:
     return gds_file
 
 
+@pytest.fixture(scope="module")
+def written_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], Path]:
+    """A public circuit written once for the module, each into a folder of its own; for
+    the tests that only read what was written."""
+    files: dict[str, Path] = {}
+
+    def of(name: str) -> Path:
+        if name not in files:
+            files[name] = _written(name, tmp_path_factory.mktemp(name))
+        return files[name]
+
+    return of
+
+
 def test_the_writer_hands_back_the_entries_it_wrote(tmp_path: Path) -> None:
     """What the writer adds to the tables is said to the caller, not only written."""
     benes, cascade = find_circuit("benes_4x4_flat"), find_circuit("cascade_12_compact")
@@ -64,7 +79,7 @@ def _files(folder: Path) -> list[str]:
 
 @pytest.mark.parametrize("name", _CIRCUITS)
 def test_a_public_circuit_is_written_and_comes_back_as_its_module_gives_it(
-    name: str, tmp_path: Path
+    name: str, written_once: Callable[[str], Path]
 ) -> None:
     """The writer's own comparison lets it through; what is held here besides is read from
     the files anew: the nets with their names as the module writes them, in its order and
@@ -72,9 +87,9 @@ def test_a_public_circuit_is_written_and_comes_back_as_its_module_gives_it(
     source = find_circuit(name)
     given = source.read()
 
-    gds_file = _written(name, tmp_path)
+    gds_file = written_once(name)
 
-    assert _files(tmp_path) == [f"{name}.cir", f"{name}.gds", f"{name}.toml"]
+    assert _files(gds_file.parent) == [f"{name}.cir", f"{name}.gds", f"{name}.toml"]
     back = find_circuit(str(gds_file))
     read = back.read()
     assert [(net.name, net.p1, net.p2) for net in read.schematic.nets] == [
@@ -95,9 +110,11 @@ def test_a_public_circuit_is_written_and_comes_back_as_its_module_gives_it(
 
 
 @pytest.mark.parametrize("name", _CIRCUITS)
-def test_a_circuit_read_from_what_was_written_is_written_again(name: str, tmp_path: Path) -> None:
+def test_a_circuit_read_from_what_was_written_is_written_again(
+    name: str, tmp_path: Path, written_once: Callable[[str], Path]
+) -> None:
     """Issue 269 with the writer: the second file gives the nets and tables of the first."""
-    first = _written(name, tmp_path)
+    first = written_once(name)
 
     second = _written(str(first), tmp_path, "again")
 
@@ -110,12 +127,12 @@ def test_a_circuit_read_from_what_was_written_is_written_again(name: str, tmp_pa
 
 
 def test_a_delay_the_module_gives_as_auto_is_written_as_the_number_it_resolves_to(
-    tmp_path: Path,
+    written_once: Callable[[str], Path],
 ) -> None:
     """Issue 270, `benes_4x4_flat`: the module says "auto" for its 2x2 couplers, which say no
     length of themselves and so resolve to 0; the reader would take 25.5 um by the rule of the
     kind. The writer finds that by reading back and writes the one entry that is needed."""
-    gds_file = _written("benes_4x4_flat", tmp_path)
+    gds_file = written_once("benes_4x4_flat")
 
     written = tomllib.loads(gds_file.with_suffix(".toml").read_text(encoding="utf-8"))
 
@@ -124,8 +141,10 @@ def test_a_delay_the_module_gives_as_auto_is_written_as_the_number_it_resolves_t
     assert len(written["nets"]["order"]) == 40
 
 
-def test_a_circuit_the_reader_derives_whole_gets_no_entry(tmp_path: Path) -> None:
-    gds_file = _written("cascade_12_compact", tmp_path)
+def test_a_circuit_the_reader_derives_whole_gets_no_entry(
+    written_once: Callable[[str], Path],
+) -> None:
+    gds_file = written_once("cascade_12_compact")
 
     written = tomllib.loads(gds_file.with_suffix(".toml").read_text(encoding="utf-8"))
 

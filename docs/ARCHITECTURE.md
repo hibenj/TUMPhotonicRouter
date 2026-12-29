@@ -2715,8 +2715,8 @@ the sources can decide and runs with the fast tests.
     other traces.
 12. **Generated files cannot drift.** `docs/CONFIGURATION.md` and
     `_rust.pyi` are compared with a fresh generation. *Checked by*
-    `tests/test_config_reference.py`, `tests/test_rust_stub.py` and
-    `scripts/lint.sh`.
+    `tests/test_config_reference.py`, `scripts/lint.sh` on every commit
+    and, with the end-to-end tests, `tests/test_rust_stub.py`.
 
 
 ## 11. History and provenance
