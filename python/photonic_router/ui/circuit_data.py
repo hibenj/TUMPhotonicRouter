@@ -49,6 +49,8 @@ class Port(TypedDict):
     y: float
     #: the direction the port faces, in degrees
     angle: float
+    #: whether light goes through it: the page offers no other port for a net
+    optical: bool
 
 
 class Kind(TypedDict):
@@ -161,6 +163,7 @@ def _kind(cell: DKCell) -> Kind:
                 "x": _um(port.center[0]),
                 "y": _um(port.center[1]),
                 "angle": _um(port.orientation),
+                "optical": port.port_type == "optical",
             }
             for port in cell.ports
         ],

@@ -184,7 +184,23 @@ def placement_of_moves(
     found = find_circuit(source)
     if is_gds_circuit(found.file):
         raise CircuitError(placing_of(source).refused)
-    placements = found.read().schematic.placements
+    places = places_of(found, found.read().schematic.placements, moves, turns)
+    return PlacementFile(circuit=_named_from(target.parent, found.placed or found), places=places)
+
+
+def places_of(
+    found: CircuitSource,
+    placements: Mapping[str, Placement],
+    moves: Mapping[str, tuple[float, float]],
+    turns: Mapping[str, Turn] | None = None,
+) -> dict[str, Place]:
+    """The places of the circuit `found`, whose schematic has `placements`, with `moves` and
+    `turns` applied: those of a loaded placement file and one for every instance that was
+    moved, turned or mirrored.
+
+    Raises:
+        CircuitError: as `placement_of_moves` says of `moves` and `turns`.
+    """
     places = dict(found.places)
     turns = turns or {}
     for instance in (*moves, *(name for name in turns if name not in moves)):
@@ -203,7 +219,7 @@ def placement_of_moves(
             # what a loaded placement file says of the turn and the mirror stays said
             said = places.get(instance, Place(x, y))
             places[instance] = said._replace(x=round(x + dx, _DIGITS), y=round(y + dy, _DIGITS))
-    return PlacementFile(circuit=_named_from(target.parent, found.placed or found), places=places)
+    return places
 
 
 def save_moves(

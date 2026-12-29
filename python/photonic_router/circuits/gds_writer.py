@@ -54,8 +54,12 @@ from photonic_router.circuits.declarations import INSTANCES, KINDS, NETS, header
 from photonic_router.circuits.gds_source import kind_of, spice_word
 from photonic_router.circuits.placement_file import toml_key, toml_string
 from photonic_router.circuits.reader import Circuit, find_circuit
-from photonic_router.plm.path_length_graph import NodeType
-from photonic_router.port_roles import component_port_role, component_port_sides
+from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
+from photonic_router.port_roles import (
+    component_port_role,
+    component_port_sides,
+    source_is_first,
+)
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 _GDS = ".gds"
@@ -232,6 +236,40 @@ def lines_along_the_nets(schematic: Schematic) -> list[str]:
                 heapq.heappush(free, place[other])
     written = set(lines)
     return [*lines, *(name for name in names if name not in written)]
+
+
+def along_the_light(
+    schematic: Schematic, tables: DeclaredTables, first: str, second: str
+) -> tuple[str, str]:
+    """The two ends of a net between `first` and `second` (`instance,port`), the one the
+    light leaves by first.
+
+    For a net nobody gave a direction (one drawn on the page): the
+    rules are those of the reader of a GDS (`gds_source._Light`), asked
+    with the tables of the circuit as the analysis takes them, so the
+    net is written as it will be read. Undecided, `first` stays first.
+    """
+    (first_instance, first_port), (second_instance, second_port) = (
+        first.split(","),
+        second.split(","),
+    )
+
+    def node_type(instance: str) -> NodeType:
+        try:
+            return NodeType(tables.node_types.get(instance, NodeType.GATE))
+        except ValueError:  # a type the analysis does not know decides nothing (issue 294)
+            return NodeType.GATE
+
+    def side(instance: str, port: str) -> str | None:
+        component = coerce_instance_component_name(schematic.netlist.instances[instance]) or ""
+        return component_port_role(component, port, tables.input_ports_by_component)
+
+    as_written = source_is_first_by_node_type(node_type(first_instance), node_type(second_instance))
+    if as_written is None:
+        as_written = source_is_first(
+            side(first_instance, first_port), side(second_instance, second_port)
+        )
+    return (second, first) if as_written is False else (first, second)
 
 
 def _not_taken(name: str, taken: set[str]) -> str:

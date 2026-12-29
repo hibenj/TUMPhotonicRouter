@@ -8,6 +8,9 @@
     /api/placement    save the loaded circuit with the instances the user
                       moved, turned or mirrored as a placement file, and
                       load that file (POST; `placing`)
+    /api/changes      save the loaded circuit with the nets the user drew or
+                      removed as a whole circuit (a GDS, its netlist and
+                      its `.toml`), and load that (POST; `changes`)
     /api/form         the settings the page offers, with what a run of the
                       loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
@@ -69,6 +72,7 @@ from starlette.routing import Route
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.circuits.placement_file import CIRCUIT, ENDING, is_a_finite_number
 from photonic_router.ui import run as runs
+from photonic_router.ui.changes import Changes, circuit_file_named, save_changed
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
 from photonic_router.ui.placing import (
@@ -186,6 +190,54 @@ class Session:
         target = file_named(name, directory)
         save_moves(
             source, moves, target, replace=replace, turns=_turns_as_drawn(drawn, moves, turns or {})
+        )
+        self.load(str(target))
+        return target
+
+    def save_changes(
+        self,
+        name: str,
+        moves: dict[str, tuple[float, float]],
+        directory: Path,
+        *,
+        turns: dict[str, tuple[float, bool]],
+        removed_nets: tuple[str, ...],
+        drawn_nets: tuple[tuple[str, str], ...],
+    ) -> Path:
+        """Save the loaded circuit with nets removed and drawn, and with `moves` and `turns`
+        applied, as a whole circuit, and load it.
+
+        `name` is the circuit as the user names it
+        (`changes.circuit_file_named`, in `directory`). The loaded
+        circuit is not written, and no file is written over. The GDS
+        that is written becomes the loaded circuit, and the run of the
+        one before is discarded with it.
+
+        Raises:
+            LookupError: no circuit is loaded.
+            RunGoesOnError: a run goes on; nothing is written.
+            CircuitError: the circuit cannot be named, a file of its
+                name is there, or the changes do not fit the circuit or
+                do not come back as they were given
+                (`changes.save_changed`); nothing is written and the
+                loaded circuit stays.
+        """
+        with self._lock:
+            source, drawn = self.source, self.circuit
+        if source is None or drawn is None:
+            raise LookupError("no circuit is loaded")
+        if self.run_goes_on():
+            raise RunGoesOnError("a run goes on; stop it before the circuit is saved")
+        target = circuit_file_named(name, directory)
+        save_changed(
+            source,
+            Changes(
+                moves=moves,
+                turns=_turns_as_drawn(drawn, moves, turns),
+                removed_nets=removed_nets,
+                drawn_nets=drawn_nets,
+            ),
+            target,
         )
         self.load(str(target))
         return target
@@ -390,6 +442,35 @@ def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
     return moves
 
 
+def _removed_nets_of(given: object) -> tuple[str, ...] | None:
+    """What a request gives as the nets that were removed, checked; None for anything else.
+
+    No `removed_nets` at all is none removed."""
+    if given is None:
+        return ()
+    if not isinstance(given, list) or not all(isinstance(name, str) for name in given):
+        return None
+    return tuple(given)
+
+
+def _drawn_nets_of(given: object) -> tuple[tuple[str, str], ...] | None:
+    """What a request gives as the nets that were drawn, checked; None for anything else.
+
+    No `drawn_nets` at all is none drawn."""
+    if given is None:
+        return ()
+    if not isinstance(given, list):
+        return None
+    nets: list[tuple[str, str]] = []
+    for ends in given:
+        if not (
+            isinstance(ends, list) and len(ends) == 2 and all(isinstance(end, str) for end in ends)
+        ):
+            return None
+        nets.append((ends[0], ends[1]))
+    return tuple(nets)
+
+
 class _OnlyThePage(BaseHTTPMiddleware):
     """Refuse a request from another host name, and one for data or an action without the token.
 
@@ -531,6 +612,49 @@ class _Answers:
             )
         return self.session.described(saved)
 
+    async def save_changes(self, request: Request) -> Response:
+        body = await _form_of(request)
+        name = body.get("name") if body is not None else None
+        moves = _moves_of(body.get("moves", {})) if body is not None else None
+        turns = _turns_of(body.get("turns")) if body is not None else None
+        removed = _removed_nets_of(body.get("removed_nets")) if body is not None else None
+        drawn = _drawn_nets_of(body.get("drawn_nets")) if body is not None else None
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or moves is None
+            or turns is None
+            or removed is None
+            or drawn is None
+            or not (removed or drawn)
+        ):
+            return JSONResponse(
+                {
+                    "error": "a circuit is saved whole with `name` (of letters, digits and "
+                    "'_') and at least one net in `removed_nets` (names of nets) or "
+                    "`drawn_nets` (pairs of ends, each '<instance>,<port>'), and may hold "
+                    "`moves` and `turns` as a placement does; places alone are saved as a "
+                    "placement"
+                },
+                400,
+            )
+        try:
+            # the circuit is built, written, read back and read again as what was saved
+            saved = await run_in_threadpool(
+                self.session.save_changes,
+                name.strip(),
+                moves,
+                self.directory,
+                turns=turns,
+                removed_nets=removed,
+                drawn_nets=drawn,
+            )
+        except (CircuitError, LookupError) as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        except RunGoesOnError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
+        return self.session.described(saved)
+
     def form(self, _request: Request) -> Response:
         # for the loaded circuit: what its run takes, its `.toml` applied
         return JSONResponse(form_for(self.session.source))
@@ -603,6 +727,7 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/circuit", answers.circuit, methods=["GET"]),
             Route("/api/circuit", answers.load, methods=["POST"]),
             Route("/api/placement", answers.save_placement, methods=["POST"]),
+            Route("/api/changes", answers.save_changes, methods=["POST"]),
             Route("/api/form", answers.form),
             Route("/api/run", answers.state_of_run, methods=["GET"]),
             Route("/api/run", answers.start_run, methods=["POST"]),

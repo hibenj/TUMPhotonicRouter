@@ -1,7 +1,9 @@
 # 0014: A circuit with instances and nets added by hand
 
-Status: **proposal of 2026-12-28, not agreed.** Nothing of it is built.
-Written from issue 42 and from section 6 of note
+Status: **proposal of 2026-12-28, built along its recommendations.**
+The owner answered the five questions of section 8 together on
+2026-12-29 (the answer and how it is read are there). Slices 1 and 2 of
+section 7 are built. Written from issue 42 and from section 6 of note
 [0012](0012-a-file-for-a-circuit-placed-by-hand.md), which left it for a
 note of its own. Section 8 holds what the owner is asked to choose.
 
@@ -260,9 +262,12 @@ both forms and compares the layouts.
 
 1. The writer in `circuits/`, with its read-back, and the tests on it;
    the helper of the tests spells its netlist through it. No page.
-   (Pull request 293, open when this was written.)
+   (Pull request 293.)
 2. The page removes and draws a net; such a circuit is saved whole and
-   loaded again.
+   loaded again. Built: `ui/changes.py` turns the changes into the
+   schematic, `POST /api/changes` saves it. Until slice 4 the saved
+   circuit, a GDS, is not changed on the page again; it is changed from
+   the circuit it was made from.
 3. The page adds an instance of a kind the loaded circuit has, and
    removes one.
 4. A circuit loaded from a GDS is moved on the page and saved whole. A
@@ -282,6 +287,15 @@ that says `"auto"` for a component without a length should give
 
 These are questions of the file a user gets and of how the page is
 used. Each has a recommendation; nothing is built before an answer.
+
+**The answer, 2026-12-29.** The five questions were put to the owner
+with their recommendations and the remark that "take the
+recommendations" would do. The answer, word for word: "ok passt, mach
+so weiter". *How it is read (a reading, not the owner's words):* the
+five recommendations are the way that is built along. No question was
+chosen one by one, so there is no decision record; each of the five can
+be turned back until the owner confirms it by itself or a version
+fixes it.
 
 1. **Which file a save writes** (section 3.2). Recommended: the page
    chooses by what was changed (places of a Python circuit: a placement

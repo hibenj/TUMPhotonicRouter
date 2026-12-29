@@ -983,7 +983,7 @@ begins elsewhere still moves the view. The arrow keys move the picked
 component by 1 um, with Shift by 10 um. "Turn" (the key R) turns the
 picked component a quarter turn counter-clockwise, Shift+R clockwise,
 and "Mirror" (the key M) mirrors it left to right; the middle of its
-box stays where it is. "Undo move" (Ctrl+Z on the drawing) takes back
+box stays where it is. "Undo" (Ctrl+Z on the drawing) takes back
 the last move, turn or mirror, and again the one before.
 "Save as" writes the placement as a placement file (section 7.4) and
 loads it: the circuit on the page is then that file, and "Route" routes
@@ -1014,7 +1014,7 @@ it.
   "Route" is off: a run routes the loaded circuit as it was saved. The
   routes and the result of the last run are of that placement and are
   no longer shown; they are shown again when every component is back
-  where it was, by "Undo move" or by moving it there.
+  where it was, by "Undo" or by moving it there.
 - Loading a circuit while moves are not saved says so first; loading
   again drops them. When the page itself is loaded again, closed or
   left for another address while something is not saved, the browser
@@ -1048,6 +1048,46 @@ it.
 - The page does not check that a moved component leaves room, or that
   two do not overlap; a run of the saved file says what cannot be
   routed (section 8).
+
+**Draw and remove nets.** With "Draw nets" ticked, a press on a port
+and a press on a second port join the two by a net; the ports are then
+drawn from a smaller size of the component on, and the pointer over a
+port names it. The port a net begins at, pressed again, or Escape lets
+the net go. "Remove net" (the key Delete) removes the picked net.
+"Undo" takes back a net drawn or removed like a move, in the one order
+in which things were done. "Move components" and "Draw nets" are two
+uses of a press: ticking one unticks the other.
+
+- A circuit with a net drawn or removed is another circuit, and it is
+  saved whole: "Save circuit as" writes `<name>.gds`, `<name>.cir` and
+  `<name>.toml` (section 7.1) into the directory the server was started
+  in and loads the GDS. The moves, turns and mirrors made on the page
+  go into it. The note under the buttons and the button itself say
+  which of the two a save writes before it is pressed: "Save placement
+  as" while only places were changed, "Save circuit as" from the first
+  net on.
+- The name is of letters, digits and `_`. A path, and a name under
+  which one of `<name>.gds`, `<name>.cir`, `<name>.toml` or
+  `<name>.py` is there, is refused: a whole circuit is written over no
+  file.
+- A drawn net is named `net_<n>` with the first number no net of the
+  circuit has, and comes last in the order of the nets. You are not
+  asked for its direction: it points along the light by what the
+  circuit says of its two components (an input, an output, the input
+  side of a component), and where nothing says it, from the port
+  pressed first to the one pressed second. The list of the nets shows
+  a drawn net as "`<port>` and `<port>` (drawn)" until it is saved.
+- Refused at once, before anything is saved: a port that is an end of
+  a net already, and a port that is not optical. A port that is
+  optical and not of the router's width and layer is refused by the
+  save, with the sentence of the reader of a GDS.
+- The circuit is written, read back and compared before its files get
+  their names (section 7.1); one that does not come back as it was
+  drawn is not written, and the page says what differs.
+- What the page saved whole is a circuit given as a GDS, and the page
+  does not change such a circuit yet (issue 42): to change it again,
+  load the circuit it was made from. The page says so when it has
+  saved.
 
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance

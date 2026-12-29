@@ -158,3 +158,16 @@ def test_the_data_are_plain_json():
     data = circuit_data(circuit_of(_schematic(Net(p1="a,o2", p2="b,o1", name="n0"))))
 
     assert json.loads(json.dumps(data)) == data
+
+
+def test_a_port_says_whether_light_goes_through_it():
+    """The page offers no other port for a net drawn by hand (design note 0014)."""
+    schematic = Schematic()
+    schematic.add_instance("h", Instance(component="straight_heater_metal"), Placement(x=0, y=0))
+
+    (kind,) = circuit_data(circuit_of(schematic))["kinds"].values()
+
+    optical = {port["name"]: port["optical"] for port in kind["ports"]}
+    assert optical["o1"] is True and optical["o2"] is True
+    assert optical["l_e1"] is False
+    assert sum(optical.values()) == 2
