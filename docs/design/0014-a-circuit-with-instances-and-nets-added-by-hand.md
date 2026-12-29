@@ -287,7 +287,8 @@ that says `"auto"` for a component without a length should give
 ## 8. For the owner to choose
 
 These are questions of the file a user gets and of how the page is
-used. Each has a recommendation; nothing is built before an answer.
+used. Each has a recommendation. Nothing was built before the answer
+below.
 
 **The answer, 2026-12-29.** The five questions were put to the owner
 with their recommendations and the remark that "take the
