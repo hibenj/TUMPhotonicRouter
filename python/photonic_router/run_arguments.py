@@ -29,6 +29,7 @@ from photonic_router.crossings.crossing_modes import (
     CROSSING_MODES,
     crossing_mode_alias_note,
     crossing_mode_from_name,
+    is_guided_mode,
 )
 from photonic_router.electrical import ElectricalRoutingConfig
 from photonic_router.flow_config import (
@@ -84,7 +85,7 @@ from photonic_router.flow_options import (
     PathLengthMatchingOptions,
     PreplacedCrossingGridOptions,
 )
-from photonic_router.records.route_order import NET_ORDERS
+from photonic_router.records.route_order import NET_ORDERS, PLAN_ORDER_PREFIX
 from photonic_router.records.route_types import (
     MAX_PATH_LENGTH_CLAIM_ROUNDS,
     RipupRerouteConfig,
@@ -1011,6 +1012,30 @@ class RunSettings:
     configuration_flags: tuple[str, ...]
 
 
+def _check_the_net_order(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """End as a flag that cannot be taken when the net order needs a plan no run of these
+    flags makes.
+
+    The orders by planned crossings read the topology plan, which the
+    guided crossing mode makes and no other; without crossings there is
+    no plan either. Both are known when the flags are read, before a
+    circuit is built (issue 297: the run ended as an internal error
+    after the circuit was built and placed).
+    """
+    if args.net_order is None or not args.net_order.startswith(PLAN_ORDER_PREFIX):
+        return
+    if args.crossings is False:  # not given: on, unless the tile router takes the crossings
+        why = "--crossings is false"
+    elif not is_guided_mode(args.crossing_mode):
+        why = f"--crossing-mode is {args.crossing_mode}"
+    else:
+        return
+    parser.error(
+        f"--net-order {args.net_order} needs the topology plan: run with --crossing-mode "
+        f"guided and crossings on ({why})"
+    )
+
+
 def run_settings(
     own: list[str],
     *,
@@ -1040,9 +1065,9 @@ def run_settings(
         toml_flags,
         preplaced_crossing_grids=_requests_preplaced_crossing_grids(configuration_argv + own),
     )
-    args = build_arg_parser(for_a_caller=for_a_caller).parse_args(
-        stable_flags + configuration_argv + own
-    )
+    parser = build_arg_parser(for_a_caller=for_a_caller)
+    args = parser.parse_args(stable_flags + configuration_argv + own)
+    _check_the_net_order(parser, args)
     # The [config] table and the assignments of --set (the ones of the
     # .toml's flags too) make one configuration object; the process
     # environment is not read.
