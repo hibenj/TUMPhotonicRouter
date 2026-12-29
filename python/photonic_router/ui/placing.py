@@ -283,6 +283,12 @@ def _turned(instance: str, placement: Placement, turn: Turn) -> Place:
     """The place that puts `instance` where `turn` says the page draws it."""
     if reason := why_not_turned(instance, placement):
         raise CircuitError(reason)
+    return place_where_drawn(turn)
+
+
+def place_where_drawn(turn: Turn) -> Place:
+    """The place of a schematic that puts a component where `turn` says the page draws it, by
+    the rule the reader of a GDS has (`placement_of_transformation`)."""
     to = placement_of_transformation(
         kdb.DCplxTrans(1.0, turn.angle, turn.mirror, turn.x, turn.y), turn.cell_left
     )

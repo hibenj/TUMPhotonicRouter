@@ -67,6 +67,8 @@
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   #placing label { display: block; }
   #placing small { display: block; color: var(--quiet); margin: 2px 0 6px; }
+  .adding { display: flex; gap: 4px; margin-top: 6px; }
+  .adding select, .adding input { min-width: 0; flex: 1; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
   #save-name { width: 100%; padding: 3px 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
   #stage.placing { cursor: default; }
   #stage.placing.over { cursor: move; }
@@ -102,7 +104,7 @@
   <button id="fit" disabled>Show all</button>
 </header>
 <main>
-  <div id="stage" tabindex="0" aria-label="The circuit as placed, with its routes after a run. Drag to move the view, turn the wheel to zoom, click a component or a net to pick it. With placing by hand on, drag a component to move it, or pick it and press an arrow key to move it, R to turn it, M to mirror it. With drawing nets on, press a port and then a second one to join them; Delete removes the picked net.">
+  <div id="stage" tabindex="0" aria-label="The circuit as placed, with its routes after a run. Drag to move the view, turn the wheel to zoom, click a component or a net to pick it. With placing by hand on, drag a component to move it, or pick it and press an arrow key to move it, R to turn it, M to mirror it. With drawing nets on, press a port and then a second one to join them; Delete removes the picked net, or the picked component with the nets that end at it.">
     <canvas id="canvas"></canvas>
     <div id="empty">No circuit is loaded. Name one above.</div>
     <div id="where" hidden></div>
@@ -119,12 +121,19 @@
       <label><input type="checkbox" id="move"> Move components</label>
       <small>Drag one, or pick it and press an arrow key: 1 um, with Shift 10 um. R turns the picked one a quarter turn (Shift+R the other way), M mirrors it left to right.</small>
       <label><input type="checkbox" id="draw-nets"> Draw nets</label>
-      <small>Press a port, then a second one: a net joins them. "Remove net" (Delete) removes the picked net. A circuit with a net drawn or removed, and any change of a circuit given as a GDS, is saved whole under a name of its own: a GDS with its netlist and its .toml.</small>
+      <small>Press a port, then a second one: a net joins them. "Remove net" (Delete) removes the picked net. A circuit with a net or a component added or removed, and any change of a circuit given as a GDS, is saved whole under a name of its own: a GDS with its netlist and its .toml.</small>
+      <div class="adding">
+        <select id="add-kind" disabled aria-label="The kind of component to add: one the circuit has"></select>
+        <input type="text" id="add-name" spellcheck="false" disabled placeholder="Its name" aria-label="The name of the component that is added: letters, digits and _">
+        <button id="add" disabled title="Add a component of this kind, with the settings it has in this circuit, at the middle of the view">Add</button>
+      </div>
+      <small>"Add" puts a copy of a component the circuit has at the middle of the view; move and turn it like any other, and draw its nets. "Remove component" (Delete) removes the picked component with the nets that end at it.</small>
       <input type="text" id="save-name" spellcheck="false" placeholder="Save as: a name, or a path ending in .toml" aria-label="Save as: a name; for a placement also a path ending in .toml">
       <div class="buttons">
         <button id="turn" disabled title="Turn the picked component a quarter turn counter-clockwise (R; Shift+R clockwise)">Turn</button>
         <button id="flip" disabled title="Mirror the picked component left to right (M)">Mirror</button>
         <button id="remove-net" disabled title="Remove the picked net (Delete)">Remove net</button>
+        <button id="remove-instance" disabled title="Remove the picked component with the nets that end at it (Delete)">Remove component</button>
         <button id="undo" disabled>Undo</button>
         <button id="save" disabled>Save as</button>
       </div>
@@ -206,6 +215,8 @@ let running = false;  // a run of the loaded circuit goes on, as the server last
 let moves = [];       // what was done since the circuit was loaded, to be taken back in turn: a move
                       // {name, from: [x, y], to: [x, y]}, a net drawn {drawn: net}, a net removed {removed: net, at}
 let removed = [];     // the nets of the loaded circuit that were removed
+let gone = [];        // the instances of the loaded circuit that were removed, with their nets
+let nameTyped = false;   // the user typed the name of the next component to add: it is not proposed anew
 let start = null;     // drawing a net: the port that was pressed first, as `instance,port`
 let alwaysWhole = false;   // the loaded circuit is given as a GDS: every save of it writes the whole circuit
 let loadedAt = {};    // instance name to [x, y, angle, mirror] as the loaded circuit has it
@@ -579,7 +590,8 @@ function fill(list, what, entries, detail) {
 function describe(answer, keepView = false) {
   const kept = view;
   picked = null; routes = null; found = null; shown += 1;
-  moves = []; loadedAt = {}; writeOver = ""; apart = false; dropFor = null; removed = []; start = null;
+  moves = []; loadedAt = {}; writeOver = ""; apart = false; dropFor = null; removed = []; gone = []; start = null;
+  nameTyped = false;
   drag = null;   // a drag that is under way holds an instance of the circuit that goes
   stage.classList.remove("dragging");
   $("run").hidden = !answer.circuit;
@@ -594,6 +606,7 @@ function describe(answer, keepView = false) {
     $("counts").textContent = "";
     fill($("instances"), "instance", [], null);
     fill($("nets"), "net", [], null);
+    $("add-kind").replaceChildren(); $("add-name").value = "";
     draw();
     return;
   }
@@ -609,6 +622,7 @@ function describe(answer, keepView = false) {
   $("move").checked = false; $("move").disabled = !!placing.refused;
   $("draw-nets").checked = false; $("draw-nets").disabled = !!placing.refused;
   $("save-name").value = placing.save_as; $("save-name").disabled = !!placing.refused;
+  offerKinds();
   stage.classList.remove("placing", "over", "drawing");
   aboutPlacing(placing.refused);
   if (keepView && kept) { view = kept; draw(); } else show(circuit.box);
@@ -665,6 +679,8 @@ function aboutPlacing(text) {
   $("undo").disabled = running || asking || !moves.length;
   $("save").disabled = running || asking || !names;
   $("route").disabled = running || asking || names > 0;
+  $("add").disabled = $("add-kind").disabled = $("add-name").disabled =
+    running || asking || !circuit || $("move").disabled || !$("add-kind").options.length;
   aboutTurning();
   // which file a save writes follows from what was changed, and is said before it is saved
   const what = whole() ? "circuit" : "placement";
@@ -700,6 +716,105 @@ function aboutTurning() {
   $("turn").disabled = $("flip").disabled = !instance || !!why;
   $("turn").title = $("flip").title = why;
   $("remove-net").disabled = !toRemove();
+  // how many nets go with a component is said before it is removed
+  const goes = toRemoveInstance(), with_ = goes ? netsAt(goes.name).length : 0;
+  $("remove-instance").disabled = !goes;
+  $("remove-instance").textContent = with_ ? "Remove with " + with_ + (with_ === 1 ? " net" : " nets") : "Remove component";
+  $("remove-instance").title = goes
+    ? "Remove '" + goes.name + "'" + (with_ ? " and the " + (with_ === 1 ? "net that ends" : with_ + " nets that end") + " at it" : "") + " (Delete)"
+    : "Remove the picked component with the nets that end at it (Delete)";
+}
+
+// The picked component when it can be removed now; null otherwise.
+function toRemoveInstance() {
+  if (!circuit || !picked || picked.what !== "instance" || $("move").disabled || running || asking) return null;
+  return circuit.instanceOf[picked.name] || null;
+}
+// The nets that end at the instance `name`.
+const netsAt = (name) => circuit.nets.filter((net) => net.from.split(",")[0] === name || net.to.split(",")[0] === name);
+// The instances the user added.
+const added = () => circuit ? circuit.instances.filter((instance) => instance.added) : [];
+
+// The kinds a component can be added of: those the loaded circuit has, each by the first
+// instance of it, which the added one is a copy of. Two kinds of one name (a component with
+// two sets of settings) are told apart by that instance.
+function offerKinds() {
+  const first = {}, names = {};
+  for (const instance of circuit.instances) if (!(instance.kind in first)) first[instance.kind] = instance.name;
+  for (const kind of Object.keys(first)) names[circuit.kinds[kind].named] = (names[circuit.kinds[kind].named] || 0) + 1;
+  $("add-kind").replaceChildren(...Object.keys(first).map((kind) => {
+    const option = document.createElement("option"), named = circuit.kinds[kind].named;
+    option.value = first[kind]; option.dataset.kind = kind;
+    option.textContent = names[named] > 1 ? named + " (as " + first[kind] + ")" : named;
+    return option;
+  }));
+  proposeName();
+}
+
+// The name proposed for the next component: `<kind>_<n>` with the first number no instance has,
+// whatever its capitals. What the user typed stays.
+function proposeName() {
+  const option = $("add-kind").selectedOptions[0];
+  if (nameTyped || !option) return;
+  const taken = new Set(circuit.instances.map((instance) => instance.name.toUpperCase()));
+  const named = circuit.kinds[option.dataset.kind].named.replace(/[^A-Za-z0-9_]/g, "_");
+  let number = 1;
+  while (taken.has((named + "_" + number).toUpperCase())) number += 1;
+  $("add-name").value = named + "_" + number;
+}
+
+// Add a component of the chosen kind under the name given, at the middle of the view. What the
+// server would refuse of the name is said now, in its words.
+function addInstance() {
+  const option = $("add-kind").selectedOptions[0], name = $("add-name").value.trim();
+  if (!circuit || !option || $("add").disabled) return;
+  if (!/^[A-Za-z0-9_]+$/.test(name)) { aboutPlacing("'" + name + "' names no instance: give a name of letters, digits and '_'."); return; }
+  const has = circuit.instances.find((instance) => instance.name.toUpperCase() === name.toUpperCase());
+  if (has) { aboutPlacing("The circuit has an instance '" + has.name + "' already; a netlist does not tell capitals apart."); return; }
+  letGo();
+  const kind = option.dataset.kind, box = circuit.kinds[kind].box;
+  // the middle of its box at the middle of the view, on the step a move has
+  const instance = {name, component: circuit.kinds[kind].named, kind, like: option.value, added: true, angle: 0, mirror: false,
+                    x: Math.round(view.x - (box[0] + box[2]) / 2), y: Math.round(view.y - (box[1] + box[3]) / 2)};
+  circuit.instances.push(instance);
+  moves.push({added: instance});
+  nameTyped = false;
+  instancesChanged();
+  $("move").checked = true; mode("move");
+  pick({what: "instance", name}, true);
+}
+
+// Remove the picked component with the nets that end at it: one step, which undo takes back.
+function removeInstance() {
+  const instance = toRemoveInstance();
+  if (!instance) return;
+  letGo();
+  const nets = netsAt(instance.name).map((net) => ({net, at: circuit.nets.indexOf(net)}));
+  for (const one of [...nets].reverse()) circuit.nets.splice(one.at, 1);
+  const at = circuit.instances.indexOf(instance);
+  circuit.instances.splice(at, 1);
+  if (!instance.added) gone.push(instance);
+  moves.push({gone: instance, at, nets});
+  picked = null;
+  instancesChanged();
+  // said above what is not saved, which stays said
+  const div = document.createElement("div");
+  div.className = "note";
+  div.textContent = "'" + instance.name + "' was removed" + (nets.length ? " with " + nets.length + (nets.length === 1 ? " net: " : " nets: ")
+    + nets.map((one) => one.net.name).join(", ") : "") + ". Undo takes it back.";
+  $("placing-note").prepend(div);
+}
+
+// The instances changed: what follows from them is made anew, and the nets follow.
+function instancesChanged() {
+  circuit.instanceOf = {}; circuit.portAt = {};
+  for (const instance of circuit.instances) { circuit.instanceOf[instance.name] = instance; place(instance); }
+  circuit.box = boxOf(circuit.instances.map((instance) => instance.box));
+  fill($("instances"), "instance", circuit.instances, (instance) => instance.component);
+  if (picked && picked.what === "instance" && !circuit.instanceOf[picked.name]) picked = null;
+  proposeName();
+  netsChanged();
+  pick(picked, false);
 }
 
 // The picked net when it can be removed now; null otherwise.
@@ -717,7 +832,8 @@ const drawing = () => !!circuit && $("draw-nets").checked && !$("draw-nets").dis
 const drawn = () => circuit ? circuit.nets.filter((net) => net.drawn) : [];
 // Whether a save writes the whole circuit and not a placement: the circuit itself was changed
 // and not only where its instances stand, or it is given as a GDS, which no placement names.
-const whole = () => !!circuit && (alwaysWhole || removed.length > 0 || circuit.nets.some((net) => net.drawn));
+const whole = () => !!circuit && (alwaysWhole || removed.length > 0 || gone.length > 0
+  || circuit.nets.some((net) => net.drawn) || circuit.instances.some((instance) => instance.added));
 
 // What is not saved, in words: "1 net drawn, 2 instances moved".
 function whatIsUnsaved() {
@@ -725,6 +841,8 @@ function whatIsUnsaved() {
   const parts = [], nets = drawn().length, instances = Object.keys(movesToSave()).length;
   if (nets) parts.push(count(nets, "net", "drawn"));
   if (removed.length) parts.push(count(removed.length, "net", "removed"));
+  if (added().length) parts.push(count(added().length, "instance", "added"));
+  if (gone.length) parts.push(count(gone.length, "instance", "removed"));
   if (instances) parts.push(count(instances, "instance", changedHow()));
   return parts.join(", ");
 }
@@ -857,6 +975,14 @@ function undo() {
     netsChanged();
     return;
   }
+  if (last.added) { circuit.instances.splice(circuit.instances.indexOf(last.added), 1); instancesChanged(); return; }
+  if (last.gone) {
+    circuit.instances.splice(last.at, 0, last.gone);
+    if (!last.gone.added) gone.splice(gone.indexOf(last.gone), 1);
+    for (const one of last.nets) circuit.nets.splice(one.at, 0, one.net);
+    instancesChanged();
+    return;
+  }
   const instance = circuit.instanceOf[last.name];
   if (instance) moveTo(instance, ...last.from);
   placementChanged();
@@ -900,7 +1026,7 @@ function changedHow() {
 // How much is not saved: the instances that stand elsewhere than the loaded circuit has them,
 // and the nets that were drawn or removed.
 function unsaved() {
-  return circuit ? Object.keys(movesToSave()).length + removed.length + drawn().length : 0;
+  return circuit ? Object.keys(movesToSave()).length + removed.length + drawn().length + gone.length + added().length : 0;
 }
 
 // How far every instance that is placed otherwise than in the loaded circuit stands from where
@@ -909,7 +1035,8 @@ function movesToSave() {
   const by = {};
   for (const instance of circuit.instances) {
     const loaded = loadedAt[instance.name];
-    if (!loaded || whereOf(instance).every((value, i) => value === loaded[i])) continue;
+    // an added one may have the name of one that was removed: it is sent where it stands
+    if (instance.added || !loaded || whereOf(instance).every((value, i) => value === loaded[i])) continue;
     by[instance.name] = [+(instance.x - loaded[0]).toFixed(6) + 0, +(instance.y - loaded[1]).toFixed(6) + 0];
   }
   return by;
@@ -921,7 +1048,7 @@ function turnsToSave() {
   const turns = {};
   for (const instance of circuit.instances) {
     const loaded = loadedAt[instance.name];
-    if (loaded && (instance.angle !== loaded[2] || instance.mirror !== loaded[3])) turns[instance.name] = [instance.angle, instance.mirror];
+    if (!instance.added && loaded && (instance.angle !== loaded[2] || instance.mirror !== loaded[3])) turns[instance.name] = [instance.angle, instance.mirror];
   }
   return turns;
 }
@@ -939,7 +1066,10 @@ async function save() {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify(circuitSaved
         ? {name, moves: movesToSave(), turns: turnsToSave(), removed_nets: removed.map((net) => net.name),
-           drawn_nets: drawn().map((net) => [net.from, net.to])}
+           drawn_nets: drawn().map((net) => [net.from, net.to]),
+           removed_instances: gone.map((instance) => instance.name),
+           added_instances: added().map((instance) => ({name: instance.name, like: instance.like, x: instance.x, y: instance.y,
+                                                       angle: instance.angle, mirror: instance.mirror}))}
         : {name, moves: movesToSave(), turns: turnsToSave(), replace: writeOver === name}),
     });
     if (answer.ok || answer.status === 409) said = await answer.json();
@@ -982,6 +1112,11 @@ function mode(on) {
 $("move").addEventListener("change", () => mode("move"));
 $("draw-nets").addEventListener("change", () => mode("draw-nets"));
 $("remove-net").addEventListener("click", removePicked);
+$("remove-instance").addEventListener("click", removeInstance);
+$("add").addEventListener("click", addInstance);
+$("add-kind").addEventListener("change", () => { nameTyped = false; proposeName(); });
+$("add-name").addEventListener("input", () => { nameTyped = true; });
+$("add-name").addEventListener("keydown", (event) => { if (event.key === "Enter") addInstance(); });
 $("turn").addEventListener("click", () => turnPicked(quarter(1)));
 $("flip").addEventListener("click", () => turnPicked(leftToRight));
 $("undo").addEventListener("click", undo);
@@ -1428,6 +1563,7 @@ stage.addEventListener("keydown", (event) => {
     pick(null, false); return;
   }
   if ((event.key === "Delete" || event.key === "Backspace") && toRemove()) { event.preventDefault(); removePicked(); return; }
+  if ((event.key === "Delete" || event.key === "Backspace") && toRemoveInstance()) { event.preventDefault(); removeInstance(); return; }
   if ((event.ctrlKey || event.metaKey) && event.key === "z" && !$("undo").disabled) { event.preventDefault(); undo(); return; }
   const turn = !event.ctrlKey && !event.metaKey && !event.altKey && {r: quarter(event.shiftKey ? -1 : 1), m: leftToRight}[event.key.toLowerCase()];
   if (turn && toPlace()) { event.preventDefault(); turnPicked(turn); return; }

@@ -9,6 +9,8 @@ import pytest
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.circuit_error import CircuitContentError
+from photonic_router.circuits import read_circuit
+from photonic_router.circuits.gds_writer import write_circuit
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.ui import circuit_data as module
 from photonic_router.ui.circuit_data import circuit_data, placed_boxes
@@ -171,3 +173,20 @@ def test_a_port_says_whether_light_goes_through_it():
     assert optical["o1"] is True and optical["o2"] is True
     assert optical["l_e1"] is False
     assert sum(optical.values()) == 2
+
+
+def test_a_kind_says_what_its_component_is_called_also_when_it_was_read_from_a_gds(tmp_path):
+    """The page lists the kinds a component can be added of by it and proposes a name from it
+    (design note 0014, slice 3). The cell of a component read from a GDS has a name with keys."""
+    schematic = _schematic(Net(p1="a,o2", p2="b,o1", name="n0"))
+    given = circuit_of(schematic)
+
+    assert sorted(kind["named"] for kind in circuit_data(given)["kinds"].values()) == [
+        "mmi2x2",
+        "straight",
+    ]
+
+    write_circuit(tmp_path / "written.gds", given)
+    kinds = circuit_data(read_circuit(str(tmp_path / "written.gds")))["kinds"]
+    assert sorted(kind["named"] for kind in kinds.values()) == ["mmi2x2", "straight"]
+    assert not {"mmi2x2", "straight"} & set(kinds)

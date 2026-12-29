@@ -8,9 +8,10 @@
     /api/placement    save the loaded circuit with the instances the user
                       moved, turned or mirrored as a placement file, and
                       load that file (POST; `placing`)
-    /api/changes      save the loaded circuit with the nets the user drew or
-                      removed as a whole circuit (a GDS, its netlist and
-                      its `.toml`), and load that (POST; `changes`)
+    /api/changes      save the loaded circuit with the nets and instances
+                      the user added or removed as a whole circuit (a GDS,
+                      its netlist and its `.toml`), and load that (POST;
+                      `changes`)
     /api/form         the settings the page offers, with what a run of the
                       loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
@@ -56,7 +57,7 @@ import sys
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import NoReturn, TypedDict, cast
+from typing import NamedTuple, NoReturn, TypedDict, cast
 
 import tomllib
 import uvicorn
@@ -72,7 +73,7 @@ from starlette.routing import Route
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.circuits.placement_file import CIRCUIT, ENDING, is_a_finite_number
 from photonic_router.ui import run as runs
-from photonic_router.ui.changes import Changes, circuit_file_named, save_changed
+from photonic_router.ui.changes import Added, Changes, circuit_file_named, save_changed
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
 from photonic_router.ui.placing import (
@@ -201,18 +202,15 @@ class Session:
     def save_changes(
         self,
         name: str,
-        moves: dict[str, tuple[float, float]],
         directory: Path,
-        *,
-        turns: dict[str, tuple[float, bool]],
-        removed_nets: tuple[str, ...],
-        drawn_nets: tuple[tuple[str, str], ...],
+        sent: ChangesAsSent,
     ) -> Path:
-        """Save the loaded circuit with nets removed and drawn, and with `moves` and `turns`
-        applied, as a whole circuit, and load it.
+        """Save the loaded circuit with the changes `sent` applied (nets and instances
+        removed and added, moves and turns) as a whole circuit, and load it.
 
-        A Python circuit is saved so when a net was drawn or removed; a
-        circuit given as a GDS always, also for places alone.
+        A Python circuit is saved so when a net or an instance was added
+        or removed; a circuit given as a GDS always, also for places
+        alone.
 
         `name` is the circuit as the user names it
         (`changes.circuit_file_named`, in `directory`). The loaded
@@ -239,10 +237,12 @@ class Session:
         save_changed(
             source,
             Changes(
-                moves=moves,
-                turns=_turns_as_drawn(drawn, moves, turns),
-                removed_nets=removed_nets,
-                drawn_nets=drawn_nets,
+                moves=sent.moves,
+                turns=_turns_as_drawn(drawn, sent.moves, sent.turns),
+                removed_nets=sent.removed_nets,
+                drawn_nets=sent.drawn_nets,
+                removed_instances=sent.removed_instances,
+                added=_added_as_drawn(drawn, sent.added_instances),
             ),
             target,
         )
@@ -416,6 +416,95 @@ def _turns_as_drawn(
     return as_drawn
 
 
+class ChangesAsSent(NamedTuple):
+    """What a request to save the circuit whole gives as its changes, each part checked for
+    its form."""
+
+    moves: dict[str, tuple[float, float]]
+    turns: dict[str, tuple[float, bool]]
+    removed_nets: tuple[str, ...]
+    drawn_nets: tuple[tuple[str, str], ...]
+    removed_instances: tuple[str, ...]
+    added_instances: tuple[AddedAsDrawn, ...]
+
+
+def _changes_of(body: _Body) -> ChangesAsSent | None:
+    """The changes the request `body` gives; None when a part of it is not of its form."""
+    moves = _moves_of(body.get("moves", {}))
+    turns = _turns_of(body.get("turns"))
+    removed_nets = _names_of(body.get("removed_nets"))
+    drawn_nets = _drawn_nets_of(body.get("drawn_nets"))
+    removed_instances = _names_of(body.get("removed_instances"))
+    added_instances = _added_instances_of(body.get("added_instances"))
+    if (
+        moves is None
+        or turns is None
+        or removed_nets is None
+        or drawn_nets is None
+        or removed_instances is None
+        or added_instances is None
+    ):
+        return None
+    return ChangesAsSent(moves, turns, removed_nets, drawn_nets, removed_instances, added_instances)
+
+
+class AddedAsDrawn(NamedTuple):
+    """An instance the page added, as a request gives it."""
+
+    name: str
+    #: the instance of the loaded circuit it is a copy of
+    like: str
+    #: where the origin of its cell is drawn, in micrometres
+    x: float
+    y: float
+    #: degrees, counter-clockwise
+    angle: float
+    mirror: bool
+
+
+def _added_as_drawn(drawn: CircuitData, added: tuple[AddedAsDrawn, ...]) -> tuple[Added, ...]:
+    """The instances `added` with the edge of the cell their place is counted from.
+
+    Raises:
+        CircuitError: one is a copy of an instance the circuit does not have.
+    """
+    instances = {instance["name"]: instance for instance in drawn["instances"]}
+    as_drawn: list[Added] = []
+    for one in added:
+        if one.like not in instances:
+            raise CircuitError(
+                f"the circuit has no instance '{one.like}', which '{one.name}' was to be a copy of"
+            )
+        cell_left = drawn["kinds"][instances[one.like]["kind"]]["box"][0]
+        as_drawn.append(
+            Added(one.name, one.like, Turn(one.x, one.y, one.angle, one.mirror, cell_left))
+        )
+    return tuple(as_drawn)
+
+
+def _added_instances_of(given: object) -> tuple[AddedAsDrawn, ...] | None:
+    """What a request gives as the instances that were added, checked; None for anything else.
+
+    No `added_instances` at all is none added."""
+    if given is None:
+        return ()
+    if not isinstance(given, list):
+        return None
+    added: list[AddedAsDrawn] = []
+    for one in given:
+        if not isinstance(one, dict) or set(one) != set(AddedAsDrawn._fields):
+            return None
+        name, like, mirror = one["name"], one["like"], one["mirror"]
+        if not (isinstance(name, str) and isinstance(like, str) and isinstance(mirror, bool)):
+            return None
+        if not all(is_a_finite_number(one[key]) for key in ("x", "y", "angle")):
+            return None
+        added.append(
+            AddedAsDrawn(name, like, float(one["x"]), float(one["y"]), float(one["angle"]), mirror)
+        )
+    return tuple(added)
+
+
 def _turns_of(given: object) -> dict[str, tuple[float, bool]] | None:
     """What a request gives as the turns of its instances, checked; None for anything else.
 
@@ -449,10 +538,11 @@ def _moves_of(given: object) -> dict[str, tuple[float, float]] | None:
     return moves
 
 
-def _removed_nets_of(given: object) -> tuple[str, ...] | None:
-    """What a request gives as the nets that were removed, checked; None for anything else.
+def _names_of(given: object) -> tuple[str, ...] | None:
+    """What a request gives as the nets or the instances that were removed, checked; None for
+    anything else.
 
-    No `removed_nets` at all is none removed."""
+    No such entry at all is none removed."""
     if given is None:
         return ()
     if not isinstance(given, list) or not all(isinstance(name, str) for name in given):
@@ -622,37 +712,22 @@ class _Answers:
     async def save_changes(self, request: Request) -> Response:
         body = await _form_of(request)
         name = body.get("name") if body is not None else None
-        moves = _moves_of(body.get("moves", {})) if body is not None else None
-        turns = _turns_of(body.get("turns")) if body is not None else None
-        removed = _removed_nets_of(body.get("removed_nets")) if body is not None else None
-        drawn = _drawn_nets_of(body.get("drawn_nets")) if body is not None else None
-        if (
-            not isinstance(name, str)
-            or not name.strip()
-            or moves is None
-            or turns is None
-            or removed is None
-            or drawn is None
-        ):
+        sent = _changes_of(body) if body is not None else None
+        if not isinstance(name, str) or not name.strip() or sent is None:
             return JSONResponse(
                 {
                     "error": "a circuit is saved whole with `name` (of letters, digits and "
                     "'_'), and may hold `removed_nets` (names of nets), `drawn_nets` (pairs "
-                    "of ends, each '<instance>,<port>') and `moves` and `turns` as a "
-                    "placement does"
+                    "of ends, each '<instance>,<port>'), `removed_instances` (names of "
+                    "instances), `added_instances` (each with `name`, `like`, `x`, `y`, "
+                    "`angle` and `mirror`) and `moves` and `turns` as a placement does"
                 },
                 400,
             )
         try:
             # the circuit is built, written, read back and read again as what was saved
             saved = await run_in_threadpool(
-                self.session.save_changes,
-                name.strip(),
-                moves,
-                self.directory,
-                turns=turns,
-                removed_nets=removed,
-                drawn_nets=drawn,
+                self.session.save_changes, name.strip(), self.directory, sent
             )
         except (CircuitError, LookupError) as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)

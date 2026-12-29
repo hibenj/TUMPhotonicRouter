@@ -2,7 +2,7 @@
 
 Status: **proposal of 2026-12-28, built along its recommendations.**
 The owner answered the five questions of section 8 together on
-2026-12-29 (the answer and how it is read are there). Slices 1, 2 and 4
+2026-12-29 (the answer and how it is read are there). Slices 1 to 4
 of section 7 are built. Written from issue 42 and from section 6 of note
 [0012](0012-a-file-for-a-circuit-placed-by-hand.md), which left it for a
 note of its own. Section 8 holds what the owner is asked to choose.
@@ -185,15 +185,30 @@ last run are dropped at the first change, as for a move.
   6), and the page draws it as the reader will. The net is named
   `net_<n>` and is the last in the order.
 - **Remove a net.** The picked net, by a button and the Delete key.
-- **Add an instance.** From a list of kinds, placed where the pointer
-  is released, then moved and turned like any other. Its name is
-  proposed (`<kind>_<n>`), can be typed over, and is a word of a
-  netlist that no instance has, without regard to case. Its entries in
-  the tables are what the reader derives for its kind; a kind for which
-  the matching lacks an entry is reported by a run with matching, as
-  for any GDS circuit.
+- **Add an instance.** From a list of kinds, placed at the middle of
+  the view and picked, then moved and turned like any other. Its name
+  is proposed (`<kind>_<n>`), can be typed over, and is of letters,
+  digits and `_` and one that no instance has, without regard to case.
+  It is a copy of an instance the circuit has: its component, its
+  settings and that instance's entries in the tables (its node type,
+  its internal delay); a kind for which the matching lacks an entry is
+  reported by a run with matching, as for any GDS circuit.
+
+  *As built (slice 3), and where it differs from the proposal:* the
+  proposal placed the instance where the pointer is released; it is
+  put at the middle of the view, which needs no drag out of a list and
+  works by the keyboard. The proposal allowed every word of a netlist
+  as a name; a word may hold a comma, and an end of a net is written
+  `<instance>,<port>`, so the name is narrowed to letters, digits and
+  `_`. The proposal gave the tables "what the reader derives for its
+  kind"; the reader derives nothing for a Python circuit, whose tables
+  are per instance, so the entries of the copied instance are taken,
+  which for a circuit read from a GDS is what its kind has unless the
+  `.toml` says otherwise for that one instance.
 - **Remove an instance.** The picked instance with the nets that end at
-  it; the page says how many nets go with it before it removes them.
+  it; the page says how many nets go with it before it removes them
+  (on the button), and which went, after. Its entries in the tables go
+  with it. The nets that stay keep their order.
 - **Undo** takes back change after change, of every kind, in one list.
 
 Each operation is told to the server only at the save. What the page
@@ -267,7 +282,8 @@ both forms and compares the layouts.
    loaded again. Built: `ui/changes.py` turns the changes into the
    schematic, `POST /api/changes` saves it.
 3. The page adds an instance of a kind the loaded circuit has, and
-   removes one.
+   removes one. Built: `Changes.added` and `Changes.removed_instances`
+   in `ui/changes.py`, sent with the same `POST /api/changes`.
 4. A circuit loaded from a GDS is moved on the page and saved whole. A
    file whose top cell draws shapes of its own (a frame) is refused
    here with that sentence until the writer puts them back into the

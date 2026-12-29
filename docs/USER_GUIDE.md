@@ -1066,7 +1066,7 @@ uses of a press: ticking one unticks the other.
   go into it. The note under the buttons and the button itself say
   which of the two a save writes before it is pressed: "Save placement
   as" while only places were changed, "Save circuit as" from the first
-  net on.
+  net or component that is added or removed.
 - The name is of letters, digits and `_`. A path, and a name under
   which one of `<name>.gds`, `<name>.cir`, `<name>.toml` or
   `<name>.py` is there, is refused: a whole circuit is written over no
@@ -1096,6 +1096,33 @@ uses of a press: ticking one unticks the other.
 - A GDS whose top cell draws shapes of its own (a frame, a label) is
   shown and routed, and not changed on the page: a circuit saved whole
   does not keep such shapes yet (issue 42). The page says so.
+
+**Add and remove components.** The list beside "Add" holds the kinds of
+component the loaded circuit has. "Add" puts one more of the chosen
+kind at the middle of the view, picks it and ticks "Move components":
+move, turn and mirror it like any other, and draw its nets with "Draw
+nets". "Remove component" (the key Delete) removes the picked component
+with the nets that end at it. "Undo" takes back each of these like a
+move.
+
+- An added component is a copy of one the circuit has: the same
+  component with the same settings, and what the circuit says of that
+  one for the path-length analysis (an input or an output, its
+  internal delay). Two kinds of one name, a component with two sets of
+  settings, are told apart in the list by the instance that is copied
+  ("`straight` (as `a`)"). A kind the circuit does not have cannot be
+  added yet (issue 42).
+- Its name is proposed (`<kind>_<n>` with the first number no instance
+  has) and can be typed over. It is of letters, digits and `_`, and no
+  instance of the circuit has it, whatever its capitals: a netlist does
+  not tell capitals apart. A name that does not fit is refused at
+  once.
+- How many nets go with a component is said before it is removed: the
+  button reads "Remove with 2 nets". The nets go with it in one step,
+  and one "Undo" brings the component and its nets back, each net at
+  its place in the order. The nets that stay keep their order.
+- A circuit with a component added or removed is another circuit and is
+  saved whole, like one with a net drawn or removed.
 
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance
