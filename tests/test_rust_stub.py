@@ -25,6 +25,9 @@ UNDOCUMENTED = {
 }
 
 
+# 2.6 s in a process of its own, so it runs with the end-to-end tests (the register
+# `_E2E_NODE_IDS` of `tests/conftest.py`); `scripts/lint.sh` and the workflow run the
+# same comparison as a step of theirs on every commit
 def test_checked_in_rust_stub_equals_the_generated_one() -> None:
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "generate_rust_stubs.py"), "--check"],
