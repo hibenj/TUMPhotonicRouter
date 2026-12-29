@@ -47,6 +47,9 @@ from typing import Protocol
 
 from photonic_router.records.route_types import RouteJob
 
+#: how the orders by planned crossings begin; they need the topology plan
+PLAN_ORDER_PREFIX = "plan-crossings"
+
 NET_ORDERS: tuple[str, ...] = (
     "topological",
     "topological-reverse",
