@@ -47,6 +47,7 @@ _E2E_NODE_IDS = {
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_pass0_characterizes_current_port_alignment",
     "tests/test_port_alignment_diagnostics.py::test_heater_s_mod_route_match_uses_corrected_records_for_realization",
     "tests/test_grid_geometry.py::test_rust_routed_layout_uses_waveguide_geometry",
+    "tests/test_rust_stub.py::test_checked_in_rust_stub_equals_the_generated_one",
 }
 
 # Integration tests named by node id, the same mechanism as `_E2E_NODE_IDS`

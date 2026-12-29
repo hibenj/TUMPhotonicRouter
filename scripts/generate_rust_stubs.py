@@ -10,7 +10,8 @@ extension says nothing more. Regenerate after any change to ``crates/router-py/`
     .venv/bin/python scripts/generate_rust_stubs.py            # rewrite
     .venv/bin/python scripts/generate_rust_stubs.py --check    # verify
 
-``tests/test_rust_stub.py`` runs the check so the stub cannot drift.
+``scripts/lint.sh`` runs the check on every commit, and ``tests/test_rust_stub.py``
+with the end-to-end tests, so the stub cannot drift.
 """
 
 from __future__ import annotations
