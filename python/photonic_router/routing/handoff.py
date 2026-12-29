@@ -12,7 +12,11 @@ from typing import Any
 from gdsfactory.typings import Port
 
 from photonic_router.config import ALL_NETS
-from photonic_router.records.route_order import depth_by_node_from_jobs, order_route_jobs
+from photonic_router.records.route_order import (
+    PLAN_ORDER_PREFIX,
+    depth_by_node_from_jobs,
+    order_route_jobs,
+)
 from photonic_router.records.route_types import RipupRerouteConfig, RouteJob
 from photonic_router.routing import timing
 from photonic_router.routing.blocked_ports import BlockedPort, BlockedPortError, blocked_ports
@@ -214,7 +218,7 @@ def _topological_net_route_order(
                     lengths.append(len(anchor.stub_center_cells))
             stub_by_net_id[int(job.net_id)] = max(lengths) if lengths else 0
     planned_by_net_id: dict[int, int] | None = None
-    if settings.net_order.startswith("plan-crossings"):
+    if settings.net_order.startswith(PLAN_ORDER_PREFIX):
         plan_info = state.crossing_plan_info
         raw_counts = plan_info.expected_crossings_by_net_id
         if not plan_info.enabled or plan_info.reason is not None:

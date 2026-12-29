@@ -448,3 +448,65 @@ def test_what_was_applied_is_said_in_one_place_for_the_command_line_and_the_page
     assert capsys.readouterr().out.splitlines() == lines
     alone = run_arguments.run_settings(["mine.py"], toml_flags=[], toml_settings={})
     assert run_arguments.what_was_applied(alone, ["mine.py"], {}) == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "why"),
+    [
+        (["--crossing-mode", "discover"], "--crossing-mode is discover"),
+        (["--configuration", "discover"], "--crossing-mode is discover"),
+        ([], "--crossing-mode is discover"),  # the default of the command line
+        (["--crossing-mode", "guided", "--crossings", "false"], "--crossings is false"),
+    ],
+)
+@pytest.mark.parametrize(
+    "order", ["plan-crossings-asc", "plan-crossings-desc", "plan-crossings-hybrid"]
+)
+def test_a_net_order_that_needs_the_plan_is_a_flag_that_cannot_be_taken_without_it(
+    asked, why, order, capsys
+):
+    """Issue 297: such a run ended as an internal error (exit code 70) after the circuit was
+    built. The plan is made by the guided crossing mode with crossings on, which the flags
+    say; as a flag that cannot be taken the run ends with exit code 2 before anything is
+    built."""
+    says = f"--net-order {order} needs the topology plan: run with --crossing-mode guided"
+
+    with pytest.raises(run_arguments.FlagError, match=says) as refused:
+        run_arguments.run_settings(
+            ["benes_4x4", *asked, "--net-order", order],
+            toml_flags=[],
+            toml_settings={},
+            for_a_caller=True,
+        )
+    assert f"({why})" in str(refused.value)
+    with pytest.raises(SystemExit) as ended:
+        run_arguments.run_settings(
+            ["benes_4x4", *asked, "--net-order", order], toml_flags=[], toml_settings={}
+        )
+    assert ended.value.code == 2
+    assert says in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        ["--crossing-mode", "guided", "--net-order", "plan-crossings-desc"],
+        ["--configuration", "guided", "--net-order", "plan-crossings-asc"],
+        [
+            "--crossing-mode",
+            "guided",
+            "--crossings",
+            "true",
+            "--net-order",
+            "plan-crossings-hybrid",
+        ],
+        ["--crossing-mode", "discover", "--net-order", "topological-span"],
+        ["--crossing-mode", "discover", "--crossings", "false"],
+    ],
+)
+def test_a_net_order_whose_plan_is_made_and_one_that_needs_none_are_taken(asked):
+    settings = run_arguments.run_settings(
+        ["benes_4x4", *asked], toml_flags=[], toml_settings={}, for_a_caller=True
+    )
+
+    assert settings.args.net_order in (None, asked[-1])
