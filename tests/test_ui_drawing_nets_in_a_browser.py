@@ -177,3 +177,32 @@ def test_the_changed_circuit_is_saved_whole_under_a_name_and_loaded(
     # the move went into the circuit that was saved
     x, y = said["loaded"]
     assert said["saved"]["b"] == [x + 10, y - 5]
+
+
+def test_a_drawn_net_has_on_the_page_the_name_it_is_saved_under(session, served, played, tmp_path):
+    """A netlist does not tell capitals apart: beside `NET_1` the first number no net has is 2.
+    The page names a drawn net by the rule of the server, so the name does not change with the
+    save."""
+    Path("named.py").write_text(browser._CIRCUIT.replace('name="n0"', 'name="NET_1"'))
+
+    said = played(
+        served,
+        _NETS
+        + """
+        await load("named.py");
+        for (let i = 0; i < 400 && !(circuit && circuit.name === "named"); i++) await wait(25);
+        $("draw-nets").click();
+        pressOn("a,o1"); pressOn("b,o2");
+        said.drawn = now().nets.map((net) => net[0]);
+        $("save-name").value = "named_2";
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        await wait(300);
+        said.saved = now().nets.map((net) => net[0]);
+        said.note = $("placing-note").textContent;
+        """,
+    )
+
+    assert said["drawn"] == ["NET_1", "net_2"]
+    assert said["saved"] == ["NET_1", "net_2"], said["note"]
+    assert (tmp_path / "named_2.gds").is_file()
