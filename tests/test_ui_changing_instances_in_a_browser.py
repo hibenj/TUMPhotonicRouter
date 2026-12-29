@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from photonic_router.circuits import read_circuit
+from photonic_router.ui.pdk_kinds import kind_of_the_pdk, kinds_of_the_pdk
 
 from tests import test_ui_page_in_a_browser as browser
 from tests.test_ui_drawing_nets_in_a_browser import _NETS
@@ -237,3 +238,118 @@ def test_a_circuit_with_a_component_added_and_one_removed_is_saved_whole_and_loa
         ("net_1", "b,o2", "c,o1")
     ]
     assert Path("mine.py").read_bytes() == circuit_as_it_was
+
+
+def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
+    session, served, played, tmp_path
+):
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        const pdk = () => [...$("add-kind").options].filter((option) => option.dataset.pdk).map((option) => option.textContent);
+        const choose = (name) => {
+          [...$("add-kind").options].find((option) => option.dataset.pdk === name).selected = true;
+          $("add-kind").dispatchEvent(new Event("change"));
+        };
+        said.before = {pdk: pdk(), note: $("kinds-note").textContent, groups: [...$("add-kind").children].map((group) => group.label)};
+        $("add-kind").dispatchEvent(new Event("focus"));
+        said.asking = $("kinds-note").textContent;
+        for (let i = 0; i < 2400 && !pdkKinds; i++) await wait(25);
+        const offered = pdk();
+        said.offered = {n: offered.length, has: ["straight", "mmi2x2", "straight_heater_metal"].map((name) => offered.includes(name)),
+                        lacks: ["pad", "circle", "bbox", "straight_all_angle"].map((name) => offered.includes(name)),
+                        note: $("kinds-note").textContent, groups: [...$("add-kind").children].map((group) => group.label),
+                        still: $("add-kind").selectedOptions[0].textContent};
+        choose("mmi2x2");
+        said.proposed = $("add-name").value;
+        $("add").click();
+        for (let i = 0; i < 400 && !circuit.instanceOf["mmi2x2_1"]; i++) await wait(25);
+        said.added = state();
+        const m = circuit.instanceOf["mmi2x2_1"];
+        said.m = {component: m.component, ports: circuit.kinds[m.kind].ports.map((port) => port.name).sort(), box: circuit.kinds[m.kind].box,
+                  drawn: circuit.kinds[m.kind].path instanceof Path2D && circuit.kinds[m.kind].size > 0};
+        // the list made anew keeps what was chosen
+        offerKinds();
+        said.kept = $("add-kind").selectedOptions[0].textContent;
+        dragBy("mmi2x2_1", 100, 80);
+        choose("straight_heater_metal");
+        $("add").click();
+        for (let i = 0; i < 400 && !circuit.instanceOf["straight_heater_metal_1"]; i++) await wait(25);
+        dragBy("straight_heater_metal_1", -100, -200);
+        $("draw-nets").click();
+        show(circuit.box);
+        pressOn("straight_heater_metal_1,l_e1");
+        said.electrical = now().note;
+        pressOn("mmi2x2_1,o1"); pressOn("b,o2");
+        pressOn("mmi2x2_1,o3"); pressOn("straight_heater_metal_1,o1");
+        said.wired = state();
+        $("save-name").value = "with_an_mmi";
+        $("save").click();
+        for (let i = 0; i < 800 && moves.length; i++) await wait(25);
+        said.saved = state();
+        said.kinds_after = {pdk: pdk().length, note: $("kinds-note").textContent};
+        """,
+    )
+
+    # the PDK is asked when the list is first used, and the page says that it waits
+    assert said["before"] == {
+        "pdk": [],
+        "note": "",
+        "groups": ["Of this circuit, as they are in it"],
+    }
+    assert said["asking"].startswith("Asking the server for the kinds of the PDK.")
+    offered = said["offered"]
+    assert offered["has"] == [True, True, True] and offered["lacks"] == [False] * 4
+    assert offered["groups"] == [
+        "Of this circuit, as they are in it",
+        "Of the PDK, with its settings",
+    ]
+    assert offered["still"] == "straight"  # what was chosen stays chosen
+    # how many are left out and why is said, by the server's count
+    kinds = kinds_of_the_pdk()
+    assert offered["n"] == len(kinds.offered)
+    assert offered["note"] == kinds.not_offered
+    assert " kinds of the PDK are not offered: " in offered["note"]
+    assert "have no optical port of the router's width and layer" in offered["note"]
+    assert said["proposed"] == "mmi2x2_1"
+    added = said["added"]
+    assert added["instances"] == ["a", "b", "mmi2x2_1"]
+    assert added["picked"] == {"what": "instance", "name": "mmi2x2_1"} and added["moving"] is True
+    assert said["m"]["component"] == "mmi2x2" and said["m"]["ports"] == ["o1", "o2", "o3", "o4"]
+    assert said["m"]["box"] == kind_of_the_pdk("mmi2x2")["box"] and said["m"]["drawn"] is True
+    assert said["kept"] == "mmi2x2"
+    assert (
+        "is not an optical port: the router joins optical ports and no others."
+        in (said["electrical"])
+    )
+    wired = said["wired"]
+    assert wired["nets"][1:] == [
+        ["net_1", "mmi2x2_1,o1", "b,o2"],
+        ["net_2", "mmi2x2_1,o3", "straight_heater_metal_1,o1"],
+    ]
+    assert "2 nets drawn, 2 instances added and not saved." in wired["note"]
+    saved = said["saved"]
+    assert saved["steps"] == 0 and "Saved as" in saved["note"]
+    assert saved["instances"] == ["a", "b", "mmi2x2_1", "straight_heater_metal_1"]
+    assert saved["nets"] == [
+        ["n0", "a,o2", "b,o1"],
+        ["net_1", "b,o2", "mmi2x2_1,o1"],
+        ["net_2", "mmi2x2_1,o3", "straight_heater_metal_1,o1"],
+    ]
+    # the saved circuit offers the two kinds as its own, and the PDK's are still listed. The
+    # reader names a kind by the function that built it, which for the heater of the PDK is
+    # the one behind it.
+    assert sorted(name for name, _like in saved["kinds"][:3]) == [
+        "mmi2x2",
+        "straight",
+        "straight_heater_metal_undercut",
+    ]
+    assert said["kinds_after"] == {"pdk": len(kinds.offered), "note": kinds.not_offered}
+    read = read_circuit(str(tmp_path / "with_an_mmi.gds"))
+    assert sorted(read.schematic.netlist.instances) == [
+        "a",
+        "b",
+        "mmi2x2_1",
+        "straight_heater_metal_1",
+    ]

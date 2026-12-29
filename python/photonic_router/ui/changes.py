@@ -30,6 +30,9 @@ back. Nothing here knows the form of a file.
   internal delay). It stands where the page draws it. Its name is the
   user's: letters, digits and `_`, and one that no instance of the
   circuit has, whatever its capitals.
+- An added instance of a kind the circuit does not have is of a kind
+  the PDK offers (`pdk_kinds.py`), with the settings the PDK gives it,
+  and has no entry in the tables.
 - The order is: places, removed nets, removed instances, added
   instances, drawn nets. So a net can be drawn to an added instance,
   and a name a removed instance leaves free can be given again.
@@ -57,6 +60,7 @@ from photonic_router.circuits import Circuit, find_circuit, is_gds_circuit
 from photonic_router.circuits.gds_writer import along_the_light, write_circuit
 from photonic_router.circuits.placement_file import apply_places
 from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.ui.pdk_kinds import instance_of, is_offered, not_offered
 from photonic_router.ui.placing import Turn, place_where_drawn, places_of
 
 #: the name of a circuit that is saved whole (`<directory>/<name>.gds` with its two files),
@@ -70,14 +74,17 @@ _NET = "net_"
 
 @dataclass(frozen=True)
 class Added:
-    """An instance the user added: a copy of one the loaded circuit has."""
+    """An instance the user added: a copy of one the loaded circuit has, or one of a kind of
+    the PDK."""
 
     #: the name the user gave it
     name: str
-    #: the instance of the loaded circuit it is a copy of
+    #: the instance of the loaded circuit it is a copy of; "" for one of a kind of the PDK
     like: str
     #: where the page draws it
     at: Turn
+    #: the kind of the PDK it is of, with the settings the PDK gives; "" for a copy
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -214,7 +221,10 @@ def _add_the_instance(
     its tables `loaded_tables`) into `schematic` under the name `added.name`, where the page
     draws it."""
     name, like = added.name, added.like
-    if like not in loaded:
+    if added.kind:
+        if not is_offered(added.kind):
+            raise CircuitError(not_offered(added.kind))
+    elif like not in loaded:
         raise CircuitError(
             f"the circuit has no instance '{like}', which '{name}' was to be a copy of"
         )
@@ -230,7 +240,9 @@ def _add_the_instance(
     place = place_where_drawn(added.at)
     schematic.add_instance(
         name,
-        loaded[like].model_copy(deep=True),
+        # a kind of the PDK has the settings the PDK gives, and no entry in the tables: for
+        # the analysis it is what the reader says of its kind
+        instance_of(added.kind) if added.kind else loaded[like].model_copy(deep=True),
         Placement(x=place.x, y=place.y, rotation=place.rotation or 0.0, mirror=bool(place.mirror)),
     )
     if like in loaded_tables.node_types:
