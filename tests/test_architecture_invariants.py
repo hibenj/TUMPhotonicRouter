@@ -20,6 +20,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests.fixtures.parsed_sources import tree_of
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "python" / "photonic_router"
 CRATES = ROOT / "crates"
@@ -72,10 +74,8 @@ def _lines_with(sources: dict[str, str], pattern: re.Pattern[str]) -> list[str]:
 
 
 def _python_modules() -> dict[str, ast.Module]:
-    return {
-        str(path.relative_to(PACKAGE)): ast.parse(path.read_text(encoding="utf-8"))
-        for path in sorted(PACKAGE.rglob("*.py"))
-    }
+    """Every module of the package; each is parsed once for the session and only read."""
+    return {str(path.relative_to(PACKAGE)): tree_of(path) for path in sorted(PACKAGE.rglob("*.py"))}
 
 
 def _attribute_uses(tree: ast.Module, owner: str, names: set[str]) -> list[int]:

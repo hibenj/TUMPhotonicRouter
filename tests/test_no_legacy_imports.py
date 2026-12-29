@@ -11,6 +11,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests.fixtures.parsed_sources import tree_of
+
 ROOT = Path(__file__).resolve().parents[1]
 SCAN_DIRS = ("python", "tests", "scripts", "benchmarks")
 LEGACY_ROOTS = {"translation", "routing_flow", "benchmark_metadata"}
@@ -28,7 +30,7 @@ def _sources() -> list[Path]:
 def test_no_import_of_removed_modules() -> None:
     offenders = []
     for path in _sources():
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = tree_of(path)
         for node in ast.walk(tree):
             names: list[str] = []
             if isinstance(node, ast.Import):
