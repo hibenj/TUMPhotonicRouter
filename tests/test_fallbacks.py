@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from photonic_router.records import fallbacks
 
+from tests.fixtures.parsed_sources import tree_of
+
 PACKAGE = Path(__file__).resolve().parents[1] / "python" / "photonic_router"
 
 
@@ -18,7 +20,7 @@ def _names_in_the_package() -> tuple[set[str], set[str]]:
     for path in sorted(PACKAGE.rglob("*.py")):
         if path.name == "fallbacks.py":
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for node in ast.walk(tree_of(path)):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 strings.add(node.value)
             if (
