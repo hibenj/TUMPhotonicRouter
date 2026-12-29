@@ -21,7 +21,10 @@ back. Nothing here knows the form of a file.
   ends, a port that is an end of a net already. Whether a port is one
   the router joins (optical, of its width and layer) the reader says
   when the writer reads back, and the save is refused with its sentence.
-- A circuit given as a GDS is not changed here (slice 4 of note 0014).
+- A circuit given as a GDS has no placement file: every save of it,
+  also one of places alone, is the whole circuit under a name of its
+  own, and the file it was read from stays as it is (note 0014, slice
+  4). One whose top cell draws shapes of its own the writer refuses.
 
 Needs nothing beyond the router's own dependencies.
 """
@@ -41,7 +44,7 @@ from photonic_router.circuits import Circuit, find_circuit, is_gds_circuit
 from photonic_router.circuits.gds_writer import along_the_light, write_circuit
 from photonic_router.circuits.placement_file import apply_places
 from photonic_router.records.layout_from_schematic import layout_from_schematic
-from photonic_router.ui.placing import Turn, places_of, placing_of
+from photonic_router.ui.placing import Turn, places_of
 
 #: the name of a circuit that is saved whole: `<directory>/<name>.gds` with its two files
 _NAME = re.compile(r"[A-Za-z0-9_]+")
@@ -89,15 +92,20 @@ def changed_circuit(source: str, changes: Changes, name: str) -> Circuit:
     """The circuit `source` with `changes` applied, under the name `name`.
 
     Raises:
-        CircuitError: `source` cannot be read or is a GDS; a move or a
-            turn does not fit the circuit (`placing.places_of`); a
+        CircuitError: `source` cannot be read; nothing of a Python
+            circuit but places was changed, which is a placement file;
+            a move or a turn does not fit the circuit
+            (`placing.places_of`); a
             removed net is none of the circuit; an end of a drawn net
             names an instance or a port the circuit does not have, is
             given for both ends, or is an end of a net already.
     """
     found = find_circuit(source)
-    if is_gds_circuit(found.file):
-        raise CircuitError(placing_of(source).refused)
+    if not changes.of_the_circuit and not is_gds_circuit(found.file):
+        raise CircuitError(
+            "no net was drawn or removed: the places of a circuit alone are saved as a "
+            "placement file"
+        )
     circuit = found.read()
     # a copy: a module may hand out one schematic to every caller
     schematic = circuit.schematic.model_copy(deep=True)

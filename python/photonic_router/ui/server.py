@@ -140,7 +140,11 @@ class Session:
             raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
         circuit = read_circuit(source)
         data = circuit_data(circuit)
-        placing = placing_of(source, circuit.schematic.placements)
+        placing = placing_of(
+            source,
+            circuit.schematic.placements,
+            own_shapes=circuit.description is not None and circuit.description.own_shapes,
+        )
         with self._lock:
             if self.run is not None:
                 # reading took its time: a run that was started meanwhile is not ended for it
@@ -206,6 +210,9 @@ class Session:
     ) -> Path:
         """Save the loaded circuit with nets removed and drawn, and with `moves` and `turns`
         applied, as a whole circuit, and load it.
+
+        A Python circuit is saved so when a net was drawn or removed; a
+        circuit given as a GDS always, also for places alone.
 
         `name` is the circuit as the user names it
         (`changes.circuit_file_named`, in `directory`). The loaded
@@ -626,15 +633,13 @@ class _Answers:
             or turns is None
             or removed is None
             or drawn is None
-            or not (removed or drawn)
         ):
             return JSONResponse(
                 {
                     "error": "a circuit is saved whole with `name` (of letters, digits and "
-                    "'_') and at least one net in `removed_nets` (names of nets) or "
-                    "`drawn_nets` (pairs of ends, each '<instance>,<port>'), and may hold "
-                    "`moves` and `turns` as a placement does; places alone are saved as a "
-                    "placement"
+                    "'_'), and may hold `removed_nets` (names of nets), `drawn_nets` (pairs "
+                    "of ends, each '<instance>,<port>') and `moves` and `turns` as a "
+                    "placement does"
                 },
                 400,
             )

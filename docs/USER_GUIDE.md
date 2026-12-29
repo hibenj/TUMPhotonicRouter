@@ -720,8 +720,8 @@ there and saved.
 
 - `circuit` is a name under `benchmarks/` or the path of a Python file.
   A path that is not absolute starts at the directory of the placement
-  file. A GDS cannot be named: moving the instances of a GDS is not
-  built (issue 42).
+  file. A GDS cannot be named: a circuit given as a GDS that is changed
+  on the page is saved whole, as a GDS of its own (section 10).
 - `x` and `y` are in micrometres and are the `x` and `y` of the
   instance's placement in the schematic, as `build_schematic()` sets
   them. Both are given. An instance the file does not name stays where
@@ -1029,8 +1029,9 @@ it.
   (`.<name>.toml.<random>.unfinished`) until it is whole. One that a
   killed server left is no placement file, is offered nowhere, and can
   be removed.
-- The instances of a GDS cannot be moved (section 7.4); the page says
-  so. A circuit a run refuses for what a placement says (section 7.2)
+- The places of a circuit given as a GDS are no placement file
+  (section 7.4): they are saved with the whole circuit ("Draw and
+  remove nets" below). A circuit a run refuses for what a placement says (section 7.2)
   is not loaded by the page either: the page says the sentence and
   keeps the circuit it shows.
 - A turned or mirrored component is saved with `rotation` and `mirror`
@@ -1084,10 +1085,17 @@ uses of a press: ticking one unticks the other.
 - The circuit is written, read back and compared before its files get
   their names (section 7.1); one that does not come back as it was
   drawn is not written, and the page says what differs.
-- What the page saved whole is a circuit given as a GDS, and the page
-  does not change such a circuit yet (issue 42): to change it again,
-  load the circuit it was made from. The page says so when it has
-  saved.
+- A circuit given as a GDS, one the page saved whole among them, is
+  changed like any other: its components are moved, turned and
+  mirrored, its nets drawn and removed. No placement file names a GDS,
+  so every save of it, also one of places alone, writes the whole
+  circuit under a name of its own; the page proposes the next number
+  (`chip_2` for `chip`, `chip_3` for `chip_2`). The file it was read
+  from is not written. The names of its components carry keys that
+  change with every save; the names of its instances and nets stay.
+- A GDS whose top cell draws shapes of its own (a frame, a label) is
+  shown and routed, and not changed on the page: a circuit saved whole
+  does not keep such shapes yet (issue 42). The page says so.
 
 - The page draws the circuit itself: the server sends it once as data
   (the kinds of component with outline and ports, where each instance
