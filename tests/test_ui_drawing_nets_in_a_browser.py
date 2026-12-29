@@ -140,7 +140,16 @@ def test_the_changed_circuit_is_saved_whole_under_a_name_and_loaded(
         for (let i = 0; i < 400 && moves.length; i++) await wait(25);
         await wait(300);
         said.saved = Object.assign(now(), {path: $("path").value, name: $("name").textContent, b: placeOf("b"),
-                                           draw_off: $("draw-nets").disabled, move_off: $("move").disabled});
+                                           draw_off: $("draw-nets").disabled, move_off: $("move").disabled,
+                                           proposed: $("save-name").value});
+        // what was saved is a GDS: it is changed again, and every save of it is the whole circuit
+        $("move").click();
+        dragBy("a", -3, 2);
+        said.moved_again = now();
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        await wait(300);
+        said.again = Object.assign(now(), {path: $("path").value, proposed: $("save-name").value});
         """,
     )
 
@@ -156,13 +165,24 @@ def test_the_changed_circuit_is_saved_whole_under_a_name_and_loaded(
     assert said["saved"]["path"] == str(saved) and said["saved"]["name"] == "mine_2"
     assert said["saved"]["note"] == (
         f"Saved as {saved} with its netlist and its .toml, and loaded. The circuit it was made "
-        "from is as it was. A circuit given as a GDS is not changed here: to change it again, "
-        "load the circuit it was made from."
+        "from is as it was."
     )
     # the light leaves a straight by `o2`: the reader gave the drawn net its direction
     assert said["saved"]["nets"] == [["n0", "a,o2", "b,o1"], ["net_1", "b,o2", "a,o1"]]
     assert said["saved"]["steps"] == 0 and said["saved"]["save"] == "Save as"
-    assert said["saved"]["draw_off"] and said["saved"]["move_off"]
+    assert not said["saved"]["draw_off"] and not said["saved"]["move_off"]
+    assert said["saved"]["proposed"] == "mine_3"
+    # places alone, of a GDS: the whole circuit again, under the next name
+    assert said["moved_again"]["save"] == "Save circuit as"
+    assert "1 instance moved and not saved." in said["moved_again"]["note"]
+    assert "It is saved whole, under a name of its own" in said["moved_again"]["note"]
+    assert said["again"]["path"] == str(tmp_path / "mine_3.gds")
+    assert said["again"]["nets"] == said["saved"]["nets"] and said["again"]["proposed"] == "mine_4"
+    assert sorted(path.name for path in tmp_path.glob("mine_3.*")) == [
+        "mine_3.cir",
+        "mine_3.gds",
+        "mine_3.toml",
+    ]
     assert Path("mine.py").read_bytes() == circuit_as_it_was
     assert sorted(path.name for path in tmp_path.glob("mine_2.*")) == [
         "mine_2.cir",

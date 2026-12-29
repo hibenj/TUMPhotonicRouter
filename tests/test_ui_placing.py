@@ -15,6 +15,7 @@ import pytest
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.circuits.placement_file import Place, PlacementFile, read_placement_file
 from photonic_router.ui.placing import (
+    OWN_SHAPES,
     PlacementThereError,
     Placing,
     Turn,
@@ -68,17 +69,33 @@ def test_the_page_is_told_the_name_it_proposes(tmp_path: Path, monkeypatch) -> N
     assert placing_of("private.some_circuit").save_as == "some_circuit_by_hand"
 
 
-def test_the_instances_of_a_gds_are_not_moved_and_the_page_is_told_why(
+def test_a_gds_is_changed_like_any_circuit_and_is_always_saved_whole(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Design note 0014, slice 4: the page proposes a name of its own, counted on from the
+    name of the file; no placement file names a GDS."""
+    monkeypatch.chdir(tmp_path)
+    Path("chip.gds").write_bytes(b"")
+    Path("chip_9.gds").write_bytes(b"")
+    Path("mine.py").write_text(_CIRCUIT)
+
+    assert placing_of("chip.gds") == Placing(save_as="chip_2", refused="", whole=True)
+    assert placing_of("chip_9.gds") == Placing(save_as="chip_10", refused="", whole=True)
+    assert placing_of("mine.py").whole is False
+    with pytest.raises(CircuitError, match="saved whole, under a name of its own, and not as a"):
+        placement_of_moves("chip.gds", {"a": (1.0, 0.0)}, tmp_path / "x.toml")
+
+
+def test_a_gds_whose_top_cell_draws_shapes_of_its_own_is_not_changed(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
     Path("chip.gds").write_bytes(b"")
 
-    told = placing_of("chip.gds")
+    told = placing_of("chip.gds", own_shapes=True)
 
-    assert told.save_as == "" and "issue 42" in told.refused
-    with pytest.raises(CircuitError, match="given as a GDS cannot be moved"):
-        placement_of_moves("chip.gds", {"a": (1.0, 0.0)}, tmp_path / "x.toml")
+    assert told == Placing(save_as="", refused=OWN_SHAPES, whole=True)
+    assert "draws shapes of its own" in told.refused and "issue 42" in told.refused
 
 
 def test_the_answer_for_a_circuit_says_what_placing_needs(page) -> None:
@@ -90,6 +107,7 @@ def test_the_answer_for_a_circuit_says_what_placing_needs(page) -> None:
         "save_as": "mine_by_hand",
         "refused": "",
         "not_turned": {},
+        "whole": False,
     }
     assert answer["saved"] is None
 
@@ -132,6 +150,7 @@ def test_a_move_is_saved_as_a_placement_file_and_that_file_is_loaded(page, tmp_p
         "save_as": "by_hand",
         "refused": "",
         "not_turned": {},
+        "whole": False,
     }
     assert page.get("/api/circuit").json()["source"] == str(saved)
     assert Path("mine.py").read_bytes() == circuit_as_it_was

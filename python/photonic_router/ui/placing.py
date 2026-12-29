@@ -56,6 +56,18 @@ from photonic_router.records.layout_from_schematic import what_is_not_read
 _NAME = re.compile(r"[A-Za-z0-9_]+")
 #: what is added to the name of a circuit for the name the page proposes
 _PROPOSED = "_by_hand"
+#: a name that ends in a number the page counts on from
+_NUMBERED = re.compile(r"(.*)_(\d+)")
+#: why a GDS whose top cell draws shapes of its own is not changed on the page
+OWN_SHAPES = (
+    "The top cell of this GDS draws shapes of its own (a frame, a label), which a circuit "
+    "that is saved whole does not keep yet: it is not changed here (issue 42)."
+)
+#: why the places of a GDS are no placement file
+_NO_PLACEMENT_OF_A_GDS = (
+    "a circuit given as a GDS is saved whole, under a name of its own, and not as a "
+    "placement file (issue 42)"
+)
 #: digits after the point of a micrometre that are written: a thousandth of a nanometre,
 #: which takes the noise out of a sum of two numbers and moves no place
 _DIGITS = 6
@@ -95,6 +107,9 @@ class Placing:
     refused: str
     #: instance name to why that one cannot be turned or mirrored by hand (`why_not_turned`)
     not_turned: Mapping[str, str] = field(default_factory=dict)
+    #: whether every save of this circuit writes it whole (`changes.py`): a circuit given as
+    #: a GDS, which no placement file names. False: its places alone are a placement file.
+    whole: bool = False
 
 
 def why_not_turned(instance: str, placement: Placement) -> str:
@@ -114,30 +129,50 @@ def why_not_turned(instance: str, placement: Placement) -> str:
     )
 
 
-def placing_of(source: str, placements: Mapping[str, Placement] | None = None) -> Placing:
+def placing_of(
+    source: str,
+    placements: Mapping[str, Placement] | None = None,
+    *,
+    own_shapes: bool = False,
+) -> Placing:
     """What placing the circuit `source` by hand needs to know; reads the defaults, builds nothing.
 
     `placements` are those of the schematic of the circuit when it has
     been built: the instances among them that cannot be turned or
     mirrored by hand are then named with the reason, which is the one a
-    save would be refused with.
+    save would be refused with. `own_shapes` says that the circuit was
+    read from a GDS whose top cell draws shapes of its own.
+
+    A circuit given as a GDS is changed like any other and saved whole,
+    under a name of its own (design note 0014, slice 4): the file it was
+    read from is not written. One whose top cell draws shapes of its
+    own is not changed: the writer does not write those shapes yet.
     """
     found = find_circuit(source)
-    if is_gds_circuit(found.file):
-        return Placing(
-            save_as="",
-            refused=(
-                "The instances of a circuit given as a GDS cannot be moved here: the routed "
-                "result of a GDS is the file itself with the routes added (issue 42)."
-            ),
-        )
-    save_as = found.name if found.placed is not None else found.name.rsplit(".", 1)[-1] + _PROPOSED
+    of_a_gds = is_gds_circuit(found.file)
+    if of_a_gds and own_shapes:
+        return Placing(save_as="", refused=OWN_SHAPES, whole=True)
+    if of_a_gds:
+        save_as = _the_next(found.name)
+    elif found.placed is not None:
+        save_as = found.name
+    else:
+        save_as = found.name.rsplit(".", 1)[-1] + _PROPOSED
     not_turned = {
         instance: reason
         for instance, placement in (placements or {}).items()
         if (reason := why_not_turned(instance, placement))
     }
-    return Placing(save_as=save_as, refused="", not_turned=not_turned)
+    return Placing(save_as=save_as, refused="", not_turned=not_turned, whole=of_a_gds)
+
+
+def _the_next(name: str) -> str:
+    """The name the page proposes for a circuit saved from the GDS `name`: `chip` gives
+    `chip_2`, and `chip_2` gives `chip_3`. Whether it is free the save says."""
+    numbered = _NUMBERED.fullmatch(name)
+    if numbered is None:
+        return f"{name}_2"
+    return f"{numbered.group(1)}_{int(numbered.group(2)) + 1}"
 
 
 def file_named(name: str, directory: Path) -> Path:
@@ -183,7 +218,7 @@ def placement_of_moves(
     """
     found = find_circuit(source)
     if is_gds_circuit(found.file):
-        raise CircuitError(placing_of(source).refused)
+        raise CircuitError(_NO_PLACEMENT_OF_A_GDS)
     places = places_of(found, found.read().schematic.placements, moves, turns)
     return PlacementFile(circuit=_named_from(target.parent, found.placed or found), places=places)
 

@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import gdsfactory as gf
 import pytest
 from photonic_router.benchmark_metadata import DeclaredTables
-from photonic_router.circuits import CircuitError, read_circuit
-from photonic_router.circuits.gds_writer import along_the_light
+from photonic_router.circuits import CircuitError, find_circuit, read_circuit
+from photonic_router.circuits.gds_writer import along_the_light, write_circuit
 from photonic_router.ui.changes import Changes, changed_circuit, circuit_file_named, save_changed
+from photonic_router.ui.placing import OWN_SHAPES
 
 from tests import test_ui_server as server_tests
 
@@ -295,9 +297,6 @@ def test_no_file_is_written_over(page, tmp_path, ending: str) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        {"name": "other"},
-        {"name": "other", "moves": {"b": [5, -10]}},
-        {"name": "other", "removed_nets": [], "drawn_nets": []},
         {"name": "", "drawn_nets": [_FREE]},
         {"drawn_nets": [_FREE]},
         {"name": "other", "drawn_nets": [["a,o1"]]},
@@ -316,7 +315,23 @@ def test_a_request_that_is_not_of_the_form_saves_nothing(page, tmp_path, body) -
 
     assert answer.status_code == 400, answer.text
     assert "a circuit is saved whole with `name`" in answer.json()["error"]
-    assert "places alone are saved as a placement" in answer.json()["error"]
+    assert _files_of(tmp_path) == ["mine.py"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{}, {"moves": {"b": [5, -10]}}, {"removed_nets": [], "drawn_nets": []}],
+)
+def test_the_places_of_a_python_circuit_alone_are_not_saved_whole(page, tmp_path, changes) -> None:
+    """They are a placement file, which names the circuit and does not copy it."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+
+    answer = page.post("/api/changes", json={"name": "other", **changes})
+
+    assert answer.status_code == 400, answer.text
+    assert answer.json()["error"] == (
+        "no net was drawn or removed: the places of a circuit alone are saved as a placement file"
+    )
     assert _files_of(tmp_path) == ["mine.py"]
 
 
@@ -340,19 +355,159 @@ def test_while_a_run_goes_on_nothing_is_saved(page, started, tmp_path) -> None:
     assert _files_of(tmp_path) == before
 
 
-def test_a_circuit_given_as_a_gds_is_not_changed_here(page, tmp_path) -> None:
-    """What the page saved whole is a GDS: until its instances can be moved (note 0014,
-    slice 4) it is changed from the circuit it was made from."""
+def test_what_the_page_saved_whole_is_changed_again_and_saved_under_another_name(
+    page, tmp_path
+) -> None:
+    """Design note 0014, slice 4: a circuit given as a GDS is moved and rewired like any
+    other; every save of it is whole, and the file it was read from stays as it is."""
+    page.post("/api/circuit", json={"path": "mine.py"})
+    first = page.post("/api/changes", json={"name": "whole", "drawn_nets": [_FREE]})
+    assert first.status_code == 200, first.text
+    assert first.json()["placing"] == {
+        "save_as": "whole_2",
+        "refused": "",
+        "not_turned": {},
+        "whole": True,
+    }
+    where = {e["name"]: (e["x"], e["y"]) for e in first.json()["circuit"]["instances"]}
+    written = _everything_in(tmp_path)
+
+    # places alone: no placement file names a GDS, so this too is the whole circuit
+    moved = page.post("/api/changes", json={"name": "whole_2", "moves": {"b": [5, -10]}})
+
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["source"] == str(tmp_path / "whole_2.gds")
+    after = {e["name"]: (e["x"], e["y"]) for e in moved.json()["circuit"]["instances"]}
+    assert after["a"] == where["a"]
+    assert (after["b"][0] - where["b"][0], after["b"][1] - where["b"][1]) == (5, -10)
+    assert _nets(moved) == _nets(first)
+    assert moved.json()["placing"]["save_as"] == "whole_3"
+
+    rewired = page.post("/api/changes", json={"name": "whole_3", "removed_nets": ["net_1"]})
+
+    assert rewired.status_code == 200, rewired.text
+    assert _nets(rewired) == [("n0", "a,o2", "b,o1")]
+    assert {name: held for name, held in _everything_in(tmp_path).items() if name in written} == (
+        written
+    )
+    assert _files_of(tmp_path) == sorted(
+        [
+            "mine.py",
+            *(
+                f"{name}{ending}"
+                for name in ("whole", "whole_2", "whole_3")
+                for ending in (".cir", ".gds", ".toml")
+            ),
+        ]
+    )
+
+
+def test_the_places_of_a_gds_are_not_saved_as_a_placement_file(page, tmp_path) -> None:
     page.post("/api/circuit", json={"path": "mine.py"})
     assert (
         page.post("/api/changes", json={"name": "whole", "drawn_nets": [_FREE]}).status_code == 200
     )
     before = _everything_in(tmp_path)
 
-    answer = page.post("/api/changes", json={"name": "again", "removed_nets": ["net_1"]})
+    answer = page.post("/api/placement", json={"name": "placed", "moves": {"b": [5, -10]}})
 
     assert answer.status_code == 400, answer.text
     assert (
-        "The instances of a circuit given as a GDS cannot be moved here" in answer.json()["error"]
+        "saved whole, under a name of its own, and not as a placement file"
+        in (answer.json()["error"])
     )
     assert _everything_in(tmp_path) == before
+
+
+def test_a_gds_whose_top_cell_draws_shapes_of_its_own_is_not_changed_on_the_page(
+    page, tmp_path
+) -> None:
+    """The writer does not write such shapes yet: the page is told before anything is
+    changed, and a save is refused with the sentence of the writer."""
+    top = gf.Component()
+    top.add_ref(gf.get_component("mmi2x2"), name="a")
+    top.add_ref(gf.get_component("mmi2x2"), name="b").movex(200)
+    top.add_polygon([(-60, -60), (260, -60), (260, 60), (-60, 60)], layer=(99, 0))
+    top.write_gds(tmp_path / "framed.gds")
+    (tmp_path / "framed.cir").write_text(
+        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top i1 i2 o1 o2\n"
+        "Xa i1 i2 n3 n4 mmi\nXb n3 n4 o1 o2 mmi\n.ends\n",
+        encoding="utf-8",
+    )
+    before = _everything_in(tmp_path)
+
+    loaded = page.post("/api/circuit", json={"path": "framed.gds"})
+
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["placing"] == {
+        "save_as": "",
+        "refused": OWN_SHAPES,
+        "not_turned": {},
+        "whole": True,
+    }
+    answer = page.post("/api/changes", json={"name": "again", "moves": {"a": [5, 0]}})
+    assert answer.status_code == 400, answer.text
+    assert "whose top cell draws shapes of its own" in answer.json()["error"]
+    assert _everything_in(tmp_path) == before
+
+
+def test_a_public_circuit_given_as_a_gds_is_moved_rewired_and_saved_again(tmp_path: Path) -> None:
+    """`benes_4x4` as the writer writes it: its tables are those the reader derives, and the
+    circuit saved from it holds the move, the nets and those tables."""
+    source = find_circuit("benes_4x4")
+    first = tmp_path / "benes.gds"
+    write_circuit(first, source.read(), flags=source.flags, settings=source.settings)
+    given = read_circuit(str(first))
+    net = given.schematic.nets[5]
+    stood = given.schematic.placements["sw_s0_0"]
+
+    save_changed(
+        str(first),
+        Changes(
+            moves={"sw_s0_0": (5.0, -3.0)},
+            removed_nets=(str(net.name),),
+            drawn_nets=((str(net.p1), str(net.p2)),),
+        ),
+        tmp_path / "benes_2.gds",
+    )
+
+    read = read_circuit(str(tmp_path / "benes_2.gds"))
+    kept = [(n.name, n.p1, n.p2) for n in given.schematic.nets if n.name != net.name]
+    assert [(n.name, n.p1, n.p2) for n in read.schematic.nets] == [
+        *kept,
+        ("net_1", net.p1, net.p2),
+    ]
+    stands = read.schematic.placements["sw_s0_0"]
+    assert (stands.x, stands.y) == (stood.x + 5.0, stood.y - 3.0)
+    assert (stands.rotation, stands.mirror) == (stood.rotation, stood.mirror)
+    assert read.tables.node_types == given.tables.node_types
+    assert read.tables.internal_delays_um == given.tables.internal_delays_um
+    again = find_circuit(str(tmp_path / "benes_2.gds"))
+    assert (dict(again.flags), dict(again.settings)) == (dict(source.flags), dict(source.settings))
+
+
+@pytest.mark.e2e
+def test_a_circuit_changed_twice_on_the_page_is_routed_and_found_connected(
+    page, tmp_path, monkeypatch
+) -> None:
+    """The second save is of a circuit given as a GDS. What a run routes is the saved file,
+    and the check of the written layout takes that file as the circuit."""
+    from photonic_router import cli
+    from photonic_router.__main__ import main as command
+
+    page.post("/api/circuit", json={"path": "mine.py"})
+    first = page.post(
+        "/api/changes",
+        json={"name": "one", "removed_nets": ["n0"], "drawn_nets": [["a,o2", "b,o1"]]},
+    )
+    assert first.status_code == 200, first.text
+    second = page.post("/api/changes", json={"name": "two", "moves": {"b": [5, -10]}})
+    assert second.status_code == 200, second.text
+    assert _nets(second) == [("net_1", "a,o2", "b,o1")]
+
+    cli.main([str(tmp_path / "two.gds"), "--electrical-routing", "false"])
+
+    (routed,) = tmp_path.rglob("routed_two.gds")
+    with pytest.raises(SystemExit) as ended:
+        command(["connectivity", str(tmp_path / "two.gds"), str(routed)])
+    assert ended.value.code == 0

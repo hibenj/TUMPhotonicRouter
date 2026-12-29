@@ -119,7 +119,7 @@
       <label><input type="checkbox" id="move"> Move components</label>
       <small>Drag one, or pick it and press an arrow key: 1 um, with Shift 10 um. R turns the picked one a quarter turn (Shift+R the other way), M mirrors it left to right.</small>
       <label><input type="checkbox" id="draw-nets"> Draw nets</label>
-      <small>Press a port, then a second one: a net joins them. "Remove net" (Delete) removes the picked net. A circuit with a net drawn or removed is saved whole, as a GDS with its netlist and its .toml.</small>
+      <small>Press a port, then a second one: a net joins them. "Remove net" (Delete) removes the picked net. A circuit with a net drawn or removed, and any change of a circuit given as a GDS, is saved whole under a name of its own: a GDS with its netlist and its .toml.</small>
       <input type="text" id="save-name" spellcheck="false" placeholder="Save as: a name, or a path ending in .toml" aria-label="Save as: a name; for a placement also a path ending in .toml">
       <div class="buttons">
         <button id="turn" disabled title="Turn the picked component a quarter turn counter-clockwise (R; Shift+R clockwise)">Turn</button>
@@ -207,6 +207,7 @@ let moves = [];       // what was done since the circuit was loaded, to be taken
                       // {name, from: [x, y], to: [x, y]}, a net drawn {drawn: net}, a net removed {removed: net, at}
 let removed = [];     // the nets of the loaded circuit that were removed
 let start = null;     // drawing a net: the port that was pressed first, as `instance,port`
+let alwaysWhole = false;   // the loaded circuit is given as a GDS: every save of it writes the whole circuit
 let loadedAt = {};    // instance name to [x, y, angle, mirror] as the loaded circuit has it
 let writeOver = "";   // the name of a file the server said is there: saving under it again writes over it
 let asking = false;   // a circuit is being loaded or a placement saved: the answer replaces the circuit, so nothing moves
@@ -604,7 +605,7 @@ function describe(answer, keepView = false) {
   fill($("nets"), "net", circuit.nets, endsOf);
   for (const instance of circuit.instances) loadedAt[instance.name] = whereOf(instance);
   const placing = answer.placing || {save_as: "", refused: ""};
-  notTurned = placing.not_turned || {};
+  notTurned = placing.not_turned || {}; alwaysWhole = !!placing.whole;
   $("move").checked = false; $("move").disabled = !!placing.refused;
   $("draw-nets").checked = false; $("draw-nets").disabled = !!placing.refused;
   $("save-name").value = placing.save_as; $("save-name").disabled = !!placing.refused;
@@ -714,9 +715,9 @@ const endsOf = (net) => net.drawn ? net.from + " and " + net.to + " (drawn)" : n
 // Whether drawing nets is on and can be done now.
 const drawing = () => !!circuit && $("draw-nets").checked && !$("draw-nets").disabled && !running && !asking;
 const drawn = () => circuit ? circuit.nets.filter((net) => net.drawn) : [];
-// Whether the circuit itself was changed and not only where its instances stand: it is then
-// saved whole, and not as a placement.
-const whole = () => !!circuit && (removed.length > 0 || circuit.nets.some((net) => net.drawn));
+// Whether a save writes the whole circuit and not a placement: the circuit itself was changed
+// and not only where its instances stand, or it is given as a GDS, which no placement names.
+const whole = () => !!circuit && (alwaysWhole || removed.length > 0 || circuit.nets.some((net) => net.drawn));
 
 // What is not saved, in words: "1 net drawn, 2 instances moved".
 function whatIsUnsaved() {
@@ -956,8 +957,7 @@ async function save() {
   describe(said, true);
   const div = document.createElement("div");
   div.className = "note good";
-  div.textContent = "Saved as " + said.saved + (circuitSaved ? " with its netlist and its .toml," : "") + " and loaded. The circuit it was made from is as it was."
-    + (circuitSaved ? " A circuit given as a GDS is not changed here: to change it again, load the circuit it was made from." : "");
+  div.textContent = "Saved as " + said.saved + (circuitSaved ? " with its netlist and its .toml," : "") + " and loaded. The circuit it was made from is as it was.";
   $("placing-note").replaceChildren(div);
   const offered = await api("/api/circuits");
   if (offered.ok) offer((await offered.json()).circuits);
