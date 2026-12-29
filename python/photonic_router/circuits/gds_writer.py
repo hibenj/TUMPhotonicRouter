@@ -27,7 +27,12 @@ last: the reader finds a circuit by its GDS, so a writer that was
 killed leaves no circuit. Nothing is written over.
 
 What the form does not keep: the name of a component, which the reader
-gives anew at every reading (`gds_source`).
+gives anew at every reading (`gds_source`); and the ports a schematic
+names for the circuit as a whole (`schematic.netlist.ports`), for which
+the three files have no place. Nothing in the router reads such ports,
+so the written circuit routes as the given one; it is the schematic
+that comes back without them. The read-back does not compare them, and
+`what_is_not_kept` says them for the caller to show.
 """
 
 from __future__ import annotations
@@ -151,6 +156,27 @@ def write_circuit(
         raise CircuitError(f"{gds_file}: cannot be written: {error.strerror}") from error
     finally:
         shutil.rmtree(unfinished, ignore_errors=True)
+
+
+def what_is_not_kept(circuit: Circuit) -> tuple[str, ...]:
+    """What of `circuit` its written form does not hold and the read-back does not look at,
+    one sentence each; nothing for most circuits.
+
+    Not a refusal: the circuit is written without it. A caller shows
+    the sentences to whoever asked for the file.
+    """
+    ports = [str(name) for name in circuit.schematic.netlist.ports]
+    if not ports:
+        return ()
+    named = ", ".join(ports[:_NAMED]) + (
+        f", and {len(ports) - _NAMED} more" if len(ports) > _NAMED else ""
+    )
+    sentence = (
+        f"The schematic names {len(ports)} port(s) of the circuit as a whole ({named}). "
+        "The written form of a circuit has no place for them: the circuit that was written "
+        "has none. The router reads no such port."
+    )
+    return (sentence,)
 
 
 def names_of_the_nets(schematic: Schematic) -> list[str]:

@@ -444,3 +444,44 @@ def test_a_written_circuit_routes_to_the_layout_of_its_module(
         assert _exit_code(["lengths", str(gds_file), str(routed)]) == 0
         last = capsys.readouterr().out.splitlines()[-1]
         assert f"measured={measured} not_measured=0" in last
+
+
+# --- what the form does not keep ------------------------------------------
+
+_NOT_KEPT = (
+    "The schematic names 2 port(s) of the circuit as a whole (in, out). The written form of a "
+    "circuit has no place for them: the circuit that was written has none. The router reads "
+    "no such port."
+)
+
+
+def test_the_ports_of_the_circuit_as_a_whole_are_not_written_and_the_writer_says_so(
+    tmp_path: Path,
+) -> None:
+    """Measured for the review of pull request 302: such ports were dropped without a word.
+    They still are not written, the three files have no place for them; now it is said."""
+    schematic = _two_mmis()
+    schematic.netlist.ports = {"in": "a,o1", "out": "b,o4"}
+    given = Circuit(name="with_ports", schematic=schematic)
+
+    assert gds_writer.what_is_not_kept(given) == (_NOT_KEPT,)
+
+    # not a refusal: the circuit is written, and it comes back without them
+    write_circuit(tmp_path / "with_ports.gds", given)
+    read = read_circuit(str(tmp_path / "with_ports.gds"))
+    assert dict(read.schematic.netlist.ports) == {}
+    assert [(net.p1, net.p2) for net in read.schematic.nets] == [
+        (net.p1, net.p2) for net in schematic.nets
+    ]
+    assert gds_writer.what_is_not_kept(read) == ()
+
+
+def test_a_circuit_without_such_ports_loses_nothing_and_many_ports_are_counted() -> None:
+    assert gds_writer.what_is_not_kept(Circuit(name="plain", schematic=_two_mmis())) == ()
+
+    schematic = _two_mmis()
+    schematic.netlist.ports = {f"p{n}": "a,o1" for n in range(7)}
+    (sentence,) = gds_writer.what_is_not_kept(Circuit(name="many", schematic=schematic))
+    assert sentence.startswith(
+        "The schematic names 7 port(s) of the circuit as a whole (p0, p1, p2, p3, p4, and 2 more)."
+    )

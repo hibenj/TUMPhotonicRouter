@@ -1089,6 +1089,13 @@ async function save() {
   div.className = "note good";
   div.textContent = "Saved as " + said.saved + (circuitSaved ? " with its netlist and its .toml," : "") + " and loaded. The circuit it was made from is as it was.";
   $("placing-note").replaceChildren(div);
+  // what the written form does not keep of the circuit is said with the save, not found later
+  for (const sentence of said.not_kept || []) {
+    const lost = document.createElement("div");
+    lost.className = "note warning";
+    lost.textContent = sentence;
+    $("placing-note").append(lost);
+  }
   const offered = await api("/api/circuits");
   if (offered.ok) offer((await offered.json()).circuits);
 }
