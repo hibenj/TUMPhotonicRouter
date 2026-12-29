@@ -224,6 +224,9 @@ class _Start(NamedTuple):
     def stub_piece(self) -> Slice:
         """The fan-out stub, as wide as a route, as one piece without a margin."""
         area = shapely.LineString(self.stub).buffer(self.half_width_um, cap_style="flat")
+        if not isinstance(area, shapely.Polygon):
+            # a line that crosses itself can widen into several pieces; a stub is straight
+            raise TypeError(f"the stub of a port does not widen into one piece: {self.stub}")
         return Slice(tuple((float(x), float(y)) for x, y in area.exterior.coords[:-1]))
 
 
