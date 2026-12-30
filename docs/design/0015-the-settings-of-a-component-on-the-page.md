@@ -36,16 +36,27 @@ the gdsfactory of that day:
   `length = "abc"` a TypeError about `<`, `npoints = 0` an IndexError,
   a setting the function does not have a TypeError, a cross-section
   that is none a ValueError that lists the ones there are.
-- **A saved circuit does not hold its settings.** A circuit of
-  `straight` with `length = 20` and `mmi2x2` with `width_mmi = 6`,
-  saved whole and read: the component of each instance is a cell of
-  the file (`straight_gds_<key>_<key>`) with no setting, and the cell
-  says which function built it (`gds_source.kind_of`) and nothing
-  else. The three files have no place for a setting.
+- **A saved circuit holds its settings, in the GDS.** A circuit of
+  `straight` with `length = 20`, `mmi2x2` with `width_mmi = 6` and
+  `taper` with `width2 = 3`, saved whole: kfactory writes with every
+  cell the function that built it and all its settings, the defaults
+  too, as meta information of the cell (`kfactory:function_name`,
+  `kfactory:settings`; read raw with klayout, and with kfactory as
+  `cell.settings`). The reader of a GDS keeps both with the copy of
+  the cell it registers (`gds_source.kind_of`, `_settings_of`, which
+  the rule for an internal delay reads already). What is empty is the
+  schematic: the instance names the registered cell
+  (`straight_gds_<key>_<key>`) and has no settings of its own. Built
+  again from the kept function and settings, each of the three cells
+  has the box and the ports of the cell of the file.
 
-The last point decides most of the design: what can be shown for an
-instance of a Python circuit, or for one just added, is not known any
-more once the circuit was saved and loaded again.
+  A first version of this note said the settings are lost by a save.
+  It had looked at the schematic and at `cell.settings` of the copy,
+  and not at what the reader keeps.
+
+So what is known for an instance of a Python circuit is known for one
+of a saved circuit too, in another place; the design has to read both
+and needs no new place.
 
 ## 2. Goals and non-goals
 
@@ -103,7 +114,9 @@ a number holds a number that is finite, a box a boolean; otherwise
 "'length' of 'straight_1' takes a number, and 'abc' is none". Then the
 build: whatever the function raises is caught, as `pdk_kinds` catches
 it for a kind that does not build, and said as "'straight_1' cannot be
-built with length = -5: length = -5 needs to be > 0". The words after
+built with length = -5: length = -5 needs to be > 0". The catch stands
+around the one call that builds the cell and around nothing of the
+router's own code, so that it hides no fault of ours. The words after
 the colon are the library's, and for some values they say little
 (`npoints = 0`: "index 0 is out of bounds for axis 0 with size 0");
 the sentence before the colon always names the instance, the setting
@@ -131,41 +144,43 @@ net:
 ### 3.5 Which instances have settings to change
 
 - An instance of a Python circuit, and one added on the page: the
-  schematic names its function and its settings. Shown and changed.
-- An instance of a circuit that was saved whole, or of any GDS: the
-  schematic names a cell of the file. Today nothing is known of its
-  settings (section 1).
+  schematic names its function and its settings.
+- An instance of a circuit that was saved whole, and of any GDS that
+  gdsfactory wrote: the cell names its function and its settings
+  (section 1).
+- An instance whose cell names no function (a cell drawn by hand, a
+  GDS of another tool): nothing is known, and the page says "the
+  settings of this cell are not known".
 
-Recommended: the save keeps them. The writer writes, for every
-instance whose function and settings the schematic names, two keys
-into the table of that instance in the `.toml`
-(`circuits/declarations.py`):
+Recommended: one function gives, for an instance, the function and
+the settings it was built with, from the schematic where it has them
+and from the cell otherwise; the page shows the settings of every
+instance for which it gives a function of the PDK. A change builds the
+instance anew from function and settings, and in a circuit read from a
+GDS puts it in place of the cell of the file. No file gains a key: the
+GDS a save writes holds the settings already, and there is no second
+place that could say something else.
 
-```toml
-[instances.straight_1]
-function = "straight"
-settings = { length = 35.0 }
-```
+Two things this has to hold, both checked when the change is applied
+and not when the circuit is read (reading builds nothing):
 
-The reader hands them on with the circuit and builds nothing from
-them: the GDS stays what the circuit is. The page shows the settings
-of an instance that has the two keys, and a change builds the instance
-anew from function and settings and puts it in place of the cell of
-the file. The read-back of the writer, which already compares what
-comes back with what was given, also compares that the cell of the
-file is the one function and settings build (box and ports), so the
-keys cannot say something the file does not show when they are
-written. A `.toml` changed by hand afterwards can; the reader then
-says so when the instance is changed, not when the circuit is read
-(reading builds nothing).
+- The kept settings are all of them, texts and None included
+  (`straight = "straight"`, `width = None`). The instance is built
+  from all of them with the changed ones over them; only numbers and
+  booleans can be changed (section 3.1).
+- The cell of the file need not be what function and settings build
+  today (another version of gdsfactory, a cell changed after it was
+  built). Before a setting of such an instance is changed, the cell is
+  built with its kept settings unchanged and compared with the cell of
+  the file by box and ports; if they differ the change is refused
+  ("'a' is not what straight builds with the settings its cell names:
+  it is not changed"), and the instance stays the cell of the file.
 
-The other way: nothing is kept. Settings can be changed in a Python
-circuit and for a component added since the circuit was loaded, and
-not after "save, close, open". Smaller by the two keys and their
-check; a user who saved and came back finds the fields gone.
-
-An instance of a GDS this router did not write has no such keys and
-shows "the settings of a cell of a GDS are not known".
+The other way: settings are changed only where the schematic names
+them (a Python circuit, a component added since the circuit was
+loaded), and not after "save, close, open". Smaller by the comparison;
+a user who saved and came back finds the fields gone, although the
+file holds what they would show.
 
 ### 3.6 A copy, and the tables
 
@@ -194,16 +209,16 @@ component is issue 291.
   kind of the PDK. Keeps "a kind has its settings" and needs no fields
   beside an instance; changing a length then means remove, add and
   wire again.
-- **The settings in the GDS** (as properties of the cell) in place of
-  the `.toml`. One file fewer to hold in step, and not readable or
-  changeable by the user; the `.toml` is where this circuit already
-  says what the GDS cannot (note 0009, section 5).
+- **The settings a second time, in the `.toml`** (two keys of the
+  instance, `function` and `settings`). Readable and changeable by
+  hand. Not taken: the GDS holds them already (section 1), and a
+  second place can say something the file does not show; it would
+  need a check of its own at every reading.
 
 ## 5. Effect on the pins
 
-None. Nothing a run of a benchmark reads changes. The `.toml` of a
-circuit saved by the page gains keys in slice 2; the files in the
-repository are not written again.
+None. Nothing a run of a benchmark reads changes, and no file gains
+a key.
 
 ## 6. Checks
 
@@ -220,9 +235,9 @@ read and routed.
    names** (a Python circuit, a component added on the page): the
    fields, "Apply", the two checks of a value, the nets by the choice
    of section 3.4, undo, save. The server side first, then the page.
-2. **The save keeps function and settings**, and an instance of a
-   saved circuit shows and changes them (section 3.5), if that way is
-   chosen.
+2. **An instance of a circuit read from a GDS** shows and changes the
+   settings its cell names (section 3.5), with the comparison before
+   a change, if that way is chosen.
 3. **Settings with the default None that are a number by their
    annotation** (section 3.1).
 
@@ -242,10 +257,12 @@ Each has a recommendation. Nothing is built before an answer.
    Recommended: the change is refused and names the net. The other
    way: the net goes with the change, as one step that undo takes
    back.
-3. **Whether a saved circuit keeps its settings** (section 3.5).
-   Recommended: yes, as two keys of the instance in the `.toml`, so
-   that a circuit can be changed again after it was saved. The other
-   way: no; settings are changed before the first save only.
+3. **Whether the settings of a saved circuit can be changed**
+   (section 3.5). The GDS a save writes holds them already.
+   Recommended: yes, read from the cell, with a comparison before a
+   change that the cell is what its settings build; no file gains a
+   key. The other way: no; settings are changed before the first save
+   only.
 4. **Whether `cross_section` is ever a setting on the page** (section
    3.1). Recommended: not while the router joins one width on one
    layer; it comes with a PDK of the user's (issue 181).
