@@ -272,6 +272,7 @@ def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
         // the list made anew keeps what was chosen
         offerKinds();
         said.kept = $("add-kind").selectedOptions[0].textContent;
+        said.of_the_circuit = [...$("add-kind").children[0].children].map((option) => [option.textContent, option.value]);
         dragBy("mmi2x2_1", 100, 80);
         choose("straight_heater_metal");
         $("add").click();
@@ -319,6 +320,9 @@ def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
     assert said["m"]["component"] == "mmi2x2" and said["m"]["ports"] == ["o1", "o2", "o3", "o4"]
     assert said["m"]["box"] == kind_of_the_pdk("mmi2x2")["box"] and said["m"]["drawn"] is True
     assert said["kept"] == "mmi2x2"
+    # the added component is not offered as one of the circuit to copy: the server knows
+    # the instances of the loaded circuit and no other
+    assert said["of_the_circuit"] == [["straight", "a"]]
     assert (
         "is not an optical port: the router joins optical ports and no others."
         in (said["electrical"])

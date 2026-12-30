@@ -76,6 +76,8 @@ def _names() -> tuple[str, ...]:
     from gdsfactory.gpdk import get_generic_pdk
 
     pdk = get_generic_pdk()
+    # the PDK the flow routes with and every reading of a GDS activates
+    # (`gds_source._activate_the_pdk`): the server has no other
     pdk.activate()
     return tuple(sorted(pdk.cells))
 

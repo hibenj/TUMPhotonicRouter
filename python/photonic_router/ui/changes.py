@@ -217,9 +217,10 @@ def _add_the_instance(
     loaded_tables: DeclaredTables,
     added: Added,
 ) -> None:
-    """Put a copy of the instance `added.like` of the loaded circuit (its instances `loaded`,
-    its tables `loaded_tables`) into `schematic` under the name `added.name`, where the page
-    draws it."""
+    """Put the instance `added` into `schematic` under the name `added.name`, where the page
+    draws it: a copy of the instance `added.like` of the loaded circuit (its instances
+    `loaded`, its tables `loaded_tables`), or, when `added.kind` is said, one of that kind of
+    the PDK with the settings the PDK gives and no entry in the tables."""
     name, like = added.name, added.like
     if added.kind:
         if not is_offered(added.kind):

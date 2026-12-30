@@ -745,7 +745,8 @@ const added = () => circuit ? circuit.instances.filter((instance) => instance.ad
 // two sets of settings) are told apart by that instance.
 function offerKinds() {
   const first = {}, names = {};
-  for (const instance of circuit.instances) if (!(instance.kind in first)) first[instance.kind] = instance.name;
+  // of the loaded circuit: an added component is no instance a copy can name
+  for (const instance of circuit.instances) if (!instance.added && !(instance.kind in first)) first[instance.kind] = instance.name;
   for (const kind of Object.keys(first)) names[circuit.kinds[kind].named] = (names[circuit.kinds[kind].named] || 0) + 1;
   const group = (label, options) => {
     const optgroup = document.createElement("optgroup");
