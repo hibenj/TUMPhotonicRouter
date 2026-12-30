@@ -2,7 +2,7 @@
 
 Status: **proposal of 2026-12-28, built along its recommendations.**
 The owner answered the five questions of section 8 together on
-2026-12-29 (the answer and how it is read are there). Slices 1 to 4
+2026-12-29 (the answer and how it is read are there). Slices 1 to 5
 of section 7 are built. Written from issue 42 and from section 6 of note
 [0012](0012-a-file-for-a-circuit-placed-by-hand.md), which left it for a
 note of its own. Section 8 holds what the owner is asked to choose.
@@ -292,7 +292,22 @@ both forms and compares the layouts.
    says `whole` for it, the page then sends every save to
    `POST /api/changes`, and proposes the next number as the name.
 5. Kinds of the generic PDK that the circuit does not have, with their
-   default settings.
+   default settings. Built: `ui/pdk_kinds.py` offers the kinds that are
+   built as an instance of a schematic without a setting of the user's
+   and have at least one port the router joins, by the reader's rule
+   (`gds_source.why_not_joined`, the one place of it); the page asks
+   for them when the list is first used (`GET /api/kinds`, then
+   `GET /api/kind` for the one that is added) and says how many are
+   left out and why. Such an instance has no entry in the tables. No
+   circuit is refused that was not: only a net is refused, as before.
+   Measured on 2026-12-29 with the gdsfactory of that day: 325 kinds,
+   148 offered; each offered kind added to a circuit of two straights,
+   turned and mirrored, saved and read: 143 come back with the box,
+   the ports and the outline the page drew, 3 with an outline that
+   differs (`ring_double_bend_coupler`, `ring_double_pn`,
+   `ring_single_bend_coupler`), and for 2 the writer writes nothing
+   (`die_frame_phix`: a cell that names no function; `ring_single_pn`:
+   shapes that differ by 4 and 19 square dbu).
 
 Left for later, each with its place in issue 42: the settings of a
 component; the order of the nets by hand; the shapes of a top cell

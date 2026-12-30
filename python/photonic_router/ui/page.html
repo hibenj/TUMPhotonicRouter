@@ -123,11 +123,12 @@
       <label><input type="checkbox" id="draw-nets"> Draw nets</label>
       <small>Press a port, then a second one: a net joins them. "Remove net" (Delete) removes the picked net. A circuit with a net or a component added or removed, and any change of a circuit given as a GDS, is saved whole under a name of its own: a GDS with its netlist and its .toml.</small>
       <div class="adding">
-        <select id="add-kind" disabled aria-label="The kind of component to add: one the circuit has"></select>
+        <select id="add-kind" disabled aria-label="The kind of component to add: one the circuit has, or one of the PDK"></select>
         <input type="text" id="add-name" spellcheck="false" disabled placeholder="Its name" aria-label="The name of the component that is added: letters, digits and _">
-        <button id="add" disabled title="Add a component of this kind, with the settings it has in this circuit, at the middle of the view">Add</button>
+        <button id="add" disabled title="Add a component of this kind at the middle of the view">Add</button>
       </div>
-      <small>"Add" puts a copy of a component the circuit has at the middle of the view; move and turn it like any other, and draw its nets. "Remove component" (Delete) removes the picked component with the nets that end at it.</small>
+      <small id="kinds-note" aria-live="polite"></small>
+      <small>"Add" puts a component at the middle of the view: a copy of one the circuit has, or one of a kind of the PDK with the settings the PDK gives it; move and turn it like any other, and draw its nets. "Remove component" (Delete) removes the picked component with the nets that end at it.</small>
       <input type="text" id="save-name" spellcheck="false" placeholder="Save as: a name, or a path ending in .toml" aria-label="Save as: a name; for a placement also a path ending in .toml">
       <div class="buttons">
         <button id="turn" disabled title="Turn the picked component a quarter turn counter-clockwise (R; Shift+R clockwise)">Turn</button>
@@ -217,6 +218,8 @@ let moves = [];       // what was done since the circuit was loaded, to be taken
 let removed = [];     // the nets of the loaded circuit that were removed
 let gone = [];        // the instances of the loaded circuit that were removed, with their nets
 let nameTyped = false;   // the user typed the name of the next component to add: it is not proposed anew
+let pdkKinds = null;  // what the server said of the kinds of the PDK: {kinds, not_offered}; asked once, when the list is first used
+let askingKinds = false;   // that question is under way
 let start = null;     // drawing a net: the port that was pressed first, as `instance,port`
 let alwaysWhole = false;   // the loaded circuit is given as a GDS: every save of it writes the whole circuit
 let loadedAt = {};    // instance name to [x, y, angle, mirror] as the loaded circuit has it
@@ -229,7 +232,7 @@ const STEP_UM = 1;    // an instance is moved in steps of this many micrometres
 const ASK_AGAIN_MS = 2000, GIVE_UP_AFTER = 30;
 
 // Requests that take their time: a large circuit is read, a large layout is read.
-const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "POST /api/placement": 600000, "POST /api/changes": 600000, "GET /api/routes": 300000, "GET /api/result": 300000};
+const LIMIT_MS = 10000, LIMITS_MS = {"POST /api/circuit": 600000, "POST /api/placement": 600000, "POST /api/changes": 600000, "GET /api/kinds": 300000, "GET /api/routes": 300000, "GET /api/result": 300000};
 
 // What the server has to be told about itself, above everything else; "" takes it away.
 function aboutServer(text) { $("server").textContent = text; $("server").hidden = !text; }
@@ -295,19 +298,21 @@ function place(instance) {
   for (const port of kind.ports) circuit.portAt[instance.name + "," + port.name] = placed(m, port.x, port.y);
 }
 
+function prepareKind(kind) {
+  kind.path = new Path2D();
+  for (const polygon of kind.outline) {
+    kind.path.moveTo(polygon[0][0], polygon[0][1]);
+    for (let k = 1; k < polygon.length; k++) kind.path.lineTo(polygon[k][0], polygon[k][1]);
+    kind.path.closePath();
+  }
+  kind.size = Math.max(kind.box[2] - kind.box[0], kind.box[3] - kind.box[1]);
+}
+
 function prepare(data) {
   circuit = data;
   circuit.portAt = {};
   circuit.instanceOf = {};
-  for (const kind of Object.values(circuit.kinds)) {
-    kind.path = new Path2D();
-    for (const polygon of kind.outline) {
-      kind.path.moveTo(polygon[0][0], polygon[0][1]);
-      for (let k = 1; k < polygon.length; k++) kind.path.lineTo(polygon[k][0], polygon[k][1]);
-      kind.path.closePath();
-    }
-    kind.size = Math.max(kind.box[2] - kind.box[0], kind.box[3] - kind.box[1]);
-  }
+  for (const kind of Object.values(circuit.kinds)) prepareKind(kind);
   for (const instance of circuit.instances) { circuit.instanceOf[instance.name] = instance; place(instance); }
   circuit.box = boxOf(circuit.instances.map((instance) => instance.box));
 }
@@ -740,15 +745,45 @@ const added = () => circuit ? circuit.instances.filter((instance) => instance.ad
 // two sets of settings) are told apart by that instance.
 function offerKinds() {
   const first = {}, names = {};
-  for (const instance of circuit.instances) if (!(instance.kind in first)) first[instance.kind] = instance.name;
+  // of the loaded circuit: an added component is no instance a copy can name
+  for (const instance of circuit.instances) if (!instance.added && !(instance.kind in first)) first[instance.kind] = instance.name;
   for (const kind of Object.keys(first)) names[circuit.kinds[kind].named] = (names[circuit.kinds[kind].named] || 0) + 1;
-  $("add-kind").replaceChildren(...Object.keys(first).map((kind) => {
+  const group = (label, options) => {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = label; optgroup.append(...options);
+    return optgroup;
+  };
+  const chosen = $("add-kind").selectedOptions[0], was = chosen && (chosen.dataset.pdk ? "pdk:" + chosen.dataset.pdk : chosen.value);
+  $("add-kind").replaceChildren(group("Of this circuit, as they are in it", Object.keys(first).map((kind) => {
     const option = document.createElement("option"), named = circuit.kinds[kind].named;
     option.value = first[kind]; option.dataset.kind = kind;
     option.textContent = names[named] > 1 ? named + " (as " + first[kind] + ")" : named;
     return option;
-  }));
+  })));
+  // the kinds of the PDK, with the settings the PDK gives: there once the server was asked
+  if (pdkKinds) $("add-kind").append(group("Of the PDK, with its settings", pdkKinds.kinds.map((name) => {
+    const option = document.createElement("option");
+    option.value = ""; option.dataset.pdk = name; option.dataset.kind = "pdk:" + name; option.textContent = name;
+    return option;
+  })));
+  const again = [...$("add-kind").options].find((option) => (option.dataset.pdk ? "pdk:" + option.dataset.pdk : option.value) === was);
+  if (again) again.selected = true;
+  $("kinds-note").textContent = pdkKinds ? pdkKinds.not_offered
+    : askingKinds ? "Asking the server for the kinds of the PDK. The first time it builds every one of them, which takes some seconds." : "";
   proposeName();
+}
+
+// Ask the server for the kinds of the PDK, once, when the list is first used: the first answer
+// takes seconds, and the page says so while it waits.
+async function askKinds() {
+  if (pdkKinds || askingKinds || !circuit) return;
+  askingKinds = true; offerKinds();
+  let answer;
+  try { answer = await api("/api/kinds"); } finally { askingKinds = false; }
+  if (answer.ok) pdkKinds = await answer.json();
+  if (!circuit) return;
+  offerKinds();
+  if (!answer.ok) $("kinds-note").textContent = "The kinds of the PDK are not offered: " + await errorOf(answer);
 }
 
 // The name proposed for the next component: `<kind>_<n>` with the first number no instance has,
@@ -757,7 +792,7 @@ function proposeName() {
   const option = $("add-kind").selectedOptions[0];
   if (nameTyped || !option) return;
   const taken = new Set(circuit.instances.map((instance) => instance.name.toUpperCase()));
-  const named = circuit.kinds[option.dataset.kind].named.replace(/[^A-Za-z0-9_]/g, "_");
+  const named = (option.dataset.pdk || circuit.kinds[option.dataset.kind].named).replace(/[^A-Za-z0-9_]/g, "_");
   let number = 1;
   while (taken.has((named + "_" + number).toUpperCase())) number += 1;
   $("add-name").value = named + "_" + number;
@@ -765,16 +800,29 @@ function proposeName() {
 
 // Add a component of the chosen kind under the name given, at the middle of the view. What the
 // server would refuse of the name is said now, in its words.
-function addInstance() {
+async function addInstance() {
   const option = $("add-kind").selectedOptions[0], name = $("add-name").value.trim();
-  if (!circuit || !option || $("add").disabled) return;
+  if (!circuit || !option || $("add").disabled || asking) return;
   if (!/^[A-Za-z0-9_]+$/.test(name)) { aboutPlacing("'" + name + "' names no instance: give a name of letters, digits and '_'."); return; }
   const has = circuit.instances.find((instance) => instance.name.toUpperCase() === name.toUpperCase());
   if (has) { aboutPlacing("The circuit has an instance '" + has.name + "' already; a netlist does not tell capitals apart."); return; }
+  const kind = option.dataset.kind, pdk = option.dataset.pdk || "";
+  if (!circuit.kinds[kind]) {
+    // a kind of the PDK the circuit does not have: what it looks like is asked from the server
+    const mine = shown;
+    asking = true; aboutPlacing();
+    let answer;
+    try { answer = await api("/api/kind?name=" + encodeURIComponent(pdk)); } finally { asking = false; }
+    if (mine !== shown || !circuit) return;   // another circuit was loaded meanwhile
+    if (!answer.ok) { aboutPlacing(await errorOf(answer)); return; }
+    circuit.kinds[kind] = await answer.json();
+    prepareKind(circuit.kinds[kind]);
+    aboutPlacing();
+  }
   letGo();
-  const kind = option.dataset.kind, box = circuit.kinds[kind].box;
+  const box = circuit.kinds[kind].box;
   // the middle of its box at the middle of the view, on the step a move has
-  const instance = {name, component: circuit.kinds[kind].named, kind, like: option.value, added: true, angle: 0, mirror: false,
+  const instance = {name, component: pdk || circuit.kinds[kind].named, kind, like: option.value, pdk, added: true, angle: 0, mirror: false,
                     x: Math.round(view.x - (box[0] + box[2]) / 2), y: Math.round(view.y - (box[1] + box[3]) / 2)};
   circuit.instances.push(instance);
   moves.push({added: instance});
@@ -1068,8 +1116,9 @@ async function save() {
         ? {name, moves: movesToSave(), turns: turnsToSave(), removed_nets: removed.map((net) => net.name),
            drawn_nets: drawn().map((net) => [net.from, net.to]),
            removed_instances: gone.map((instance) => instance.name),
-           added_instances: added().map((instance) => ({name: instance.name, like: instance.like, x: instance.x, y: instance.y,
-                                                       angle: instance.angle, mirror: instance.mirror}))}
+           // a copy says the instance it copies, one of a kind of the PDK says the kind
+           added_instances: added().map((instance) => Object.assign(instance.pdk ? {kind: instance.pdk} : {like: instance.like},
+             {name: instance.name, x: instance.x, y: instance.y, angle: instance.angle, mirror: instance.mirror}))}
         : {name, moves: movesToSave(), turns: turnsToSave(), replace: writeOver === name}),
     });
     if (answer.ok || answer.status === 409) said = await answer.json();
@@ -1115,6 +1164,7 @@ $("remove-net").addEventListener("click", removePicked);
 $("remove-instance").addEventListener("click", removeInstance);
 $("add").addEventListener("click", addInstance);
 $("add-kind").addEventListener("change", () => { nameTyped = false; proposeName(); });
+for (const used of ["pointerdown", "focus", "keydown"]) $("add-kind").addEventListener(used, askKinds);
 $("add-name").addEventListener("input", () => { nameTyped = true; });
 $("add-name").addEventListener("keydown", (event) => { if (event.key === "Enter") addInstance(); });
 $("turn").addEventListener("click", () => turnPicked(quarter(1)));

@@ -295,7 +295,24 @@ class _Waveguides:
     draws_on_the_layer: bool
 
 
-def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
+def why_not_joined(port_type: str, width: float, layer: tuple[int, int]) -> str | None:
+    """Why the router joins no net at a port of this type, width (um) and layer; None when it
+    does.
+
+    The one place of the rule: the router joins optical ports with a
+    waveguide `_WIDTH_UM` wide on `_LAYER`. The reader refuses a net by
+    it (`_check_the_technology`), and the page offers the kinds of the
+    PDK by it (`ui/pdk_kinds.py`).
+    """
+    if port_type != "optical":
+        return f"a port of the type '{port_type}'"
+    if layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
+        return f"{width:g} um on layer {layer[0]}/{layer[1]}"
+    return None
+
+
+def ports_of(layout: kf.KCLayout, cell: kf.DKCell) -> dict[str, tuple[str, float, tuple[int, int]]]:
+    """Port of `cell` -> (port type, width in um, (layer, datatype)), as `why_not_joined` asks."""
     ports = {}
     for port in cell.ports:
         info = layout.get_info(port.layer)
@@ -304,6 +321,11 @@ def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
             float(port.width),
             (info.layer, info.datatype),
         )
+    return ports
+
+
+def _waveguides_of(layout: kf.KCLayout, cell: kf.DKCell) -> _Waveguides:
+    ports = ports_of(layout, cell)
     layer = layout.layout.find_layer(*_LAYER)
     return _Waveguides(
         ports=ports,
@@ -326,11 +348,8 @@ def _check_the_technology(
     other = []
     for end in dict.fromkeys(end for net in nets for end in net):
         instance, port = end.split(",")
-        port_type, width, layer = waveguides[instance].ports[port]
-        if port_type != "optical":
-            other.append(f"{end} (a port of the type '{port_type}')")
-        elif layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
-            other.append(f"{end} ({width:g} um on layer {layer[0]}/{layer[1]})")
+        if why := why_not_joined(*waveguides[instance].ports[port]):
+            other.append(f"{end} ({why})")
     if other:
         more = f", and {len(other) - _PORTS_NAMED} more" if len(other) > _PORTS_NAMED else ""
         raise CircuitError(
