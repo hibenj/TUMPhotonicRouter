@@ -10,7 +10,8 @@
 #   (no flag)   Run them.
 #   --if-named  Read file names from standard input, one a line, and run the
 #               tests only when one of them is under python/photonic_router/ui/
-#               (the page or the server behind it); otherwise say so and pass.
+#               (the page or the server behind it) or is one of these tests;
+#               otherwise say so and pass.
 #               The commit hook (scripts/hooks/pre-commit) gives the staged
 #               files this way.
 #
@@ -34,13 +35,13 @@ fi
 if [[ "${1:-}" == "--if-named" ]]; then
     touched=""
     while IFS= read -r name; do
-        if [[ "$name" == python/photonic_router/ui/* ]]; then
+        if [[ "$name" == python/photonic_router/ui/* || "$name" == tests/test_ui_*_in_a_browser.py ]]; then
             touched="$name"
             break
         fi
     done
     if [[ -z "$touched" ]]; then
-        echo "check_page: no file under python/photonic_router/ui/ is named; the browser tests are not run."
+        echo "check_page: no file under python/photonic_router/ui/ and no browser test is named; the browser tests are not run."
         exit 0
     fi
     echo "check_page: $touched is named; the browser tests of the page run."

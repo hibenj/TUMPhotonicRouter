@@ -223,7 +223,13 @@ def test_a_commit_that_does_not_touch_the_page_runs_no_browser_test(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    "touched", ["python/photonic_router/ui/page.html", "python/photonic_router/ui/server.py"]
+    "touched",
+    [
+        "python/photonic_router/ui/page.html",
+        "python/photonic_router/ui/server.py",
+        # a changed browser test is run too: one was committed with the hook running none
+        "tests/test_ui_changing_instances_in_a_browser.py",
+    ],
 )
 def test_without_a_browser_the_check_of_the_page_fails_and_says_so(
     tmp_path: Path, touched: str
