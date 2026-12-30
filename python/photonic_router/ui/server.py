@@ -12,6 +12,9 @@
                       the user added or removed as a whole circuit (a GDS,
                       its netlist and its `.toml`), and load that (POST;
                       `changes`)
+    /api/kinds        the kinds of the PDK a component can be added of, and
+                      how many it does not offer and why (`pdk_kinds`)
+    /api/kind         one of them as the page draws it (`?name=`)
     /api/form         the settings the page offers, with what a run of the
                       loaded circuit takes for each (`form.form_for`)
     /api/run          the run of the loaded circuit (GET), start one (POST)
@@ -76,6 +79,7 @@ from photonic_router.ui import run as runs
 from photonic_router.ui.changes import Added, Changes, circuit_file_named, save_changed
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
 from photonic_router.ui.form import arguments_of, form_for
+from photonic_router.ui.pdk_kinds import kind_of_the_pdk, kinds_of_the_pdk
 from photonic_router.ui.placing import (
     PlacementThereError,
     Placing,
@@ -451,12 +455,19 @@ def _changes_of(body: _Body) -> ChangesAsSent | None:
     return ChangesAsSent(moves, turns, removed_nets, drawn_nets, removed_instances, added_instances)
 
 
+#: what a request says of an added instance
+_OF_A_COPY = {"name", "like", "x", "y", "angle", "mirror"}
+_OF_A_KIND = {"name", "kind", "x", "y", "angle", "mirror"}
+
+
 class AddedAsDrawn(NamedTuple):
     """An instance the page added, as a request gives it."""
 
     name: str
-    #: the instance of the loaded circuit it is a copy of
+    #: the instance of the loaded circuit it is a copy of; "" for one of a kind of the PDK
     like: str
+    #: the kind of the PDK it is of; "" for a copy
+    kind: str
     #: where the origin of its cell is drawn, in micrometres
     x: float
     y: float
@@ -474,6 +485,13 @@ def _added_as_drawn(drawn: CircuitData, added: tuple[AddedAsDrawn, ...]) -> tupl
     instances = {instance["name"]: instance for instance in drawn["instances"]}
     as_drawn: list[Added] = []
     for one in added:
+        if one.kind:
+            # refused there when the PDK does not offer it
+            cell_left = kind_of_the_pdk(one.kind)["box"][0]
+            as_drawn.append(
+                Added(one.name, "", Turn(one.x, one.y, one.angle, one.mirror, cell_left), one.kind)
+            )
+            continue
         if one.like not in instances:
             raise CircuitError(
                 f"the circuit has no instance '{one.like}', which '{one.name}' was to be a copy of"
@@ -495,15 +513,21 @@ def _added_instances_of(given: object) -> tuple[AddedAsDrawn, ...] | None:
         return None
     added: list[AddedAsDrawn] = []
     for one in given:
-        if not isinstance(one, dict) or set(one) != set(AddedAsDrawn._fields):
+        # a copy says `like`, one of a kind of the PDK says `kind`: one of the two
+        if not isinstance(one, dict) or set(one) not in (_OF_A_COPY, _OF_A_KIND):
             return None
-        name, like, mirror = one["name"], one["like"], one["mirror"]
-        if not (isinstance(name, str) and isinstance(like, str) and isinstance(mirror, bool)):
+        name, mirror = one["name"], one["mirror"]
+        like, kind = one.get("like", ""), one.get("kind", "")
+        if not (isinstance(name, str) and isinstance(mirror, bool)):
+            return None
+        if not (isinstance(like, str) and isinstance(kind, str) and (like or kind)):
             return None
         if not all(is_a_finite_number(one[key]) for key in ("x", "y", "angle")):
             return None
         added.append(
-            AddedAsDrawn(name, like, float(one["x"]), float(one["y"]), float(one["angle"]), mirror)
+            AddedAsDrawn(
+                name, like, kind, float(one["x"]), float(one["y"]), float(one["angle"]), mirror
+            )
         )
     return tuple(added)
 
@@ -722,8 +746,8 @@ class _Answers:
                     "error": "a circuit is saved whole with `name` (of letters, digits and "
                     "'_'), and may hold `removed_nets` (names of nets), `drawn_nets` (pairs "
                     "of ends, each '<instance>,<port>'), `removed_instances` (names of "
-                    "instances), `added_instances` (each with `name`, `like`, `x`, `y`, "
-                    "`angle` and `mirror`) and `moves` and `turns` as a placement does"
+                    "instances), `added_instances` (each with `name`, `like` or `kind`, `x`, "
+                    "`y`, `angle` and `mirror`) and `moves` and `turns` as a placement does"
                 },
                 400,
             )
@@ -737,6 +761,18 @@ class _Answers:
         except RunGoesOnError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
         return self.session.described(saved, not_kept)
+
+    async def kinds(self, _request: Request) -> Response:
+        # the first asking builds every kind of the PDK once
+        offered = await run_in_threadpool(kinds_of_the_pdk)
+        return JSONResponse({"kinds": list(offered.offered), "not_offered": offered.not_offered})
+
+    async def kind(self, request: Request) -> Response:
+        try:
+            data = await run_in_threadpool(kind_of_the_pdk, request.query_params.get("name", ""))
+        except CircuitError as error:
+            return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
+        return JSONResponse(data)
 
     def form(self, _request: Request) -> Response:
         # for the loaded circuit: what its run takes, its `.toml` applied
@@ -811,6 +847,8 @@ def create_app(session: Session, directory: Path | None = None) -> Starlette:
             Route("/api/circuit", answers.load, methods=["POST"]),
             Route("/api/placement", answers.save_placement, methods=["POST"]),
             Route("/api/changes", answers.save_changes, methods=["POST"]),
+            Route("/api/kinds", answers.kinds),
+            Route("/api/kind", answers.kind),
             Route("/api/form", answers.form),
             Route("/api/run", answers.state_of_run, methods=["GET"]),
             Route("/api/run", answers.start_run, methods=["POST"]),

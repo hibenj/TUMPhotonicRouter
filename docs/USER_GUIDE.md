@@ -1104,8 +1104,9 @@ uses of a press: ticking one unticks the other.
   does not keep such shapes yet (issue 42). The page says so.
 
 **Add and remove components.** The list beside "Add" holds the kinds of
-component the loaded circuit has. "Add" puts one more of the chosen
-kind at the middle of the view, picks it and ticks "Move components":
+component the loaded circuit has and, once the list is used, the kinds
+of the PDK. "Add" puts one more of the chosen kind at the middle of the
+view, picks it and ticks "Move components":
 move, turn and mirror it like any other, and draw its nets with "Draw
 nets". "Remove component" (the key Delete) removes the picked component
 with the nets that end at it. "Undo" takes back each of these like a
@@ -1116,8 +1117,25 @@ move.
   one for the path-length analysis (an input or an output, its
   internal delay). Two kinds of one name, a component with two sets of
   settings, are told apart in the list by the instance that is copied
-  ("`straight` (as `a`)"). A kind the circuit does not have cannot be
-  added yet (issue 42).
+  ("`straight` (as `a`)").
+- A component of a kind of the PDK has the settings the PDK gives that
+  kind; they cannot be changed on the page yet (issue 42). The circuit
+  says nothing of it for the path-length analysis: a run with matching
+  names what it lacks, as for any circuit given as a GDS (section 7.1).
+  The first use of the list asks the server for these kinds, which
+  builds each of them once and takes some seconds; the page says that
+  it waits.
+- Of the PDK the page offers the kinds that are built without a
+  setting of yours and have at least one port the router joins: an
+  optical port of the router's width on its layer. Pads, marks, frames
+  and waveguides of another width are left out, and the line under the
+  list says how many and why. A component that has electrical ports
+  beside its optical ones (a heater) is offered; a net is drawn at its
+  optical ports only.
+- Two kinds of the PDK are offered and cannot be saved today,
+  "die_frame_phix" and "ring_single_pn": the save says that the circuit
+  does not come back from its files as it was drawn, and writes
+  nothing.
 - Its name is proposed (`<kind>_<n>` with the first number no instance
   has) and can be typed over. It is of letters, digits and `_`, and no
   instance of the circuit has it, whatever its capitals: a netlist does

@@ -342,7 +342,7 @@ def test_an_added_instance_not_of_the_form_is_a_request_that_is_refused(
 
     assert answer.status_code == 400, answer.text
     assert (
-        "`added_instances` (each with `name`, `like`, `x`, `y`, `angle` and `mirror`)"
+        "`added_instances` (each with `name`, `like` or `kind`, `x`, `y`, `angle` and `mirror`)"
         in (answer.json()["error"])
     )
     assert _everything_in(tmp_path) == before

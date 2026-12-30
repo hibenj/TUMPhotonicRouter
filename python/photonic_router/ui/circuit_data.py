@@ -158,7 +158,8 @@ def _outline(cell: DKCell) -> list[list[list[float]]]:
     ]
 
 
-def _kind(cell: DKCell) -> Kind:
+def kind_data(cell: DKCell) -> Kind:
+    """The cell `cell` as the page draws every instance of it."""
     box = cell.dbbox()
     return {
         "named": kind_of(cell) or str(cell.name),
@@ -196,7 +197,7 @@ def circuit_data(circuit: Circuit) -> CircuitData:
     for instance in sorted(placed.insts, key=lambda placed_instance: placed_instance.name):
         cell = instance.cell
         if cell.name not in kinds:
-            kinds[cell.name] = _kind(cell)
+            kinds[cell.name] = kind_data(cell)
         where = instance.dcplx_trans
         instances.append(
             {
