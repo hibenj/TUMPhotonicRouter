@@ -323,9 +323,9 @@ def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
     # the added component is not offered as one of the circuit to copy: the server knows
     # the instances of the loaded circuit and no other
     assert said["of_the_circuit"] == [["straight", "a"]]
-    assert (
-        "is not an optical port: the router joins optical ports and no others."
-        in (said["electrical"])
+    assert said["electrical"].startswith(
+        "No net ends at 'straight_heater_metal_1,l_e1': the router joins optical ports 0.5 um "
+        "wide on layer 1/0 and no others, and this is a port of the type 'electrical'."
     )
     wired = said["wired"]
     assert wired["nets"][1:] == [
@@ -357,3 +357,77 @@ def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
         "mmi2x2_1",
         "straight_heater_metal_1",
     ]
+
+
+_TAPERED = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component="straight", settings={"length": 20}), Placement(x=0, y=0))
+    schematic.add_instance("t", Instance(component="taper", settings={"width2": 3.0}), Placement(x=120, y=60))
+    return schematic
+"""
+
+_RULE = "the router joins optical ports 0.5 um wide on layer 1/0 and no others, and this is "
+
+
+def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_pressed(
+    session, served, played, tmp_path
+):
+    """Design note 0014, section 3.3: refused at once, with the sentence the reader would give.
+    The page knew the type of a port alone, so the wide end of a taper took a net that only
+    the save refused: of a loaded circuit, and of a kind of the PDK."""
+    Path("tapered.py").write_text(_TAPERED)
+
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        await load("tapered.py");
+        for (let i = 0; i < 400 && !(circuit && circuit.name === "tapered"); i++) await wait(25);
+        $("draw-nets").click();
+        show(circuit.box);
+        pressOn("t,o2");
+        said.loaded = now();
+        $("add-kind").dispatchEvent(new Event("focus"));
+        for (let i = 0; i < 2400 && !pdkKinds; i++) await wait(25);
+        [...$("add-kind").options].find((option) => option.dataset.pdk === "taper_w10_l100").selected = true;
+        $("add-kind").dispatchEvent(new Event("change"));
+        $("add").click();
+        for (let i = 0; i < 400 && !circuit.instanceOf["taper_w10_l100_1"]; i++) await wait(25);
+        dragBy("taper_w10_l100_1", -100, -200);
+        $("draw-nets").click();
+        show(circuit.box);
+        pressOn("taper_w10_l100_1,o2");
+        said.added = now();
+        // the narrow ends are ports like any other
+        pressOn("a,o2"); pressOn("t,o1");
+        pressOn("a,o1"); pressOn("taper_w10_l100_1,o1");
+        said.narrow = now();
+        $("save-name").value = "tapered_2";
+        $("save").click();
+        for (let i = 0; i < 800 && moves.length; i++) await wait(25);
+        said.saved = now();
+        """,
+    )
+
+    loaded = said["loaded"]
+    assert loaded["note"].startswith(f"No net ends at 't,o2': {_RULE}3 um on layer 1/0.")
+    assert loaded["nets"] == [] and loaded["start"] is None and loaded["steps"] == 0
+    added = said["added"]
+    assert added["note"].startswith(
+        f"No net ends at 'taper_w10_l100_1,o2': {_RULE}10 um on layer 1/0."
+    )
+    assert added["nets"] == [] and added["start"] is None
+    assert [net[1:] for net in said["narrow"]["nets"]] == [
+        ["a,o2", "t,o1"],
+        ["a,o1", "taper_w10_l100_1,o1"],
+    ]
+    # and what the page let through is what the reader takes
+    assert said["saved"]["steps"] == 0, said["saved"]["note"]
+    read = read_circuit(str(tmp_path / "tapered_2.gds"))
+    assert len(read.schematic.nets) == 2

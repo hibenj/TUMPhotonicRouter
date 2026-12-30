@@ -9,7 +9,7 @@ import pytest
 from gdsfactory.gpdk import get_generic_pdk
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.circuit_error import CircuitContentError
-from photonic_router.circuits import read_circuit
+from photonic_router.circuits import gds_source, read_circuit
 from photonic_router.circuits.gds_writer import write_circuit
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.ui import circuit_data as module
@@ -162,17 +162,31 @@ def test_the_data_are_plain_json():
     assert json.loads(json.dumps(data)) == data
 
 
-def test_a_port_says_whether_light_goes_through_it():
-    """The page offers no other port for a net drawn by hand (design note 0014)."""
+_RULE = "the router joins optical ports 0.5 um wide on layer 1/0 and no others, and this is "
+
+
+def test_a_port_says_why_no_net_ends_at_it_by_the_rule_of_the_reader():
+    """The page offers no other port for a net drawn by hand (design note 0014, section 3.3):
+    not one of another type, and not an optical one of another width or layer. The page was
+    sent the type alone, and a net at the wide end of a taper was refused only by the save."""
     schematic = Schematic()
     schematic.add_instance("h", Instance(component="straight_heater_metal"), Placement(x=0, y=0))
+    wide = Instance(component="taper", settings={"width2": 3.0})
+    schematic.add_instance("t", wide, Placement(x=0, y=200))
+    data = circuit_data(circuit_of(schematic))
+    why = {
+        instance["name"]: {
+            port["name"]: port["not_joined"] for port in data["kinds"][instance["kind"]]["ports"]
+        }
+        for instance in data["instances"]
+    }
 
-    (kind,) = circuit_data(circuit_of(schematic))["kinds"].values()
-
-    optical = {port["name"]: port["optical"] for port in kind["ports"]}
-    assert optical["o1"] is True and optical["o2"] is True
-    assert optical["l_e1"] is False
-    assert sum(optical.values()) == 2
+    assert why["h"]["o1"] is None and why["h"]["o2"] is None
+    assert why["h"]["l_e1"] == _RULE + "a port of the type 'electrical'"
+    assert sum(said is None for said in why["h"].values()) == 2
+    assert why["t"] == {"o1": None, "o2": _RULE + "3 um on layer 1/0"}
+    # the words are the reader's: what it says of the nets of a GDS begins the same way
+    assert _RULE.startswith(gds_source.what_the_router_joins())
 
 
 def test_a_kind_says_what_its_component_is_called_also_when_it_was_read_from_a_gds(tmp_path):

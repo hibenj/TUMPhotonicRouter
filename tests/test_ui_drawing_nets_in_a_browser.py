@@ -253,3 +253,31 @@ def test_what_the_saved_file_does_not_keep_is_said_with_the_save(session, served
         "from is as it was."
     )
     assert said["notes"] == [["note good", good], ["note warning", _NOT_KEPT]]
+
+
+def test_a_net_drawn_against_the_light_is_shown_as_drawn_until_it_is_saved(
+    session, served, played, tmp_path
+):
+    """Design note 0014, section 3.3, as built: the page does not know the reader's rule for
+    the direction of a net, so it shows a net from the port pressed first; the save points it
+    along the light, and what is loaded then shows that."""
+    said = played(
+        served,
+        _NETS
+        + """
+        pick({what: "net", name: "n0"}, true);
+        $("remove-net").click();
+        $("draw-nets").click();
+        pressOn("b,o1"); pressOn("a,o2");
+        said.drawn = now().nets;
+        $("save-name").value = "mine_2";
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        said.saved = now().nets;
+        """,
+    )
+
+    assert said["drawn"] == [["net_1", "b,o1", "a,o2"]]
+    assert said["saved"] == [["net_1", "a,o2", "b,o1"]]
+    (net,) = read_circuit(str(tmp_path / "mine_2.gds")).schematic.nets
+    assert (net.p1, net.p2) == ("a,o2", "b,o1")

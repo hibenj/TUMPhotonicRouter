@@ -28,7 +28,12 @@ import klayout.db as kdb
 
 from photonic_router.circuit_error import CircuitContentError
 from photonic_router.circuits import Circuit
-from photonic_router.circuits.gds_source import kind_of
+from photonic_router.circuits.gds_source import (
+    kind_of,
+    ports_of,
+    what_the_router_joins,
+    why_not_joined,
+)
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 
 if TYPE_CHECKING:
@@ -51,8 +56,10 @@ class Port(TypedDict):
     y: float
     #: the direction the port faces, in degrees
     angle: float
-    #: whether light goes through it: the page offers no other port for a net
-    optical: bool
+    #: why no net can end at it, in the reader's words (`gds_source.why_not_joined`: the
+    #: rule and what this port is), for the page to say when it is pressed; None for a
+    #: port the router joins
+    not_joined: str | None
 
 
 class Kind(TypedDict):
@@ -158,9 +165,15 @@ def _outline(cell: DKCell) -> list[list[list[float]]]:
     ]
 
 
+def _why_no_net(port_type: str, width: float, layer: tuple[int, int]) -> str | None:
+    why = why_not_joined(port_type, width, layer)
+    return None if why is None else f"{what_the_router_joins()}, and this is {why}"
+
+
 def kind_data(cell: DKCell) -> Kind:
     """The cell `cell` as the page draws every instance of it."""
     box = cell.dbbox()
+    joined = ports_of(cell.kcl, cell)
     return {
         "named": kind_of(cell) or str(cell.name),
         "box": [_um(box.left), _um(box.bottom), _um(box.right), _um(box.top)],
@@ -171,7 +184,7 @@ def kind_data(cell: DKCell) -> Kind:
                 "x": _um(port.center[0]),
                 "y": _um(port.center[1]),
                 "angle": _um(port.orientation),
-                "optical": port.port_type == "optical",
+                "not_joined": _why_no_net(*joined[str(port.name)]),
             }
             for port in cell.ports
         ],

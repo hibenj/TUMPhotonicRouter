@@ -45,7 +45,7 @@ def _added(name: str, kind: str, x: float = 300.0, y: float = 200.0, **more):
 
 def _ports(kind) -> list[tuple]:
     return sorted(
-        (port["name"], port["x"], port["y"], port["angle"], port["optical"])
+        (port["name"], port["x"], port["y"], port["angle"], port["not_joined"])
         for port in kind["ports"]
     )
 
@@ -79,6 +79,11 @@ def test_a_kind_with_a_port_the_router_joins_is_offered(kind) -> None:
         ("circle", "have no port"),
         ("bbox", "cannot be built without a setting"),
         ("straight_all_angle", "are drawn at any angle and not on the grid of a layout"),
+        # the writer names a component by the function of its cell: one of this is not saved
+        (
+            "die_frame_phix",
+            "do not name the function that built them, which a saved circuit needs",
+        ),
     ],
 )
 def test_a_kind_the_page_could_do_nothing_with_is_left_out_and_says_why(kind, why) -> None:
@@ -125,13 +130,15 @@ def test_the_sentence_counts_what_is_left_out_by_its_reason() -> None:
             "cannot be built without a setting": ("bbox",),
             "have no port": ("circle", "cross"),
             "have no optical port of the router's width and layer": ("pad",),
+            "do not name the function that built them, which a saved circuit needs": ("frame",),
         },
     )
 
     # the reason that says most of the page first
     assert kinds.not_offered == (
-        "4 kinds of the PDK are not offered: 1 have no optical port of the router's width and "
-        "layer, 2 have no port, 1 cannot be built without a setting."
+        "5 kinds of the PDK are not offered: 1 have no optical port of the router's width and "
+        "layer, 2 have no port, 1 do not name the function that built them, which a saved "
+        "circuit needs, 1 cannot be built without a setting."
     )
     assert PdkKinds(offered=("straight",), left_out={}).not_offered == ""
 
@@ -158,7 +165,14 @@ def test_the_page_is_sent_a_kind_and_refused_one_that_is_not_offered(page) -> No
 
     assert answer.status_code == 200, answer.text
     assert sorted(port["name"] for port in answer.json()["ports"]) == ["o1", "o2", "o3", "o4"]
-    assert all(port["optical"] for port in answer.json()["ports"])
+    assert all(port["not_joined"] is None for port in answer.json()["ports"])
+    # a kind is offered for one port the router joins; its other ports say why no net ends there
+    taper = page.get("/api/kind", params={"name": "taper_w10_l100"}).json()
+    assert {port["name"]: port["not_joined"] for port in taper["ports"]} == {
+        "o1": None,
+        "o2": "the router joins optical ports 0.5 um wide on layer 1/0 and no others, and this "
+        "is 10 um on layer 1/0",
+    }
     assert answer.json()["named"] == "mmi2x2"
 
     for name, sentence in (
