@@ -29,16 +29,20 @@ Needs nothing beyond the router's own dependencies.
 from __future__ import annotations
 
 import functools
+import tempfile
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import gdsfactory as gf
 from gdsfactory.component import Component
-from gdsfactory.schematic import Instance
+from gdsfactory.schematic import Instance, Placement, Schematic
 
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.gds_source import kind_of, ports_of, why_not_joined
+from photonic_router.circuits.gds_writer import write_circuit
+from photonic_router.circuits.reader import Circuit
 from photonic_router.ui.circuit_data import Kind, kind_data
 
 #: why a kind is not offered, in the order the sentence names them
@@ -127,6 +131,32 @@ def _why_not_offered(kind: str) -> str | None:
     return None
 
 
+def why_not_saved(kind: str) -> str | None:
+    """Why a circuit with a component of the offered kind `kind` is not saved, in the words of
+    the writer; None when it is. Writes a circuit of that one component into a directory of
+    its own that is removed again, once for a kind.
+
+    Not asked for every kind when the list is made: a write a kind, measured at 0.03 s for
+    a small one, on top of the seconds the list takes already. One kind of the generic PDK
+    is found by it (`ring_single_pn`, whose shapes do not come back as they were written).
+    """
+    with _lock:
+        return _why_not_saved(kind)
+
+
+@functools.cache
+def _why_not_saved(kind: str) -> str | None:
+    schematic = Schematic()
+    schematic.add_instance("one", instance_of(kind), Placement(x=0, y=0))
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "one.gds"
+        try:
+            write_circuit(target, Circuit(name="one", schematic=schematic))
+        except CircuitError as error:
+            return str(error).removeprefix(f"{target}: ")
+    return None
+
+
 def kinds_of_the_pdk() -> PdkKinds:
     """The kinds the PDK offers the page. The first call builds every kind once (seconds)."""
     offered: list[str] = []
@@ -148,11 +178,20 @@ def is_offered(kind: str) -> bool:
 def kind_of_the_pdk(kind: str) -> Kind:
     """The kind `kind` of the PDK as the page draws it: its box, its outline and its ports.
 
+    Asked when a component of the kind is added, so this is where a kind is found that a
+    saved circuit does not keep (`why_not_saved`): the user is told when it is added and
+    not when the circuit is saved.
+
     Raises:
-        CircuitError: the PDK does not offer `kind`.
+        CircuitError: the PDK does not offer `kind`, or a circuit with one is not saved.
     """
     if not is_offered(kind):
         raise CircuitError(not_offered(kind))
+    if why := why_not_saved(kind):
+        raise CircuitError(
+            f"'{kind}' is a kind of the PDK that cannot be added: a circuit with one is not "
+            f"saved ({why})"
+        )
     with _lock:
         cell = _built(kind)
         assert isinstance(cell, Component), "an offered kind is a component"

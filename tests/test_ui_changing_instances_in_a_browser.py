@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from photonic_router.circuits import read_circuit
 from photonic_router.ui.pdk_kinds import kind_of_the_pdk, kinds_of_the_pdk
 
@@ -22,8 +23,26 @@ session = browser.session
 served = browser.served
 played = browser.played
 
+
 #: `add(name)` adds a component of the chosen kind, under `name` when one is given;
 #: `state()` is what the page holds and says of its instances and nets.
+@pytest.fixture
+def listed() -> None:
+    """The kinds of the PDK are built before the browser starts.
+
+    The server of these tests is a thread of this process, and the first listing builds
+    every kind of the PDK in the layout of the process. That takes 5 s in a fresh process
+    and grows with what the process holds already: 50.9 s where the whole suite reaches
+    these tests, with 3,425 cells in the layout (measured on 2026-12-30). The browser is
+    given 60 s, and the test ran into that limit in two runs of the whole suite out of
+    three. What is tested here is the page, which
+    asks, says that it waits and shows what it is sent; how long gdsfactory builds beside
+    the cells of 2,700 tests is not. The process keeps the listing, so the page of the test
+    is answered at once.
+    """
+    kinds_of_the_pdk()
+
+
 _INSTANCES = (
     _NETS
     + """
@@ -241,7 +260,7 @@ def test_a_circuit_with_a_component_added_and_one_removed_is_saved_whole_and_loa
 
 
 def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
-    session, served, played, tmp_path
+    session, served, played, tmp_path, listed
 ):
     said = played(
         served,
@@ -376,7 +395,7 @@ _RULE = "the router joins optical ports 0.5 um wide on layer 1/0 and no others, 
 
 
 def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_pressed(
-    session, served, played, tmp_path
+    session, served, played, tmp_path, listed
 ):
     """Design note 0014, section 3.3: refused at once, with the sentence the reader would give.
     The page knew the type of a port alone, so the wide end of a taper took a net that only
@@ -431,3 +450,48 @@ def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_p
     assert said["saved"]["steps"] == 0, said["saved"]["note"]
     read = read_circuit(str(tmp_path / "tapered_2.gds"))
     assert len(read.schematic.nets) == 2
+
+
+def test_a_kind_a_saved_circuit_does_not_keep_is_refused_when_it_is_added(
+    session, served, played, listed
+):
+    """`ring_single_pn` was added, wired and refused only by the save. The server tries a write
+    of the one kind that is added and says the writer's sentence then."""
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        $("add-kind").dispatchEvent(new Event("focus"));
+        for (let i = 0; i < 2400 && !pdkKinds; i++) await wait(25);
+        [...$("add-kind").options].find((option) => option.dataset.pdk === "ring_single_pn").selected = true;
+        $("add-kind").dispatchEvent(new Event("change"));
+        $("add").click();
+        for (let i = 0; i < 400 && !$("placing-note").textContent; i++) await wait(25);
+        said.refused = state();
+        """,
+    )
+
+    refused = said["refused"]
+    assert refused["note"].startswith(
+        "'ring_single_pn' is a kind of the PDK that cannot be added: a circuit with one is not "
+        "saved (not written: the circuit does not come back from the files as it was given "
+    )
+    assert refused["instances"] == ["a", "b"] and refused["steps"] == 0
+
+
+def test_a_proposed_name_has_every_sign_that_is_no_part_of_a_name_replaced(session, served, played):
+    """The page has what is no part of a name from the server (`rules.not_of_a_name`). A kind
+    read from a GDS may be called by a cell name with other signs in it."""
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        circuit.kinds[circuit.instances[0].kind].named = "bend-euler.r10 a";
+        proposeName();
+        said.proposed = $("add-name").value;
+        said.rules = rules.not_of_a_name;
+        """,
+    )
+
+    assert said["rules"] == "[^A-Za-z0-9_]"
+    assert said["proposed"] == "bend_euler_r10_a_1"

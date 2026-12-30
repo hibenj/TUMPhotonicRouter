@@ -51,9 +51,8 @@ from photonic_router.circuits.placement_file import (
     write_placement_file,
 )
 from photonic_router.records.layout_from_schematic import what_is_not_read
+from photonic_router.ui.rules import NAME
 
-#: a name the user gives in place of a path: `<directory>/<name>.toml`
-_NAME = re.compile(r"[A-Za-z0-9_]+")
 #: what is added to the name of a circuit for the name the page proposes
 _PROPOSED = "_by_hand"
 #: a name that ends in a number the page counts on from
@@ -182,7 +181,8 @@ def file_named(name: str, directory: Path) -> Path:
         CircuitError: `name` is neither a name of letters, digits and `_`
             nor a path ending in `.toml` that a file can have.
     """
-    if _NAME.fullmatch(name):
+    # a name the user gives in place of a path: `<directory>/<name>.toml`
+    if NAME.fullmatch(name):
         return (directory / f"{name}{ENDING}").resolve()
     if is_placement_file(name) and "\0" not in name:
         try:

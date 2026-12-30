@@ -135,7 +135,9 @@ it. One check needs the network and is a stage on request,
 `--full --installation`: `scripts/check_installation.sh`, which the job of
 the full check on GitHub runs after it. `scripts/hooks/pre-commit` runs
 the fast stage before every commit once `git config core.hooksPath
-scripts/hooks` is set. `tests/test_coding_standards.py` holds this document
+scripts/hooks` is set, and for a commit that stages a file under
+`python/photonic_router/ui/` also `scripts/check_page.sh`, the browser
+tests of the local page. `tests/test_coding_standards.py` holds this document
 to its word: a rule marked *Tool, in force* must quote a check the harness
 runs (a selected ruff rule, a clippy lint of the workspace, a measure of the
 ratchet or a command of the two scripts), a rule marked *Tool, proposed*

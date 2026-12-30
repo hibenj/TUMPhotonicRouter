@@ -1134,11 +1134,13 @@ move.
   list says how many and why. A component that has electrical ports
   beside its optical ones (a heater) is offered; a net is drawn at its
   optical ports only.
-- One kind of the PDK is offered and cannot be saved today,
-  "ring_single_pn": the save says that the circuit does not come back
-  from its files as it was drawn, and writes nothing. A kind whose
-  cell does not name the function that built it ("die_frame_phix")
-  could not be saved either and is not offered.
+- One kind of the PDK is in the list and cannot be added,
+  "ring_single_pn": a circuit with one does not come back from its
+  files as it was drawn. The page says so when "Add" is pressed; the
+  server tries a write of the one kind that is added, and not of every
+  kind when the list is made. A kind whose cell does not name the
+  function that built it ("die_frame_phix") could not be saved either
+  and is not in the list.
 - Its name is proposed (`<kind>_<n>` with the first number no instance
   has) and can be typed over. It is of letters, digits and `_`, and no
   instance of the circuit has it, whatever its capitals: a netlist does

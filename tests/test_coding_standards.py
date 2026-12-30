@@ -16,6 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
 import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +182,70 @@ def test_the_commit_hook_runs_the_fast_stage() -> None:
     hook = REPO_ROOT / "scripts" / "hooks" / "pre-commit"
     assert "scripts/check.sh" in hook.read_text(encoding="utf-8")
     assert hook.stat().st_mode & 0o111, "the hook is not executable"
+
+
+def _check_page(
+    *arguments: str, named: str = "", search_path: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run `scripts/check_page.sh` with file names on its standard input."""
+    env = dict(os.environ) if search_path is None else {**os.environ, "PATH": search_path}
+    return subprocess.run(
+        ["/bin/bash", str(REPO_ROOT / "scripts" / "check_page.sh"), *arguments],
+        input=named,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_commit_hook_runs_the_browser_tests_for_a_commit_that_touches_the_page() -> None:
+    """Nothing but the browser tests runs the JavaScript of the page, and they are end-to-end
+    tests: the fast stage runs none. The hook gives the staged files to `check_page.sh`."""
+    hook = (REPO_ROOT / "scripts" / "hooks" / "pre-commit").read_text(encoding="utf-8")
+    assert 'git diff --cached --name-only | "$top/scripts/check_page.sh" --if-named' in hook
+    assert (REPO_ROOT / "scripts" / "check_page.sh").stat().st_mode & 0o111
+    # the tests it runs are there, and each of them is an end-to-end test
+    script = (REPO_ROOT / "scripts" / "check_page.sh").read_text(encoding="utf-8")
+    assert "tests/test_ui_*_in_a_browser.py" in script
+    assert len(list((REPO_ROOT / "tests").glob("test_ui_*_in_a_browser.py"))) >= 4
+
+
+def test_a_commit_that_does_not_touch_the_page_runs_no_browser_test(tmp_path: Path) -> None:
+    named = "docs/USER_GUIDE.md\npython/photonic_router/flow.py\ntests/test_ui_server.py\n"
+
+    passed = _check_page("--if-named", named=named, search_path=str(tmp_path))
+
+    assert passed.returncode == 0, passed.stderr
+    assert "the browser tests are not run" in passed.stdout
+    assert "==" not in passed.stdout, "the tests ran"
+    assert _check_page("--if-named", named="", search_path=str(tmp_path)).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "touched", ["python/photonic_router/ui/page.html", "python/photonic_router/ui/server.py"]
+)
+def test_without_a_browser_the_check_of_the_page_fails_and_says_so(
+    tmp_path: Path, touched: str
+) -> None:
+    """A test that is skipped checks nothing: no browser is a failure with a sentence, not a
+    pass. The search path of this run holds no program at all."""
+    refused = _check_page("--if-named", named=f"README.md\n{touched}\n", search_path=str(tmp_path))
+
+    assert refused.returncode == 1
+    assert f"{touched} is named" in refused.stdout
+    assert "no Chrome or Chromium is installed" in refused.stderr
+    assert "Install one and run again." in refused.stderr
+    assert "==" not in refused.stdout, "the tests ran"
+    # and so does the plain call
+    assert _check_page(search_path=str(tmp_path)).returncode == 1
+
+
+def test_the_check_of_the_page_takes_one_flag_and_no_other() -> None:
+    for arguments in (("--full",), ("--if-named", "x")):
+        refused = _check_page(*arguments)
+        assert refused.returncode == 2
+        assert "usage: scripts/check_page.sh [--if-named]" in refused.stderr
 
 
 def _check(*arguments: str, pythonpath: Path) -> subprocess.CompletedProcess[str]:

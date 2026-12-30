@@ -47,7 +47,6 @@ Needs nothing beyond the router's own dependencies.
 from __future__ import annotations
 
 import dataclasses
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +56,7 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import Circuit, find_circuit, is_gds_circuit
+from photonic_router.circuits.gds_source import ports_of
 from photonic_router.circuits.gds_writer import (
     along_the_light,
     what_is_not_kept,
@@ -64,12 +64,11 @@ from photonic_router.circuits.gds_writer import (
 )
 from photonic_router.circuits.placement_file import apply_places
 from photonic_router.records.layout_from_schematic import layout_from_schematic
+from photonic_router.ui import rules
+from photonic_router.ui.circuit_data import why_no_net
 from photonic_router.ui.pdk_kinds import instance_of, is_offered, not_offered
 from photonic_router.ui.placing import Turn, place_where_drawn, places_of
 
-#: the name of a circuit that is saved whole (`<directory>/<name>.gds` with its two files),
-#: and the name of an instance that is added
-_NAME = re.compile(r"[A-Za-z0-9_]+")
 #: the ending of the file a whole circuit is named by
 _GDS = ".gds"
 #: what a drawn net is named with its number
@@ -120,7 +119,7 @@ def circuit_file_named(name: str, directory: Path) -> Path:
     Raises:
         CircuitError: `name` is not a name of letters, digits and `_`.
     """
-    if _NAME.fullmatch(name):
+    if rules.NAME.fullmatch(name):
         return (directory / f"{name}{_GDS}").resolve()
     raise CircuitError(
         f"'{name}' names no circuit: a circuit with a net or an instance added or removed is "
@@ -237,15 +236,11 @@ def _add_the_instance(
         raise CircuitError(
             f"the circuit has no instance '{like}', which '{name}' was to be a copy of"
         )
-    if not _NAME.fullmatch(name):
-        # narrower than a word of a netlist: an end of a net is written <instance>,<port>
-        raise CircuitError(f"'{name}' names no instance: give a name of letters, digits and '_'")
+    if not rules.NAME.fullmatch(name):
+        raise CircuitError(rules.no_name_of_an_instance(name))
     for taken in schematic.netlist.instances:
         if str(taken).upper() == name.upper():
-            raise CircuitError(
-                f"the circuit has an instance '{taken}' already; a netlist does not tell "
-                "capitals apart"
-            )
+            raise CircuitError(rules.instance_is_there(str(taken)))
     place = place_where_drawn(added.at)
     schematic.add_instance(
         name,
@@ -260,16 +255,21 @@ def _add_the_instance(
         tables.internal_delays_um[name] = loaded_tables.internal_delays_um[like]
 
 
-def _ports_by_instance(schematic: Schematic) -> dict[str, tuple[str, ...]]:
+def _ports_by_instance(schematic: Schematic) -> dict[str, dict[str, str | None]]:
+    """Instance -> port -> why no net ends at it (`circuit_data.why_no_net`), None when one
+    can."""
     layout = layout_from_schematic(schematic)
     return {
-        str(instance.name): tuple(str(port.name) for port in instance.ports)
+        str(instance.name): {
+            port: why_no_net(*what)
+            for port, what in ports_of(instance.cell.kcl, instance.cell).items()
+        }
         for instance in layout.insts
     }
 
 
 def _check_the_ends(
-    schematic: Schematic, ports: Mapping[str, tuple[str, ...]], first: str, second: str
+    schematic: Schematic, ports: Mapping[str, Mapping[str, str | None]], first: str, second: str
 ) -> None:
     taken = {str(end): str(net.name) for net in schematic.nets for end in (net.p1, net.p2)}
     for end in (first, second):
@@ -284,9 +284,11 @@ def _check_the_ends(
                 f"{', '.join(ports[instance])}"
             )
         if end in taken:
-            raise CircuitError(
-                f"'{end}' is an end of the net '{taken[end]}' already; a port has one net"
-            )
+            raise CircuitError(rules.port_has_a_net(end, taken[end]))
+        if why := ports[instance][port]:
+            # the reader would refuse it when the circuit is read back; said here, where
+            # the end is known, and in the words the page has for it
+            raise CircuitError(rules.no_net_ends_at(end, why))
     if first == second:
         raise CircuitError(f"a net joins two ports, and '{first}' was given for both ends")
 

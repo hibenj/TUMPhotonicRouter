@@ -202,6 +202,8 @@ const PORTS_TO_PRESS_FROM = 16;   // with drawing nets on, the ports are drawn f
 const PLACEHOLDER = {placement: "Save as: a name, or a path ending in .toml", circuit: "Save as: a name of letters, digits and _"};
 
 let circuit = null;   // the loaded circuit as the server sent it, with what `prepare` adds
+let rules = null;     // what a change is checked by before it is saved, as the server sent it with the circuit: the
+                      // pattern of a name and the sentences (`ui/rules.py`). The page holds no rule of its own.
 let view = null;      // {x, y, scale}: the point of the layout at the centre of the stage, pixels per micrometre
 let picked = null;    // {what: "instance" | "net", name}
 let drag = null;
@@ -597,6 +599,7 @@ function describe(answer, keepView = false) {
   picked = null; routes = null; found = null; shown += 1;
   moves = []; loadedAt = {}; writeOver = ""; apart = false; dropFor = null; removed = []; gone = []; start = null;
   nameTyped = false;
+  rules = answer.rules;
   drag = null;   // a drag that is under way holds an instance of the circuit that goes
   stage.classList.remove("dragging");
   $("run").hidden = !answer.circuit;
@@ -786,13 +789,20 @@ async function askKinds() {
   if (!answer.ok) $("kinds-note").textContent = "The kinds of the PDK are not offered: " + await errorOf(answer);
 }
 
+// A sentence of the server about a change, with what it is about put in: `{key}` of the
+// sentence is `about[key]`. It begins with a capital and ends with a full stop here.
+function say(sentence, about) {
+  const said = sentence.replace(/\{(\w+)\}/g, (_, key) => about[key]);
+  return said.charAt(0).toUpperCase() + said.slice(1) + ".";
+}
+
 // The name proposed for the next component: `<kind>_<n>` with the first number no instance has,
 // whatever its capitals. What the user typed stays.
 function proposeName() {
   const option = $("add-kind").selectedOptions[0];
   if (nameTyped || !option) return;
   const taken = new Set(circuit.instances.map((instance) => instance.name.toUpperCase()));
-  const named = (option.dataset.pdk || circuit.kinds[option.dataset.kind].named).replace(/[^A-Za-z0-9_]/g, "_");
+  const named = (option.dataset.pdk || circuit.kinds[option.dataset.kind].named).replace(new RegExp(rules.not_of_a_name, "g"), "_");
   let number = 1;
   while (taken.has((named + "_" + number).toUpperCase())) number += 1;
   $("add-name").value = named + "_" + number;
@@ -803,9 +813,9 @@ function proposeName() {
 async function addInstance() {
   const option = $("add-kind").selectedOptions[0], name = $("add-name").value.trim();
   if (!circuit || !option || $("add").disabled || asking) return;
-  if (!/^[A-Za-z0-9_]+$/.test(name)) { aboutPlacing("'" + name + "' names no instance: give a name of letters, digits and '_'."); return; }
+  if (!new RegExp("^(?:" + rules.name + ")$").test(name)) { aboutPlacing(say(rules.no_name_of_an_instance, {name})); return; }
   const has = circuit.instances.find((instance) => instance.name.toUpperCase() === name.toUpperCase());
-  if (has) { aboutPlacing("The circuit has an instance '" + has.name + "' already; a netlist does not tell capitals apart."); return; }
+  if (has) { aboutPlacing(say(rules.instance_is_there, {taken: has.name})); return; }
   const kind = option.dataset.kind, pdk = option.dataset.pdk || "";
   if (!circuit.kinds[kind]) {
     // a kind of the PDK the circuit does not have: what it looks like is asked from the server
@@ -916,9 +926,9 @@ function portUnder(px, py) {
 function pressPort(port) {
   const has = circuit.nets.find((net) => net.from === port.end || net.to === port.end);
   let refused = "";
-  if (has) refused = "'" + port.end + "' is an end of the net '" + has.name + "' already; a port has one net.";
-  // the rule is the reader's, and so is the sentence: the server says both with the port
-  else if (port.notJoined) refused = "No net ends at '" + port.end + "': " + port.notJoined + ".";
+  if (has) refused = say(rules.port_has_a_net, {end: port.end, net: has.name});
+  // the rule is the reader's: the server says with the port why no net ends at it
+  else if (port.notJoined) refused = say(rules.no_net_ends_at, {end: port.end, why: port.notJoined});
   if (refused || start === port.end) {   // the port a net begins at, pressed again, lets the net go
     start = null; aboutPlacing(refused || undefined); draw();
     return;
