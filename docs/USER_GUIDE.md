@@ -1079,9 +1079,11 @@ uses of a press: ticking one unticks the other.
   pressed first to the one pressed second. The list of the nets shows
   a drawn net as "`<port>` and `<port>` (drawn)" until it is saved.
 - Refused at once, before anything is saved: a port that is an end of
-  a net already, and a port that is not optical. A port that is
-  optical and not of the router's width and layer is refused by the
-  save, with the sentence of the reader of a GDS.
+  a net already, and a port the router does not join: one that is not
+  optical, and an optical one that is not of the router's width or not
+  on its layer (the wide end of a taper). The page says which of these
+  the port is, in the words of the reader of a GDS; the save refuses
+  the same, should a net reach it another way.
 - The circuit is written, read back and compared before its files get
   their names (section 7.1); one that does not come back as it was
   drawn is not written, and the page says what differs.
@@ -1132,10 +1134,11 @@ move.
   list says how many and why. A component that has electrical ports
   beside its optical ones (a heater) is offered; a net is drawn at its
   optical ports only.
-- Two kinds of the PDK are offered and cannot be saved today,
-  "die_frame_phix" and "ring_single_pn": the save says that the circuit
-  does not come back from its files as it was drawn, and writes
-  nothing.
+- One kind of the PDK is offered and cannot be saved today,
+  "ring_single_pn": the save says that the circuit does not come back
+  from its files as it was drawn, and writes nothing. A kind whose
+  cell does not name the function that built it ("die_frame_phix")
+  could not be saved either and is not offered.
 - Its name is proposed (`<kind>_<n>` with the first number no instance
   has) and can be typed over. It is of letters, digits and `_`, and no
   instance of the circuit has it, whatever its capitals: a netlist does

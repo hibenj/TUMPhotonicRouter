@@ -8,13 +8,17 @@ settings the PDK gives it. Offered is a kind that
   user's, and
 - has at least one port the router joins: optical, of its width and
   on its layer. The rule is the reader's (`gds_source.why_not_joined`);
-  nothing here knows the width or the layer.
+  nothing here knows the width or the layer; and
+- has a cell that names the function that built it, by which the
+  writer of a circuit names a component (`gds_source.kind_of`): a
+  circuit with another cell is not saved.
 
 A frame, a mark, a pad and a waveguide of another width are not
 offered: on the page nothing could be done with them. `kinds_of_the_pdk`
 says how many are left out and why. No circuit is refused by this: a
-net at a port the router does not join is refused by the reader when
-the circuit is saved, as before.
+net at a port the router does not join is refused by the page when the
+port is pressed, in the reader's words (`circuit_data.kind_data`), and
+by the reader when the circuit is saved, as before.
 
 Every kind is built once to see its ports, at the first asking, and
 what was found is kept for the life of the process.
@@ -34,7 +38,7 @@ from gdsfactory.component import Component
 from gdsfactory.schematic import Instance
 
 from photonic_router.circuit_error import CircuitError
-from photonic_router.circuits.gds_source import ports_of, why_not_joined
+from photonic_router.circuits.gds_source import kind_of, ports_of, why_not_joined
 from photonic_router.ui.circuit_data import Kind, kind_data
 
 #: why a kind is not offered, in the order the sentence names them
@@ -43,7 +47,10 @@ _DOES_NOT_BUILD = "cannot be built with the settings the PDK gives"
 _NO_PORT = "have no port"
 _NOT_JOINED = "have no optical port of the router's width and layer"
 _ANY_ANGLE = "are drawn at any angle and not on the grid of a layout"
-_REASONS = (_NOT_JOINED, _NO_PORT, _ANY_ANGLE, _NEEDS_A_SETTING, _DOES_NOT_BUILD)
+#: the writer of a circuit names a component by the function that built its cell
+#: (`gds_source.kind_of`); a circuit with a cell that names none is not written
+_NO_FUNCTION = "do not name the function that built them, which a saved circuit needs"
+_REASONS = (_NOT_JOINED, _NO_PORT, _ANY_ANGLE, _NO_FUNCTION, _NEEDS_A_SETTING, _DOES_NOT_BUILD)
 
 _lock = threading.RLock()
 
@@ -115,6 +122,8 @@ def _why_not_offered(kind: str) -> str | None:
         return _NO_PORT
     if all(why_not_joined(*port) for port in ports.values()):
         return _NOT_JOINED
+    if kind_of(cell) is None:
+        return _NO_FUNCTION
     return None
 
 

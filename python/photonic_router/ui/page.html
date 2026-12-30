@@ -895,7 +895,7 @@ function whatIsUnsaved() {
   return parts.join(", ");
 }
 
-// The port within a few pixels of the pixel (px, py) of the stage: {end, optical}, or null.
+// The port within a few pixels of the pixel (px, py) of the stage: {end, notJoined}, or null.
 function portUnder(px, py) {
   const [x, y] = at(px, py), reach = PORT_WITHIN / view.scale;
   let near = null;
@@ -905,10 +905,10 @@ function portUnder(px, py) {
     for (const port of circuit.kinds[instance.kind].ports) {
       const end = instance.name + "," + port.name, [qx, qy] = pixelOf(...circuit.portAt[end]);
       const distance = Math.hypot(qx - px, qy - py);
-      if (distance <= PORT_WITHIN && (!near || distance < near.distance)) near = {end, optical: port.optical, distance};
+      if (distance <= PORT_WITHIN && (!near || distance < near.distance)) near = {end, notJoined: port.not_joined, distance};
     }
   }
-  return near && {end: near.end, optical: near.optical};
+  return near && {end: near.end, notJoined: near.notJoined};
 }
 
 // A port was pressed with drawing nets on: a net begins there, or the one that was begun ends
@@ -917,7 +917,8 @@ function pressPort(port) {
   const has = circuit.nets.find((net) => net.from === port.end || net.to === port.end);
   let refused = "";
   if (has) refused = "'" + port.end + "' is an end of the net '" + has.name + "' already; a port has one net.";
-  else if (!port.optical) refused = "'" + port.end + "' is not an optical port: the router joins optical ports and no others.";
+  // the rule is the reader's, and so is the sentence: the server says both with the port
+  else if (port.notJoined) refused = "No net ends at '" + port.end + "': " + port.notJoined + ".";
   if (refused || start === port.end) {   // the port a net begins at, pressed again, lets the net go
     start = null; aboutPlacing(refused || undefined); draw();
     return;

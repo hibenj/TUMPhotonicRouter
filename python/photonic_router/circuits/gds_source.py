@@ -301,14 +301,23 @@ def why_not_joined(port_type: str, width: float, layer: tuple[int, int]) -> str 
 
     The one place of the rule: the router joins optical ports with a
     waveguide `_WIDTH_UM` wide on `_LAYER`. The reader refuses a net by
-    it (`_check_the_technology`), and the page offers the kinds of the
-    PDK by it (`ui/pdk_kinds.py`).
+    it (`_check_the_technology`), the page offers the kinds of the PDK
+    by it (`ui/pdk_kinds.py`) and refuses a net at a port by it
+    (`ui/circuit_data.py`).
     """
     if port_type != "optical":
         return f"a port of the type '{port_type}'"
     if layer != _LAYER or not math.isclose(width, _WIDTH_UM, abs_tol=_WIDTH_TOLERANCE_UM):
         return f"{width:g} um on layer {layer[0]}/{layer[1]}"
     return None
+
+
+def what_the_router_joins() -> str:
+    """The rule of `why_not_joined` in words, as every sentence about a port says it."""
+    return (
+        f"the router joins optical ports {_WIDTH_UM:g} um wide on layer "
+        f"{_LAYER[0]}/{_LAYER[1]} and no others"
+    )
 
 
 def ports_of(layout: kf.KCLayout, cell: kf.DKCell) -> dict[str, tuple[str, float, tuple[int, int]]]:
@@ -353,8 +362,7 @@ def _check_the_technology(
     if other:
         more = f", and {len(other) - _PORTS_NAMED} more" if len(other) > _PORTS_NAMED else ""
         raise CircuitError(
-            f"{gds_file}: the router joins optical ports {_WIDTH_UM:g} um wide on layer "
-            f"{_LAYER[0]}/{_LAYER[1]} and no others, and {len(other)} port(s) of the nets "
+            f"{gds_file}: {what_the_router_joins()}, and {len(other)} port(s) of the nets "
             f"are not such a port: {', '.join(other[:_PORTS_NAMED])}{more}"
         )
 

@@ -184,6 +184,19 @@ last run are dropped at the first change, as for a move.
   the light by what is known of the two components (note 0009, section
   6), and the page draws it as the reader will. The net is named
   `net_<n>` and is the last in the order.
+
+  *As built (slice 2), and where it differs from the proposal:* the
+  page does not know the reader's rule for the direction, which asks
+  the tables of the circuit; it shows a drawn net from the port
+  pressed first to the one pressed second, marked "(drawn)", and the
+  save points it along the light. Measured on 2026-12-30: drawn from
+  `b,o1` to `a,o2`, shown so until saved, then `a,o2` to `b,o1`. And
+  a port of another width or layer was refused by the save alone,
+  since the page was sent the type of a port and nothing else; since
+  2026-12-30 the server sends with every port why no net ends at it
+  (`gds_source.why_not_joined`, the one place of the rule), and the
+  page refuses it when it is pressed, as proposed. 15 of the kinds
+  the PDK offers have such a port beside one the router joins.
 - **Remove a net.** The picked net, by a button and the Delete key.
 - **Add an instance.** From a list of kinds, placed at the middle of
   the view and picked, then moved and turned like any other. Its name
@@ -307,7 +320,13 @@ both forms and compares the layouts.
    differs (`ring_double_bend_coupler`, `ring_double_pn`,
    `ring_single_bend_coupler`), and for 2 the writer writes nothing
    (`die_frame_phix`: a cell that names no function; `ring_single_pn`:
-   shapes that differ by 4 and 19 square dbu).
+   shapes that differ by 4 and 19 square dbu). Since 2026-12-30 a
+   kind whose cell names no function is not offered, which is seen
+   when the kind is built: 147 offered. That `ring_single_pn` does
+   not come back is seen only by writing it; a write of every kind
+   when the list is first asked was measured at 0.03 s a kind on 13
+   small kinds (about 4 s more on the 6 to 7 s of the first asking,
+   and more for the large ones) and is not done.
 
 Left for later, each with its place in issue 42: the settings of a
 component; the order of the nets by hand; the shapes of a top cell
