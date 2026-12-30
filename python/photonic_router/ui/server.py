@@ -208,7 +208,7 @@ class Session:
         name: str,
         directory: Path,
         sent: ChangesAsSent,
-    ) -> Path:
+    ) -> tuple[Path, tuple[str, ...]]:
         """Save the loaded circuit with the changes `sent` applied (nets and instances
         removed and added, moves and turns) as a whole circuit, and load it.
 
@@ -220,7 +220,8 @@ class Session:
         (`changes.circuit_file_named`, in `directory`). The loaded
         circuit is not written, and no file is written over. The GDS
         that is written becomes the loaded circuit, and the run of the
-        one before is discarded with it.
+        one before is discarded with it. Returns the file and what of the
+        circuit the written form does not keep, in sentences.
 
         Raises:
             LookupError: no circuit is loaded.
@@ -238,7 +239,7 @@ class Session:
         if self.run_goes_on():
             raise RunGoesOnError("a run goes on; stop it before the circuit is saved")
         target = circuit_file_named(name, directory)
-        save_changed(
+        not_kept = save_changed(
             source,
             Changes(
                 moves=sent.moves,
@@ -251,7 +252,7 @@ class Session:
             target,
         )
         self.load(str(target))
-        return target
+        return target, not_kept
 
     def run_goes_on(self) -> bool:
         """Whether the process of a run lives."""
@@ -329,11 +330,12 @@ class Session:
                 self.run.discard()
                 self.run = None
 
-    def described(self, saved: Path | None = None) -> JSONResponse:
+    def described(self, saved: Path | None = None, not_kept: tuple[str, ...] = ()) -> JSONResponse:
         """The loaded circuit and its source for the page; `circuit` is null when none is loaded.
 
         `placing` says what the page needs for placing by hand, and `saved`
-        the placement file an answer to saving wrote.
+        the file an answer to saving wrote; `not_kept` is what of the circuit
+        a file that was saved whole does not hold, in sentences.
         """
         with self._lock:
             return JSONResponse(
@@ -342,6 +344,7 @@ class Session:
                     "circuit": self.circuit,
                     "placing": None if self.placing is None else asdict(self.placing),
                     "saved": None if saved is None else str(saved),
+                    "not_kept": list(not_kept),
                 }
             )
 
@@ -750,14 +753,14 @@ class _Answers:
             )
         try:
             # the circuit is built, written, read back and read again as what was saved
-            saved = await run_in_threadpool(
+            saved, not_kept = await run_in_threadpool(
                 self.session.save_changes, name.strip(), self.directory, sent
             )
         except (CircuitError, LookupError) as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 400)
         except RunGoesOnError as error:
             return JSONResponse({"error": str(error), "kind": type(error).__name__}, 409)
-        return self.session.described(saved)
+        return self.session.described(saved, not_kept)
 
     async def kinds(self, _request: Request) -> Response:
         # the first asking builds every kind of the PDK once

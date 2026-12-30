@@ -1085,6 +1085,12 @@ uses of a press: ticking one unticks the other.
 - The circuit is written, read back and compared before its files get
   their names (section 7.1); one that does not come back as it was
   drawn is not written, and the page says what differs.
+- One thing a saved circuit does not keep and the comparison does not
+  look at: the ports a Python schematic names for the circuit as a
+  whole (the `ports` of its netlist). The three files have no place for
+  them. The router reads no such port, so the saved circuit routes as
+  the loaded one; the page names them under "Saved as" when a save
+  leaves them out.
 - A circuit given as a GDS, one the page saved whole among them, is
   changed like any other: its components are moved, turned and
   mirrored, its nets drawn and removed. No placement file names a GDS,

@@ -57,7 +57,11 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import Circuit, find_circuit, is_gds_circuit
-from photonic_router.circuits.gds_writer import along_the_light, write_circuit
+from photonic_router.circuits.gds_writer import (
+    along_the_light,
+    what_is_not_kept,
+    write_circuit,
+)
 from photonic_router.circuits.placement_file import apply_places
 from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.ui.pdk_kinds import instance_of, is_offered, not_offered
@@ -175,9 +179,12 @@ def changed_circuit(source: str, changes: Changes, name: str) -> Circuit:
     return dataclasses.replace(circuit, name=name, schematic=schematic, tables=tables)
 
 
-def save_changed(source: str, changes: Changes, target: Path) -> None:
+def save_changed(source: str, changes: Changes, target: Path) -> tuple[str, ...]:
     """Write the circuit `source` with `changes` applied as the GDS `target`, with its netlist
     and its `.toml`; the flags and settings of the run are those of `source`.
+
+    Returns what of the circuit the written form does not keep
+    (`gds_writer.what_is_not_kept`), for the page to say.
 
     Raises:
         CircuitError: as `changed_circuit` and `gds_writer.write_circuit`
@@ -186,6 +193,7 @@ def save_changed(source: str, changes: Changes, target: Path) -> None:
     found = find_circuit(source)
     circuit = changed_circuit(source, changes, target.stem)
     write_circuit(target, circuit, flags=found.flags, settings=found.settings)
+    return what_is_not_kept(circuit)
 
 
 def _remove_the_net(schematic: Schematic, name: str) -> None:

@@ -512,3 +512,44 @@ def test_a_circuit_changed_twice_on_the_page_is_routed_and_found_connected(
     with pytest.raises(SystemExit) as ended:
         command(["connectivity", str(tmp_path / "two.gds"), str(routed)])
     assert ended.value.code == 0
+
+
+_NOT_KEPT = (
+    "The schematic names 2 port(s) of the circuit as a whole (in, out). The written form of a "
+    "circuit has no place for them: the circuit that was written has none. The router reads "
+    "no such port."
+)
+
+_WITH_PORTS = """
+from gdsfactory.gpdk import get_generic_pdk
+from gdsfactory.schematic import Instance, Net, Placement, Schematic
+
+
+def build_schematic() -> Schematic:
+    get_generic_pdk().activate()
+    schematic = Schematic()
+    straight = Instance(component="straight", settings={"length": 20})
+    schematic.add_instance("a", straight, Placement(x=0, y=0))
+    schematic.add_instance("b", straight, Placement(x=120, y=60))
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="n0"))
+    schematic.netlist.ports = {"in": "a,o1", "out": "b,o2"}
+    return schematic
+"""
+
+
+def test_a_save_says_which_ports_of_the_circuit_as_a_whole_the_file_does_not_keep(
+    page, tmp_path
+) -> None:
+    Path("ported.py").write_text(_WITH_PORTS)
+    page.post("/api/circuit", json={"path": "ported.py"})
+
+    answer = page.post("/api/changes", json={"name": "ported_2", "removed_nets": ["n0"]})
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["not_kept"] == [_NOT_KEPT]
+    assert read_circuit(str(tmp_path / "ported_2.gds")).schematic.netlist.ports == {}
+    # what was loaded then has none, and a circuit without such ports loses nothing
+    assert page.get("/api/circuit").json()["not_kept"] == []
+    again = page.post("/api/changes", json={"name": "ported_3", "drawn_nets": [["a,o2", "b,o1"]]})
+    assert again.status_code == 200, again.text
+    assert again.json()["not_kept"] == []

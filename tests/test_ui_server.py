@@ -244,6 +244,7 @@ def test_without_a_circuit_the_answer_says_so(page):
         "circuit": None,
         "placing": None,
         "saved": None,
+        "not_kept": [],
     }
     assert page.get("/api/image").status_code == 404  # the server draws nothing
 

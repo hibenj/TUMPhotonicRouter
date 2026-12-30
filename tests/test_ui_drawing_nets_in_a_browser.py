@@ -13,6 +13,7 @@ from pathlib import Path
 from photonic_router.circuits import read_circuit
 
 from tests import test_ui_page_in_a_browser as browser
+from tests.test_ui_changes import _NOT_KEPT, _WITH_PORTS
 from tests.test_ui_placing_in_a_browser import _USER
 
 pytestmark = browser.pytestmark
@@ -226,3 +227,29 @@ def test_a_drawn_net_has_on_the_page_the_name_it_is_saved_under(session, served,
     assert said["drawn"] == ["NET_1", "net_2"]
     assert said["saved"] == ["NET_1", "net_2"], said["note"]
     assert (tmp_path / "named_2.gds").is_file()
+
+
+def test_what_the_saved_file_does_not_keep_is_said_with_the_save(session, served, played, tmp_path):
+    Path("ported.py").write_text(_WITH_PORTS)
+
+    said = played(
+        served,
+        _NETS
+        + """
+        await load("ported.py");
+        for (let i = 0; i < 400 && !(circuit && circuit.name === "ported"); i++) await wait(25);
+        pick({what: "net", name: "n0"}, true);
+        $("remove-net").click();
+        $("save-name").value = "ported_2";
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        said.notes = [...$("placing-note").children].map((div) => [div.className, div.textContent]);
+        """,
+    )
+
+    saved = tmp_path / "ported_2.gds"
+    good = (
+        f"Saved as {saved} with its netlist and its .toml, and loaded. The circuit it was made "
+        "from is as it was."
+    )
+    assert said["notes"] == [["note good", good], ["note warning", _NOT_KEPT]]
