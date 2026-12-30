@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from photonic_router.circuits import read_circuit
 from photonic_router.ui.pdk_kinds import kind_of_the_pdk, kinds_of_the_pdk
 
@@ -22,8 +23,26 @@ session = browser.session
 served = browser.served
 played = browser.played
 
+
 #: `add(name)` adds a component of the chosen kind, under `name` when one is given;
 #: `state()` is what the page holds and says of its instances and nets.
+@pytest.fixture
+def listed() -> None:
+    """The kinds of the PDK are built before the browser starts.
+
+    The server of these tests is a thread of this process, and the first listing builds
+    every kind of the PDK in the layout of the process. That takes 5 s in a fresh process
+    and grows with what the process holds already: 50.9 s where the whole suite reaches
+    these tests, with 3,425 cells in the layout (measured on 2026-12-30). The browser is
+    given 60 s, and the test ran into that limit in two runs of the whole suite out of
+    three. What is tested here is the page, which
+    asks, says that it waits and shows what it is sent; how long gdsfactory builds beside
+    the cells of 2,700 tests is not. The process keeps the listing, so the page of the test
+    is answered at once.
+    """
+    kinds_of_the_pdk()
+
+
 _INSTANCES = (
     _NETS
     + """
@@ -241,7 +260,7 @@ def test_a_circuit_with_a_component_added_and_one_removed_is_saved_whole_and_loa
 
 
 def test_a_component_of_a_kind_of_the_pdk_is_added_wired_and_saved(
-    session, served, played, tmp_path
+    session, served, played, tmp_path, listed
 ):
     said = played(
         served,
@@ -376,7 +395,7 @@ _RULE = "the router joins optical ports 0.5 um wide on layer 1/0 and no others, 
 
 
 def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_pressed(
-    session, served, played, tmp_path
+    session, served, played, tmp_path, listed
 ):
     """Design note 0014, section 3.3: refused at once, with the sentence the reader would give.
     The page knew the type of a port alone, so the wide end of a taper took a net that only
@@ -433,7 +452,9 @@ def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_p
     assert len(read.schematic.nets) == 2
 
 
-def test_a_kind_a_saved_circuit_does_not_keep_is_refused_when_it_is_added(session, served, played):
+def test_a_kind_a_saved_circuit_does_not_keep_is_refused_when_it_is_added(
+    session, served, played, listed
+):
     """`ring_single_pn` was added, wired and refused only by the save. The server tries a write
     of the one kind that is added and says the writer's sentence then."""
     said = played(
