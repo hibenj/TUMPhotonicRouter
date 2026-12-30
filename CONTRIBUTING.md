@@ -62,6 +62,7 @@ Tests sit next to what they test: Rust tests in their module (fixtures in
 scripts/check.sh                          # the fast stage: the form, about a minute
 scripts/check.sh --full                   # once per pull request: also the kernel build, the tests and the gates
 scripts/check.sh --full --installation    # and the installation from a wheel, which needs the network
+scripts/check_page.sh                     # the browser tests of the local page, about 40 s; needs Chrome or Chromium
 git config core.hooksPath scripts/hooks   # once per clone: the fast stage runs before every commit
 ```
 
@@ -125,7 +126,12 @@ things are not tracked, and each one decides what a check measures there:
   `scripts/hooks/pre-commit`. Nothing sets it: no script and no step of
   the build. A clone in which the command was never run commits without
   the fast stage; `git config --get core.hooksPath` shows whether it is
-  set.
+  set. For a commit that stages a file under `python/photonic_router/ui/`
+  the hook also runs `scripts/check_page.sh`, the browser tests of the
+  local page: they are end-to-end tests, so the fast suite runs none of
+  them, and nothing else runs the JavaScript of the page. That costs
+  such a commit about 40 s. Without Chrome or Chromium the script fails
+  and says so; it does not pass with its tests skipped.
 
 ## Lint
 

@@ -166,6 +166,14 @@ def test_the_page_is_sent_a_kind_and_refused_one_that_is_not_offered(page) -> No
     assert answer.status_code == 200, answer.text
     assert sorted(port["name"] for port in answer.json()["ports"]) == ["o1", "o2", "o3", "o4"]
     assert all(port["not_joined"] is None for port in answer.json()["ports"])
+    # a kind a saved circuit does not keep is found when it is added, by a write of that one
+    refused = page.get("/api/kind", params={"name": "ring_single_pn"})
+    assert refused.status_code == 400
+    assert refused.json()["error"].startswith(
+        "'ring_single_pn' is a kind of the PDK that cannot be added: a circuit with one is not "
+        "saved (not written: the circuit does not come back from the files as it was given "
+    )
+    assert pdk_kinds.why_not_saved("mmi2x2") is None
     # a kind is offered for one port the router joins; its other ports say why no net ends there
     taper = page.get("/api/kind", params={"name": "taper_w10_l100"}).json()
     assert {port["name"]: port["not_joined"] for port in taper["ports"]} == {

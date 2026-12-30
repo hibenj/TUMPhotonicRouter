@@ -53,6 +53,11 @@
 #              network. The job of the full check on GitHub
 #              (.github/workflows/ci.yml) runs it as a step of its own.
 #
+# One check stands beside the two stages: scripts/check_page.sh, the browser
+# tests of the local page. The commit hook runs it after the fast stage for
+# a commit that stages a file under python/photonic_router/ui/; --full runs
+# the same tests as part of the Python suite. Its header says what it does.
+#
 # The script stops at the first stage that fails and exits with its code.
 
 set -euo pipefail

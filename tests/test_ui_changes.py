@@ -256,8 +256,11 @@ def test_a_port_the_router_does_not_join_is_refused_with_the_sentence_of_the_rea
     answer = page.post("/api/changes", json={"name": "wired", "drawn_nets": [["a,o1", "h,l_e1"]]})
 
     assert answer.status_code == 400, answer.text
-    assert "the router joins optical ports" in answer.json()["error"]
-    assert "h,l_e1" in answer.json()["error"]
+    # said by the server before anything is written, in the words the page has for the port
+    assert answer.json()["error"] == (
+        "no net ends at 'h,l_e1': the router joins optical ports 0.5 um wide on layer 1/0 and "
+        "no others, and this is a port of the type 'electrical'"
+    )
     assert _everything_in(tmp_path) == before
 
 

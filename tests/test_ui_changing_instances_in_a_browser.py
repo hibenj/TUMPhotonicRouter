@@ -431,3 +431,46 @@ def test_a_net_at_an_optical_port_of_another_width_is_refused_when_the_port_is_p
     assert said["saved"]["steps"] == 0, said["saved"]["note"]
     read = read_circuit(str(tmp_path / "tapered_2.gds"))
     assert len(read.schematic.nets) == 2
+
+
+def test_a_kind_a_saved_circuit_does_not_keep_is_refused_when_it_is_added(session, served, played):
+    """`ring_single_pn` was added, wired and refused only by the save. The server tries a write
+    of the one kind that is added and says the writer's sentence then."""
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        $("add-kind").dispatchEvent(new Event("focus"));
+        for (let i = 0; i < 2400 && !pdkKinds; i++) await wait(25);
+        [...$("add-kind").options].find((option) => option.dataset.pdk === "ring_single_pn").selected = true;
+        $("add-kind").dispatchEvent(new Event("change"));
+        $("add").click();
+        for (let i = 0; i < 400 && !$("placing-note").textContent; i++) await wait(25);
+        said.refused = state();
+        """,
+    )
+
+    refused = said["refused"]
+    assert refused["note"].startswith(
+        "'ring_single_pn' is a kind of the PDK that cannot be added: a circuit with one is not "
+        "saved (not written: the circuit does not come back from the files as it was given "
+    )
+    assert refused["instances"] == ["a", "b"] and refused["steps"] == 0
+
+
+def test_a_proposed_name_has_every_sign_that_is_no_part_of_a_name_replaced(session, served, played):
+    """The page has what is no part of a name from the server (`rules.not_of_a_name`). A kind
+    read from a GDS may be called by a cell name with other signs in it."""
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        circuit.kinds[circuit.instances[0].kind].named = "bend-euler.r10 a";
+        proposeName();
+        said.proposed = $("add-name").value;
+        said.rules = rules.not_of_a_name;
+        """,
+    )
+
+    assert said["rules"] == "[^A-Za-z0-9_]"
+    assert said["proposed"] == "bend_euler_r10_a_1"

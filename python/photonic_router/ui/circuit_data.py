@@ -165,7 +165,10 @@ def _outline(cell: DKCell) -> list[list[list[float]]]:
     ]
 
 
-def _why_no_net(port_type: str, width: float, layer: tuple[int, int]) -> str | None:
+def why_no_net(port_type: str, width: float, layer: tuple[int, int]) -> str | None:
+    """Why no net ends at a port of this type, width (um) and layer, as a port says it to the
+    page and the server to a change: the reader's rule and what this port is; None when a
+    net can."""
     why = why_not_joined(port_type, width, layer)
     return None if why is None else f"{what_the_router_joins()}, and this is {why}"
 
@@ -184,7 +187,7 @@ def kind_data(cell: DKCell) -> Kind:
                 "x": _um(port.center[0]),
                 "y": _um(port.center[1]),
                 "angle": _um(port.orientation),
-                "not_joined": _why_no_net(*joined[str(port.name)]),
+                "not_joined": why_no_net(*joined[str(port.name)]),
             }
             for port in cell.ports
         ],

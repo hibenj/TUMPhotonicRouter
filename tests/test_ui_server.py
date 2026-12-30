@@ -14,7 +14,7 @@ pytest.importorskip("httpx", reason="the test client of starlette needs httpx")
 from photonic_router import __main__ as program
 from photonic_router.flow_stats import RoutingFlowStats
 from photonic_router.run_result import result_of_run
-from photonic_router.ui import child, server
+from photonic_router.ui import child, rules, server
 from photonic_router.ui import run as runs
 from photonic_router.ui.result_data import result_data
 from photonic_router.ui.server import Session, address, circuits_to_pick, create_app, free_port
@@ -245,6 +245,7 @@ def test_without_a_circuit_the_answer_says_so(page):
         "placing": None,
         "saved": None,
         "not_kept": [],
+        "rules": rules.for_the_page(),
     }
     assert page.get("/api/image").status_code == 404  # the server draws nothing
 

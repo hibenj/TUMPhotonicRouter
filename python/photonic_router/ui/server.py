@@ -75,6 +75,7 @@ from starlette.routing import Route
 
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.circuits.placement_file import CIRCUIT, ENDING, is_a_finite_number
+from photonic_router.ui import rules
 from photonic_router.ui import run as runs
 from photonic_router.ui.changes import Added, Changes, circuit_file_named, save_changed
 from photonic_router.ui.circuit_data import CircuitData, circuit_data, placed_boxes
@@ -345,6 +346,8 @@ class Session:
                     "placing": None if self.placing is None else asdict(self.placing),
                     "saved": None if saved is None else str(saved),
                     "not_kept": list(not_kept),
+                    # what the page checks a change by before it is saved (`rules.py`)
+                    "rules": rules.for_the_page(),
                 }
             )
 

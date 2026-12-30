@@ -197,6 +197,15 @@ last run are dropped at the first change, as for a move.
   (`gds_source.why_not_joined`, the one place of the rule), and the
   page refuses it when it is pressed, as proposed. 15 of the kinds
   the PDK offers have such a port beside one the router joins.
+
+  The page held four sentences of the server and its pattern of a
+  name as copies. Since 2026-12-30 it holds none: `ui/rules.py` has
+  each sentence as a function the server refuses with, and sends the
+  page the pattern and the sentences with every loaded circuit
+  (`rules` of `GET /api/circuit`); the page fills in what a sentence
+  is about. Left with the page: the number of a drawn net (`net_<n>`),
+  which it needs before anything is saved and counts as the server
+  does, held by a browser test.
 - **Remove a net.** The picked net, by a button and the Delete key.
 - **Add an instance.** From a list of kinds, placed at the middle of
   the view and picked, then moved and turned like any other. Its name
@@ -326,7 +335,10 @@ both forms and compares the layouts.
    not come back is seen only by writing it; a write of every kind
    when the list is first asked was measured at 0.03 s a kind on 13
    small kinds (about 4 s more on the 6 to 7 s of the first asking,
-   and more for the large ones) and is not done.
+   and more for the large ones) and is not done. The write is tried
+   for the one kind that is added (`pdk_kinds.why_not_saved`, asked by
+   `GET /api/kind`): the page refuses `ring_single_pn` when "Add" is
+   pressed, with the writer's sentence.
 
 Left for later, each with its place in issue 42: the settings of a
 component; the order of the nets by hand; the shapes of a top cell
