@@ -126,8 +126,8 @@ things are not tracked, and each one decides what a check measures there:
   `scripts/hooks/pre-commit`. Nothing sets it: no script and no step of
   the build. A clone in which the command was never run commits without
   the fast stage; `git config --get core.hooksPath` shows whether it is
-  set. For a commit that stages a file under `python/photonic_router/ui/`
-  the hook also runs `scripts/check_page.sh`, the browser tests of the
+  set. For a commit that stages a file under `python/photonic_router/ui/`,
+  or one of the browser tests, the hook also runs `scripts/check_page.sh`, the browser tests of the
   local page: they are end-to-end tests, so the fast suite runs none of
   them, and nothing else runs the JavaScript of the page. That costs
   such a commit about 40 s. Without Chrome or Chromium the script fails

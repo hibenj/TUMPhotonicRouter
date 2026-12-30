@@ -341,7 +341,8 @@ both forms and compares the layouts.
    pressed, with the writer's sentence.
 
 Left for later, each with its place in issue 42: the settings of a
-component; the order of the nets by hand; the shapes of a top cell
+component (proposed in note
+[0015](0015-the-settings-of-a-component-on-the-page.md)); the order of the nets by hand; the shapes of a top cell
 through a save; a PDK of the user's (issue 181); what a Python table
 that says `"auto"` for a component without a length should give
 (issue 291).
