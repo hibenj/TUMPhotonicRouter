@@ -1551,9 +1551,18 @@ nets through 33 tiles and the bends and straight pieces between them);
 tiles (896 nets, 416 crossings) 12.3 of 37.7, of which 9.8 in the
 overlaps; a circuit read from a GDS
 (`docs/examples/own_gds`) 0.02 of 0.1; `benes_4x4_flat` written without
-paths 0.11. Most of the time is the overlaps (one boolean per layer of
-the file). Making the check cheaper is
-[issue 202](https://github.com/hibenj/TUMPhotonicRouter/issues/202).
+paths 0.11. Most of that time was the overlaps (one boolean of all
+routes per layer of the file, and a loop over every instance and route
+polygon per piece). Since 2027-01-02
+([issue 202](https://github.com/hibenj/TUMPhotonicRouter/issues/202))
+the routes are cut to the boxes of the instances once and the
+instances and polygons near a piece are found from their boxes; the
+findings are the same. The check alone on a kept file, before and
+after, in seconds: `benes_32x32_flat` with tiles 13.1 and 4.4 (the
+overlaps 10.8 and 2.1), `multiportmmi_32x32` 4.1 and 1.9,
+`cascade_16_folded` 6.5 and 4.3, `benes_16x16_flat` with tiles 2.5 and
+1.4, `benes_32x32` 2.8 and 2.2. What is left is spread over the read,
+the comparison of the drawings and the overlaps.
 
 **Why this way.** Every run that writes a GDS is checked, not only a run
 with matching, because the three statements need no matching and the

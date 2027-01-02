@@ -11,7 +11,7 @@ same findings in the same order, text and place included.
 
 The whole report was also compared by hand, before and after, on ten
 routed files and on 24 copies of four of them with one defect planted in
-each (101 findings); the pull request names them.
+each (132 findings); the pull request names them.
 """
 
 from __future__ import annotations
