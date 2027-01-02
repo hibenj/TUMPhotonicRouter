@@ -1,0 +1,50 @@
+# The documents as a site (issue 216). Built by scripts/build_site.py, which
+# copies the documents into the folder SITE_SOURCE names, at their places.
+site_name: TUMPhotonicRouter
+site_description: A grid-based photonic waveguide router for gdsfactory schematics
+repo_url: https://github.com/hibenj/TUMPhotonicRouter
+docs_dir: !ENV [SITE_SOURCE, "build/site-source"]
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+plugins:
+  - search
+markdown_extensions:
+  - tables
+  - admonition
+  - toc:
+      permalink: true
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+nav:
+  - Overview: README.md
+  - Use:
+      - User guide: docs/USER_GUIDE.md
+      - Settings: docs/CONFIGURATION.md
+      - Glossary: docs/GLOSSARY.md
+  - Understand:
+      - Purpose: docs/PURPOSE.md
+      - Architecture: docs/ARCHITECTURE.md
+      - Cost weights: docs/COST_WEIGHTS.md
+      - The documents: docs/README.md
+  - Change:
+      - Developer guide: docs/DEVELOPER_GUIDE.md
+      - Contributing: CONTRIBUTING.md
+      - Standards: docs/standards/README.md
+      - Rust on Windows: docs/WINDOWS_RUST_TOOLCHAIN.md
+      - Changelog: CHANGELOG.md
+  - Decisions: docs/adr/README.md
+  - Reference:
+      - The package (Python): reference/python/index.html
+      - The kernel (Rust): reference/kernel/router_core/index.html
+  - Reproduction:
+      - The paper: docs/reproduction/PAPER.md
+      - Path-length matching: docs/reproduction/PLM.md
+      - The yardstick: docs/reproduction/PLM_YARDSTICK.md
