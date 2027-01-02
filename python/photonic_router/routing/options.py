@@ -29,6 +29,7 @@ from photonic_router.records.route_types import (
     DEFAULT_PATH_LENGTH_CLAIM_ROUNDS,
     RipupRerouteConfig,
 )
+from photonic_router.routing_layers import ROUTE_LAYER, ROUTE_WIDTH_UM
 
 
 @dataclass(frozen=True)
@@ -124,8 +125,8 @@ class DebugOptions:
 class RealizationOptions:
     """The geometry of a realized route and when it is realized."""
 
-    route_width_um: float = 0.5
-    route_layer: tuple[int, int] = (1, 0)
+    route_width_um: float = ROUTE_WIDTH_UM
+    route_layer: tuple[int, int] = ROUTE_LAYER
     #: the layer each net's centre line is written on as a path
     #: (`records/centerline_paths.py`); None writes no path
     centerline_layer: tuple[int, int] | None = None

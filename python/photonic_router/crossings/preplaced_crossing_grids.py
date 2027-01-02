@@ -64,6 +64,7 @@ from photonic_router.records.layout_from_schematic import layout_from_schematic
 from photonic_router.records.obstacle_config import resolve_obstacle_config
 from photonic_router.records.route_keys import RoutedEdgeKey
 from photonic_router.routing_layers import (
+    ROUTE_WIDTH_UM,
     ComponentPortAccessRule,
     register_component_port_access_rule,
 )
@@ -114,7 +115,7 @@ class CrossingGridGeometry:
     # 30 um is too tight for the router, 40 um routes); the level columns
     # share the rest.
     band_margin_um: float = 50.0
-    route_width_um: float = 0.5
+    route_width_um: float = ROUTE_WIDTH_UM
     cross_section: str = "strip"
 
 

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, TypeAlias
 
-from photonic_router.routing_layers import get_routing_obstacle_layers
+from photonic_router.routing_layers import ROUTE_LAYER, get_routing_obstacle_layers
 from photonic_router.static_obstacle_builder import GridSpec, StaticObstacleMapConfig
 
 
@@ -23,10 +23,10 @@ def default_obstacle_layers(
 ) -> tuple[tuple[int, int], ...]:
     """Return the layers whose shapes are obstacles for routes on ``route_layer``.
 
-    For the layer (1, 0) these are the layers of `get_routing_obstacle_layers`, with
+    For the layer of the routes (`routing_layers.ROUTE_LAYER`) these are the layers of `get_routing_obstacle_layers`, with
     the heater layers if asked for. For any other route layer it is that layer alone.
     """
-    if route_layer == (1, 0):
+    if route_layer == ROUTE_LAYER:
         return get_routing_obstacle_layers(include_heaters=include_heater_obstacles)
     return ((int(route_layer[0]), int(route_layer[1])),)
 

@@ -23,6 +23,7 @@ from photonic_router.records.route_types import (
     RoutedNetRecord,
     int_or_none,
 )
+from photonic_router.routing_layers import ROUTE_LAYER, ROUTE_WIDTH_UM
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,8 +69,8 @@ class RealizationGeometry:
 
     realization_grid_spec: tuple[int, int, float, float, float]
     """(width, height, cell size in um, origin x, origin y)."""
-    route_width_um: float = 0.5
-    route_layer: tuple[int, int] = (1, 0)
+    route_width_um: float = ROUTE_WIDTH_UM
+    route_layer: tuple[int, int] = ROUTE_LAYER
     centerline_paths: CenterlinePaths | None = None
     """Where each record's line on the grid is written as a path; None writes none."""
 
