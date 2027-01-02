@@ -19,7 +19,7 @@ runs where a wheel is built: Linux, macOS and Windows
 it with the interpreter of the checkout.
 
 The last line but one says what the routed layout draws, per layer in
-square nanometres: the same circuit on another platform is held to it by
+square database units: the same circuit on another platform is held to it by
 reading the two lines.
 
     KEEP=1  keeps the temporary folder and prints its path.
