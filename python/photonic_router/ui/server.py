@@ -146,11 +146,7 @@ class Session:
             raise RunGoesOnError("a run goes on; stop it before another circuit is loaded")
         circuit = read_circuit(source)
         data = circuit_data(circuit)
-        placing = placing_of(
-            source,
-            circuit.schematic.placements,
-            own_shapes=circuit.description is not None and circuit.description.own_shapes,
-        )
+        placing = placing_of(source, circuit.schematic.placements)
         with self._lock:
             if self.run is not None:
                 # reading took its time: a run that was started meanwhile is not ended for it

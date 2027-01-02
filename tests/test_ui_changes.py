@@ -11,12 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import gdsfactory as gf
+import klayout.db as kdb
 import pytest
 from photonic_router.benchmark_metadata import DeclaredTables
 from photonic_router.circuits import CircuitError, find_circuit, read_circuit
 from photonic_router.circuits.gds_writer import along_the_light, write_circuit
 from photonic_router.ui.changes import Changes, changed_circuit, circuit_file_named, save_changed
-from photonic_router.ui.placing import OWN_SHAPES
 
 from tests import test_ui_server as server_tests
 
@@ -423,36 +423,97 @@ def test_the_places_of_a_gds_are_not_saved_as_a_placement_file(page, tmp_path) -
     assert _everything_in(tmp_path) == before
 
 
-def test_a_gds_whose_top_cell_draws_shapes_of_its_own_is_not_changed_on_the_page(
-    page, tmp_path
-) -> None:
-    """The writer does not write such shapes yet: the page is told before anything is
-    changed, and a save is refused with the sentence of the writer."""
+def framed(folder: Path) -> None:
+    """`framed.gds`: two couplers and a frame on 99/0 and a label that the top cell holds."""
     top = gf.Component()
     top.add_ref(gf.get_component("mmi2x2"), name="a")
     top.add_ref(gf.get_component("mmi2x2"), name="b").movex(200)
     top.add_polygon([(-60, -60), (260, -60), (260, 60), (-60, 60)], layer=(99, 0))
-    top.write_gds(tmp_path / "framed.gds")
-    (tmp_path / "framed.cir").write_text(
+    top.add_label("MY CHIP", position=(0, 50), layer=(66, 0))
+    top.write_gds(folder / "framed.gds")
+    (folder / "framed.cir").write_text(
         ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top i1 i2 o1 o2\n"
         "Xa i1 i2 n3 n4 mmi\nXb n3 n4 o1 o2 mmi\n.ends\n",
         encoding="utf-8",
     )
-    before = _everything_in(tmp_path)
+
+
+def frame_of(gds_file: Path) -> tuple[float, float, float, float]:
+    """Left, bottom, right and top in um of what the top cell of `gds_file` draws on 99/0."""
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    box = kdb.Region(layout.top_cell().shapes(layout.layer(99, 0))).bbox()
+    return tuple(
+        round(value * layout.dbu, 3) for value in (box.left, box.bottom, box.right, box.top)
+    )
+
+
+def test_a_gds_whose_top_cell_draws_shapes_of_its_own_is_changed_and_saved_with_them(
+    page, tmp_path
+) -> None:
+    """The frame is one more instance of the page and no component: it is not refused, a
+    component is moved and the frame stays; the label is said as not kept."""
+    framed(tmp_path)
 
     loaded = page.post("/api/circuit", json={"path": "framed.gds"})
 
     assert loaded.status_code == 200, loaded.text
     assert loaded.json()["placing"] == {
-        "save_as": "",
-        "refused": OWN_SHAPES,
+        "save_as": "framed_2",
+        "refused": "",
         "not_turned": {},
         "whole": True,
     }
-    answer = page.post("/api/changes", json={"name": "again", "moves": {"a": [5, 0]}})
-    assert answer.status_code == 400, answer.text
-    assert "whose top cell draws shapes of its own" in answer.json()["error"]
+    kinds = loaded.json()["circuit"]["kinds"]
+    assert sorted(
+        (kind["named"].split("_gds_")[0], kind["component"]) for kind in kinds.values()
+    ) == [
+        ("mmi2x2", True),
+        ("top_cell_shapes", False),
+    ]
+    answer = page.post("/api/changes", json={"name": "framed_2", "moves": {"a": [5, 0]}})
+    assert answer.status_code == 200, answer.text
+    (not_kept,) = answer.json()["not_kept"]
+    assert not_kept.startswith("The top cell of 'framed.gds' holds 1 text(s). The reader of")
+    assert frame_of(tmp_path / "framed_2.gds") == frame_of(tmp_path / "framed.gds")
+    assert frame_of(tmp_path / "framed_2.gds") == (-60.0, -60.0, 260.0, 60.0)
+    again = page.get("/api/circuit").json()
+    assert {i["name"]: i["x"] for i in again["circuit"]["instances"]}["a"] == 5.0
+    assert again["not_kept"] == []
+
+
+def test_the_frame_of_a_gds_is_moved_and_removed_on_the_page_and_not_copied(page, tmp_path) -> None:
+    framed(tmp_path)
+    page.post("/api/circuit", json={"path": "framed.gds"})
+    frame = "shapes_of_the_top_cell"
+    before = _everything_in(tmp_path)
+
+    copied = page.post(
+        "/api/changes",
+        json={
+            "name": "copied",
+            "added_instances": [
+                {"name": "frame_2", "like": frame, "x": 0, "y": 0, "angle": 0, "mirror": False}
+            ],
+        },
+    )
+
+    assert copied.status_code == 400, copied.text
+    assert copied.json()["error"].endswith(
+        f"'{frame}' is what the top cell of the GDS draws itself and no component: "
+        "'frame_2' cannot be a copy of it"
+    )
     assert _everything_in(tmp_path) == before
+    moved = page.post("/api/changes", json={"name": "moved", "moves": {frame: [10, -5]}})
+    assert moved.status_code == 200, moved.text
+    assert frame_of(tmp_path / "moved.gds") == (-50.0, -65.0, 270.0, 55.0)
+    page.post("/api/circuit", json={"path": "framed.gds"})
+    removed = page.post("/api/changes", json={"name": "removed", "removed_instances": [frame]})
+    assert removed.status_code == 200, removed.text
+    assert sorted(read_circuit(str(tmp_path / "removed.gds")).schematic.netlist.instances) == [
+        "a",
+        "b",
+    ]
 
 
 def test_a_public_circuit_given_as_a_gds_is_moved_rewired_and_saved_again(tmp_path: Path) -> None:

@@ -29,6 +29,7 @@ import klayout.db as kdb
 from photonic_router.circuit_error import CircuitContentError
 from photonic_router.circuits import Circuit
 from photonic_router.circuits.gds_source import (
+    is_own_shapes,
     kind_of,
     ports_of,
     what_the_router_joins,
@@ -69,6 +70,9 @@ class Kind(TypedDict):
     #: name of its cell when nothing says. The page names a kind by it and proposes the name
     #: of an added instance from it.
     named: str
+    #: whether it is a component; not so what the top cell of a GDS draws itself (a frame),
+    #: which the circuit carries as one instance: it is moved and removed, and not added
+    component: bool
     #: left, bottom, right, top
     box: list[float]
     #: closed polygons, each a list of `[x, y]`
@@ -179,6 +183,7 @@ def kind_data(cell: DKCell) -> Kind:
     joined = ports_of(cell.kcl, cell)
     return {
         "named": kind_of(cell) or str(cell.name),
+        "component": not is_own_shapes(str(cell.name)),
         "box": [_um(box.left), _um(box.bottom), _um(box.right), _um(box.top)],
         "outline": _outline(cell),
         "ports": [

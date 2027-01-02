@@ -118,6 +118,8 @@ _SETTINGS_OF_THE_COPIED = "photonic_router_settings"
 
 #: the name of the instance that carries what the top cell draws itself (`_own_shapes`)
 OWN_SHAPES_INSTANCE = "shapes_of_the_top_cell"
+#: how the name of the cell of that instance begins
+_OWN_SHAPES_CELL = "top_cell_shapes_gds_"
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,8 @@ class GdsDescription:
     instances_by_kind: Mapping[str, int]
     #: the top cell draws shapes of its own, which the circuit carries as one more instance
     own_shapes: bool
+    #: how many texts the top cell holds itself; the circuit does not carry them
+    own_texts: int
     nets: int
     #: nets of which nothing says the direction, or the same of both ends; they start at
     #: the end the netlist names first
@@ -278,6 +282,7 @@ def _circuit(
             netlist_file=netlist_file,
             instances_by_kind=dict(Counter(cell.kind for cell in cells.values())),
             own_shapes=own_shapes is not None,
+            own_texts=_own_texts(layout.dkcells[tops[0].cell_index()]),
             nets=len(nets),
             nets_without_a_direction=sum(light.says(list(net)) is None for net in nets),
             facts=derived.facts,
@@ -694,7 +699,22 @@ def _own_shapes(file_key: str, top: kf.DKCell) -> str | None:
     layout = top.kcl.layout
     if all(kdb.Region(top.kdb_cell.shapes(index)).is_empty() for index in layout.layer_indexes()):
         return None
-    return _register(f"top_cell_shapes_gds_{file_key}", top, whole=False)
+    return _register(f"{_OWN_SHAPES_CELL}{file_key}", top, whole=False)
+
+
+def _own_texts(top: kf.DKCell) -> int:
+    """How many texts `top` holds itself, on every layer."""
+    return sum(
+        1
+        for index in top.kcl.layout.layer_indexes()
+        for _ in top.kdb_cell.shapes(index).each(kdb.Shapes.STexts)
+    )
+
+
+def is_own_shapes(cell_name: str) -> bool:
+    """Whether the cell of this name holds what a top cell of a GDS draws itself
+    (`_own_shapes`), and is no component."""
+    return cell_name.startswith(_OWN_SHAPES_CELL)
 
 
 def is_copy_of_a_cell_of_a_file(cell_name: str) -> bool:
