@@ -19,7 +19,8 @@ disk and makes four statements on it (design note 0010, section 3.3):
 4. **The drawing is the path**: the polygon of every net is its path
    widened (`GdsFileView.net_drawing`). A net through a crossing
    component has a cut polygon; it is counted as not checked and does
-   not fail.
+   not fail here. The check of the circuit compares it
+   (`verify.gds_connectivity`).
 
 Of the run the check takes the circuit (which two ports a net joins),
 the graph of the matching (which nets enter a node, the internal delays,
