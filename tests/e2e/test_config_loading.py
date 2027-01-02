@@ -113,19 +113,15 @@ def test_main_refuses_an_unknown_setting_before_it_routes(monkeypatch, capsys):
 
 
 def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> None:
-    """One set of defaults: `FlowOptions()` routes as the command line with
-    no flag does. The fields left out say the same thing in two spellings
-    (unset, which the flow resolves to the value the command line spells
-    out) or do not touch routing (`debug_timing`)."""
+    """One set of defaults (issue 254): the options of a command line with no flag are
+    `FlowOptions()` field by field, the fields the flow resolves later included (the command
+    line leaves them open where its flags say the default). The one difference is named:
+    `debug_timing` is on on the command line and off in the call from Python, a default a
+    user sees that is not yet chosen; it does not touch routing."""
     import dataclasses
 
     from photonic_router.flow_options import FlowOptions
 
-    same_value_spelled_out = {
-        "obstacles.waveguide_clearance_um",
-        "optical.ripup_reroute_config",
-        "electrical.electrical_config",
-    }
     not_routing = {"debug.debug_timing"}
 
     def leaves(node: object, prefix: str = "") -> dict[str, object]:
@@ -144,7 +140,11 @@ def test_the_flow_options_of_an_empty_command_line_are_the_default_options() -> 
     )
     from_python = leaves(FlowOptions())
     different = {name for name in from_python if from_python[name] != from_command_line[name]}
-    assert different == same_value_spelled_out | not_routing
+    assert different == not_routing
+    assert (from_command_line["debug.debug_timing"], from_python["debug.debug_timing"]) == (
+        True,
+        False,
+    )
 
 
 def test_crossings_left_unset_are_on_and_off_with_the_preplaced_grids() -> None:
