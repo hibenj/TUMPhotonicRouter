@@ -537,7 +537,10 @@ def test_a_net_through_a_component_has_a_whole_path_and_its_drawing_is_not_check
     assert view.net_length("n", ENDS).length_um == pytest.approx(100.0, abs=1e-9)
     drawing = view.net_drawing("n", ENDS)
     assert drawing.equal is None
-    assert drawing.reason == "the polygon is cut at c and d, which the net runs through"
+    assert drawing.reason == (
+        "the polygon is cut at c and d, which the net runs through; "
+        "the check of the circuit compares such a drawing"
+    )
 
 
 def test_a_polygon_that_stops_short_of_a_component_is_not_taken_for_a_cut_one(

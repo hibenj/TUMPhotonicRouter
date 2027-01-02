@@ -122,8 +122,10 @@ the path: the polygon between the two ports against the path widened to
 its width, equal to under 2 nm (`drawing equal`, `drawing unequal: ...`
 with the area and the place of the difference). A net that runs through a
 crossing component has a whole path and a polygon cut at the crossing; it
-is measured, and its drawing is `not checked` (`benes_4x4_flat`: 40 of 40
-nets measured, 36 drawings checked). A net whose path is missing, is in
+is measured, and its drawing is `not checked` by this command
+(`benes_4x4_flat`: 40 of 40 nets measured, 36 drawings checked); the line
+says that the check of the circuit compares it, which every run makes
+and the command `connectivity` makes on a file. A net whose path is missing, is in
 pieces that do not join, or ends beside a port is not measured; the
 polygon is not read instead. `shapes_of_no_net` counts what lies on the
 path layer and is no path with a name.
