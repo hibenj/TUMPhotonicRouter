@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import html.parser
+import os
 import posixpath
 import re
 import shutil
@@ -167,6 +168,12 @@ def links_that_lead_nowhere(site: Path, but_of: str = "reference/") -> list[str]
     return nowhere
 
 
+def kernel_reference() -> Path:
+    """Where `cargo doc` wrote the reference of the kernel: under `CARGO_TARGET_DIR` when
+    that is set, as `scripts/build_reference.py` says it, and under `target/` otherwise."""
+    return Path(os.environ.get("CARGO_TARGET_DIR", REPO_ROOT / "target")) / "doc"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "build" / "site")
@@ -183,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             "--site-dir", str(out),
         ],
         cwd=REPO_ROOT,
-        env={**__import__("os").environ, "SITE_SOURCE": str(source)},
+        env={**os.environ, "SITE_SOURCE": str(source)},
         check=False,
     )  # fmt: skip
     if built.returncode != 0:
@@ -203,9 +210,8 @@ def main(argv: list[str] | None = None) -> int:
             print("site: the reference was not built")
             return 1
         shutil.copytree(reference / "python", out / "reference" / "python", dirs_exist_ok=True)
-        kernel = REPO_ROOT / "target" / "doc"
         if not args.python_only:
-            shutil.copytree(kernel, out / "reference" / "kernel", dirs_exist_ok=True)
+            shutil.copytree(kernel_reference(), out / "reference" / "kernel", dirs_exist_ok=True)
         for name in REFERENCE_PAGES:
             if (out / name).read_text(encoding="utf-8", errors="replace") == _NOT_BUILT and not (
                 args.python_only and "kernel" in name

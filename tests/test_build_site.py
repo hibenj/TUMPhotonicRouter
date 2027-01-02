@@ -11,6 +11,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -116,6 +118,16 @@ def test_a_link_that_leads_nowhere_is_found(tmp_path: Path) -> None:
         "index.html: 'missing/' names no file of the site",
         "index.html: '/gone/' names no file of the site",
     ]
+
+
+def test_the_reference_of_the_kernel_is_read_where_cargo_wrote_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
+    assert site.kernel_reference() == REPO_ROOT / "target" / "doc"
+
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "elsewhere"))
+    assert site.kernel_reference() == tmp_path / "elsewhere" / "doc"
 
 
 def test_the_workflow_builds_for_a_pull_request_and_publishes_nothing() -> None:
