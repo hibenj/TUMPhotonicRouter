@@ -73,14 +73,6 @@ drops are therefore applied alike.
   (`electrical_config`, `ripup_reroute_config`) is laid over the
   `.toml` field by field when the caller gives one, against the
   defaults of its class.
-- A command line without flags gives the options of `FlowOptions()`
-  field by field, the fields that are `None` there included: the
-  command line leaves them open where its flags say the default
-  (`run_arguments.flow_options_of`), and a test holds the two to each
-  other. Before 2027-01-02 it filled three of them
-  (`ripup_reroute_config`, `electrical_config`,
-  `waveguide_clearance_um`) with values equal to what the flow resolves
-  `None` to.
 - The command line has one default the classes do not have:
   `debug_timing` is on there and off in `FlowOptions()` (issue 254). It
   is not the `.toml`'s and stays as the call from Python had it, and a
