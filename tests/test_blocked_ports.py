@@ -819,7 +819,12 @@ def test_the_hand_off_gives_every_net_the_ends_of_the_others():
     openings, _exempt, _judged = handoff._precompute_openings(
         settings_for_test(), state, jobs, jobs
     )
+    # a debug run that routes the first net alone still knows where the second one ends
+    alone, _exempt, _judged = handoff._precompute_openings(
+        settings_for_test(), state, [upper], jobs
+    )
 
     ends = {net_id: (int(states[1].x), int(states[1].y)) for net_id, states in openings.items()}
     assert ends[1] != ends[2]
     assert ends[1][1] == _ROW + 1
+    assert (int(alone[1][1].x), int(alone[1][1].y)) == ends[1]

@@ -82,7 +82,7 @@ def _snap_nearly_collinear_states(
     """
 
     ends = ends or EndsOfANet()
-    source_spec, target_spec, end_cells = ends.source_spec, ends.target_spec, ends.end_cells
+    source_spec, target_spec = ends.source_spec, ends.target_spec
     source_cell = (int(source_state.x), int(source_state.y))
     target_cell = (int(target_state.x), int(target_state.y))
     original_cells = {source_cell, target_cell}
@@ -118,39 +118,45 @@ def _snap_nearly_collinear_states(
     snapped_target = moved_onto_the_line_of(source_cell, target_cell, int(target_state.angle))
     if _state_inside_dense_port_opening(
         state, target_spec, snapped_target
-    ) and not _passes_the_end_of_another_net(end_cells, target_cell, snapped_target):
+    ) and not _passes_the_end_of_another_net(ends, target_cell, snapped_target):
         return source_state, snapped_target, original_cells
     snapped_source = moved_onto_the_line_of(target_cell, source_cell, int(source_state.angle))
     if _state_inside_dense_port_opening(
         state, source_spec, snapped_source
-    ) and not _passes_the_end_of_another_net(end_cells, source_cell, snapped_source):
+    ) and not _passes_the_end_of_another_net(ends, source_cell, snapped_source):
         return snapped_source, target_state, original_cells
     return unchanged
 
 
 def _passes_the_end_of_another_net(
-    end_cells: EndCells | None, from_cell: tuple[int, int], grid_state: Any
+    ends: EndsOfANet, from_cell: tuple[int, int], grid_state: Any
 ) -> bool:
     """Whether a state moved from `from_cell` to `grid_state` lands on, or passes, a cell
-    in which a port ends.
+    in which a port that is neither end of this net ends.
 
-    The move is along one axis and across the heading, so such a port is
-    never an end of the net that is moved: its own two ends lie apart
-    along the heading. Passing counts as landing does: an end moved to the
-    far side of its neighbour's end has changed places with it, and the
-    two nets would have to cross in front of the ports.
+    The cells are those the ports have before any snap (`end_cells_of`);
+    where another net's end is itself moved to is not read. Passing counts
+    as landing does: an end moved to the far side of its neighbour's end
+    has changed places with it, and the two nets would have to cross in
+    front of the ports.
+
+    Raises:
+        ValueError: the move is not along one axis.
     """
-    if not end_cells:
+    if not ends.end_cells:
         return False
     to_cell = (int(grid_state.x), int(grid_state.y))
+    if from_cell[0] != to_cell[0] and from_cell[1] != to_cell[1]:
+        raise ValueError(f"a snap moves an end along one axis, not from {from_cell} to {to_cell}")
     step = (
         (to_cell[0] > from_cell[0]) - (to_cell[0] < from_cell[0]),
         (to_cell[1] > from_cell[1]) - (to_cell[1] < from_cell[1]),
     )
+    own_ports = {ends.source_spec, ends.target_spec}
     cell = from_cell
     while cell != to_cell:
         cell = (cell[0] + step[0], cell[1] + step[1])
-        if end_cells.get(cell):
+        if ends.end_cells.get(cell, frozenset()) - own_ports:
             return True
     return False
 
@@ -189,7 +195,7 @@ def _snap_same_heading_minimum_bend_offset(
     state: SessionState,
     source_state: Any,
     target_state: Any,
-    end_cells: EndCells | None = None,
+    ends: EndsOfANet | None = None,
 ) -> tuple[Any, Any, set[tuple[int, int]]]:
     """Snap one-cell-short S-bend offsets to the nearest realizable target.
 
@@ -198,7 +204,7 @@ def _snap_same_heading_minimum_bend_offset(
     often land half a grid cell off that value. Without this snap, exact-cell
     routing can only satisfy the one-cell deficit by introducing a loop.
     The target is not moved onto or past the cell in which a port of
-    another net ends (`end_cells`, as in `_snap_nearly_collinear_states`).
+    another net ends (`ends.end_cells`, as in `_snap_nearly_collinear_states`).
     """
     unchanged: tuple[Any, Any, set[tuple[int, int]]] = (source_state, target_state, set())
     source_angle = int(source_state.angle) % 8
@@ -230,7 +236,7 @@ def _snap_same_heading_minimum_bend_offset(
     snapped_target = state.rust_backend.State(snapped[0], snapped[1], target_angle)
     if not cell_in_grid(state, int(snapped_target.x), int(snapped_target.y)):
         return unchanged
-    if _passes_the_end_of_another_net(end_cells, target_cell, snapped_target):
+    if _passes_the_end_of_another_net(ends or EndsOfANet(), target_cell, snapped_target):
         return unchanged
     return source_state, snapped_target, {(int(snapped_target.x), int(snapped_target.y))}
 
@@ -468,20 +474,12 @@ def states_and_openings(
         state, job.target_port, port2_spec, as_target=True
     )
     if source_fanout_anchor is None and target_fanout_anchor is None:
+        ends = EndsOfANet(port1_spec, port2_spec, end_cells)
         source_state, target_state, original_anchor_cells = _snap_nearly_collinear_states(
-            state,
-            source_state,
-            target_state,
-            job.source_port,
-            job.target_port,
-            EndsOfANet(port1_spec, port2_spec, end_cells),
+            state, source_state, target_state, job.source_port, job.target_port, ends
         )
         source_state, target_state, snapped_anchor_cells = _snap_same_heading_minimum_bend_offset(
-            settings,
-            state,
-            source_state,
-            target_state,
-            end_cells,
+            settings, state, source_state, target_state, ends
         )
         original_anchor_cells.update(snapped_anchor_cells)
     else:

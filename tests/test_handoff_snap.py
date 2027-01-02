@@ -21,6 +21,7 @@ from photonic_router import _rust
 from photonic_router.routing.handoff import (
     EndsOfANet,
     _filter_dense_port_opening,
+    _passes_the_end_of_another_net,
     _snap_nearly_collinear_states,
     _snap_same_heading_minimum_bend_offset,
 )
@@ -154,8 +155,37 @@ def _snapped(ends: EndsOfANet, target_row: int = 449) -> list[tuple[int, int, in
     return _cells(new_source, new_target)
 
 
-def test_the_own_ends_of_a_net_do_not_keep_it_from_snapping():
+def test_the_cell_an_end_starts_in_does_not_keep_it_from_snapping():
     assert _snapped(_ends()) == [(163, 450, 0), (334, 450, 0)]
+
+
+def test_the_own_other_end_of_a_net_does_not_keep_it_from_snapping():
+    # two ports that face each other a cell apart have one column: the target is
+    # moved onto the cell of the source, as without any other net
+    ends = EndsOfANet(
+        "gc,o1", "mmi,o1", {(163, 450): frozenset({"gc,o1"}), (163, 449): frozenset({"mmi,o1"})}
+    )
+    source, target = _rust.State(163, 450, 0), _rust.State(163, 449, 0)
+    new_source, new_target, _ = _snap_nearly_collinear_states(
+        _state(), source, target, _port(163.5, 450.5), _port(164.5, 449.5), ends
+    )
+    assert _cells(new_source, new_target) == [(163, 450, 0), (163, 450, 0)]
+
+
+def test_vertical_headings_stay_off_the_end_of_another_net_the_same_way():
+    # heading up, the target a column to the left: another net ends where it would land
+    ends = EndsOfANet("gc,o1", "mmi,o1", {(200, 300): frozenset({"mmi,o2"})})
+    source, target = _rust.State(200, 10, 2), _rust.State(201, 300, 2)
+    new_source, new_target, _ = _snap_nearly_collinear_states(
+        _state(), source, target, _port(200.5, 10.5), _port(201.5, 300.5), ends
+    )
+    assert _cells(new_source, new_target) == [(201, 10, 2), (201, 300, 2)]
+
+
+def test_a_move_along_two_axes_is_refused_by_name():
+    ends = EndsOfANet(end_cells={(9, 9): frozenset({"other,o1"})})
+    with pytest.raises(ValueError, match="along one axis"):
+        _passes_the_end_of_another_net(ends, (0, 0), _rust.State(2, 1, 0))
 
 
 def test_source_snaps_instead_when_another_net_ends_in_the_cell_the_target_would_take():
@@ -187,7 +217,11 @@ def _short_of_two_bends(end_cells: dict | None) -> list[tuple[int, int, int]]:
     state.kernel = SimpleNamespace(radii=SimpleNamespace(bend_radius_cells=3))
     source, target = _rust.State(10, 20, 0), _rust.State(60, 25, 0)
     new_source, new_target, _ = _snap_same_heading_minimum_bend_offset(
-        SimpleNamespace(allow_45_degree_turns=False), state, source, target, end_cells
+        SimpleNamespace(allow_45_degree_turns=False),
+        state,
+        source,
+        target,
+        EndsOfANet(end_cells=end_cells),
     )
     return _cells(new_source, new_target)
 
