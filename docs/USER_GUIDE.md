@@ -604,6 +604,22 @@ or layer is refused.
    itself as `port`, a shift (`dx`, `dy` other than 0) and an edge
    (`xmin`, `xmax`, `ymin`, `ymax`). An instance without a placement
    is refused in the same way.
+
+   **A mirrored placement stands elsewhere than in gdsfactory.** With
+   `mirror=True` the router mirrors the component left to right, at
+   the vertical line `x = -left` (`left` is the left edge of the
+   component's own box), then turns it about the origin by `rotation`,
+   then moves it to `x`, `y`. `mmi1x2`, whose box is -10 to 15.5 um,
+   placed at (0, 0) with `mirror=True` covers 4.5 to 30 um.
+   `gf.read.from_yaml` reads the same placement as a mirror top to
+   bottom and leaves the box at -10 to 15.5 um. A circuit written for
+   gdsfactory with `mirror: true`, `rotation: r`, `x`, `y` stands at
+   the same place in the router when it says `mirror=True`,
+   `rotation = r + 180`, `x + 2 * left * cos(r + 180)` and
+   `y + 2 * left * sin(r + 180)`. The convention is the one the Benes
+   and cascade circuits of `benchmarks/` are placed with; a circuit
+   given as a GDS (section 7.1) is not concerned, its places are read
+   from the file.
 2. If the circuit needs other flags than the defaults, write them into
    `benchmarks/<name>.toml`.
 3. Run `.venv/bin/python -m photonic_router route <name>` and read the

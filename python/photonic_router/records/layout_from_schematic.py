@@ -94,6 +94,27 @@ def layout_from_schematic(schematic: Schematic) -> Component:
     This function places all instances from the schematic into a new component
     without routing. The result is a component with placed but unrouted instances.
 
+    **Where a mirrored instance stands (issue 248).** An instance is
+    mirrored, then turned about the origin, then moved to `x`, `y` (or,
+    with an anchor, moved so that the named point of its box is there).
+    The mirror is that of a reference in gdsfactory, `ref.mirror()`:
+    left to right, at the vertical line `x = -left`, where `left` is
+    the left edge of the cell. A point at `px` of the cell is at
+    `-px - 2 * left` after it: `mmi1x2` (-10 to 15.5 um) placed at
+    (0, 0) with `mirror=True` covers 4.5 to 30 um, a cell whose left
+    edge is at 0 its own mirror image at the y axis.
+
+    This is the router's own convention and is kept. `gf.read.from_yaml`
+    reads the same placement differently: it mirrors top to bottom, at
+    the x axis, and the box stays where it was. Every Benes and cascade
+    circuit of `benchmarks/` mirrors without an anchor and is pinned as
+    placed here; the reader of a GDS and the local page turn a
+    transformation into a placement by this rule
+    (`circuits.gds_source.placement_of_transformation`, the one place
+    that inverts it). A placement `mirror`, `rotation = r`, `x`, `y`
+    of gdsfactory is `mirror`, `rotation = r + 180`,
+    `x + 2 * left * cos(r + 180)`, `y + 2 * left * sin(r + 180)` here.
+
     Parameters:
         schematic: A gdsfactory Schematic object containing instances and placements.
 
