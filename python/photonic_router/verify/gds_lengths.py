@@ -268,6 +268,8 @@ class GdsFileView:
         #: `read` set aside (`GivenTopShapes`); empty without one
         self.given_top_instance = ""
         self.given_top_shapes = kdb.Region()
+        #: per name of a path the path and its polygon, once it was asked for (`widened`)
+        self._widened: dict[str, tuple[NetPath, kdb.Polygon]] = {}
 
     @classmethod
     def read(
@@ -342,6 +344,14 @@ class GdsFileView:
         shapes.min_depth = 1
         return kdb.Region(shapes)
 
+    def boxes_of_the_instances(self) -> kdb.Region:
+        """The box of every instance of the top cell, one named twice included. What
+        `shapes_below_top` gives for a layer lies within them."""
+        boxes = kdb.Region()
+        for instance in self._layout.top_cell().each_inst():
+            boxes.insert(instance.bbox())
+        return boxes
+
     def instance_shapes(self, name: str, layer: tuple[int, int]) -> kdb.Region:
         """The shapes of the instance `name` on `layer`, at their place in the top cell."""
         index = self._layout.find_layer(*layer)
@@ -380,6 +390,19 @@ class GdsFileView:
             {cap.polygon for cap in inside.get(port, [])}
             & {cap.polygon for cap in inside.get(other, [])}
         )
+
+    def widened(self, path: NetPath) -> kdb.Polygon:
+        """The line of `path` widened to its width, as a polygon.
+
+        Built once per path: the check of the circuit asks for it twice
+        per net and the check of the lengths once more (issue 202). The
+        polygon is not to be changed by the caller.
+        """
+        kept = self._widened.get(path.name)
+        if kept is None or kept[0] is not path:
+            polygon = kdb.Path([kdb.Point(x, y) for x, y in path.points], path.width_dbu).polygon()
+            kept = self._widened[path.name] = (path, polygon)
+        return kept[1]
 
     def net_length(self, net: str, ends: NetEnds) -> NetLength:
         """The length of the net `net` between the two ports of `ends`.
@@ -433,7 +456,7 @@ class GdsFileView:
                     f"the path is {path.width_dbu * self.dbu:g} um wide and the polygon "
                     f"{cap.length_dbu * self.dbu:g} um at a port",
                 )
-        widened = kdb.Path([kdb.Point(x, y) for x, y in path.points], path.width_dbu).polygon()
+        widened = self.widened(path)
         left = (kdb.Region(self.polygons[caps[0].polygon]) ^ kdb.Region(widened)).sized(
             -DRAWING_SHRINK_DBU
         )
@@ -780,7 +803,7 @@ def _caps_at_ports(
     caps: dict[tuple[str, str], list[_Cap]] = {}
     for index, polygon in enumerate(polygons):
         for edge in polygon.each_edge():
-            keys = by_place.get((edge.p1.x + edge.p2.x, edge.p1.y + edge.p2.y))
+            keys = by_place.get((edge.x1 + edge.x2, edge.y1 + edge.y2))
             if keys is None:
                 continue
             for key in keys:

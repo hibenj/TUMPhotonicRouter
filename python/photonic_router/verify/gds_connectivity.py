@@ -71,12 +71,13 @@ import math
 import re
 import sys
 import time
-from collections.abc import Collection, Mapping, Sized
+from collections.abc import Collection, Mapping, Sequence, Sized
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 import klayout.db as kdb
+import numpy as np
 
 from photonic_router.crossings.preplaced_crossing_grids import (
     FROM_GRID_SUFFIX,
@@ -396,10 +397,6 @@ def _lines(view: GdsFileView, net: str, ends: NetEnds) -> list[NetPath] | str:
     return unusable or [view.paths[piece.name] for piece in pieces]
 
 
-def _widened(path: NetPath) -> kdb.Polygon:
-    return kdb.Path([kdb.Point(x, y) for x, y in path.points], path.width_dbu).polygon()
-
-
 def _drawing_differs(view: GdsFileView, net: str, ends: NetEnds, steps: list[_Step]) -> str:
     """Rule (a) on the paths: why the polygons of the walk are not the paths; empty when they are."""
     lines = _lines(view, net, ends)
@@ -407,7 +404,7 @@ def _drawing_differs(view: GdsFileView, net: str, ends: NetEnds, steps: list[_St
         return f"path: {lines}"
     drawn, lined, through = kdb.Region(), kdb.Region(), kdb.Region()
     for path in lines:
-        lined.insert(_widened(path))
+        lined.insert(view.widened(path))
     for step in steps:
         drawn.insert(view.polygons[step.polygon])
         for entered, out in step.ways:
@@ -451,7 +448,7 @@ def _paths_that_meet(
     view: GdsFileView, through: Mapping[str, tuple[str, ...]]
 ) -> list[FileFinding]:
     """Rule (b) on the paths: an area two widened paths cover outside an instance both run through."""
-    widened = {name: _widened(path) for name, path in view.paths.items() if not path.reason}
+    widened = {name: view.widened(path) for name, path in view.paths.items() if not path.reason}
     strips = kdb.Region()
     for polygon in widened.values():
         strips.insert(polygon)
@@ -484,6 +481,36 @@ def _paths_that_meet(
     return findings
 
 
+class _Boxes:
+    """Boxes by their number, asked for those that touch a box.
+
+    `touching` gives the numbers a loop over the boxes with `kdb.Box.touches` gives, in
+    rising order: two boxes touch when they overlap or share a side or a corner, and an
+    empty box touches none. The four sides are held as arrays, so that a question costs
+    four comparisons of arrays and no call per box.
+    """
+
+    def __init__(self, boxes: Sequence[kdb.Box]) -> None:
+        kept = [number for number, box in enumerate(boxes) if not box.empty()]
+        self._numbers = np.array(kept, dtype=np.int64)
+        sides = np.array(
+            [[boxes[n].left, boxes[n].bottom, boxes[n].right, boxes[n].top] for n in kept],
+            dtype=np.int64,
+        ).reshape(len(kept), 4)
+        self._left, self._bottom, self._right, self._top = sides.T
+
+    def touching(self, box: kdb.Box) -> list[int]:
+        if box.empty():
+            return []
+        touched = (
+            (self._left <= box.right)
+            & (self._right >= box.left)
+            & (self._bottom <= box.top)
+            & (self._top >= box.bottom)
+        )
+        return [int(number) for number in self._numbers[touched]]
+
+
 def _routes_on_instances(
     view: GdsFileView,
     nets: Mapping[str, NetEnds],
@@ -495,6 +522,13 @@ def _routes_on_instances(
     routes = kdb.Region()
     for polygon in view.polygons:
         routes.insert(polygon)
+    # The shapes of an instance lie within its box: the routes are cut to the boxes once,
+    # and each layer is cut from what is left, which is the same area as the routes cut
+    # with the layer (issue 202: the cut of all routes per layer was most of this rule).
+    routes = routes & view.boxes_of_the_instances()
+    names = list(view.instances)
+    boxes_of_instances = _Boxes([view.instances[name].box for name in names])
+    boxes_of_polygons = _Boxes([polygon.bbox() for polygon in view.polygons])
     # per (net or "", instance or ""): the first place, the layers, the area in dbu2
     hits: dict[tuple[str, str], tuple[kdb.Point, list[str], list[int]]] = {}
     for layer in view.layers():
@@ -503,13 +537,12 @@ def _routes_on_instances(
         for piece in (routes & view.shapes_below_top(layer)).sized(-LEFT_OVER_SHRINK_DBU).each():
             box, near = piece.bbox(), kdb.Region(piece.sized(LEFT_OVER_SHRINK_DBU + 1))
             touched = {
-                name
-                for name, instance in view.instances.items()
-                if instance.box.touches(box)
-                and not (view.instance_shapes(name, layer) & near).is_empty()
+                names[number]
+                for number in boxes_of_instances.touching(box)
+                if not (view.instance_shapes(names[number], layer) & near).is_empty()
             }
-            for index, polygon in enumerate(view.polygons):
-                if not polygon.bbox().touches(box) or (kdb.Region(polygon) & near).is_empty():
+            for index in boxes_of_polygons.touching(box):
+                if (kdb.Region(view.polygons[index]) & near).is_empty():
                     continue
                 net = net_of_polygon.get(index, "")
                 own = {end[0] for end in nets.get(net, ())} | set(through.get(net, ()))
