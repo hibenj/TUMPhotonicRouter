@@ -24,7 +24,12 @@ the file is a circuit of your own (section 7): a Python file with
 `build/` of the directory it is started in. The circuits under
 `benchmarks/` are not in the wheel, and the wheel fits the platform it was
 built on. `scripts/check_installation.sh` does all of this in a temporary
-folder and says whether it works.
+folder and says whether it works. Wheels for Linux (x86_64), macOS
+(arm64 and x86_64) and Windows (x86_64) are built by the workflow
+`.github/workflows/wheels.yml`, which is started by hand or by a tag
+of a version and holds each wheel to the same check where it was
+built; they are artifacts of its run, and no release is published
+yet (issue 221).
 
 After a change under `crates/` the kernel has to be rebuilt:
 

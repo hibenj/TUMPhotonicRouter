@@ -120,7 +120,11 @@ def test_a_mirrored_placement_of_gdsfactory_is_said_here_with_half_a_turn_and_a_
     )
 
     assert _bbox_tuple(here) == pytest.approx(_bbox_tuple(given), abs=1e-3)
-    assert _ports(here) == _ports(given)
+    ports, theirs_ports = _ports(here), _ports(given)
+    assert sorted(ports) == sorted(theirs_ports)
+    for name, place in ports.items():
+        # a place rounded to the nanometre may fall to either side of a half
+        assert place == pytest.approx(theirs_ports[name], abs=1e-3)
     # and as it is written for gdsfactory it stands elsewhere
     as_written = _placed(kind, Placement(x=30, y=10, rotation=rotation, mirror=True))
     assert _bbox_tuple(as_written) != pytest.approx(_bbox_tuple(given), abs=1e-3)

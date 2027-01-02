@@ -150,7 +150,11 @@ pull request `scripts/check.sh --full` as a job of its own (without the
 private circuits, which no runner has), followed there by
 `scripts/check_installation.sh`: the wheel, installed into a fresh
 environment, routes a circuit. That step needs the network; locally it is
-the stage `scripts/check.sh --full --installation`.
+the stage `scripts/check.sh --full --installation`. The check itself is
+`scripts/check_installation.py` (standard library alone), which
+`.github/workflows/wheels.yml` runs with `--wheel` against the wheel of
+each platform it builds: Linux, macOS and Windows, by hand or for a tag
+of a version, with the wheels as artifacts and nothing published.
 
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)
