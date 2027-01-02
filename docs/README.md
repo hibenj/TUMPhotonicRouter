@@ -18,6 +18,7 @@ of another; it points to it.
 | What does a word mean here (band, lane, runway, stub, probe, window)? | [`GLOSSARY.md`](GLOSSARY.md) |
 | How do I build, test and check? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Which settings exist? | [`CONFIGURATION.md`](CONFIGURATION.md) (generated) |
+| Where are all of these on one site, with a search? | built by `.venv/bin/python scripts/build_site.py`, which names the folder it wrote (needs the extra `site`: `.venv/bin/pip install -e ".[site]"`); every link of the site is followed after the build. Not published yet (issue 216) |
 | What does a module, a class or a function of the code do? | the reference built from the docstrings and doc comments by `.venv/bin/python scripts/build_reference.py` (pages under `build/reference/python/` and `target/doc/`; not in the repository) |
 | What does a route cost in the search, and where do the weights come from? | [`COST_WEIGHTS.md`](COST_WEIGHTS.md) |
 | Which numbers are pinned, and where do they come from? | [`reproduction/PAPER.md`](reproduction/PAPER.md), [`reproduction/PLM.md`](reproduction/PLM.md) |

@@ -1,0 +1,50 @@
+# The documents as a site (issue 216): built for a pull request that changes
+# a document, the builder or its settings, with every link of the site
+# followed. Nothing is published here: the job that gives the site to GitHub
+# Pages on a merge into main is added when Pages is switched on for the
+# repository.
+name: Site
+
+on:
+  pull_request:
+    paths:
+      - "**.md"
+      - "mkdocs.yml"
+      - "scripts/build_site.py"
+      - "scripts/build_reference.py"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the site and follow its links
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The reference is read from the installed package, kernel included.
+      - name: Install the package with the extra of the site
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev,ui,site]"
+      - run: .venv/bin/maturin develop --release
+      - run: .venv/bin/python scripts/build_site.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: build/site
+          if-no-files-found: error

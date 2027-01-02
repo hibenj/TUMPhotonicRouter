@@ -152,6 +152,14 @@ private circuits, which no runner has), followed there by
 environment, routes a circuit. That step needs the network; locally it is
 the stage `scripts/check.sh --full --installation`.
 
+The documents are built as a site by `scripts/build_site.py` (MkDocs with
+the Material theme, the extra `site`; `mkdocs.yml`), with the reference of
+`scripts/build_reference.py` beside them, and every link of the built site
+that stays on it is followed. `.github/workflows/site.yml` does this for a
+pull request that changes a document, the script or the settings of the
+site. Nothing is published: no job gives the site to GitHub Pages yet
+(issue 216).
+
 The quality ratchet (`scripts/quality_ratchet.py`) counts what does not meet
 the proposed rules of [`docs/standards/CODING.md`](docs/standards/CODING.md)
 yet and compares the counts with `tests/baselines/quality_ratchet.json`:
