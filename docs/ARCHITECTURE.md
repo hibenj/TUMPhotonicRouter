@@ -377,7 +377,8 @@ route on any benchmark and cost 7.5 % more search on `benes_32x32`
 ### 2.8 Phase 5: the static handoff
 
 `routing/handoff.py` produces the jobs exactly as the kernel will see them
-(snapped endpoints) in their routing order
+(snapped endpoints; a snap neither lands on nor passes the cell in which
+another net ends, `end_cells_of`) in their routing order
 (`records/route_order.py`, `--net-order`; without the flag
 `default_net_order` chooses: `topological` for the discovering router, which keeps
 the order of declaration inside a layer, `plan-crossings-hybrid` for

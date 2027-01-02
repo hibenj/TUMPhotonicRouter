@@ -31,6 +31,7 @@ from photonic_router.records.route_types import (
     as_float,
 )
 from photonic_router.routing.handoff import (
+    end_cells_of,
     states_and_openings,
 )
 from photonic_router.routing.products import StateOpenings
@@ -451,7 +452,12 @@ def _opened_cells_shown(
         )
         if next_job is not None:
             with contextlib.suppress(Exception):
-                _, _, _, _, opened_cells = states_and_openings(settings, state, next_job)
+                _, _, _, _, opened_cells = states_and_openings(
+                    settings,
+                    state,
+                    next_job,
+                    end_cells_of(state, state.run.full_route_jobs_by_route_index.values()),
+                )
     return opened_cells
 
 
