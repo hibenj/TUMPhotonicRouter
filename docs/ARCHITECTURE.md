@@ -94,7 +94,9 @@ repository root, which the reproduction scripts call) both run
 `benchmarks/<name>.toml` (`circuits.find_circuit`), has
 `run_arguments.run_settings` build a `RoutingConfig`
 (`config_loading.build_config`) and a `FlowOptions`
-(`run_arguments.flow_options_of`) from them and its flags, and calls
+(`run_arguments.flow_options_of`) from them and its flags (a command
+line without flags gives the fields of `FlowOptions()`, those that are
+`None` there included, but for `debug_timing`, issue 254), and calls
 `photonic_router.flow.route_benchmark(config, options)`, which is
 the same run as `run_benchmark` with the layout returned or the error
 raised, and reads the
