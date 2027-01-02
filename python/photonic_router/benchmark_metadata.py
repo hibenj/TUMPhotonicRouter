@@ -142,34 +142,33 @@ def coerce_instance_component_name(instance: Any) -> str | None:
 def component_internal_delay_um(component_name: str) -> float | None:
     """The optical path length a component reports about itself, in um.
 
-    Builds the component with `gdsfactory.get_component`; when that raises,
-    the generic PDK is activated and its `cell` lookup is tried instead. The
-    length is the first of the known length keys of the component's `info`
-    (`optical_length_um`, `optical_path_length_um`, ..., `length`,
+    Builds the component with `gdsfactory.get_component`, which asks the
+    active PDK. The active PDK is never replaced: when it cannot build
+    the component the answer is None. Only when no PDK is active at all
+    the generic PDK is activated and asked (as for the crossing
+    component, `crossings/crossing_components.py`).
+
+    The length is the first of the known length keys of the component's
+    `info` (`optical_length_um`, `optical_path_length_um`, ..., `length`,
     `route_info_length`, ...) that converts to a float; a negative value
     counts as 0.0.
 
     Returns None when the component cannot be built, has no `info`, or none
-    of the keys holds a number. Never raises. Assumes that activating the
-    generic PDK as a side effect is acceptable to the caller.
+    of the keys holds a number. Never raises.
     """
-    try:
-        from gdsfactory import get_component
+    import gdsfactory as gf
 
-        component = get_component(component_name)
+    try:
+        gf.get_active_pdk()
+    except ValueError:
+        # no PDK was activated in this process
+        from gdsfactory.gpdk import get_generic_pdk
+
+        get_generic_pdk().activate()
+    try:
+        component = gf.get_component(component_name)
     except ValueError:
         component = None
-
-    if component is None:
-        try:
-            from gdsfactory.gpdk import get_generic_pdk
-
-            pdk = get_generic_pdk()
-            pdk.activate()
-            pdk_cell = getattr(pdk, "cell", None)
-            component = pdk_cell(component_name) if callable(pdk_cell) else None
-        except ValueError:
-            component = None
 
     if component is None:
         return None
