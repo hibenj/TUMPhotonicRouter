@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
 from gdsfactory.typings import Port
@@ -35,6 +35,22 @@ from photonic_router.static_obstacle_builder import grid_cell_center
 
 _LOGGER = logging.getLogger(__name__)
 
+#: the ports that end in a cell before any snap (`end_cells_of`)
+EndCells = Mapping[tuple[int, int], frozenset[str]]
+
+
+@dataclass(frozen=True)
+class EndsOfANet:
+    """What a snap of one net has to know about ports: its own two, and where all end."""
+
+    #: the port the net starts at; None when no port is named (a port then has no
+    #: share of a dense group to stay in)
+    source_spec: str | None = None
+    #: the port the net ends at
+    target_spec: str | None = None
+    #: the ports that end in a cell, of every net of the run; None when no other net is known
+    end_cells: EndCells | None = None
+
 
 def _snap_nearly_collinear_states(
     state: SessionState,
@@ -42,8 +58,7 @@ def _snap_nearly_collinear_states(
     target_state: Any,
     source_port: Port,
     target_port: Port,
-    source_spec: str | None = None,
-    target_spec: str | None = None,
+    ends: EndsOfANet | None = None,
 ) -> tuple[Any, Any, set[tuple[int, int]]]:
     """Line up two same-heading states that are nearly collinear, so a straight route can join them.
 
@@ -56,8 +71,18 @@ def _snap_nearly_collinear_states(
     sender-and-receiver cut-out, 2026-10-06: a coupler 1 um above an MMI
     input). Then the source is snapped onto the target's line instead, if
     its own share allows; otherwise neither moves.
+
+    A snapped state also neither lands on nor passes the cell in which a
+    port of another net ends (`ends.end_cells`): two nets cannot hold one cell,
+    and an end moved past its neighbour's has changed places with it, so
+    one of the two nets is left without a route (issue 243, 2027-01-02: a
+    coupler up to two rows below the upper input of an MMI that it feeds;
+    the two inputs are 1.25 um apart and have a row each). The other end
+    is tried then, as above.
     """
 
+    ends = ends or EndsOfANet()
+    source_spec, target_spec, end_cells = ends.source_spec, ends.target_spec, ends.end_cells
     source_cell = (int(source_state.x), int(source_state.y))
     target_cell = (int(target_state.x), int(target_state.y))
     original_cells = {source_cell, target_cell}
@@ -91,12 +116,61 @@ def _snap_nearly_collinear_states(
         return state.rust_backend.State(moved[0], moved[1], angle)
 
     snapped_target = moved_onto_the_line_of(source_cell, target_cell, int(target_state.angle))
-    if _state_inside_dense_port_opening(state, target_spec, snapped_target):
+    if _state_inside_dense_port_opening(
+        state, target_spec, snapped_target
+    ) and not _passes_the_end_of_another_net(end_cells, target_cell, snapped_target):
         return source_state, snapped_target, original_cells
     snapped_source = moved_onto_the_line_of(target_cell, source_cell, int(source_state.angle))
-    if _state_inside_dense_port_opening(state, source_spec, snapped_source):
+    if _state_inside_dense_port_opening(
+        state, source_spec, snapped_source
+    ) and not _passes_the_end_of_another_net(end_cells, source_cell, snapped_source):
         return snapped_source, target_state, original_cells
     return unchanged
+
+
+def _passes_the_end_of_another_net(
+    end_cells: EndCells | None, from_cell: tuple[int, int], grid_state: Any
+) -> bool:
+    """Whether a state moved from `from_cell` to `grid_state` lands on, or passes, a cell
+    in which a port ends.
+
+    The move is along one axis and across the heading, so such a port is
+    never an end of the net that is moved: its own two ends lie apart
+    along the heading. Passing counts as landing does: an end moved to the
+    far side of its neighbour's end has changed places with it, and the
+    two nets would have to cross in front of the ports.
+    """
+    if not end_cells:
+        return False
+    to_cell = (int(grid_state.x), int(grid_state.y))
+    step = (
+        (to_cell[0] > from_cell[0]) - (to_cell[0] < from_cell[0]),
+        (to_cell[1] > from_cell[1]) - (to_cell[1] < from_cell[1]),
+    )
+    cell = from_cell
+    while cell != to_cell:
+        cell = (cell[0] + step[0], cell[1] + step[1])
+        if end_cells.get(cell):
+            return True
+    return False
+
+
+def end_cells_of(state: SessionState, jobs: Iterable[RouteJob]) -> EndCells:
+    """The cell each end of `jobs` has before any snap, with the ports that end in it.
+
+    It is the cell of `_endpoint_grid_state`: the fan-out anchor, or the
+    port's own cell moved by its lane offset. A snap of one net reads it
+    so that it neither takes nor passes the cell of another net's end.
+    """
+    cells: dict[tuple[int, int], set[str]] = {}
+    for job in jobs:
+        for port, port_spec, as_target in (
+            (job.source_port, f"{job.inst1},{job.port1}", False),
+            (job.target_port, f"{job.inst2},{job.port2}", True),
+        ):
+            grid_state, _anchor = _endpoint_grid_state(state, port, port_spec, as_target=as_target)
+            cells.setdefault((int(grid_state.x), int(grid_state.y)), set()).add(port_spec)
+    return {cell: frozenset(ports) for cell, ports in cells.items()}
 
 
 def _state_inside_dense_port_opening(
@@ -115,6 +189,7 @@ def _snap_same_heading_minimum_bend_offset(
     state: SessionState,
     source_state: Any,
     target_state: Any,
+    end_cells: EndCells | None = None,
 ) -> tuple[Any, Any, set[tuple[int, int]]]:
     """Snap one-cell-short S-bend offsets to the nearest realizable target.
 
@@ -122,6 +197,8 @@ def _snap_same_heading_minimum_bend_offset(
     impose a minimum perpendicular displacement of 2R. Physical port centers
     often land half a grid cell off that value. Without this snap, exact-cell
     routing can only satisfy the one-cell deficit by introducing a loop.
+    The target is not moved onto or past the cell in which a port of
+    another net ends (`end_cells`, as in `_snap_nearly_collinear_states`).
     """
     unchanged: tuple[Any, Any, set[tuple[int, int]]] = (source_state, target_state, set())
     source_angle = int(source_state.angle) % 8
@@ -152,6 +229,8 @@ def _snap_same_heading_minimum_bend_offset(
     )
     snapped_target = state.rust_backend.State(snapped[0], snapped[1], target_angle)
     if not cell_in_grid(state, int(snapped_target.x), int(snapped_target.y)):
+        return unchanged
+    if _passes_the_end_of_another_net(end_cells, target_cell, snapped_target):
         return unchanged
     return source_state, snapped_target, {(int(snapped_target.x), int(snapped_target.y))}
 
@@ -363,12 +442,15 @@ def states_and_openings(
     settings: SessionSettings,
     state: SessionState,
     job: RouteJob,
+    end_cells: EndCells | None = None,
 ) -> StateOpenings:
     """Compute the two grid states of a job and the cells opened for its endpoints.
 
     A state comes from the port's fan-out anchor if it has one (the heading reversed
     for the target), otherwise from the port, shifted by its lane offset; two states
-    without anchors may then be snapped onto a common line.
+    without anchors may then be snapped onto a common line. `end_cells`
+    (`end_cells_of` over every job of the run) keeps such a snap off the
+    cell in which another net ends; without it no other net is known.
 
     Returns:
         The source state, the target state, the opened candidate cells (the access
@@ -392,11 +474,14 @@ def states_and_openings(
             target_state,
             job.source_port,
             job.target_port,
-            port1_spec,
-            port2_spec,
+            EndsOfANet(port1_spec, port2_spec, end_cells),
         )
         source_state, target_state, snapped_anchor_cells = _snap_same_heading_minimum_bend_offset(
-            settings, state, source_state, target_state
+            settings,
+            state,
+            source_state,
+            target_state,
+            end_cells,
         )
         original_anchor_cells.update(snapped_anchor_cells)
     else:
@@ -622,7 +707,10 @@ def _jobs_of_this_run(settings: SessionSettings, full_route_jobs: list[RouteJob]
 
 
 def _precompute_openings(
-    settings: SessionSettings, state: SessionState, route_jobs: list[RouteJob]
+    settings: SessionSettings,
+    state: SessionState,
+    route_jobs: list[RouteJob],
+    all_jobs: list[RouteJob],
 ) -> tuple[
     dict[int, StateOpenings],
     dict[int, list[tuple[int, int]]],
@@ -633,7 +721,8 @@ def _precompute_openings(
     With the states of a net known, its two ports are asked whether a
     route can start there at all (`blocked_ports`); the third value is
     what was asked per net and end. The cells a net opens do not depend
-    on the answer.
+    on the answer. `all_jobs` are the jobs of the circuit, also those a
+    debug run leaves out: a state is kept off the end of every other net.
 
     Raises:
         RuntimeError: the loaded kernel lacks the clearance-exempt batch call.
@@ -653,8 +742,9 @@ def _precompute_openings(
     state_openings_by_id: dict[int, StateOpenings] = {}
     judged_by_id: dict[int, tuple[JudgedAtAPort, JudgedAtAPort]] = {}
     blocked: list[BlockedPort] = []
+    end_cells = end_cells_of(state, all_jobs)
     for job in route_jobs:
-        openings = states_and_openings(settings, state, job)
+        openings = states_and_openings(settings, state, job, end_cells)
         state_openings_by_id[int(job.net_id)] = openings
         blocked_of_job, judged_by_id[int(job.net_id)] = blocked_ports(
             settings, state, job, (openings.source_state, openings.target_state)
@@ -722,7 +812,7 @@ def finalize_route_jobs_and_static_handoff(
         t_astar_start = time.perf_counter()
 
     state_openings_by_id, clearance_exempt_cells_by_id, judged_by_id = _precompute_openings(
-        settings, state, route_jobs
+        settings, state, route_jobs, full_route_jobs
     )
     state.run = RunPlan(
         route_order=route_order,

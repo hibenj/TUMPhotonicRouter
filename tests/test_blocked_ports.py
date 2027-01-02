@@ -471,7 +471,8 @@ def test_both_ends_of_a_net_and_every_net_are_named_in_one_error():
     third = _job(net_id=3, net_name="n3", inst1="wall", inst2="wall")
 
     with pytest.raises(BlockedPortError) as refused:
-        handoff._precompute_openings(settings_for_test(), state, [first, second, third])
+        jobs = [first, second, third]
+        handoff._precompute_openings(settings_for_test(), state, jobs, jobs)
 
     assert [(port.net_name, port.port_spec) for port in refused.value.ports] == [
         ("n1", "a,o1"),
@@ -763,3 +764,62 @@ def test_the_error_of_a_blocked_port_is_pickled_and_copied_with_its_ports():
         assert type(again) is BlockedPortError
         assert str(again) == str(refused)
         assert again.ports == refused.ports
+
+
+def test_a_net_is_not_snapped_onto_the_cell_in_which_another_net_ends():
+    """Issue 243: a coupler on the row of the lower of two ports a row apart, feeding the upper."""
+    state = _state({})
+    upper = _job(
+        inst2="mmi",
+        port2="o2",
+        target_port=SimpleNamespace(center=(69.5, _ROW + 1.5), orientation=180.0),
+    )
+    lower = _job(
+        net_id=2,
+        net_name="n2",
+        inst1="c",
+        source_port=SimpleNamespace(center=(10.5, _ROW - 9.5), orientation=0.0),
+        inst2="mmi",
+        port2="o1",
+    )
+
+    alone = states_and_openings(settings_for_test(), state, upper)
+    beside = states_and_openings(
+        settings_for_test(), state, upper, handoff.end_cells_of(state, [upper, lower])
+    )
+    end_of_lower = states_and_openings(settings_for_test(), state, lower)[1]
+
+    # alone the target is moved onto the row of the source: the cell in which `lower` ends
+    assert (int(alone[1].x), int(alone[1].y)) == (int(end_of_lower.x), int(end_of_lower.y))
+    # beside the other net the source is moved onto the row of the target
+    assert (int(beside[0].y), int(beside[1].y)) == (_ROW + 1, _ROW + 1)
+
+
+def test_the_hand_off_gives_every_net_the_ends_of_the_others():
+    """The run, not only a call with the ends given, keeps a snap off another net's end."""
+    state = _state(
+        {},
+        router=SimpleNamespace(build_dynamic_clearance_exempt_cells_for_routes=lambda *_: []),
+    )
+    upper = _job(
+        inst2="mmi",
+        port2="o2",
+        target_port=SimpleNamespace(center=(69.5, _ROW + 1.5), orientation=180.0),
+    )
+    lower = _job(
+        net_id=2,
+        net_name="n2",
+        inst1="c",
+        source_port=SimpleNamespace(center=(10.5, _ROW - 9.5), orientation=0.0),
+        inst2="mmi",
+        port2="o1",
+    )
+    jobs = [upper, lower]
+
+    openings, _exempt, _judged = handoff._precompute_openings(
+        settings_for_test(), state, jobs, jobs
+    )
+
+    ends = {net_id: (int(states[1].x), int(states[1].y)) for net_id, states in openings.items()}
+    assert ends[1] != ends[2]
+    assert ends[1][1] == _ROW + 1
