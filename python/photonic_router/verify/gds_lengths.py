@@ -86,13 +86,10 @@ from photonic_router.crossings.preplaced_crossing_grids import (
 )
 from photonic_router.gds.instance_names import name_of_instance
 from photonic_router.records.centerline_paths import NET_NAME_PROPERTY, PIECE_NUMBER_PROPERTY
-from photonic_router.routing_layers import CENTERLINE_LAYER
+from photonic_router.routing_layers import CENTERLINE_LAYER, ROUTE_LAYER
 
 if TYPE_CHECKING:
     from gdsfactory.schematic import Schematic
-
-#: the layer of the route polygons where a caller names no other
-ROUTE_LAYER: tuple[int, int] = (1, 0)
 
 #: how far the mid-point of a cap may lie from its port, in database units
 #: per axis (the two are rounded to the grid independently)

@@ -8,7 +8,18 @@ from fnmatch import fnmatchcase
 
 Layer = tuple[int, int]
 
-OPTICAL_OBSTACLE_LAYERS: tuple[Layer, ...] = ((1, 0),)
+#: The waveguide the router draws: the width of a route and the layer of
+#: its polygons. The one place that says them. The drawing
+#: (`records/polygon_realization.py`), the verifier
+#: (`verify/photonic_verification.py`), the readers of the written file
+#: (`verify/gds_lengths.py`), the tiles (`crossings/`), the obstacle layers
+#: below and the reader of a GDS (`circuits/gds_source.py`) take them from
+#: here; `tests/test_one_place_for_the_width_and_layer_of_a_route.py`
+#: holds that. Neither is a setting of a run (issue 241).
+ROUTE_WIDTH_UM: float = 0.5
+ROUTE_LAYER: Layer = (1, 0)
+
+OPTICAL_OBSTACLE_LAYERS: tuple[Layer, ...] = (ROUTE_LAYER,)
 
 HEATER_METAL_OBSTACLE_LAYERS: tuple[Layer, ...] = (
     (47, 0),  # HEATER

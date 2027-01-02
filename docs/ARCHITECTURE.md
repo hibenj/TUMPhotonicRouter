@@ -1608,6 +1608,16 @@ the crossings), and no stage names `build` itself
 (`routing.options.DEFAULT_OUTPUT_DIR`). The run then reads that file back once
 and checks the circuit in it, and with path-length matching its lengths
 as well (2.14).
+The width of a route (0.5 um) and the layer of its polygons ((1, 0))
+are said in one place, `routing_layers.ROUTE_WIDTH_UM` and `ROUTE_LAYER`;
+the options of a run, the drawing, the verifier, the readers of the
+written file, the optical obstacle layer, the tiles' width and the reader
+of a GDS take them from there. Neither is a setting of a run. A test
+changes the one place in a process of its own and routes a circuit of
+another waveguide (`tests/e2e/test_another_waveguide_in_the_one_place.py`);
+what does not follow is listed in issue 241 (the tiles' own pieces take
+the cross-section `strip` of the active PDK, the crossing is gdsfactory's,
+the heater and metal layers are a list).
 The file holds the routes on (1, 0) and, unless `--centerline-paths
 false`, the centre line of every net as paths on (201, 0) (2.12). For a
 circuit read from a GDS the paths go into the user's file with the

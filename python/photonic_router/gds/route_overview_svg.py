@@ -25,6 +25,8 @@ from xml.sax.saxutils import escape
 import klayout.db as kdb
 from gdsfactory.component import Component
 
+from photonic_router.routing_layers import ROUTE_LAYER
+
 BBox = tuple[float, float, float, float]
 Point = tuple[float, float]
 
@@ -137,7 +139,7 @@ def layout_overview_shapes(component: Component) -> LayoutShapes:
     """Instances (name, bbox in um) and the routed waveguide polygons of a routed component.
 
     The routed waveguides are the component's own shapes on the waveguide
-    layer (1, 0); the benchmark instances are references, read as boxes.
+    layer (`routing_layers.ROUTE_LAYER`); the benchmark instances are references, read as boxes.
     """
     instances: list[InstanceBox] = []
     for inst in component.insts:
@@ -148,7 +150,7 @@ def layout_overview_shapes(component: Component) -> LayoutShapes:
                 bbox=(float(box.left), float(box.bottom), float(box.right), float(box.top)),
             )
         )
-    layer_index = component.kcl.layer(kdb.LayerInfo(1, 0))
+    layer_index = component.kcl.layer(kdb.LayerInfo(*ROUTE_LAYER))
     polygons: list[list[Point]] = [
         [(float(p.x), float(p.y)) for p in shape.dpolygon.each_point_hull()]
         for shape in component.shapes(layer_index).each()

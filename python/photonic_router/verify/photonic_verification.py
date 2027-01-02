@@ -25,6 +25,7 @@ from photonic_router.records.polygon_realization import (
     realized_record_polygons,
 )
 from photonic_router.records.route_types import RoutedNetRecord
+from photonic_router.routing_layers import OPTICAL_OBSTACLE_LAYERS, ROUTE_LAYER, ROUTE_WIDTH_UM
 
 Layer = tuple[int, int]
 PortEndpoint = tuple[str, str]
@@ -102,10 +103,10 @@ class RealizedRouteGeometry:
 
     #: (width cells, height cells, grid size um, origin x um, origin y um)
     realization_grid_spec: tuple[int, int, float, float, float]
-    route_width_um: float = 0.5
-    route_layer: Layer = (1, 0)
+    route_width_um: float = ROUTE_WIDTH_UM
+    route_layer: Layer = ROUTE_LAYER
     #: layers whose shapes a route must not touch
-    obstacle_layers: Iterable[Layer] = ((1, 0),)
+    obstacle_layers: Iterable[Layer] = OPTICAL_OBSTACLE_LAYERS
     #: the die the routes may use; None does not check it
     routable_bbox_um: tuple[float, float, float, float] | None = None
 
