@@ -163,8 +163,11 @@ def _laid_under(given: Any, default: Any, toml: Any, plain: Any) -> Any:
     for item in fields(given):
         mine, unset = getattr(given, item.name), getattr(default, item.name)
         theirs, bare = getattr(toml, item.name), getattr(plain, item.name)
-        if unset is None and all(is_dataclass(value) for value in (mine, theirs, bare)):
+        given_one = is_dataclass(mine)
+        if unset is None and given_one:
+            # the command line leaves such a field open where its flags say the default
             unset = type(mine)()
+            theirs, bare = theirs or unset, bare or unset
         if all(is_dataclass(value) for value in (mine, unset, theirs, bare)):
             changes.append((item.name, _laid_under(mine, unset, theirs, bare)))
         elif theirs != bare and mine == unset:

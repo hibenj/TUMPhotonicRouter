@@ -5,6 +5,7 @@ The `.toml` beside a circuit is applied; what the caller sets goes over it.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -21,6 +22,7 @@ from photonic_router.python_call import settings_for
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.stage_observer import observe_stages
 from photonic_router.routing_layers import CENTERLINE_LAYER
+from photonic_router.run_arguments import build_arg_parser, flow_options_of
 
 from tests.test_route_file import _CIRCUIT
 
@@ -201,6 +203,47 @@ def test_a_field_the_caller_sets_to_its_default_is_not_seen_as_set(circuit):
 
     assert options.layout.bend_radius_um == 8.0  # the .toml's
     assert without.layout.bend_radius_um == at_default.layout.bend_radius_um
+
+
+def test_a_command_line_without_flags_has_the_defaults_of_the_call_from_python():
+    """One set of defaults (issue 254): every field of the options of a bare command line
+    is the field of `FlowOptions()`, the fields the flow resolves later included. The one
+    exception is named: `debug_timing` is on on the command line and off in the call from
+    Python, which is a default a user sees and not yet chosen."""
+    bare = flow_options_of(build_arg_parser().parse_args(["benes_4x4_flat"]))
+    plain = FlowOptions()
+
+    differs = [
+        f"{group.name}.{leaf.name}"
+        for group in dataclasses.fields(plain)
+        for leaf in dataclasses.fields(getattr(plain, group.name))
+        if getattr(getattr(bare, group.name), leaf.name)
+        != getattr(getattr(plain, group.name), leaf.name)
+    ]
+
+    assert differs == ["loading.benchmark_name", "debug.debug_timing"]
+    assert (bare.debug.debug_timing, plain.debug.debug_timing) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("flags", "field"),
+    [
+        (["--ripup-history-weight", "3.5"], "optical.ripup_reroute_config.history_weight"),
+        (["--electrical-pad-side", "bottom"], "electrical.electrical_config.pad_side"),
+        (["--waveguide-clearance-um", "1.5"], "obstacles.waveguide_clearance_um"),
+    ],
+)
+def test_a_flag_that_is_given_fills_the_field_a_bare_command_line_leaves_open(flags, field):
+    bare = flow_options_of(build_arg_parser().parse_args(["benes_4x4_flat"]))
+    given = flow_options_of(build_arg_parser().parse_args(["benes_4x4_flat", *flags]))
+
+    def of(options: object) -> object:
+        for name in field.split("."):
+            options = getattr(options, name, None)
+        return options
+
+    assert of(bare) is None
+    assert str(of(given)) == flags[1]
 
 
 def test_a_flag_of_the_toml_at_the_default_of_the_command_line_is_not_seen_as_set(circuit):
