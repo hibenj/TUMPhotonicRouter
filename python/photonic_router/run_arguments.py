@@ -20,7 +20,7 @@ import argparse
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypeVar
 
 from photonic_router.circuits import find_circuit
 from photonic_router.config import RoutingConfig
@@ -911,6 +911,14 @@ def flow_options_of(args: argparse.Namespace) -> FlowOptions:
     `run_settings` sets it from the benchmark's stable block. Each value
     of the command line is in one field: the obstacle map is built from
     the fields of `obstacles` by the flow, not here.
+
+    A command line without flags gives `FlowOptions()` with the circuit
+    put in, but for `debug_timing` (issue 254): a field that `FlowOptions`
+    leaves open (None, which the flow resolves to the default) is left
+    open here too when its flags say that default, and not filled with
+    an object that equals it (`_open_at_the_default`). The constructors
+    stay inside the one `FlowOptions(...)` below: the reference of the
+    configuration reads the flag of every field from it.
     """
     return FlowOptions(
         loading=loading_options(args.benchmark),
@@ -922,7 +930,11 @@ def flow_options_of(args: argparse.Namespace) -> FlowOptions:
             obstacle_mode=args.obstacle_mode,
             clear_port_open_cells_from_static=args.clear_port_open_cells_from_static,
             grid_size_um=args.grid_size_um,
-            waveguide_clearance_um=args.waveguide_clearance_um,
+            waveguide_clearance_um=(
+                None
+                if args.waveguide_clearance_um == SCRIPT_WAVEGUIDE_CLEARANCE_UM
+                else args.waveguide_clearance_um
+            ),
             heater_clearance_um=args.heater_clearance_um,
             chip_add_x_um=args.chip_add_x_um,
             chip_add_y_um=args.chip_add_y_um,
@@ -946,10 +958,12 @@ def flow_options_of(args: argparse.Namespace) -> FlowOptions:
             heap_tie_breaker=args.heap_tie_breaker,
             max_iterations=args.max_iterations,
             routing_window_scale=args.routing_window_scale,
-            ripup_reroute_config=RipupRerouteConfig(
-                enabled=args.ripup_reroute,
-                history_weight=args.ripup_history_weight,
-                history_increment=args.ripup_history_increment,
+            ripup_reroute_config=_open_at_the_default(
+                RipupRerouteConfig(
+                    enabled=args.ripup_reroute,
+                    history_weight=args.ripup_history_weight,
+                    history_increment=args.ripup_history_increment,
+                )
             ),
         ),
         path_length=PathLengthMatchingOptions(
@@ -966,14 +980,16 @@ def flow_options_of(args: argparse.Namespace) -> FlowOptions:
         ),
         electrical=ElectricalOptions(
             enable_electrical_routing=args.electrical_routing,
-            electrical_config=ElectricalRoutingConfig(
-                pad_side=args.electrical_pad_side,
-                routing_grid_pitch_um=args.electrical_grid_pitch_um,
-                obstacle_clearance_um=args.electrical_obstacle_clearance_um,
-                wire_width_um=args.electrical_wire_width_um,
-                bus_width_um=args.electrical_bus_width_um,
-                terminal_contact_width_um=args.electrical_terminal_contact_width_um,
-                pad_pitch_um=args.electrical_pad_pitch_um,
+            electrical_config=_open_at_the_default(
+                ElectricalRoutingConfig(
+                    pad_side=args.electrical_pad_side,
+                    routing_grid_pitch_um=args.electrical_grid_pitch_um,
+                    obstacle_clearance_um=args.electrical_obstacle_clearance_um,
+                    wire_width_um=args.electrical_wire_width_um,
+                    bus_width_um=args.electrical_bus_width_um,
+                    terminal_contact_width_um=args.electrical_terminal_contact_width_um,
+                    pad_pitch_um=args.electrical_pad_pitch_um,
+                )
             ),
         ),
         debug=DebugArtifactOptions(
@@ -992,6 +1008,15 @@ def flow_options_of(args: argparse.Namespace) -> FlowOptions:
             directory=args.output_dir,
         ),
     )
+
+
+_Config = TypeVar("_Config")
+
+
+def _open_at_the_default(config: _Config) -> _Config | None:
+    """`config`, or None when it equals the default of its class: the flow resolves None to
+    that default, and `FlowOptions()` says None (issue 254)."""
+    return None if config == type(config)() else config
 
 
 @dataclass(frozen=True)

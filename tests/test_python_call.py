@@ -21,6 +21,7 @@ from photonic_router.python_call import settings_for
 from photonic_router.routing.settings import SessionSettings
 from photonic_router.routing.stage_observer import observe_stages
 from photonic_router.routing_layers import CENTERLINE_LAYER
+from photonic_router.run_arguments import build_arg_parser, flow_options_of
 
 from tests.test_route_file import _CIRCUIT
 
@@ -201,6 +202,27 @@ def test_a_field_the_caller_sets_to_its_default_is_not_seen_as_set(circuit):
 
     assert options.layout.bend_radius_um == 8.0  # the .toml's
     assert without.layout.bend_radius_um == at_default.layout.bend_radius_um
+
+
+@pytest.mark.parametrize(
+    ("flags", "field"),
+    [
+        (["--ripup-history-weight", "3.5"], "optical.ripup_reroute_config.history_weight"),
+        (["--electrical-pad-side", "bottom"], "electrical.electrical_config.pad_side"),
+        (["--waveguide-clearance-um", "1.5"], "obstacles.waveguide_clearance_um"),
+    ],
+)
+def test_a_flag_that_is_given_fills_the_field_a_bare_command_line_leaves_open(flags, field):
+    bare = flow_options_of(build_arg_parser().parse_args(["benes_4x4_flat"]))
+    given = flow_options_of(build_arg_parser().parse_args(["benes_4x4_flat", *flags]))
+
+    def of(options: object) -> object:
+        for name in field.split("."):
+            options = getattr(options, name, None)
+        return options
+
+    assert of(bare) is None
+    assert str(of(given)) == flags[1]
 
 
 def test_a_flag_of_the_toml_at_the_default_of_the_command_line_is_not_seen_as_set(circuit):
