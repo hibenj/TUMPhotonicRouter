@@ -171,7 +171,9 @@ def test_a_net_through_a_crossing_component_is_measured_and_its_drawing_not_chec
     assert len(not_checked) == 4
     for drawing in not_checked:
         assert drawing.reason.startswith("the polygon is cut at crossing_"), drawing
-        assert drawing.reason.endswith(", which the net runs through")
+        assert drawing.reason.endswith(
+            ", which the net runs through; the check of the circuit compares such a drawing"
+        )
 
     last = _last_line_of_the_command("benes_4x4_flat", run["file"], 0)
     assert last.endswith("measure=path drawing_checked=36 drawing_unequal=0 shapes_of_no_net=0")

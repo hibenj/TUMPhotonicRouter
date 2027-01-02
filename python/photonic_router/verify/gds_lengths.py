@@ -48,7 +48,10 @@ joined into one list of integer points. In such a file
   through a crossing component has a whole path and a polygon cut at
   the component: the polygons at its two ports are two, and each ends
   at a port of an instance that is no end of the net. Such a net is
-  not checked, and the reason names the instances.
+  not checked here, and the reason names the instances and says who
+  does compare it: the check of the circuit (`verify.gds_connectivity`,
+  decision 0023), which takes the way through the instance off the
+  path before it compares.
 
 A file without a named path is measured from the polygon sides, every
 net of it (`measure="sides"`), and no drawing is checked.
@@ -174,6 +177,11 @@ class NetPath:
             math.hypot(end[0] - start[0], end[1] - start[1])
             for start, end in itertools.pairwise(self.points)
         )
+
+
+#: the end of the reason of a drawing this measure does not compare because the net
+#: runs through an added instance (issue 203, point 2)
+COMPARED_BY_THE_CIRCUIT_CHECK = "; the check of the circuit compares such a drawing"
 
 
 @dataclass(frozen=True)
@@ -445,7 +453,8 @@ class GdsFileView:
                 return DrawingCheck(
                     net,
                     None,
-                    f"the polygon is cut at {' and '.join(cut_at)}, which the net runs through",
+                    f"the polygon is cut at {' and '.join(cut_at)}, which the net runs through"
+                    f"{COMPARED_BY_THE_CIRCUIT_CHECK}",
                 )
             return DrawingCheck(net, False, caps)
         for cap in caps:
