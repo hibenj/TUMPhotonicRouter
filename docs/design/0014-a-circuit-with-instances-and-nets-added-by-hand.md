@@ -307,9 +307,10 @@ both forms and compares the layouts.
    removes one. Built: `Changes.added` and `Changes.removed_instances`
    in `ui/changes.py`, sent with the same `POST /api/changes`.
 4. A circuit loaded from a GDS is moved on the page and saved whole. A
-   file whose top cell draws shapes of its own (a frame) is refused
-   here with that sentence until the writer puts them back into the
-   top cell. Built before slice 3, so that what the page saved whole
+   file whose top cell draws shapes of its own (a frame) was refused
+   here until the writer put them back into the top cell, which it
+   does now (below, "The shapes of a top cell"). Built before slice 3,
+   so that what the page saved whole
    can be worked on: `placing.placing_of` no longer refuses a GDS and
    says `whole` for it, the page then sends every save to
    `POST /api/changes`, and proposes the next number as the name.
@@ -340,11 +341,28 @@ both forms and compares the layouts.
    `GET /api/kind`): the page refuses `ring_single_pn` when "Add" is
    pressed, with the writer's sentence.
 
+**The shapes of a top cell.** Built after the five slices: the writer
+writes the shapes of the instance `shapes_of_the_top_cell` flat into
+the top cell, where the instance stands, and gives it no line in the
+netlist (`gds_writer.write_circuit`); what is read back is compared,
+layer by layer, with what the layout drew before the instance was
+taken apart. The page shows the instance, moves and removes it, and
+does not offer it beside "Add"; a copy of it is refused. Measured on
+2027-01-02 with four straights, two nets and a top cell that draws a
+strip on 1/0, a frame on 99/0 and a path on 3/0: the run of the given
+file and the run of the saved circuit give one layout on every layer;
+with the strip across a net both end with the same `No route found`.
+Limit: the reader reads no text, so a label of the top cell is not
+in the saved circuit, and the save says how many the file held
+(`gds_writer.what_is_not_kept`). The way back is a reader that takes
+the texts with the shapes (`gds_source._flat_copy`); then the writer
+carries them without a change of its own.
+
 Left for later, each with its place in issue 42: the settings of a
 component (proposed in note
-[0015](0015-the-settings-of-a-component-on-the-page.md)); the order of the nets by hand; the shapes of a top cell
-through a save; a PDK of the user's (issue 181); what a Python table
-that says `"auto"` for a component without a length should give
+[0015](0015-the-settings-of-a-component-on-the-page.md)); the order
+of the nets by hand; a PDK of the user's (issue 181); what a Python
+table that says `"auto"` for a component without a length should give
 (issue 291).
 
 ## 8. For the owner to choose

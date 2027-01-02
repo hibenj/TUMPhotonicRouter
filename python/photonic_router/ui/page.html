@@ -749,7 +749,8 @@ const added = () => circuit ? circuit.instances.filter((instance) => instance.ad
 function offerKinds() {
   const first = {}, names = {};
   // of the loaded circuit: an added component is no instance a copy can name
-  for (const instance of circuit.instances) if (!instance.added && !(instance.kind in first)) first[instance.kind] = instance.name;
+  // nor what the top cell of a GDS draws itself, which is no component
+  for (const instance of circuit.instances) if (!instance.added && circuit.kinds[instance.kind].component && !(instance.kind in first)) first[instance.kind] = instance.name;
   for (const kind of Object.keys(first)) names[circuit.kinds[kind].named] = (names[circuit.kinds[kind].named] || 0) + 1;
   const group = (label, options) => {
     const optgroup = document.createElement("optgroup");

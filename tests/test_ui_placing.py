@@ -15,7 +15,6 @@ import pytest
 from photonic_router.circuits import CircuitError, read_circuit
 from photonic_router.circuits.placement_file import Place, PlacementFile, read_placement_file
 from photonic_router.ui.placing import (
-    OWN_SHAPES,
     PlacementThereError,
     Placing,
     Turn,
@@ -84,18 +83,6 @@ def test_a_gds_is_changed_like_any_circuit_and_is_always_saved_whole(
     assert placing_of("mine.py").whole is False
     with pytest.raises(CircuitError, match="saved whole, under a name of its own, and not as a"):
         placement_of_moves("chip.gds", {"a": (1.0, 0.0)}, tmp_path / "x.toml")
-
-
-def test_a_gds_whose_top_cell_draws_shapes_of_its_own_is_not_changed(
-    tmp_path: Path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    Path("chip.gds").write_bytes(b"")
-
-    told = placing_of("chip.gds", own_shapes=True)
-
-    assert told == Placing(save_as="", refused=OWN_SHAPES, whole=True)
-    assert "draws shapes of its own" in told.refused and "issue 42" in told.refused
 
 
 def test_the_answer_for_a_circuit_says_what_placing_needs(page) -> None:

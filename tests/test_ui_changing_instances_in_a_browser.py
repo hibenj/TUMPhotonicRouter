@@ -15,6 +15,7 @@ from photonic_router.circuits import read_circuit
 from photonic_router.ui.pdk_kinds import kind_of_the_pdk, kinds_of_the_pdk
 
 from tests import test_ui_page_in_a_browser as browser
+from tests.test_ui_changes import frame_of, framed
 from tests.test_ui_drawing_nets_in_a_browser import _NETS
 
 pytestmark = browser.pytestmark
@@ -495,3 +496,40 @@ def test_a_proposed_name_has_every_sign_that_is_no_part_of_a_name_replaced(sessi
 
     assert said["rules"] == "[^A-Za-z0-9_]"
     assert said["proposed"] == "bend_euler_r10_a_1"
+
+
+def test_a_gds_with_a_frame_is_moved_and_saved_with_the_frame_and_the_frame_is_not_offered(
+    session, served, played, tmp_path
+):
+    """What the top cell of a GDS draws itself is an instance of the page and no component:
+    the circuit is changed like any other, the list beside "Add" does not hold the frame,
+    the saved file draws it where it was, and the label it loses is said."""
+    framed(tmp_path)
+
+    said = played(
+        served,
+        _INSTANCES
+        + """
+        await load("framed.gds");
+        for (let i = 0; i < 400 && !(circuit && circuit.name === "framed"); i++) await wait(25);
+        said.loaded = Object.assign(state(), {proposed_file: $("save-name").value, note: $("placing-note").textContent});
+        $("move").click();
+        dragBy("a", 10, 0);
+        $("save").click();
+        for (let i = 0; i < 400 && moves.length; i++) await wait(25);
+        said.notes = [...$("placing-note").children].map((div) => [div.className, div.textContent]);
+        said.saved = state();
+        """,
+    )
+
+    frame = "shapes_of_the_top_cell"
+    assert said["loaded"]["instances"] == ["a", "b", frame]
+    assert [named for named, _first in said["loaded"]["kinds"]] == ["mmi2x2"]
+    assert said["loaded"]["proposed_file"] == "framed_2"
+    assert "draws shapes of its own" not in said["loaded"]["note"]
+    (good, warning) = said["notes"]
+    assert good[0] == "note good" and good[1].startswith(f"Saved as {tmp_path / 'framed_2.gds'}")
+    assert warning[0] == "note warning"
+    assert warning[1].startswith("The top cell of 'framed.gds' holds 1 text(s).")
+    assert said["saved"]["instances"] == ["a", "b", frame]
+    assert frame_of(tmp_path / "framed_2.gds") == frame_of(tmp_path / "framed.gds")

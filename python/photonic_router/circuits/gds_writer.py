@@ -26,13 +26,23 @@ they go to and moved there when the circuit has come back, the GDS
 last: the reader finds a circuit by its GDS, so a writer that was
 killed leaves no circuit. Nothing is written over.
 
+**What a top cell drew itself goes back into the top cell.** A circuit
+read from a GDS carries the shapes its top cell drew (a frame, a strip
+of waveguide) as one more instance without ports (`gds_source`). That
+instance is no component: its shapes are written flat into the top
+cell, where it stands, and it gets no line in the netlist. The reader
+makes the instance of them again. The shapes that are compared with
+what was read are those of the layout before that instance was taken
+apart, so a writer that loses one of them writes nothing.
+
 What the form does not keep: the name of a component, which the reader
-gives anew at every reading (`gds_source`); and the ports a schematic
+gives anew at every reading (`gds_source`); the ports a schematic
 names for the circuit as a whole (`schematic.netlist.ports`), for which
-the three files have no place. Nothing in the router reads such ports,
-so the written circuit routes as the given one; it is the schematic
-that comes back without them. The read-back does not compare them, and
-`what_is_not_kept` says them for the caller to show.
+the three files have no place; and the texts of the top cell of a GDS,
+which the reader does not read. Nothing in the router reads such ports
+or texts, so the written circuit routes as the given one. The read-back
+does not compare them, and `what_is_not_kept` says them for the caller
+to show.
 """
 
 from __future__ import annotations
@@ -56,7 +66,7 @@ from photonic_router.benchmark_metadata import (
 )
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits.declarations import INSTANCES, KINDS, NETS, header
-from photonic_router.circuits.gds_source import kind_of, spice_word
+from photonic_router.circuits.gds_source import is_own_shapes, kind_of, spice_word
 from photonic_router.circuits.placement_file import toml_key, toml_string
 from photonic_router.circuits.reader import Circuit, find_circuit
 from photonic_router.plm.path_length_graph import NodeType, source_is_first_by_node_type
@@ -101,23 +111,17 @@ def write_circuit(
             no name of a circuit (letters, digits and `_`); one of the
             three files, or a Python file of the name, is there already;
             two nets have one name, capitals and small letters taken as
-            one; the circuit carries the shapes of a top cell as an
-            instance; the directory cannot be written; the reader
+            one; the directory cannot be written; the reader
             refuses what was written, or the circuit does not come back
             as it was given.
     """
     flags, settings = dict(flags or {}), dict(settings or {})
     _check_the_place(gds_file)
-    if circuit.description is not None and circuit.description.own_shapes:
-        raise CircuitError(
-            f"{gds_file}: not written: the circuit was read from a GDS whose top cell draws "
-            "shapes of its own, which a circuit that is written again does not keep "
-            "(design note 0014, slice 4; issue 42)"
-        )
     schematic = circuit.schematic
     net_names = names_of_the_nets(schematic)
     _check_the_net_names(gds_file, net_names)
-    layout = layout_from_schematic(schematic)
+    layout, shapes = _layout_to_write(schematic)
+    components = {str(instance.name) for instance in layout.insts}
     kinds = {str(instance.name): kind_of(instance.cell) for instance in layout.insts}
     given = _Taken.of(schematic, circuit.tables)
     unfinished = gds_file.parent / f".{gds_file.stem}.{secrets.token_hex(4)}.unfinished"
@@ -129,7 +133,12 @@ def write_circuit(
         written = unfinished / gds_file.name
         layout.write_gds(written)
         written.with_suffix(_NETLIST).write_text(
-            netlist_of(schematic, layout, gds_file.name, lines_along_the_nets(schematic)),
+            netlist_of(
+                schematic,
+                layout,
+                gds_file.name,
+                [name for name in lines_along_the_nets(schematic) if name in components],
+            ),
             encoding="utf-8",
         )
         toml_file = written.with_suffix(_TOML)
@@ -141,7 +150,7 @@ def write_circuit(
         source = find_circuit(str(written))
         read = _read_back(gds_file, written)
         differs = [
-            *_differences(schematic, net_names, layout, given, read),
+            *_differences(schematic, net_names, layout, shapes, given, read),
             *(["the flags of its run"] if dict(source.flags) != flags else []),
             *(["the settings of its run"] if dict(source.settings) != settings else []),
         ]
@@ -165,18 +174,49 @@ def what_is_not_kept(circuit: Circuit) -> tuple[str, ...]:
     Not a refusal: the circuit is written without it. A caller shows
     the sentences to whoever asked for the file.
     """
+    sentences: list[str] = []
     ports = [str(name) for name in circuit.schematic.netlist.ports]
-    if not ports:
-        return ()
-    named = ", ".join(ports[:_NAMED]) + (
-        f", and {len(ports) - _NAMED} more" if len(ports) > _NAMED else ""
-    )
-    sentence = (
-        f"The schematic names {len(ports)} port(s) of the circuit as a whole ({named}). "
-        "The written form of a circuit has no place for them: the circuit that was written "
-        "has none. The router reads no such port."
-    )
-    return (sentence,)
+    if ports:
+        named = ", ".join(ports[:_NAMED]) + (
+            f", and {len(ports) - _NAMED} more" if len(ports) > _NAMED else ""
+        )
+        sentences.append(
+            f"The schematic names {len(ports)} port(s) of the circuit as a whole ({named}). "
+            "The written form of a circuit has no place for them: the circuit that was written "
+            "has none. The router reads no such port."
+        )
+    read_from = circuit.description
+    if read_from is not None and read_from.own_texts:
+        sentences.append(
+            f"The top cell of '{read_from.gds_file.name}' holds {read_from.own_texts} text(s). "
+            "The reader of a GDS does not read texts: the circuit that was written has none. "
+            "The router reads no text."
+        )
+    return tuple(sentences)
+
+
+def _layout_to_write(
+    schematic: Schematic,
+) -> tuple[Component, dict[tuple[int, int], kdb.Region]]:
+    """The placed layout of `schematic`, with what a top cell drew itself as shapes of the top
+    cell and not as an instance (`gds_source.is_own_shapes`); and what the layout drew per
+    layer before that, which is what has to come back."""
+    layout = layout_from_schematic(schematic)
+    own = [instance for instance in layout.insts if is_own_shapes(str(instance.cell.name))]
+    shapes = _shapes(layout)
+    if own:
+        # a region of a layout looks into the layout when it is asked: these are copied out,
+        # so that they stay what the layout drew before it is changed
+        shapes = {layer: _copied_out(region) for layer, region in shapes.items()}
+    for instance in own:
+        instance.instance.flatten()
+    return layout, shapes
+
+
+def _copied_out(region: kdb.Region) -> kdb.Region:
+    copy = kdb.Region()
+    copy.insert(region)
+    return copy
 
 
 def names_of_the_nets(schematic: Schematic) -> list[str]:
@@ -497,10 +537,12 @@ def _differences(
     schematic: Schematic,
     net_names: list[str],
     layout: Component,
+    shapes: Mapping[tuple[int, int], kdb.Region],
     given: _Taken,
     read: Circuit,
 ) -> list[str]:
-    """What `read` has other than the circuit that was written; one text per thing."""
+    """What `read` has other than the circuit that was written (`layout` with its ports,
+    `shapes` per layer); one text per thing."""
     differs: list[str] = []
     names = [str(name) for name in schematic.netlist.instances]
     read_names = [str(name) for name in read.schematic.netlist.instances]
@@ -520,7 +562,7 @@ def _differences(
     differs += _unequal("net", nets, read_nets)
     read_layout = layout_from_schematic(read.schematic)
     differs += _unequal("port", sorted(_ports(layout)), sorted(_ports(read_layout)))
-    shapes, read_shapes = _shapes(layout), _shapes(read_layout)
+    read_shapes = _shapes(read_layout)
     for layer in sorted(shapes.keys() | read_shapes.keys()):
         area = (shapes.get(layer, kdb.Region()) ^ read_shapes.get(layer, kdb.Region())).area()
         if area:

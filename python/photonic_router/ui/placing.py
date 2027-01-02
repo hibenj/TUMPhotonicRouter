@@ -57,11 +57,6 @@ from photonic_router.ui.rules import NAME
 _PROPOSED = "_by_hand"
 #: a name that ends in a number the page counts on from
 _NUMBERED = re.compile(r"(.*)_(\d+)")
-#: why a GDS whose top cell draws shapes of its own is not changed on the page
-OWN_SHAPES = (
-    "The top cell of this GDS draws shapes of its own (a frame, a label), which a circuit "
-    "that is saved whole does not keep yet: it is not changed here (issue 42)."
-)
 #: why the places of a GDS are no placement file
 _NO_PLACEMENT_OF_A_GDS = (
     "a circuit given as a GDS is saved whole, under a name of its own, and not as a "
@@ -131,26 +126,20 @@ def why_not_turned(instance: str, placement: Placement) -> str:
 def placing_of(
     source: str,
     placements: Mapping[str, Placement] | None = None,
-    *,
-    own_shapes: bool = False,
 ) -> Placing:
     """What placing the circuit `source` by hand needs to know; reads the defaults, builds nothing.
 
     `placements` are those of the schematic of the circuit when it has
     been built: the instances among them that cannot be turned or
     mirrored by hand are then named with the reason, which is the one a
-    save would be refused with. `own_shapes` says that the circuit was
-    read from a GDS whose top cell draws shapes of its own.
+    save would be refused with.
 
     A circuit given as a GDS is changed like any other and saved whole,
     under a name of its own (design note 0014, slice 4): the file it was
-    read from is not written. One whose top cell draws shapes of its
-    own is not changed: the writer does not write those shapes yet.
+    read from is not written.
     """
     found = find_circuit(source)
     of_a_gds = is_gds_circuit(found.file)
-    if of_a_gds and own_shapes:
-        return Placing(save_as="", refused=OWN_SHAPES, whole=True)
     if of_a_gds:
         save_as = _the_next(found.name)
     elif found.placed is not None:

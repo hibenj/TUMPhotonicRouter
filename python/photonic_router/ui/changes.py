@@ -53,10 +53,10 @@ from pathlib import Path
 
 from gdsfactory.schematic import Instance, Net, Placement, Schematic
 
-from photonic_router.benchmark_metadata import DeclaredTables
+from photonic_router.benchmark_metadata import DeclaredTables, coerce_instance_component_name
 from photonic_router.circuit_error import CircuitError
 from photonic_router.circuits import Circuit, find_circuit, is_gds_circuit
-from photonic_router.circuits.gds_source import ports_of
+from photonic_router.circuits.gds_source import is_own_shapes, ports_of
 from photonic_router.circuits.gds_writer import (
     along_the_light,
     what_is_not_kept,
@@ -235,6 +235,11 @@ def _add_the_instance(
     elif like not in loaded:
         raise CircuitError(
             f"the circuit has no instance '{like}', which '{name}' was to be a copy of"
+        )
+    if not added.kind and is_own_shapes(coerce_instance_component_name(loaded[like]) or ""):
+        raise CircuitError(
+            f"'{like}' is what the top cell of the GDS draws itself and no component: "
+            f"'{name}' cannot be a copy of it"
         )
     if not rules.NAME.fullmatch(name):
         raise CircuitError(rules.no_name_of_an_instance(name))

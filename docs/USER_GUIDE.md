@@ -1101,9 +1101,14 @@ uses of a press: ticking one unticks the other.
   (`chip_2` for `chip`, `chip_3` for `chip_2`). The file it was read
   from is not written. The names of its components carry keys that
   change with every save; the names of its instances and nets stay.
-- A GDS whose top cell draws shapes of its own (a frame, a label) is
-  shown and routed, and not changed on the page: a circuit saved whole
-  does not keep such shapes yet (issue 42). The page says so.
+- What the top cell of a GDS draws itself (a frame, a strip of
+  waveguide) is shown as one more instance, `shapes_of_the_top_cell`.
+  It is no component: it is moved and removed like an instance, it is
+  not in the list beside "Add", and a save writes its shapes back into
+  the top cell where it stands. The router keeps clear of what it
+  draws on the waveguide layer, in the saved circuit as in the file
+  that was given. Texts of the top cell (a label) are not read, so a
+  saved circuit has none; the page says how many the file held.
 
 **Add and remove components.** The list beside "Add" holds the kinds of
 component the loaded circuit has and, once the list is used, the kinds

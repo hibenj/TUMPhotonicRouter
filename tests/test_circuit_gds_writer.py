@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,7 @@ from gdsfactory.schematic import Instance, Net, Placement, Schematic
 from photonic_router.__main__ import main as command
 from photonic_router.benchmark_metadata import resolve_internal_delays_for_instances
 from photonic_router.circuits import CircuitError, find_circuit, gds_writer, read_circuit
+from photonic_router.circuits.gds_source import OWN_SHAPES_INSTANCE
 from photonic_router.circuits.gds_writer import write_circuit
 from photonic_router.circuits.reader import Circuit
 from photonic_router.records.layout_from_schematic import layout_from_schematic
@@ -248,24 +250,155 @@ def test_a_cell_no_function_built_is_refused_with_the_sentence_of_the_reader(
     assert _files(tmp_path) == []
 
 
-def test_a_circuit_with_the_shapes_of_a_top_cell_is_refused(tmp_path: Path) -> None:
-    top = gf.Component()
-    top.add_ref(gf.get_component("mmi2x2"), name="a")
-    top.add_ref(gf.get_component("mmi2x2"), name="b").movex(200)
-    top.add_polygon([(-60, -60), (260, -60), (260, 60), (-60, 60)], layer=(99, 0))
-    framed = tmp_path / "framed.gds"
-    top.write_gds(framed)
-    framed.with_suffix(".cir").write_text(
-        ".subckt mmi o1 o2 o3 o4\n.ends\n.subckt top i1 i2 o1 o2\n"
-        "Xa i1 i2 n3 n4 mmi\nXb n3 n4 o1 o2 mmi\n.ends\n",
-        encoding="utf-8",
+def _with_shapes_of_its_own(
+    folder: Path, strip: tuple[float, float, float, float] = (60, 40, 160, 40.5)
+) -> Path:
+    """A written circuit of four straights and two nets (`low` at y = 0, `high` at y = 80)
+    into whose top cell a strip of waveguide (`strip`: left, bottom, right, top in um), a
+    frame on 99/0, a path on 3/0 and a text on 66/0 are put, as a user's tool would."""
+    schematic = Schematic()
+    straight = Instance(component="straight", settings={"length": 20})
+    for name, x, y in (("a", 0, 0), ("b", 200, 0), ("c", 0, 80), ("d", 200, 80)):
+        schematic.add_instance(name, straight, Placement(x=x, y=y))
+    schematic.add_net(Net(p1="a,o2", p2="b,o1", name="low"))
+    schematic.add_net(Net(p1="c,o2", p2="d,o1", name="high"))
+    gds_file = folder / "own.gds"
+    write_circuit(gds_file, Circuit(name="own", schematic=schematic))
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    top = layout.top_cell()
+
+    def dbu(*micrometres: float) -> list[int]:
+        return [round(value / layout.dbu) for value in micrometres]
+
+    top.shapes(layout.layer(1, 0)).insert(kdb.Box(*dbu(*strip)))
+    top.shapes(layout.layer(99, 0)).insert(kdb.Box(*dbu(-50, -60, 270, 140)))
+    top.shapes(layout.layer(3, 0)).insert(
+        kdb.Path([kdb.Point(*dbu(0, 120)), kdb.Point(*dbu(220, 120))], *dbu(2))
     )
+    top.shapes(layout.layer(66, 0)).insert(kdb.Text("MY CHIP", *dbu(0, 130)))
+    layout.write(str(gds_file))
+    return gds_file
+
+
+def _drawn_by_the_top_cell(gds_file: Path) -> dict[tuple[int, int], kdb.Region]:
+    """Per layer, what the top cell of `gds_file` draws itself, the cells inside left out."""
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    top = layout.top_cell()
+    drawn = {}
+    for index in layout.layer_indexes():
+        region = kdb.Region(top.shapes(index))
+        if not region.is_empty():
+            info = layout.get_info(index)
+            drawn[(info.layer, info.datatype)] = region
+    return drawn
+
+
+def test_what_a_top_cell_draws_itself_is_written_back_into_the_top_cell(tmp_path: Path) -> None:
+    """A strip, a frame and a path on three layers: the written file draws them itself,
+    where they were, and is read as the given one; they are no instance of the file and
+    no line of its netlist."""
+    given = _with_shapes_of_its_own(tmp_path)
+    circuit = read_circuit(str(given))
+    assert circuit.description is not None and circuit.description.own_shapes
+
+    write_circuit(tmp_path / "again.gds", circuit)
+
+    own, again = _drawn_by_the_top_cell(given), _drawn_by_the_top_cell(tmp_path / "again.gds")
+    assert sorted(own) == sorted(again) == [(1, 0), (3, 0), (99, 0)]
+    assert {layer: (own[layer] ^ again[layer]).area() for layer in own} == dict.fromkeys(own, 0)
+    read = read_circuit(str(tmp_path / "again.gds"))
+    assert sorted(read.schematic.netlist.instances) == sorted(circuit.schematic.netlist.instances)
+    assert OWN_SHAPES_INSTANCE in read.schematic.netlist.instances
+    assert [(str(net.name), net.p1, net.p2) for net in read.schematic.nets] == [
+        ("low", "a,o2", "b,o1"),
+        ("high", "c,o2", "d,o1"),
+    ]
+    lines = (tmp_path / "again.cir").read_text(encoding="utf-8").splitlines()
+    assert [line.split()[0] for line in lines if line.startswith("X")] == ["Xa", "Xb", "Xc", "Xd"]
+    stored = kdb.Layout()
+    stored.read(str(tmp_path / "again.gds"))
+    assert sum(1 for _ in stored.top_cell().each_inst()) == 4
+
+
+def test_what_a_top_cell_draws_is_written_where_its_instance_stands(tmp_path: Path) -> None:
+    """The page moves the frame like an instance: it is written 10 um to the right."""
+    given = _with_shapes_of_its_own(tmp_path)
+    circuit = read_circuit(str(given))
+    schematic = circuit.schematic.model_copy(deep=True)
+    schematic.placements[OWN_SHAPES_INSTANCE] = Placement(x=10, y=0)
+
+    write_circuit(tmp_path / "moved.gds", dataclasses.replace(circuit, schematic=schematic))
+
+    own, moved = _drawn_by_the_top_cell(given), _drawn_by_the_top_cell(tmp_path / "moved.gds")
+    to_the_right = kdb.Trans(round(10 / 0.001), 0)
+    assert {
+        layer: (own[layer].transformed(to_the_right) ^ moved[layer]).area() for layer in own
+    } == (dict.fromkeys(own, 0))
+
+
+@pytest.mark.parametrize("lost", ["every shape", "one layer"])
+def test_a_writer_that_loses_what_the_top_cell_draws_writes_nothing(
+    lost: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read-back holds the shapes: without them, or without those of one layer, the
+    circuit does not come back and no file is left."""
+    given = _with_shapes_of_its_own(tmp_path)
+    circuit = read_circuit(str(given))
     before = _files(tmp_path)
 
-    with pytest.raises(CircuitError, match="whose top cell draws shapes of its own"):
-        write_circuit(tmp_path / "again.gds", read_circuit(str(framed)))
+    to_write = gds_writer._layout_to_write
 
+    def without(schematic: Schematic) -> tuple[gf.Component, dict[tuple[int, int], kdb.Region]]:
+        layout, shapes = to_write(schematic)
+        if lost == "one layer":
+            layout.shapes(layout.kcl.layer(99, 0)).clear()
+        else:
+            for index in layout.kcl.layer_indexes():
+                layout.shapes(index).clear()
+        return layout, shapes
+
+    monkeypatch.setattr(gds_writer, "_layout_to_write", without)
+
+    with pytest.raises(CircuitError) as refused:
+        write_circuit(tmp_path / "again.gds", circuit)
+
+    said = "the shapes of layer 99/0 (" if lost == "one layer" else "the instances (5 given, 4 read"
+    assert "does not come back from the files as it was given" in str(refused.value)
+    assert said in str(refused.value)
     assert _files(tmp_path) == before
+
+
+def test_the_texts_of_a_top_cell_are_not_written_and_the_writer_says_so(tmp_path: Path) -> None:
+    """The reader reads no text, so the circuit has none to write; the caller is told how
+    many the file held. A circuit read from what was written holds none."""
+    given = read_circuit(str(_with_shapes_of_its_own(tmp_path)))
+
+    write_circuit(tmp_path / "again.gds", given)
+
+    (sentence,) = gds_writer.what_is_not_kept(given)
+    assert sentence == (
+        "The top cell of 'own.gds' holds 1 text(s). The reader of a GDS does not read texts: "
+        "the circuit that was written has none. The router reads no text."
+    )
+    assert gds_writer.what_is_not_kept(read_circuit(str(tmp_path / "again.gds"))) == ()
+
+
+def test_a_top_cell_that_holds_texts_alone_has_no_shapes_of_its_own(tmp_path: Path) -> None:
+    gds_file = _written("benes_4x4_flat", tmp_path)
+    layout = kdb.Layout()
+    layout.read(str(gds_file))
+    for at in (0, 1000):
+        layout.top_cell().shapes(layout.layer(66, 0)).insert(kdb.Text("label", at, 0))
+    layout.write(str(gds_file))
+
+    read = read_circuit(str(gds_file))
+
+    assert read.description is not None and not read.description.own_shapes
+    assert read.description.own_texts == 2
+    (sentence,) = gds_writer.what_is_not_kept(read)
+    assert sentence.startswith("The top cell of 'benes_4x4_flat.gds' holds 2 text(s).")
 
 
 def test_a_circuit_that_does_not_come_back_is_not_written(
@@ -444,6 +577,53 @@ def test_a_written_circuit_routes_to_the_layout_of_its_module(
         assert _exit_code(["lengths", str(gds_file), str(routed)]) == 0
         last = capsys.readouterr().out.splitlines()[-1]
         assert f"measured={measured} not_measured=0" in last
+
+
+@pytest.mark.e2e
+def test_a_circuit_with_shapes_of_its_top_cell_routes_as_the_file_it_was_read_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test that counts for the shapes of a top cell: the run of the file as given and
+    the run of the circuit written from it give one layout, layer by layer, the strip of
+    waveguide the top cell draws included."""
+    from photonic_router import cli
+
+    monkeypatch.chdir(tmp_path)
+    given = _with_shapes_of_its_own(tmp_path)
+    write_circuit(tmp_path / "own_2.gds", read_circuit(str(given)))
+    flags = ["--electrical-routing", "false"]
+
+    one = _shapes(cli.main([str(given), *flags]))
+    other = _shapes(cli.main([str(tmp_path / "own_2.gds"), *flags]))
+
+    unrouted = _shapes(layout_from_schematic(read_circuit(str(given)).schematic))
+    assert one[(1, 0)].area() > unrouted[(1, 0)].area()
+    assert sorted(one) == sorted(other) and {(1, 0), (3, 0), (99, 0)} <= set(one)
+    assert {layer: (one[layer] ^ other[layer]).area() for layer in one} == dict.fromkeys(one, 0)
+
+
+@pytest.mark.e2e
+def test_a_strip_of_the_top_cell_across_a_net_stops_both_runs_alike(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The router keeps clear of what the top cell draws on the waveguide layer, in the
+    written circuit as in the given file: a strip from y = -30 to 30 um across the net
+    `low` leaves it no route, with the same ends."""
+    from photonic_router import cli
+    from photonic_router.routing.no_route import NoRouteError
+
+    monkeypatch.chdir(tmp_path)
+    given = _with_shapes_of_its_own(tmp_path, strip=(100, -30, 100.5, 30))
+    write_circuit(tmp_path / "own_2.gds", read_circuit(str(given)))
+
+    said = []
+    for gds_file in (given, tmp_path / "own_2.gds"):
+        with pytest.raises(NoRouteError) as none:
+            cli.main([str(gds_file), "--electrical-routing", "false"])
+        said.append(str(none.value))
+
+    assert said[0] == said[1]
+    assert said[0].startswith("No route found for low: a,o2 -> b,o1. source=(21, 25, 0)")
 
 
 # --- what the form does not keep ------------------------------------------
