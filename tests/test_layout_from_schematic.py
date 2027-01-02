@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import math
+
+import gdsfactory as gf
 import pytest
 from gdsfactory.gpdk import get_generic_pdk
-from gdsfactory.schematic import Placement
+from gdsfactory.schematic import Instance, Placement, Schematic
 from photonic_router.circuit_error import CircuitContentError
 from photonic_router.records.layout_from_schematic import (
     ANCHORS,
@@ -33,6 +36,94 @@ def test_no_anchor_mirror_is_applied_before_translation(single_rectangle_schemat
     layout = layout_from_schematic(single_rectangle_schematic(Placement(x=100, y=0, mirror=True)))
 
     assert _bbox_tuple(layout.insts["rect_0"]) == pytest.approx((90, 0, 100, 2))
+
+
+def _placed(kind: str, placement: Placement):
+    schematic = Schematic()
+    schematic.add_instance("a", Instance(component=kind), placement)
+    (reference,) = layout_from_schematic(schematic).insts
+    return reference
+
+
+def _ports(reference) -> dict[str, tuple[float, float]]:
+    return {
+        str(port.name): (round(port.center[0], 3), round(port.center[1], 3))
+        for port in reference.ports
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "placement", "box", "o1"),
+    [
+        # its own box is -10 to 15.5 um: mirrored at x = 10
+        ("mmi1x2", Placement(x=0, y=0, mirror=True), (4.5, -1.25, 30.0, 1.25), (30.0, 0.0)),
+        ("mmi1x2", Placement(x=30, y=10, mirror=True), (34.5, 8.75, 60.0, 11.25), (60.0, 10.0)),
+        # mirrored, then turned about the origin, then moved
+        (
+            "mmi1x2",
+            Placement(x=0, y=0, mirror=True, rotation=90),
+            (-1.25, 4.5, 1.25, 30.0),
+            (0.0, 30.0),
+        ),
+        (
+            "mmi1x2",
+            Placement(x=30, y=10, mirror=True, rotation=270),
+            (28.75, -20.0, 31.25, 5.5),
+            (30.0, -20.0),
+        ),
+        # its own box begins at 0.471 um: 0.942 um beside the mirror image at the origin
+        (
+            "grating_coupler_te",
+            Placement(x=0, y=0, mirror=True),
+            (-41.493, -12.973, -1.413, 12.973),
+            (-1.413, 0.0),
+        ),
+    ],
+)
+def test_a_mirrored_placement_without_an_anchor_stands_where_the_router_puts_it(
+    kind: str, placement: Placement, box: tuple[float, ...], o1: tuple[float, float]
+) -> None:
+    """The router's own convention (issue 248), which every Benes and cascade circuit is
+    pinned with: the mirror of a reference in gdsfactory, left to right at x = -left of the
+    cell, then the turn, then the move. A gdsfactory that mirrors a reference otherwise
+    fails here."""
+    reference = _placed(kind, placement)
+
+    assert _bbox_tuple(reference) == pytest.approx(box, abs=1e-3)
+    assert _ports(reference)["o1"] == pytest.approx(o1, abs=1e-3)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("kind", ["mmi1x2", "grating_coupler_te"])
+def test_a_mirrored_placement_of_gdsfactory_is_said_here_with_half_a_turn_and_a_shift(
+    kind: str, rotation: int
+) -> None:
+    """`gf.read.from_yaml` mirrors top to bottom and leaves the box where it was; the same
+    place is said to the router as the docstring of `layout_from_schematic` and the user
+    guide (section 7.2) give it."""
+    theirs = gf.read.from_yaml(
+        f"name: mirrored_{kind}_{rotation}\ninstances:\n  a:\n    component: {kind}\n"
+        f"placements:\n  a:\n    x: 30\n    y: 10\n    mirror: true\n    rotation: {rotation}\n"
+    )
+    (given,) = theirs.insts
+    left = gf.get_component(kind).dbbox().left
+    turn = math.radians(rotation + 180)
+
+    here = _placed(
+        kind,
+        Placement(
+            x=30 + 2 * left * math.cos(turn),
+            y=10 + 2 * left * math.sin(turn),
+            rotation=(rotation + 180) % 360,
+            mirror=True,
+        ),
+    )
+
+    assert _bbox_tuple(here) == pytest.approx(_bbox_tuple(given), abs=1e-3)
+    assert _ports(here) == _ports(given)
+    # and as it is written for gdsfactory it stands elsewhere
+    as_written = _placed(kind, Placement(x=30, y=10, rotation=rotation, mirror=True))
+    assert _bbox_tuple(as_written) != pytest.approx(_bbox_tuple(given), abs=1e-3)
 
 
 @pytest.mark.parametrize("placement", [Placement(y=0), Placement(x=0), Placement()])
