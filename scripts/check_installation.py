@@ -215,10 +215,12 @@ def _run(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.Compl
 def _empty_environment(home: Path) -> dict[str, str]:
     """An environment with nothing of the caller's: a path to the system's programs, a home
     of its own and no browser. Windows does not start Python without a few of its own
-    variables, which are taken over."""
+    variables, which are taken over; and gdsfactory asks for the name of the user when it
+    is imported, which Python reads there from `USERNAME` alone (without it the import
+    ends with `No module named 'pwd'`; seen in the first run of the workflow)."""
     if os.name != "nt":
         return {"PATH": "/usr/bin:/bin", "HOME": str(home), "BROWSER": "/bin/true"}
-    kept = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP")
+    kept = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERNAME")
     env = {name: os.environ[name] for name in kept if name in os.environ}
     system = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
     env["PATH"] = os.pathsep.join([str(system / "System32"), str(system)])
