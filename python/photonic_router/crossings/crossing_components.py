@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import gdsfactory as gf
 from gdsfactory.component import Component
 
+from photonic_router.circuit_error import CrossingNotInPdkError
 from photonic_router.records.grid_geometry import rounded_point
 from photonic_router.records.route_types import int_or_none
 
@@ -123,15 +124,26 @@ def _active_pdk_name() -> str | None:
         return None
 
 
+def _shortened(reason: str, longest: int = 160) -> str:
+    """The first line of `reason`, cut after `longest` characters.
+
+    gdsfactory lists every layer of the PDK behind the one that is missing.
+    """
+    first_line = next(iter(reason.splitlines()), "")
+    return first_line if len(first_line) <= longest else first_line[:longest].rstrip() + " ..."
+
+
 def _active_crossing_component() -> Component:
     """The crossing component of the active PDK; of the generic PDK when none is active.
 
     The active PDK is never replaced: the generic PDK is activated only when
     no PDK is active at all.
 
-    Raises `RuntimeError` when the component cannot be built; with a PDK
-    active the message names it. A run with crossings cannot place them
-    then, and it does not go on without them.
+    Raises `CrossingNotInPdkError` (a `CircuitError` and a `RuntimeError`)
+    when the active PDK cannot build the component; the message names the
+    PDK. A run with crossings cannot place them then, and it does not go
+    on without them. When no PDK was active and the generic one cannot
+    build it either, that is a defect and a plain `RuntimeError`.
     """
     try:
         return gf.components.crossing()
@@ -141,8 +153,9 @@ def _active_crossing_component() -> Component:
         # cross section).
         active = _active_pdk_name()
         if active is not None:
-            raise RuntimeError(
-                f"the crossing component cannot be built with the active PDK {active!r}: {exc}. "
+            raise CrossingNotInPdkError(
+                f"the crossing component cannot be built with the active PDK {active!r}: "
+                f"{_shortened(str(exc))}. "
                 "Run with `--crossings false`, or use a PDK that has the layers and "
                 "cross sections `gf.components.crossing()` is built from."
             ) from exc

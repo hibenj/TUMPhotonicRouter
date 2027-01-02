@@ -23,3 +23,15 @@ class CircuitContentError(CircuitError, ValueError):
     exit code 2; it is a `ValueError` too, which these errors were before
     (issue 51).
     """
+
+
+class CrossingNotInPdkError(CircuitError, RuntimeError):
+    """The PDK the circuit activated cannot build the crossing component.
+
+    A run with crossings places `gf.components.crossing()`, built with the
+    active PDK, and a PDK that lacks a layer or a cross-section it is
+    built from cannot build it. That is a circumstance of the circuit
+    (its PDK), not a defect of the router: as a `CircuitError` it ends
+    the command line with one line and exit code 2. It is a
+    `RuntimeError` too, which this error was before (issue 181).
+    """

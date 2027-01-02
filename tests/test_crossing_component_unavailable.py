@@ -7,14 +7,18 @@ activated only when no PDK is active.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import gdsfactory as gf
 import gdsfactory.pdk as gf_pdk
 import pytest
 from gdsfactory.gpdk import get_generic_pdk
+from photonic_router import cli
+from photonic_router.circuit_error import CircuitError, CrossingNotInPdkError
 from photonic_router.crossings import crossing_components as components
 from photonic_router.crossings.crossing_plan_record import resolve_crossing_half_size_cells
 from photonic_router.records.crossing_plan_info import CrossingPlanInfo
+from photonic_router.run_result import RunEnd, end_of_error
 
 
 def _no_crossing(*_args: object, **_kwargs: object) -> gf.Component:
@@ -175,3 +179,74 @@ def test_without_an_active_pdk_the_generic_one_is_activated(
     assert width_um > 0.0
     assert height_um > 0.0
     assert gf.get_active_pdk() is get_generic_pdk()
+
+
+@pytest.mark.usefixtures("generic_pdk_afterwards")
+def test_a_pdk_without_a_crossing_is_the_circuits_error_and_a_runtime_error_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pdk_without_a_crossing().activate()
+    monkeypatch.setattr(gf.components, "crossing", _no_crossing)
+
+    with pytest.raises(CrossingNotInPdkError) as raised:
+        components.crossing_component_bbox_size_um()
+
+    assert isinstance(raised.value, CircuitError)
+    assert isinstance(raised.value, RuntimeError)
+    assert end_of_error(raised.value) is RunEnd.WRONG_INPUT
+
+
+@pytest.mark.usefixtures("generic_pdk_afterwards")
+def test_the_sentence_does_not_carry_the_list_of_every_layer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_layer(*_args: object, **_kwargs: object) -> gf.Component:
+        raise ValueError("'SLAB150' not in PDK 'other' OrderedDict({" + "'WG': 1, " * 200 + "})")
+
+    _pdk_without_a_crossing().activate()
+    monkeypatch.setattr(gf.components, "crossing", no_layer)
+
+    with pytest.raises(CrossingNotInPdkError) as raised:
+        components.crossing_component_bbox_size_um()
+
+    message = str(raised.value)
+    assert "'SLAB150' not in PDK 'other'" in message
+    assert " .... Run with `--crossings false`" in message
+    assert len(message) < 420
+
+
+@pytest.mark.usefixtures("generic_pdk_afterwards")
+def test_no_pdk_active_and_a_generic_one_without_a_crossing_stays_a_defect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # no PDK of a circuit is at fault then: gdsfactory's own PDK cannot build its own component
+    monkeypatch.setattr(components, "_active_pdk_name", lambda: None)
+    monkeypatch.setattr(gf.components, "crossing", _no_crossing)
+
+    with pytest.raises(RuntimeError, match=r"active PDK 'generic'") as raised:
+        components.crossing_component_bbox_size_um()
+
+    assert not isinstance(raised.value, CircuitError)
+    assert end_of_error(raised.value) is RunEnd.DEFECT
+
+
+@pytest.mark.usefixtures("generic_pdk_afterwards")
+def test_a_run_with_such_a_pdk_ends_the_program_with_one_line_and_exit_code_2(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(gf.components, "crossing", _no_crossing)
+
+    with pytest.raises(SystemExit) as ended:
+        cli.run_as_program(
+            lambda: cli.main(["heater_single", "--output-dir", str(tmp_path / "build")])
+        )
+
+    assert ended.value.code == cli.EXIT_WRONG_INPUT == 2
+    error = capsys.readouterr().err
+    assert "Traceback" not in error and "internal error" not in error
+    lines = [line for line in error.splitlines() if line.startswith("error: ")]
+    assert len(lines) == 1
+    assert lines[0].startswith("error: the crossing component cannot be built with the active PDK")
+    assert "--crossings false" in lines[0]
