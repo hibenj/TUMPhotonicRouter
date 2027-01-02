@@ -16,10 +16,15 @@ history, the reviews) is pointed to the file on GitHub.
 The reference (`scripts/build_reference.py`) is put under `reference/`
 of the site: `reference/python/` and `reference/kernel/`.
 
-After the build every link of the site that stays on the site is
+After the build every link of the documents that stays on the site is
 followed: the page it names is there, and the place on the page it
 names is there. A link that leads nowhere is printed and the script ends
-with 1; so does a warning of MkDocs (`--strict`).
+with 1; so does a warning of MkDocs (`--strict`). The pages of the
+reference are not read for their links: `pydoc` links every module a
+module imports, also those it writes no page for (`builtins.html`,
+`numpy.html`; 3,884 such links in the first build), and `cargo doc`
+checks its own. That the two first pages of the reference are there
+is held by the links of the navigation to them.
 """
 
 from __future__ import annotations
@@ -42,6 +47,10 @@ TOP = ("README.md", "CONTRIBUTING.md", "CHANGELOG.md")
 OF_DOCS = ("adr", "design", "standards", "reproduction")
 #: the target of a link or an image of Markdown: `](target)`, also of a link around an image
 _LINK = re.compile(r"(\]\()([^)\s]+)(\))")
+#: the first pages of the reference on the site, as the navigation names them
+REFERENCE_PAGES = ("reference/python/index.html", "reference/kernel/router_core/index.html")
+#: what stands at such a page until the reference is put there
+_NOT_BUILT = "<!doctype html><title>Not built</title><p>The reference was not built.</p>\n"
 #: a fenced block, whose text is no Markdown
 _FENCE = re.compile(r"^(```|~~~)")
 
@@ -93,6 +102,9 @@ def staged(folder: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         text = (REPO_ROOT / page).read_text(encoding="utf-8")
         target.write_text(pointed(text, page, on_site), encoding="utf-8")
+    for name in REFERENCE_PAGES:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(_NOT_BUILT, encoding="utf-8")
 
 
 class _Links(html.parser.HTMLParser):
@@ -113,10 +125,10 @@ class _Links(html.parser.HTMLParser):
                 self.links.append(value)
 
 
-def links_that_lead_nowhere(site: Path, within: tuple[str, ...] = ("",)) -> list[str]:
+def links_that_lead_nowhere(site: Path, but_of: str = "reference/") -> list[str]:
     """Every link of a page of `site` that stays on the site and names a page, or a place on
-    a page, that is not there; one line each. Only the pages under `within` are read (the
-    reference is generated and links into itself)."""
+    a page, that is not there; one line each. The pages under `but_of` are not read for
+    their links (the reference, see the module); a link to one of them is followed."""
     read: dict[Path, _Links] = {}
 
     def of(page: Path) -> _Links:
@@ -129,7 +141,7 @@ def links_that_lead_nowhere(site: Path, within: tuple[str, ...] = ("",)) -> list
     nowhere: list[str] = []
     for page in sorted(site.rglob("*.html")):
         name = page.relative_to(site).as_posix()
-        if not any(name.startswith(prefix) for prefix in within):
+        if name.startswith(but_of):
             continue
         for link in of(page).links:
             parts = urllib.parse.urlsplit(link)
@@ -190,10 +202,16 @@ def main(argv: list[str] | None = None) -> int:
         if made.returncode != 0:
             print("site: the reference was not built")
             return 1
-        shutil.copytree(reference / "python", out / "reference" / "python")
+        shutil.copytree(reference / "python", out / "reference" / "python", dirs_exist_ok=True)
         kernel = REPO_ROOT / "target" / "doc"
-        if not args.python_only and kernel.is_dir():
-            shutil.copytree(kernel, out / "reference" / "kernel")
+        if not args.python_only:
+            shutil.copytree(kernel, out / "reference" / "kernel", dirs_exist_ok=True)
+        for name in REFERENCE_PAGES:
+            if (out / name).read_text(encoding="utf-8", errors="replace") == _NOT_BUILT and not (
+                args.python_only and "kernel" in name
+            ):
+                print(f"site: the reference has no page '{name}'")
+                return 1
     nowhere = links_that_lead_nowhere(out)
     for line in nowhere:
         print(line)

@@ -82,6 +82,10 @@ def test_the_pages_are_staged_at_their_places(tmp_path: Path) -> None:
         for path in (tmp_path / "source").rglob("*.md")
     }
     assert staged == {page.as_posix() for page in site.pages()}
+    # the navigation names the first pages of the reference, which are put there later
+    for name in site.REFERENCE_PAGES:
+        assert "not built" in (tmp_path / "source" / name).read_text(encoding="utf-8")
+        assert name in (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     readme = (tmp_path / "source" / "README.md").read_text(encoding="utf-8")
     assert "](https://github.com/hibenj/TUMPhotonicRouter/blob/main/LICENSE)" in readme
     assert "](docs/ARCHITECTURE.md)" in readme
@@ -97,7 +101,14 @@ def test_a_link_that_leads_nowhere_is_found(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (tmp_path / "guide" / "index.html").write_text(
-        '<h2 id="install">Install</h2><a href="../index.html#top">back</a>', encoding="utf-8"
+        '<h2 id="install">Install</h2><a href="../index.html#top">back</a> '
+        '<a href="../reference/python/index.html">the reference</a>',
+        encoding="utf-8",
+    )
+    # a page of the reference is a target, and is not read for its own links
+    (tmp_path / "reference" / "python").mkdir(parents=True)
+    (tmp_path / "reference" / "python" / "index.html").write_text(
+        '<a href="builtins.html#object">a module pydoc writes no page for</a>', encoding="utf-8"
     )
 
     assert site.links_that_lead_nowhere(tmp_path) == [

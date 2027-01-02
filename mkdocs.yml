@@ -41,6 +41,9 @@ nav:
       - Rust on Windows: docs/WINDOWS_RUST_TOOLCHAIN.md
       - Changelog: CHANGELOG.md
   - Decisions: docs/adr/README.md
+  - Reference:
+      - The package (Python): reference/python/index.html
+      - The kernel (Rust): reference/kernel/router_core/index.html
   - Reproduction:
       - The paper: docs/reproduction/PAPER.md
       - Path-length matching: docs/reproduction/PLM.md
